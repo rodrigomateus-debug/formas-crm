@@ -48,6 +48,26 @@ secuencia en los últimos 7 días (a estos se los puede sumar a propósito).
   está, salió. Si a los 15 minutos no está, queda en error y no se reintenta solo.
 - El mismo encabezado evita que la sincronización de Gmail lo cargue otra vez en la ficha.
 
+## Los resultados
+
+En la secuencia, apenas empieza a salir, y en la lista (`src/worker/secuenciasResultados.ts`). De lo más firme a lo más flojo:
+
+- **Respondió:** cada 15 minutos se busca en la casilla de quien la mandó, por el hilo del mail, hasta 30 días después del último
+  envío. Las respuestas automáticas (vacaciones) se cuentan aparte. Se lee solo el encabezado y se guarda que respondió, no qué
+  dijo: el mail entra a la ficha con la sincronización de Gmail. «Ver respuesta» abre la conversación en Gmail y aparece solo a
+  quien la mandó. Si contestan con un mail nuevo, sin responder el original, no se cuenta.
+- **Miró el catálogo:** tuvo una página a la vista 2 segundos o más. Lo mide Documentos con el enlace personal: páginas y tiempo.
+- **Abrió (estimado):** una imagen invisible en el mail. Hay correos que cargan las imágenes solos y otros que las bloquean; también
+  cuenta si quien lo mandó lo abre desde sus Enviados. Quien respondió o miró el catálogo cuenta como que abrió. Se apaga en
+  «Configurar envíos»; prendido, el mail lo avisa al pie.
+- **Rebotó** y **pidió la baja**.
+
+**Interesados** son los que respondieron o miraron el catálogo. «Por comercial» suma las secuencias de cada persona, de todas las
+fechas o de un período. Los demás links del mail no se miden: habría que cambiarlos por uno del Hub, y en un mail personal eso
+ayuda a que caiga en spam.
+
+Lo que salió antes de esta parte no tiene aperturas; las respuestas y el catálogo sí se cuentan desde que se publica.
+
 ## Rebotes y bajas
 
 - Se leen los avisos de rebote que llegan a la casilla. Si la casilla del cliente no existe, va a la supresión. Un bloqueo o una
@@ -69,12 +89,12 @@ Back office manda desde **su** casilla, no desde la de la persona que atiende.
 
 ## Desde Claude
 
-`secuencias`, `secuencia_envios`, `secuencia_guardar`, `secuencia_copiar`, `secuencia_borrar`, `secuencia_contactos`, `secuencia_vista_previa`,
+`secuencias`, `secuencia_envios`, `secuencias_por_comercial`, `secuencia_guardar`, `secuencia_copiar`, `secuencia_borrar`, `secuencia_contactos`, `secuencia_vista_previa`,
 `secuencia_prueba` (solo a la propia casilla), `secuencia_programar`, `secuencia_estado`, `secuencia_firma`, `secuencias_config` y
 `secuencias_guardar_config` (administradores). Van por las rutas `/api/secuencias…`. «Escribir con Claude» no tiene herramienta: desde
 el conector, el que escribe ya es Claude.
 
 ## Código
 
-`src/worker/secuencias.ts` (todo), `secuenciasMail.ts` (armar el mail y leer rebotes, sin base), `secuenciasMcp.ts`, migración
-`0214_secuencias_envio.sql`, prueba `test/secuencias.test.mjs`. Usa los permisos de Gmail que el Hub ya tiene (mandar y leer).
+`src/worker/secuencias.ts` (todo), `secuenciasMail.ts` (armar el mail y leer rebotes, sin base), `secuenciasResultados.ts`, `secuenciasMcp.ts`, migraciones
+`0214_secuencias_envio.sql` y `0215_secuencias_resultados.sql`, pruebas `test/secuencias.test.mjs` y `test/pantalla-secuencias*.test.mjs`. Usa los permisos de Gmail que el Hub ya tiene (mandar y leer).

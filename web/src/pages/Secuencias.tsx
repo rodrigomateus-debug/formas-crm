@@ -39,7 +39,7 @@ function EstadoSecuencia({ estado }: { estado: Estado }) {
 }
 
 interface Config {
-  activo: boolean; habilitada: boolean; puede_armar: boolean; puede_cambiar: boolean; por_dia: number; por_corrida: number; desde: string; hasta: string; rebotes_pct: number;
+  activo: boolean; habilitada: boolean; puede_armar: boolean; puede_cambiar: boolean; por_dia: number; por_corrida: number; desde: string; hasta: string; rebotes_pct: number; medir: boolean;
   usuarios?: Array<{ id: number; name: string }>;
 }
 const traerConfig = () => http<Config>('GET', '/secuencias/config');
@@ -53,10 +53,20 @@ function Apagadas({ c }: { c?: Config }) {
   </div>;
 }
 
+// Los resultados: de una secuencia o de todas las de una persona.
+interface Sumas { enviados: number; respondieron: number; miraron: number; abrieron: number; interesados: number; automaticas: number; rebotes: number; bajas: number; con_catalogo: number }
+const pct = (a: number, b: number) => (b ? `${((a / b) * 100).toLocaleString('es-AR', { maximumFractionDigits: 1 })} %` : '');
+// En las tablas se ordena por porcentaje: con listas de distinto tamaño, la cantidad sola no compara.
+const tasa = (a: number, b: number) => (b ? a / b : null);
+function Parte({ a, de }: { a: number; de: number }) {
+  return de ? <>{n(a)} <span className="small muted sec-pct">{pct(a, de)}</span></> : null;
+}
+const ESTIMADO = 'Estimado: algunos correos cargan las imágenes solos y otros las bloquean';
+
 // ---------- La lista ----------
 
-interface Fila {
-  id: number; nombre: string; asunto: string; estado: Estado; user_id: number; de: string; catalogo: string | null; contactos: number; enviados: number;
+interface Fila extends Sumas {
+  id: number; nombre: string; asunto: string; estado: Estado; user_id: number; de: string; catalogo: string | null; contactos: number;
   programada_para: string | null; iniciada_at: string | null; terminada_at: string | null; created_at: string; version: string;
 }
 const cuando = (s: Fila) => s.terminada_at ?? s.iniciada_at ?? s.programada_para ?? s.version;
@@ -68,10 +78,13 @@ export default function SecuenciasPage() {
   const cfg = useAsync(traerConfig, []);
   const [q, setQ] = useState('');
   const [modal, setModal] = useState<'' | 'nueva' | 'config'>('');
+  const [porPersona, setPorPersona] = useState(false);
   const todas = res.data?.secuencias ?? [];
+  const varias = new Set(todas.map((s) => s.user_id)).size > 1;
   const visibles = filtrarPorTexto(todas, q, (s) => [s.nombre, s.asunto, s.de, s.catalogo, ESTADO[s.estado]?.texto]);
   const { filas, orden, setOrden } = useOrden(visibles, {
-    nombre: (s) => s.nombre, de: (s) => s.de, estado: (s) => Object.keys(ESTADO).indexOf(s.estado), cuando, contactos: (s) => s.contactos, enviados: (s) => s.enviados,
+    nombre: (s) => s.nombre, de: (s) => s.de, estado: (s) => Object.keys(ESTADO).indexOf(s.estado), cuando, enviados: (s) => (s.iniciada_at ? s.enviados : s.contactos),
+    respondieron: (s) => tasa(s.respondieron, s.enviados), miraron: (s) => (s.con_catalogo ? tasa(s.miraron, s.enviados) : null), abrieron: (s) => tasa(s.abrieron, s.enviados),
   }, null, 'secuencias');
   return (
     <div className="content">
@@ -81,6 +94,11 @@ export default function SecuenciasPage() {
         {armaSecuencias(meta.me) && !meta.real_user && <button className="btn primary" onClick={() => setModal('nueva')}><Icon name="plus" size={16} />Nueva secuencia</button>}
       </div>
       <Apagadas c={cfg.data} />
+      {varias && <div className="seg" role="group" aria-label="Qué comparar" style={{ marginBottom: 12, alignSelf: 'flex-start', width: 'fit-content' }}>
+        <button type="button" className={porPersona ? '' : 'on'} aria-pressed={!porPersona} onClick={() => setPorPersona(false)}>Secuencias</button>
+        <button type="button" className={porPersona ? 'on' : ''} aria-pressed={porPersona} onClick={() => setPorPersona(true)}>Por comercial</button>
+      </div>}
+      {porPersona ? <PorComercial /> : <>
       <div className="toolbar"><div className="search"><Icon name="search" /><input className="input" placeholder="Buscar secuencia o comercial…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar secuencias" /></div></div>
       {res.error && <div className="panel panel-body muted">{res.error}</div>}
       {!res.data && !res.error && <Cargando />}
@@ -92,8 +110,10 @@ export default function SecuenciasPage() {
               <ThCol col="de" orden={orden} onOrden={setOrden}>Sale de</ThCol>
               <ThCol col="estado" orden={orden} onOrden={setOrden} titulo="Ordenar por estado, en el orden del circuito">Estado</ThCol>
               <ThCol col="cuando" orden={orden} onOrden={setOrden}>Cuándo</ThCol>
-              <ThCol col="contactos" orden={orden} onOrden={setOrden} num>Contactos</ThCol>
               <ThCol col="enviados" orden={orden} onOrden={setOrden} num>Salieron</ThCol>
+              <ThCol col="respondieron" orden={orden} onOrden={setOrden} num>Respondieron</ThCol>
+              <ThCol col="miraron" orden={orden} onOrden={setOrden} num titulo="Ordenar por quienes miraron el catálogo">Catálogo</ThCol>
+              <ThCol col="abrieron" orden={orden} onOrden={setOrden} num titulo={ESTIMADO}>Abrieron</ThCol>
             </tr></thead>
             <tbody>
               {filas.map((s) => (
@@ -103,20 +123,69 @@ export default function SecuenciasPage() {
                   <td>{s.de}</td>
                   <td><EstadoSecuencia estado={s.estado} /></td>
                   <td className="small muted">{horaAr(cuando(s))}</td>
-                  <td className="numcell">{n(s.contactos)}</td>
-                  <td className="numcell">{s.iniciada_at ? n(s.enviados) : ''}</td>
+                  <td className="numcell">{s.iniciada_at ? n(s.enviados) : <span className="muted">0 de {n(s.contactos)}</span>}</td>
+                  <td className="numcell"><Parte a={s.respondieron} de={s.enviados} /></td>
+                  <td className="numcell">{s.con_catalogo ? <Parte a={s.miraron} de={s.enviados} /> : null}</td>
+                  <td className="numcell"><Parte a={s.abrieron} de={s.enviados} /></td>
                 </tr>
               ))}
-              {!filas.length && <tr><td colSpan={6} className="vacio-tabla">{q.trim() ? `Ninguna secuencia con «${q.trim()}».` : 'Todavía no hay secuencias.'}</td></tr>}
+              {!filas.length && <tr><td colSpan={8} className="vacio-tabla">{q.trim() ? `Ninguna secuencia con «${q.trim()}».` : 'Todavía no hay secuencias.'}</td></tr>}
             </tbody>
           </table>
         </div>
       )}
       {res.data && <BarraPie onRecargar={res.reload} total={totalTexto(visibles.length, todas.length, 'secuencia', 'secuencias')} />}
+      </>}
       {modal === 'nueva' && <Nueva onClose={() => setModal('')} />}
       {modal === 'config' && cfg.data && <Configurar c={cfg.data} onClose={() => setModal('')} onListo={() => { setModal(''); cfg.reload(); }} />}
     </div>
   );
+}
+
+// Cada comercial, con todas sus secuencias juntas.
+function PorComercial() {
+  const [dias, setDias] = useState('');
+  const res = useAsync(() => http<{ comerciales: Array<Sumas & { user_id: number; de: string; secuencias: number }> }>('GET', `/secuencias/por-comercial${dias ? `?dias=${dias}` : ''}`), [dias]);
+  const [q, setQ] = useState('');
+  const todas = res.data?.comerciales ?? [];
+  const visibles = filtrarPorTexto(todas, q, (s) => [s.de]);
+  const { filas, orden, setOrden } = useOrden(visibles, {
+    de: (s) => s.de, secuencias: (s) => s.secuencias, enviados: (s) => s.enviados, respondieron: (s) => tasa(s.respondieron, s.enviados), miraron: (s) => tasa(s.miraron, s.con_catalogo),
+    abrieron: (s) => tasa(s.abrieron, s.enviados), rebotes: (s) => tasa(s.rebotes, s.enviados), bajas: (s) => s.bajas,
+  }, null, 'secuencias-comerciales');
+  return <>
+    <div className="toolbar"><div className="search"><Icon name="search" /><input className="input" placeholder="Buscar comercial…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar comercial" /></div>
+      <Select className="input" style={{ width: 'auto' }} value={dias} onChange={(e) => setDias(e.target.value)} aria-label="Fechas">
+        <option value="">Todas las fechas</option><option value="30">Últimos 30 días</option><option value="90">Últimos 90 días</option><option value="365">Último año</option>
+      </Select></div>
+    {res.error && <div className="panel panel-body muted" role="alert">{res.error}</div>}
+    {!res.data && !res.error && <Cargando />}
+    {res.data && <div className="table-wrap tabla-alta">
+      <table className="grid">
+        <thead><tr>
+          <ThCol col="de" orden={orden} onOrden={setOrden}>Comercial</ThCol>
+          <ThCol col="secuencias" orden={orden} onOrden={setOrden} num>Secuencias</ThCol>
+          <ThCol col="enviados" orden={orden} onOrden={setOrden} num>Salieron</ThCol>
+          <ThCol col="respondieron" orden={orden} onOrden={setOrden} num>Respondieron</ThCol>
+          <ThCol col="miraron" orden={orden} onOrden={setOrden} num titulo="Sobre quienes recibieron un catálogo">Catálogo</ThCol>
+          <ThCol col="abrieron" orden={orden} onOrden={setOrden} num titulo={ESTIMADO}>Abrieron</ThCol>
+          <ThCol col="rebotes" orden={orden} onOrden={setOrden} num>Rebotaron</ThCol>
+          <ThCol col="bajas" orden={orden} onOrden={setOrden} num>Bajas</ThCol>
+        </tr></thead>
+        <tbody>
+          {filas.map((s) => (
+            <tr key={s.user_id}>
+              <td><b>{s.de}</b></td><td className="numcell">{n(s.secuencias)}</td><td className="numcell">{n(s.enviados)}</td>
+              <td className="numcell"><Parte a={s.respondieron} de={s.enviados} /></td><td className="numcell"><Parte a={s.miraron} de={s.con_catalogo} /></td>
+              <td className="numcell"><Parte a={s.abrieron} de={s.enviados} /></td><td className="numcell"><Parte a={s.rebotes} de={s.enviados} /></td><td className="numcell">{n(s.bajas)}</td>
+            </tr>
+          ))}
+          {!filas.length && <tr><td colSpan={8} className="vacio-tabla">{q.trim() ? `Ningún comercial con «${q.trim()}».` : 'Todavía no salió ninguna secuencia en esas fechas.'}</td></tr>}
+        </tbody>
+      </table>
+    </div>}
+    {res.data && <BarraPie onRecargar={res.reload} total={totalTexto(visibles.length, todas.length, 'comercial', 'comerciales')} />}
+  </>;
 }
 
 function Nueva({ onClose }: { onClose: () => void }) {
@@ -145,7 +214,7 @@ function Nueva({ onClose }: { onClose: () => void }) {
 function Configurar({ c, onClose, onListo }: { c: Config; onClose: () => void; onListo: () => void }) {
   const { meta } = useMeta();
   const toast = useToast();
-  const [f, setF] = useState({ activo: c.activo, usuarios: (c.usuarios ?? []).map((u) => u.id), por_dia: String(c.por_dia), por_corrida: String(c.por_corrida), desde: c.desde, hasta: c.hasta, rebotes_pct: String(c.rebotes_pct) });
+  const [f, setF] = useState({ activo: c.activo, usuarios: (c.usuarios ?? []).map((u) => u.id), por_dia: String(c.por_dia), por_corrida: String(c.por_corrida), desde: c.desde, hasta: c.hasta, rebotes_pct: String(c.rebotes_pct), medir: c.medir });
   const [guardando, setGuardando] = useState(false);
   const posibles = meta.users.filter((u) => u.active && (armaSecuencias(u) || f.usuarios.includes(u.id)));
   const guardar = async () => {
@@ -179,6 +248,8 @@ function Configurar({ c, onClose, onListo }: { c: Config; onClose: () => void; o
           {num('por_dia', 'Tope por día y casilla', 1000)}
           {num('rebotes_pct', 'Se pausa sola si rebota más del (%)', 50)}
         </div>
+        <label className="row" style={{ gap: 8 }}><input type="checkbox" checked={f.medir} onChange={(e) => setF({ ...f, medir: e.target.checked })} />Contar quién abre
+          <span className="small muted">Es estimado, y el mail lo avisa.</span></label>
       </div>
     </Modal>
   );
@@ -192,7 +263,7 @@ interface Numeros {
 }
 interface Secuencia {
   id: number; nombre: string; de: { id: number; nombre: string; email: string }; asunto: string; texto: string; catalogo: { id: number; nombre: string; archivado: number } | null;
-  estado: Estado; programada_para: string | null; iniciada_at: string | null; terminada_at: string | null; version: string; numeros: Numeros; es_mia: boolean;
+  estado: Estado; programada_para: string | null; iniciada_at: string | null; terminada_at: string | null; version: string; numeros: Numeros; resultados: Sumas | null; es_mia: boolean;
   eventos: Array<{ accion: string; detalle: string | null; created_at: string; quien: string | null }>;
 }
 interface Previa { de: string; para: string; asunto: string; texto: string; html: string; salen: number; no_salen: Numeros['no_salen']; falta: string[]; version: string }
@@ -259,6 +330,9 @@ function Detalle({ s, cfg, recargar }: { s: Secuencia; cfg?: Config; recargar: (
   const admin = meta.me.role === 'admin' && !mira;
   const boton = (que: string, texto: string, onClick: () => void, clase = '') =>
     <button className={`btn ${clase}`.trim()} disabled={!!ocupado} aria-busy={ocupado === que} onClick={onClick}>{texto}</button>;
+  // En borrador, la lista va después del mail; cuando ya salió, lo primero es a quién le interesó.
+  const contactos = s.iniciada_at ? <Resultados s={s} tick={listas} recargar={recargar} />
+    : <Contactos s={s} tick={listas} editar={editar} sacar={(ids) => hacer('sacar', () => http('POST', `/secuencias/${s.id}/contactos/sacar`, { contact_ids: ids }))} recargar={recargar} />;
   return (
     <div className="content">
       <div className="page-head">
@@ -278,6 +352,8 @@ function Detalle({ s, cfg, recargar }: { s: Secuencia; cfg?: Config; recargar: (
       </div>
       {editar && <Apagadas c={cfg} />}
       {!editar && <Avance s={s} />}
+      {s.resultados && s.resultados.enviados > 0 && <Tablero r={s.resultados} />}
+      {s.iniciada_at && contactos}
       <div className="sec-cols">
         <div className="stack" style={{ gap: 12, minWidth: 0 }}>
           <div className="panel">
@@ -306,7 +382,7 @@ function Detalle({ s, cfg, recargar }: { s: Secuencia; cfg?: Config; recargar: (
           <Historial s={s} />
         </div>
       </div>
-      <Contactos s={s} tick={listas} editar={editar} sacar={(ids) => hacer('sacar', () => http('POST', `/secuencias/${s.id}/contactos/sacar`, { contact_ids: ids }))} recargar={recargar} />
+      {!s.iniciada_at && contactos}
       {modal === 'contactos' && <AgregarContactos s={s} onClose={() => setModal('')} sumar={async (body) => {
         let r: Sumados | undefined;
         const ok = await hacer('contactos', async () => { r = await http<Sumados>('POST', `/secuencias/${s.id}/contactos`, body); });
@@ -331,14 +407,27 @@ function Avance({ s }: { s: Secuencia }) {
     cancelada: `Cancelada el ${horaAr(s.terminada_at)}. Salieron ${n(x.enviados)}.`,
   }[s.estado];
   const freno = s.estado === 'pausada' ? s.eventos.find((e) => e.accion === 'frenada' || e.accion === 'pausada') : undefined;
-  const mas = [x.rebotes && `${n(x.rebotes)} ${x.rebotes === 1 ? 'rebotó' : 'rebotaron'}`, x.bajas && `${n(x.bajas)} ${x.bajas === 1 ? 'pidió la baja' : 'pidieron la baja'}`,
-    x.errores && `${n(x.errores)} no ${x.errores === 1 ? 'salió' : 'salieron'}`, x.dudosos && `${n(x.dudosos)} sin confirmar por Gmail`].filter(Boolean);
+  const mas = [x.errores && `${n(x.errores)} no ${x.errores === 1 ? 'salió' : 'salieron'}`, x.dudosos && `${n(x.dudosos)} sin confirmar por Gmail`].filter(Boolean);
   return (
     <div className="panel panel-body stack" style={{ gap: 8, marginBottom: 12 }}>
       <div>Sale de la casilla de <b>{s.de.nombre}</b>. {linea}</div>
       {freno?.accion === 'frenada' && <div role="status"><b>Se pausó sola:</b> {freno.detalle}</div>}
       {s.estado === 'enviando' && total > 0 && <div className="sec-barra" role="progressbar" aria-label="Avance del envío" aria-valuemin={0} aria-valuemax={total} aria-valuenow={x.enviados}><span style={{ width: `${(x.enviados / total) * 100}%` }} /></div>}
       {mas.length > 0 && <div className="small muted">{mas.join(' · ')}</div>}
+    </div>
+  );
+}
+
+function Tablero({ r }: { r: Sumas }) {
+  const caja = (titulo: string, v: number, sub: string, ayuda?: string) =>
+    <div className="mk-kpi" title={ayuda}><div className="mk-kpi-l">{titulo}</div><div className="mk-kpi-v">{n(v)}</div><div className="mk-kpi-s">{sub}</div></div>;
+  return (
+    <div className="panel mk-kpis" role="group" aria-label="Resultados" style={{ marginBottom: 16 }}>
+      {caja('Respondieron', r.respondieron, r.automaticas ? `${pct(r.respondieron, r.enviados)}, sin contar ${n(r.automaticas)} ${r.automaticas === 1 ? 'automática' : 'automáticas'}` : pct(r.respondieron, r.enviados))}
+      {r.con_catalogo > 0 && caja('Miraron el catálogo', r.miraron, pct(r.miraron, r.enviados))}
+      {caja('Abrieron', r.abrieron, `${pct(r.abrieron, r.enviados)}, estimado`, ESTIMADO)}
+      {caja('Rebotaron', r.rebotes, pct(r.rebotes, r.enviados))}
+      {caja('Pidieron la baja', r.bajas, pct(r.bajas, r.enviados))}
     </div>
   );
 }
@@ -489,7 +578,9 @@ function Historial({ s }: { s: Secuencia }) {
 
 // ---------- Los contactos ----------
 
-interface Envio { id: number; contact_id: number | null; nombre: string | null; empresa: string | null; email: string; estado: string; motivo: string | null; motivo_texto: string | null; enviado_at: string | null; rebote_at: string | null; baja_at: string | null; error: string | null }
+interface Envio { id: number; contact_id: number | null; nombre: string | null; empresa: string | null; email: string; estado: string; motivo: string | null; motivo_texto: string | null; enviado_at: string | null; rebote_at: string | null; baja_at: string | null; error: string | null;
+  respondio_at: string | null; automatica_at: string | null; miro_at: string | null; abierto_at: string | null; aperturas: number; respuesta_url: string | null;
+  catalogo: { paginas: number; de: number | null; segundos: number; visitas: number } | null }
 async function todosLosEnvios(id: number) {
   const r: Envio[] = [];
   let despues: number | null = 0;
@@ -540,6 +631,66 @@ function Contactos({ s, tick, editar, sacar, recargar }: { s: Secuencia; tick: n
         </table>
       </div>}
       {res.data && <BarraPie onRecargar={() => { res.reload(); recargar(); }} total={totalTexto(visibles.length, todos.length, 'contacto', 'contactos')} />}
+    </section>
+  );
+}
+
+const tiempo = (s: number) => (s < 60 ? `${s} s` : `${n(Math.round(s / 60))} min`);
+const queMiro = (e: Envio) => (e.catalogo ? `${n(e.catalogo.paginas)}${e.catalogo.de ? ` de ${n(e.catalogo.de)}` : ''} ${(e.catalogo.de ?? e.catalogo.paginas) === 1 ? 'página' : 'páginas'}, ${tiempo(e.catalogo.segundos)}` : '');
+const queAbrio = (e: Envio) => (e.aperturas ? `${n(e.aperturas)} ${e.aperturas === 1 ? 'vez' : 'veces'}` : e.miro_at || e.respondio_at ? 'Sí' : '');
+const quePaso = (e: Envio) => (e.baja_at ? 'Pidió la baja' : e.rebote_at ? 'Rebotó' : e.respondio_at ? 'Respondió' : e.automatica_at ? 'Respuesta automática' : e.estado === 'enviado' ? 'Sin respuesta' : comoEsta(e));
+const TABS = { interesados: 'Interesados', todos: 'Todos', perdidos: 'Rebotes y bajas' } as const;
+const EN_TAB: Record<keyof typeof TABS, (e: Envio) => boolean> = { interesados: (e) => !!(e.respondio_at || e.miro_at), todos: () => true, perdidos: (e) => !!(e.rebote_at || e.baja_at) };
+
+// Cuando ya empezó a salir: qué hizo cada uno. Arriba, quienes respondieron o más miraron el catálogo.
+function Resultados({ s, tick, recargar }: { s: Secuencia; tick: number; recargar: () => void }) {
+  const res = useAsync(() => todosLosEnvios(s.id), [s.id, s.version, s.numeros.enviados, tick]);
+  const [tab, setTab] = useState<keyof typeof TABS>('interesados');
+  const [q, setQ] = useState('');
+  const todos = [...(res.data ?? [])].sort((a, b) => Number(!!b.respondio_at) - Number(!!a.respondio_at) || (b.catalogo?.segundos ?? -1) - (a.catalogo?.segundos ?? -1) || b.aperturas - a.aperturas);
+  const deTab = todos.filter(EN_TAB[tab]);
+  const visibles = filtrarPorTexto(deTab, q, (e) => [e.nombre, e.empresa, e.email, quePaso(e)]);
+  const { filas, orden, setOrden } = useOrden(visibles, {
+    contacto: (e) => e.nombre || e.email, abrio: (e) => e.aperturas || (queAbrio(e) ? 0.5 : null), catalogo: (e) => e.catalogo?.segundos ?? null, estado: quePaso, cuando: (e) => e.enviado_at,
+  }, null, 'secuencia-resultados');
+  const conCatalogo = !!s.resultados?.con_catalogo;
+  const vacio = { interesados: 'Todavía nadie respondió ni miró el catálogo.', todos: 'Todavía no hay contactos.', perdidos: 'Ninguno rebotó ni pidió la baja.' }[tab];
+  return (
+    <section style={{ marginBottom: 20 }} aria-label="Contactos de la secuencia">
+      <div className="toolbar">
+        <div className="seg" role="group" aria-label="Cuáles ver">
+          {(Object.keys(TABS) as (keyof typeof TABS)[]).map((k) => <button key={k} type="button" className={tab === k ? 'on' : ''} aria-pressed={tab === k} onClick={() => setTab(k)}>{TABS[k]}{res.data ? ` ${n(todos.filter(EN_TAB[k]).length)}` : ''}</button>)}
+        </div>
+        <div className="search"><Icon name="search" /><input className="input" placeholder="Buscar contacto, empresa o estado…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar contactos de la secuencia" /></div>
+      </div>
+      {res.error && <div className="panel panel-body muted" role="alert">{res.error}</div>}
+      {!res.data && !res.error && <Cargando chico />}
+      {res.data && <div className="table-wrap tabla-alta">
+        <table className="grid">
+          <thead><tr>
+            <ThCol col="contacto" orden={orden} onOrden={setOrden}>Contacto</ThCol>
+            <ThCol col="estado" orden={orden} onOrden={setOrden}>Estado</ThCol>
+            {conCatalogo && <ThCol col="catalogo" orden={orden} onOrden={setOrden} titulo="Ordenar por tiempo mirando el catálogo">Catálogo</ThCol>}
+            <ThCol col="abrio" orden={orden} onOrden={setOrden} titulo={ESTIMADO}>Abrió</ThCol>
+            <ThCol col="cuando" orden={orden} onOrden={setOrden}>Salió</ThCol>
+            <th aria-label="Respuesta" />
+          </tr></thead>
+          <tbody>
+            {filas.map((e) => (
+              <tr key={e.id}>
+                <td>{e.contact_id && e.nombre ? <Link to={recordUrl('contact', e.contact_id)}>{e.nombre}</Link> : e.nombre ?? e.email}<div className="small muted">{e.empresa || e.email}</div></td>
+                <td title={e.error ?? undefined}>{e.respondio_at && !e.baja_at ? <span className="estado-cliente ec-activo">Respondió</span> : <span className={e.estado === 'enviado' ? '' : 'muted'}>{quePaso(e)}</span>}</td>
+                {conCatalogo && <td>{queMiro(e)}</td>}
+                <td>{queAbrio(e)}</td>
+                <td className="small muted">{horaAr(e.enviado_at)}</td>
+                <td className="numcell">{e.respuesta_url && <a className="btn sm" href={e.respuesta_url} target="_blank" rel="noreferrer">Ver respuesta</a>}</td>
+              </tr>
+            ))}
+            {!filas.length && <tr><td colSpan={6} className="vacio-tabla">{q.trim() ? `Ningún contacto con «${q.trim()}».` : vacio}</td></tr>}
+          </tbody>
+        </table>
+      </div>}
+      {res.data && <BarraPie onRecargar={() => { res.reload(); recargar(); }} total={totalTexto(visibles.length, deTab.length, 'contacto', 'contactos')} />}
     </section>
   );
 }

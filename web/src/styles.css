@@ -4569,5 +4569,6 @@ textarea.input.sec-texto { min-height: 280px; font-size: 14px; line-height: 1.5;
 .sec-gente { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px 12px; max-height: 220px; overflow: auto; font-size: 13px; color: var(--ui-ink); font-weight: 400; }
 .sec-barra { height: 6px; border-radius: 3px; background: var(--ui-surface-sunken); overflow: hidden; }
 .sec-barra > span { display: block; height: 100%; background: var(--accent); }
+.sec-pct { display: inline-block; min-width: 48px; text-align: right; }
 .sec-historial { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
 @media (max-width: 1000px) { .sec-cols { grid-template-columns: minmax(0, 1fr); } }

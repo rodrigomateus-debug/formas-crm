@@ -4,7 +4,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { armarSecuencia, leerRebote, nombreDePila } from '../src/worker/secuenciasMail.ts';
+import { armarSecuencia, leerRebote, nombreDePila, tipoRespuesta } from '../src/worker/secuenciasMail.ts';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -29,6 +29,7 @@ const mcp = async (u) => {
 // 'perdido' (502 y no salió), 'espera' (429, una vez) o 'rechazo' (400).
 const enviados = [];
 const avisos = [];
+const entrantes = [];   // lo que contestan: { id, casilla, threadId, cabeceras }
 const falla = new Map();
 let gmail;
 const cabecera = (m, k) => m.match(new RegExp(`^${k}: (.*)$`, 'mi'))?.[1]?.trim();
@@ -58,6 +59,7 @@ before(async () => {
     if (url.pathname.endsWith('/messages')) {
       const q = url.searchParams.get('q') ?? '';
       if (q.startsWith('in:sent')) return send({ messages: enviados.filter((m) => m.casilla === casilla && q.includes(`to:${m.para} `)).map((m) => ({ id: m.id })) });
+      if (q.startsWith('-in:sent')) return send({ messages: entrantes.filter((m) => m.casilla === casilla).map((m) => ({ id: m.id, threadId: m.threadId })) });
       if (!q.startsWith('from:(mailer-daemon')) return send({ messages: enviados.filter((m) => m.casilla === casilla).map((m) => ({ id: m.id })) });   // la sincronización
       return send({ messages: avisos.filter((a) => a.casilla === casilla).map((a) => ({ id: a.id })) });
     }
@@ -66,6 +68,8 @@ before(async () => {
     // Como puede hacer Gmail, el Message-ID es otro: se lo reconoce por el encabezado propio.
     if (e) return send({ id, threadId: `t${id}`, internalDate: String(Date.now()), labelIds: ['SENT'], payload: { mimeType: 'text/plain', body: {}, headers: [
       { name: 'From', value: e.casilla }, { name: 'To', value: e.para }, { name: 'Subject', value: 'x' }, { name: 'Message-ID', value: `<otro-${id}@mail.gmail.com>` }, { name: 'X-Formas-Envio', value: cabecera(e.crudo, 'X-Formas-Envio') }] } });
+    const r = entrantes.find((m) => m.id === id);
+    if (r) { r.leido = (r.leido ?? 0) + 1; return send({ id, threadId: r.threadId, internalDate: String(Date.now()), labelIds: ['INBOX'], payload: { headers: Object.entries(r.cabeceras).map(([name, value]) => ({ name, value })) } }); }
     const a = avisos.find((m) => m.id === id);
     return a ? send({ id, raw: Buffer.from(a.crudo).toString('base64url') }) : send({}, 404);
   });
@@ -381,4 +385,103 @@ test('secuencias: escribir con Claude devuelve un borrador y no gasta cupo si fa
     contesta = { asunto: 'x', texto: 'Hola {{apellido}}' };
     assert.equal((await call('POST', '/secuencias/ia', { pedido: 'x' }, como(ema))).status, 502);
   } finally { claude.close(); claude.closeAllConnections?.(); }
+});
+
+test('secuencias: qué es una respuesta de verdad', () => {
+  const t = (de, h = {}) => tipoRespuesta(de, (k) => h[k] ?? '');
+  assert.equal(t('ana@ejemplo.com', { Subject: 'Re: Novedades', 'Auto-Submitted': 'no' }), 'persona');
+  assert.equal(t('ana@ejemplo.com', { 'Auto-Submitted': 'auto-replied' }), 'automatica');
+  assert.equal(t('ana@ejemplo.com', { Subject: 'Respuesta automática: Novedades' }), 'automatica');
+  assert.equal(t('ana@ejemplo.com', { Subject: 'Fuera de la oficina' }), 'automatica');
+  assert.equal(t('ana@ejemplo.com', { Precedence: 'bulk' }), 'automatica');
+  assert.equal(t('mailer-daemon@googlemail.com', { 'Auto-Submitted': 'auto-replied' }), 'rebote');
+});
+
+test('secuencias: resultados, con respuestas, catálogo y aperturas', async () => {
+  const [res, ajena, mkt] = [await usuario('resu'), await usuario('ajenar'), await usuario('mktr', { perfiles: ['marketing'] })];
+  await config({ activo: true, usuarios: [res.id], por_dia: 400, por_corrida: 20, desde: '00:00', hasta: '23:59', rebotes_pct: 50, medir: true });
+  await bien(call('PUT', '/secuencias/firma', { firma: 'Resu' }, como(res)));
+  const fd = new FormData();
+  fd.append('archivo', new Blob(['%PDF-1.4\n%%EOF'], { type: 'application/pdf' }), 'c.pdf');
+  fd.append('nombre', `Resultados ${RUN}`); fd.append('categoria', 'catalogo'); fd.append('paginas', '10');
+  const doc = await (await fetch(`${CRM}/api/documentos`, { method: 'POST', body: fd })).json();
+  const cs = [];
+  for (const n of ['Responde', 'Mira', 'Abre', 'Vacaciones', 'Nada']) cs.push(await contacto(res, n));
+  const s = await lista(res, cs, { document_id: doc.id });
+  assert.equal(s.resultados, null, 'en borrador no hay resultados');
+  const prev = await bien(call('POST', `/secuencias/${s.id}/vista-previa`, {}, como(res)));
+  assert.match(prev.texto, /igual que este mail/, 'el mail avisa que se miden las aperturas');
+  assert.ok(!prev.html.includes('/d/sec/o/'), 'la vista previa no cuenta');
+  await bien(programar(res, s.id));
+  await correr();
+  const de = (c) => mailsA(c.props.email)[0];
+  const [responde, mira, abre, vacaciones] = cs;
+  assert.ok(de(responde), 'salió');
+
+  // La apertura: con la imagen de su mail, una vez por minuto; ni un antivirus ni una firma inventada.
+  const img = (m) => parte(m.crudo, 'text/html').match(/\/d\/sec\/o\/[^"]+\.gif/)[0];
+  const pedir = (ruta, ua = 'Mozilla/5.0 (Windows NT 10.0) Chrome/130') => fetch(`${CRM}${ruta}`, { headers: { 'user-agent': ua } });
+  assert.equal((await pedir(img(de(abre)))).headers.get('content-type'), 'image/gif');
+  await pedir(img(de(abre)));
+  await pedir(img(de(mira)), 'Barracuda Sentinel');
+  assert.equal((await pedir(img(de(vacaciones)).replace(/\.[^.]{22}\.gif/, `.${'x'.repeat(22)}.gif`))).status, 200, 'contesta siempre la imagen');
+
+  // El catálogo: abrir el enlace no alcanza, tiene que haber visto una página.
+  const enlace = (m) => parte(m.crudo, 'text/plain').match(/\/d\/([A-Za-z0-9]{22})/)[1];
+  const senal = async (t, paginas) => {
+    const { visita } = await (await fetch(`${CRM}/d/${t}/visita`, { method: 'POST', body: '{}' })).json();
+    if (paginas) assert.equal((await fetch(`${CRM}/d/${t}/senal`, { method: 'POST', body: JSON.stringify({ visita, actual: 1, paginas }) })).status, 200);
+  };
+  await senal(enlace(de(mira)), { 1: 4000, 2: 4000, 3: 4000 });
+  await senal(enlace(de(vacaciones)), null);
+
+  // Las respuestas: una de verdad, una de vacaciones, una de otra conversación y una de una compañera.
+  const hilo = (c) => `t${de(c).id}`;
+  const entra = (n, threadId, cabeceras) => entrantes.push({ id: `${n}${RUN}`, casilla: res.email, threadId, cabeceras });
+  entra('e1', hilo(responde), { From: `Responde <${responde.props.email}>`, Subject: 'Re: Novedades' });
+  entra('e2', hilo(vacaciones), { From: vacaciones.props.email, Subject: 'Respuesta automática', 'Auto-Submitted': 'auto-replied' });
+  entra('e3', 'otro-hilo', { From: 'x@ejemplo.com', Subject: 'Otra cosa' });
+  entra('e4', hilo(abre), { From: `colega.${RUN}@formas.ar`, Subject: 'Re: Novedades' });
+  // Las casillas se leen por turno, de a unas pocas por corrida (en la base local quedan las de corridas anteriores).
+  for (let i = 0; i < 40 && (await ver(res, s.id)).resultados.respondieron + (await ver(res, s.id)).resultados.automaticas < 2; i++) await correr();
+  await correr();
+
+  const v = await ver(res, s.id);
+  assert.deepEqual([v.resultados.enviados, v.resultados.respondieron, v.resultados.miraron, v.resultados.abrieron, v.resultados.interesados, v.resultados.automaticas], [5, 1, 1, 3, 2, 1]);
+  assert.equal(entrantes.find((e) => e.threadId === 'otro-hilo').leido, undefined, 'lo que no es de la secuencia no se abre');
+  assert.equal(entrantes[0].leido, 1, 'y cada respuesta se lee una sola vez');
+  const envios = (u, estado) => bien(call('GET', `/secuencias/${s.id}/envios${estado ? `?estado=${estado}` : ''}`, undefined, como(u))).then((r) => r.envios);
+  const interesados = await envios(res, 'interesado');
+  assert.deepEqual(interesados.map((e) => e.contact_id).sort(), [responde.id, mira.id].sort());
+  const m = interesados.find((e) => e.contact_id === mira.id);
+  assert.deepEqual([m.catalogo.paginas, m.catalogo.de, m.catalogo.segundos], [3, 10, 12]);
+  assert.equal((await envios(res, 'abrio')).find((e) => e.contact_id === abre.id).aperturas, 1);
+  assert.equal((await envios(res, 'sin_abrir')).length, 2);
+
+  // La conversación de Gmail es de su casilla: a los demás no se les muestra el link.
+  assert.match(interesados.find((e) => e.contact_id === responde.id).respuesta_url, /mail\.google\.com.*#all\/t/);
+  assert.ok((await envios(mkt, 'respondio')).every((e) => e.respuesta_url === null));
+  assert.ok(!JSON.stringify(await envios(mkt)).includes('thread_id'));
+
+  // En la lista y por comercial, y cada uno ve lo que le corresponde (también desde Claude).
+  const fila = (await bien(call('GET', '/secuencias', undefined, como(res)))).secuencias.find((x) => x.id === s.id);
+  assert.deepEqual([fila.contactos, fila.enviados, fila.respondieron, fila.miraron], [5, 5, 1, 1]);
+  const comerciales = async (u) => (await bien(call('GET', '/secuencias/por-comercial?dias=30', undefined, como(u)))).comerciales;
+  assert.deepEqual((await comerciales(res)).map((x) => [x.user_id, x.secuencias, x.enviados, x.respondieron]), [[res.id, 1, 5, 1]]);
+  assert.deepEqual(await comerciales(ajena), []);
+  assert.ok((await comerciales(mkt)).some((x) => x.user_id === res.id));
+  assert.equal((await call('GET', '/secuencias/por-comercial', undefined, como(await usuario('prodr', { profile: 'produccion' })))).status, 403);
+  const claude = await mcp(ajena);
+  assert.match((await claude('tools/call', { name: 'secuencia_envios', arguments: { id: s.id, estado: 'interesado' } })).content[0].text, /otra persona/);
+  assert.deepEqual(JSON.parse((await claude('tools/call', { name: 'secuencias_por_comercial', arguments: {} })).content[0].text).comerciales, []);
+
+  // Apagado, el mail sale sin la imagen y sin decir que se mide.
+  await config({ medir: false });
+  const otro = await contacto(res, 'Sinmedir');
+  const s2 = await lista(res, [otro]);
+  await bien(programar(res, s2.id));
+  await correr();
+  const html = parte(de(otro).crudo, 'text/html');
+  assert.ok(!html.includes('/d/sec/o/') && !html.includes('Nos avisa'));
+  await config({ medir: true });
 });

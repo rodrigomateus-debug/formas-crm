@@ -30,6 +30,8 @@ export interface PartesMail {
   asunto: string; texto: string; firma: string;
   datos: { nombre?: string | null; empresa?: string | null };
   catalogo: { nombre: string; url: string } | null;
+  mide?: boolean;      // se miden las aperturas: el mail lo dice
+  pixel?: string;      // la imagen invisible que las cuenta (no va en la vista previa ni en la prueba)
   bajaUrl: string;
 }
 
@@ -49,15 +51,28 @@ export function armarSecuencia(p: PartesMail) {
   const url = p.catalogo?.url ?? '';
   const enlace = p.catalogo ? `<a href="${esc(url)}">${esc(p.catalogo.nombre)}</a>` : '';
   const html = cuerpo.split(CATALOGO).map((t) => conLinks(esc(t)).replace(/\r?\n/g, '<br>')).join(enlace);
-  const aviso = p.catalogo ? 'El link al catálogo es personal: nos avisa cuando lo abrís. ' : '';
+  const aviso = p.catalogo ? `El link al catálogo es personal: nos avisa cuando lo abrís${p.mide ? ', igual que este mail' : ''}. ` : p.mide ? 'Nos avisa cuando abrís este mail. ' : '';
   return {
     asunto,
     // Lo que queda en la ficha: sin el enlace personal, así mirarlo desde el Hub no cuenta como que el cliente lo abrió.
     ficha: cuerpo.replace(CATALOGO, () => (p.catalogo ? `[Catálogo: ${p.catalogo.nombre}]` : '')),
     texto: `${cuerpo.replace(CATALOGO, () => (p.catalogo ? `${p.catalogo.nombre}: ${url}` : ''))}\n\n--\n${aviso}Si preferís no recibir estos mails: ${p.bajaUrl}`,
     html: `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5">${html}</div>
-<p style="font-family:Arial,sans-serif;font-size:11px;line-height:1.4;color:#8a8f98;margin-top:28px">${esc(aviso)}Si preferís no recibir estos mails, <a href="${esc(p.bajaUrl)}" style="color:#8a8f98">date de baja acá</a>.</p>`,
+<p style="font-family:Arial,sans-serif;font-size:11px;line-height:1.4;color:#8a8f98;margin-top:28px">${esc(aviso)}Si preferís no recibir estos mails, <a href="${esc(p.bajaUrl)}" style="color:#8a8f98">date de baja acá</a>.</p>${p.pixel ? `<img src="${esc(p.pixel)}" width="1" height="1" alt="">` : ''}`,
   };
+}
+
+// ---------- Respuestas ----------
+
+// Qué es un mail que llegó en el hilo de una secuencia: lo escribió una persona, lo contestó solo un programa (vacaciones,
+// fuera de la oficina, «recibimos tu mail») o es un aviso de rebote. `cab` lee un encabezado.
+export function tipoRespuesta(de: string, cab: (nombre: string) => string): 'persona' | 'automatica' | 'rebote' {
+  if (/^(mailer-daemon|postmaster)@/i.test(de)) return 'rebote';
+  const auto = cab('Auto-Submitted').trim().toLowerCase();
+  if ((auto && auto !== 'no') || cab('X-Autoreply') || cab('X-Autorespond')) return 'automatica';
+  if (/^(auto_reply|bulk|junk|list)$/i.test(cab('Precedence').trim())) return 'automatica';
+  if (/^\s*(respuesta autom[aá]tica|autom[aá]tico:|fuera de (la )?oficina|automatic reply|auto(matic)?[ -]?(reply|response)|out of (the )?office|resposta autom[aá]tica)/i.test(cab('Subject'))) return 'automatica';
+  return 'persona';
 }
 
 // ---------- Avisos de rebote ----------

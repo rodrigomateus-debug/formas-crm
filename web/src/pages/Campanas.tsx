@@ -9,6 +9,7 @@ import { Select } from '../Select';
 import { MOTIVOS } from './Segmentos';
 import { ThCol, useOrden, filtrarPorTexto, totalTexto } from '../tablas';
 import { BarraPie } from '../vistas';
+import { MetricasCampana } from './CampanaMetricas';
 
 // Email marketing, parte 5 (src/worker/campanas.ts, docs/EMAIL-MARKETING.md): campañas. Se arman con una plantilla, un
 // segmento o lista y un tema; las aprueba otra persona (o la misma, si tiene «Aprueba sus propias campañas») y se programan en hora de Argentina. Hasta que se prende el envío real
@@ -300,6 +301,7 @@ function Detalle({ c, recargar }: { c: Campana; recargar: () => void }) {
         <button className="btn sm" disabled={procesando} onClick={recargar}>Descartar cambios</button>
       </div>}
 
+      {c.modo === 'real' && ['enviando', 'enviada', 'pausada', 'cancelada'].includes(c.estado) && <MetricasCampana id={c.id} iniciada={c.iniciada_at ?? null} />}
       <div className="mk-editor" style={{ marginTop: 16 }}>
         <div className="stack" style={{ gap: 12 }}>
           <div className="panel"><div className="panel-head"><h3>Qué y a quién</h3></div>

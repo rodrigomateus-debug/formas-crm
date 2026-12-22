@@ -7,6 +7,7 @@ import { consultaSegmento, contarSegmento } from './segmentos';
 import { armar, catalogos, datosDeContactos, guardarPlantilla, leerMarca, leerPie, todosLosBloques, vistaPrevia, type Bloque } from './plantillas';
 import { mandarPorGmail } from './avisos';
 import { anotarFalla } from './errores';
+import { conSeguimiento, leerSeguimiento } from './seguimiento';
 import { cuentaSes, ErrorSes, FRENO, faltan, leerEnvio, linksDe, mandarSes, remitenteSes, tokenEnvio, type ConfigEnvio } from './envio';
 
 // Email marketing, parte 5 (docs/EMAIL-MARKETING.md, CAM-01 a CAM-09 y CAM-11): campañas, en modo prueba.
@@ -739,15 +740,18 @@ async function procesarReal(env: Env, c: FilaCampana, tope: number, plan: Plan, 
 async function prepararReal(env: Env, c: FilaCampana, plan: Plan) {
   const db = env.DB;
   const bloques = parse<Bloque[]>(c.bloques, []);
-  const [pie, marca, cats, rem] = await Promise.all([leerPie(db), leerMarca(db), catalogos(db, todosLosBloques(bloques)), remitenteReal(db, c, plan.cfg)]);
+  const [pie, marca, cats, rem, seguimiento] = await Promise.all([leerPie(db), leerMarca(db), catalogos(db, todosLosBloques(bloques)), remitenteReal(db, c, plan.cfg), leerSeguimiento(db)]);
   const propios = `${plan.app}/d/mk/`;
   return {
     async para(envioId: number, email: string, datos: Parameters<typeof armar>[1]['datos']) {
-      const l = linksDe(plan.app, await tokenEnvio(env, envioId));
+      const token = await tokenEnvio(env, envioId);
+      const l = linksDe(plan.app, token);
       const m = armar({ asunto: c.asunto, preheader: c.preheader, bloques }, {
-        origin: plan.app, datos, pie, marca, catalogos: cats, bajaUrl: `${l.preferencias}?baja=1`, preferenciasUrl: l.preferencias, catalogoUrl: l.catalogo,
+        origin: plan.app, datos, pie, marca, catalogos: cats, bajaUrl: `${l.preferencias}?baja=1`, preferenciasUrl: l.preferencias, catalogoUrl: l.catalogo, seguimiento,
       });
       const u = conUtm(m.html, m.texto, c.utm_campaign, propios);
+      // Parte 7: aperturas y clics (seguimiento.ts). La baja y las preferencias no pasan por el contador.
+      if (seguimiento) u.html = await conSeguimiento(env, plan.app, envioId, token, u.html, [`${plan.app}/d/mk/p/`, `${plan.app}/d/mk/baja/`]);
       return {
         para: email, de: rem.de, responder_a: rem.responder_a, asunto: m.asunto, html: u.html, texto: u.texto,
         // Baja en un clic (RFC 8058): Gmail y Yahoo muestran «Darse de baja» y hacen un POST a esta dirección.

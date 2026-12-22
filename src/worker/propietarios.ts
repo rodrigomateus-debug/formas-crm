@@ -18,14 +18,15 @@ const TIPOS = ['contact', 'company'];
 type Fila = { id: number; object_type: string; owner_id: number | null; created_at: string; props: string };
 
 async function filas(db: D1Database, ids: number[]) {
-  const { results } = await db.prepare(`SELECT id, object_type, owner_id, created_at, props FROM records
-    WHERE id IN (SELECT value FROM json_each(?)) AND object_type IN ('contact', 'company')`).bind(JSON.stringify(ids)).all<Fila>();
+  const { results } = await db.prepare(`SELECT r.id, r.object_type, r.owner_id, r.created_at, r.props
+    FROM json_each(?) j CROSS JOIN records r ON r.id = j.value WHERE r.object_type IN ('contact', 'company')`).bind(JSON.stringify(ids)).all<Fila>();
   return results;
 }
 
 async function cambiosDe(db: D1Database, ids: number[]) {
-  const { results } = await db.prepare(`SELECT record_id, old_value, new_value, changed_at FROM changes
-    WHERE prop = 'owner_id' AND record_id IN (SELECT value FROM json_each(?)) ORDER BY record_id, changed_at, id`)
+  const { results } = await db.prepare(`SELECT c.record_id, c.old_value, c.new_value, c.changed_at
+    FROM json_each(?) j CROSS JOIN changes c INDEXED BY idx_changes_record_prop_source ON c.record_id = j.value
+    WHERE c.prop = 'owner_id' ORDER BY c.record_id, c.changed_at, c.id`)
     .bind(JSON.stringify(ids)).all<CambioPropietario & { record_id: number }>();
   const por = new Map<number, CambioPropietario[]>();
   for (const c of results) { const l = por.get(c.record_id) ?? []; l.push(c); por.set(c.record_id, l); }

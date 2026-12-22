@@ -1005,7 +1005,8 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
         return ok({ content: [{ type: 'text', text: JSON.stringify(result, null, 1) }], structuredContent: Array.isArray(result) ? { results: result } : result });
       } catch (e) {
         // Base ocupada: se cuenta (Salud del Hub, parte 5; Analytics Engine, no D1), con la herramienta y el usuario.
-        if (e instanceof Sobrecarga || esSobrecargaD1(e) || (e instanceof HttpError && e.status === 429)) contarSobrecarga(env, 'conector', tool.name, (ctx.realUser ?? ctx.user).id);
+        // El cupo del conector y otros límites de negocio también devuelven 429, pero no son fallas de D1.
+        if (e instanceof Sobrecarga || esSobrecargaD1(e)) contarSobrecarga(env, 'conector', tool.name, (ctx.realUser ?? ctx.user).id, e);
         // Un error que no es una respuesta esperada (permisos, validaciones) queda en Salud del Hub (errores.ts).
         if (esFalla(e)) {
           const p = anotarFalla(env.DB, e, { origen: 'conector', ruta: tool.name, usuarioId: (ctx.realUser ?? ctx.user).id });

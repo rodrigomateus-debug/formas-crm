@@ -157,8 +157,9 @@ export async function unlinkActivity(db: D1Database, activityId: number, recordI
   await refreshActivityDates(db, [recordId]);
 }
 
-const SELECT_ACTIVITY = `SELECT a.*, (SELECT group_concat(json_object('id', r.id, 'type', r.object_type, 'name', r.name))
-  FROM activity_links l JOIN records r ON r.id = l.record_id WHERE l.activity_id = a.id) AS links FROM activities a`;
+const VINCULOS = `(SELECT group_concat(json_object('id', r.id, 'type', r.object_type, 'name', r.name))
+  FROM activity_links l JOIN records r ON r.id = l.record_id WHERE l.activity_id = a.id) AS links`;
+const SELECT_ACTIVITY = `SELECT a.*, ${VINCULOS} FROM activities a`;
 
 export async function getActivity(db: D1Database, id: number) {
   const row = await db.prepare(`${SELECT_ACTIVITY} WHERE a.id = ?`).bind(id).first<ActivityRow & { links: string | null }>();
@@ -244,6 +245,27 @@ export async function timeline(db: D1Database, recordId: number, opts: { types?:
     changes: changes.results,
     counts: Object.fromEntries(counts.results.map((c) => [c.type, c.n])),
   };
+}
+
+// Prioridades solo necesita las tarjetas propias y compartidas de esta semana. Separar las dos
+// búsquedas permite usar el índice de responsable y el de colaboradores sin recorrer todas las tareas.
+// Se mantiene el mismo filtro de visibilidad de listTasks, sin contar ni leer comentarios.
+export async function tareasDeBandeja(db: D1Database, ctx: Ctx, hoy: string) {
+  const hasta = new Date(Date.parse(hoy + 'T03:00:00Z') + 7 * 86400_000).toISOString();
+  const abiertas = `a.type = 'task' AND a.archived = 0 AND a.status != 'COMPLETED' AND a.due_at < ?2`;
+  const { results } = await db.prepare(`WITH propias AS (
+      SELECT a.id FROM activities a WHERE a.owner_id = ?1 AND ${abiertas}
+      UNION
+      SELECT a.id FROM tarea_colaboradores c CROSS JOIN activities a ON a.id = c.activity_id
+        WHERE c.user_id = ?1 AND ${abiertas}
+    )
+    SELECT a.id, a.subject, a.due_at, a.priority, a.meta, ${VINCULOS}
+    FROM propias p CROSS JOIN activities a ON a.id = p.id
+    WHERE ${actividadVisibleSql('a', ctx.user)}
+    ORDER BY a.due_at, a.id LIMIT 500`).bind(ctx.user.id, hasta)
+    .all<Pick<ActivityRow, 'id' | 'subject' | 'due_at' | 'priority' | 'meta'> & { links: string | null }>();
+  return results.map((t) => ({ ...t, meta: JSON.parse(t.meta || '{}'),
+    links: JSON.parse(`[${t.links ?? ''}]`) as Array<{ id: number; type: string; name: string }> }));
 }
 
 export interface TaskQuery {

@@ -1,5 +1,5 @@
 import { etapaUsada, nombreEtapaPedido, opcionesEtapaPedido, unidadesDeUsuario } from './etapasPedido';
-import { assertCrearPedido, guardarPedidosAMano, MENSAJE_SIN_PEDIDOS, pedidosAMano, puedeCrearPedidos } from './pedidosAMano';
+import { assertCrearPedido, guardarPedidosAMano, MENSAJE_SIN_PEDIDOS, pedidosAMano, puedeCrearPedidos, modoPedidos, permiteCrearPedidos } from './pedidosAMano';
 import { procesarSalidaClickup } from './clickup';
 import { borradorImpresor } from './produccionhub';
 import { estadoTraerPedidos, textoTraer, traerPedidosNuevos } from './produccionSincro';
@@ -13,7 +13,7 @@ import { assertType, HttpError, now, OBJECT_TYPES, PROFILES } from './env';
 import { imagenDeJson } from './imagenJson';
 import { motivoNoBorra, asegurarPuedeBorrar, esAdminBorra } from './borrarPropios';
 import { requireRole, canWrite, esSuperadmin, firmaCodigo, newToken, sha256 } from './auth';
-import { Meta } from './meta';
+import { Meta, catalogoInicio, type Property } from './meta';
 import {
   archiveRecords, buildWhere, createRecord, getRow, mergeRecords, ORDER_ANULADO, restoreRecord, rowToRecord, searchRecords, sqlFor, tagsFor, tagSql, updateRecord,
   type CrmRecord, type Filter, type RecordRow, type SearchParams, UNIDADES, unidadesDeContactos, ORDER_READY } from './records';
@@ -59,6 +59,7 @@ import { listarInicios, verInicio } from './inicios';
 import { guardarMarca, listarVersiones, restaurarVersion, verMarca, verVersion, type Marca } from './plantillas';
 import { borrarPlantilla, catalogosParaMail, guardarPie, guardarPlantilla, listarPlantillas, subirImagen, verPie, verPlantilla, vistaPrevia, type Pie, type Plantilla } from './plantillas';
 import { guardarEnvio, verEnvio } from './envio';
+import { guardarSeguimiento, mapaCampana, metricasCampana, queSalioCampana, quienesCampana, verSeguimiento } from './seguimiento';
 import { aprobar as aprobarCampana, borrarCampana, cambiarCampana, cancelar as cancelarCampana, comoPlantilla, correrCampanas, crearCampana, desprogramar as desprogramarCampana, devolver as devolverCampana, duplicarCampana, enviosDeCampana, guardarTope, leerTope, listarCampanas, mandarPrueba, pausar as pausarCampana, pedirRevision, programar as programarCampana, reanudar as reanudarCampana, verCampana, vistaPreviaCampana, type CuerpoCampana } from './campanas';
 import { idsDeSegmento, permisoEnLote, segmentosSugeridos, agregarALista, conteosSegmentos, borrarSegmento, contarSegmento, guardarSegmento, listarSegmentos, listasDeContacto, quitarDeLista, verSegmento, type CuerpoSegmento, type PedidoConteo } from './segmentos';
 import { cambiarMarketing, cambiarPermisoPorDefecto, darDeBaja, permisoPorDefecto, verPermisoPorDefecto, importarSupresion, listaSupresion, marketingDe, revisarEmails, temasConfig, BASES, TEXTO_CONFIRMACION, type CambioMarketing } from './marketing';
@@ -94,7 +95,7 @@ import { numeroWhatsapp } from './documentos';
 import { agenda, buscarDestinos, crearEncargo, diasDelDestino, editarEncargo, encargoPorId, guardarDestino, guardarRecorridosConfig, importarHistorial, listarEncargos,
   numerarRemito, recorridosConfig, remitoEgreso, remitoEgresoHtml, remitoHtml, sugerencias as sugerenciasRecorrido } from './recorridos';
 import { guardarNp, npDelPedido, puedeCargarNp } from './npproveedor';
-import { grupoDe, guardarPrefMenu, leerPrefMenu, menuDe, validarPrefGrupo } from './menu';
+import { grupoDe, guardarPrefMenu, leerPrefMenu, prefMenuDe, menuDe, validarPrefGrupo } from './menu';
 import { crearMuestra, editarMuestra, listarMuestras, moverMuestras, propuestaViaje, verMuestra } from './muestras';
 import { archivoDeRemito, cambiarTipoRemito, remitoPorId, asignarRenglon, calcularEntrega, finalizarEntrega, recalcularEntrega, guardarRemito, itemsDe, leerPendientes, leerRemito, puedeFinalizar, remitoPublico, remitosDelPedido, remitosParaRevisar, remitosRevisados, revisarRemito } from './remitos';
 import { avisarPedidosNuevos, recordarSinAvanzar } from './produccionAvisos';
@@ -265,8 +266,7 @@ const quienSoy = (env: Env, ctx: Ctx) => ({
 // Las propiedades para la pantalla. A una comercial o un back office (no administradores: ellos editan las opciones en
 // Configuración) la etapa del pedido le llega con las etapas de sus unidades y su nombre (etapasPedido.ts): en Corporate,
 // sin «$ Pendiente de Anticipo» y con «Pendiente de boceto u OC», también en los filtros y los desplegables.
-async function propiedadesDe(meta: Meta, me: User) {
-  const props = await meta.properties();
+function propiedadesDe(props: Property[], me: User) {
   if (!ladoComercial(me)) return props;
   const unidades = unidadesDeUsuario(me, UNIDADES);
   if (!unidades.length) return props;
@@ -275,45 +275,47 @@ async function propiedadesDe(meta: Meta, me: User) {
 
 api.get('/meta', async (c) => {
   const db = c.env.DB;
-  const meta = new Meta(db);
   const me = c.get('ctx').user;
   // Perfil Depósito: solo quién es (su pantalla no usa propiedades, pipelines, etiquetas ni la lista de usuarios).
   if (esDeposito(me)) {
     return c.json({ ...quienSoy(c.env, c.get('ctx')), me: { ...me, codigo_hash: undefined, deal_pipelines: [] }, properties: [], pipelines: [], users: [{ id: me.id, name: me.name, photo_url: me.photo_url ?? null, active: 1 }],
       teams: [], tags: [], key_props: {}, orden_vistas: {}, vistas_defecto: {}, menu: {}, crea_pedidos: false });
   }
-  const [users, teams, tags, mine, keyProps, ordenVistas, defectos] = await db.batch([
+  const [users, mine, ajustes, ordenVistas, defectos] = await db.batch([
     // Los eliminados también vienen (para el nombre en el historial y en sus actividades viejas); la pantalla no los ofrece.
     db.prepare('SELECT id, email, name, apodo, role, profile, perfiles, team_id, extra_teams, pipelines, active, photo_url, deleted_at, superadmin, direccion FROM users ORDER BY active DESC, name'),
-    db.prepare('SELECT id, name FROM teams ORDER BY name'),
-    db.prepare('SELECT id, name, color, object_type, description, rule FROM tags ORDER BY display_order, name'),
     // Pipelines donde el usuario tiene negocios, de más a menos: si no tiene equipo, Negocios arranca en el primero.
     db.prepare(`SELECT pipeline_id FROM records WHERE object_type = 'deal' AND owner_id = ? AND archived = 0
-      GROUP BY pipeline_id ORDER BY COUNT(*) DESC`).bind(me.id),
-    db.prepare("SELECT value FROM settings WHERE key = 'key_props'"),
+      GROUP BY pipeline_id ORDER BY COUNT(*) DESC, pipeline_id DESC`).bind(me.id),
+    db.prepare(`SELECT (SELECT version FROM catalogo_inicio WHERE id = 1) AS version,
+      (SELECT value FROM settings WHERE key = 'key_props') AS claves,
+      (SELECT value FROM settings WHERE key = 'pedidos_a_mano') AS pedidos,
+      (SELECT config FROM menu_usuario WHERE user_id = ?) AS menu`).bind(me.id),
     db.prepare('SELECT object_type, ids FROM view_order WHERE user_id = ?').bind(me.id),
     db.prepare('SELECT object_type, tab, config FROM view_defaults WHERE user_id = ?').bind(me.id),
   ]);
-  const menu = await leerPrefMenu(db, me.id);
-  const pipelines = (await meta.pipelines()).filter((p) => canSee(me, p));
+  const prefs = ajustes.results[0] as { version: string | null; claves: string | null; pedidos: string | null; menu: string | null };
+  const { catalogo, reutilizado } = await catalogoInicio(db, prefs.version);
+  c.header('Server-Timing', reutilizado ? 'catalogo;desc="hit"' : 'catalogo;desc="miss"');
+  const pipelines = catalogo.pipelines.filter((p) => canSee(me, p));
   return c.json({
     ...quienSoy(c.env, c.get('ctx')),
     me: { ...me, deal_pipelines: (mine.results as Array<{ pipeline_id: string }>).map((r) => r.pipeline_id).filter((id) => pipelines.some((p) => p.id === id)) },
-    properties: await propiedadesDe(meta, me),
+    properties: propiedadesDe(catalogo.properties, me),
     pipelines,
     users: users.results,
-    teams: teams.results,
-    tags: (tags.results as Array<{ rule: string }>).map((t) => ({ ...t, rule: JSON.parse(t.rule || '{}') })),
+    teams: catalogo.teams,
+    tags: catalogo.tags,
     // «Acerca de» de contactos, empresas y pedidos, elegido en la ficha (los negocios lo tienen por pipeline).
-    key_props: JSON.parse((keyProps.results[0] as { value?: string } | undefined)?.value ?? '{}'),
+    key_props: JSON.parse(prefs.claves ?? '{}'),
     // Orden de las pestañas de cada lista (Todos, Míos y las vistas): la primera es la que se abre al entrar.
     orden_vistas: Object.fromEntries((ordenVistas.results as Array<{ object_type: string; ids: string }>).map((r) => [r.object_type, JSON.parse(r.ids)])),
     // Cómo guardó cada uno sus pestañas «Todos» y «Míos» de cada lista ({ order: { all: {...}, mine: {...} } }).
     vistas_defecto: defectosPorTipo(defectos.results as FilaDefecto[]),
     // El menú lateral a gusto de cada uno (menu.ts): orden y secciones ocultas por grupo. Sin nada, como viene.
-    menu,
+    menu: prefMenuDe(prefs.menu),
     // Los pedidos vienen de Finnegans (pedidosAMano.ts): sin la llave nadie ve «Crear pedido».
-    crea_pedidos: await puedeCrearPedidos(db, c.get('ctx')),
+    crea_pedidos: permiteCrearPedidos(modoPedidos(prefs.pedidos), c.get('ctx')),
   });
 });
 
@@ -2199,6 +2201,15 @@ api.post('/marketing/campanas/correr', async (c) => {
 // Envío real (envio.ts, parte 6): la configuración (la ven Marketing y Admin; la cambia Admin) y cómo está la cuenta de SES.
 api.get('/marketing/envio', async (c) => c.json(await verEnvio(c.env, c.get('ctx'), origen(c), { probar: c.req.query('probar') === '1' })));
 api.put('/marketing/envio', async (c) => c.json(await guardarEnvio(c.env, c.get('ctx'), await c.req.json())));
+// Parte 7 (seguimiento.ts): la llave «Medir aperturas y clics» (la ven Marketing y Admin; la cambia Admin).
+api.get('/marketing/seguimiento', async (c) => c.json(await verSeguimiento(c.env.DB, c.get('ctx'))));
+api.put('/marketing/seguimiento', async (c) => c.json(await guardarSeguimiento(c.env.DB, c.get('ctx'), await c.req.json())));
+// Parte 7: aperturas, clics, CTR, links, por hora, y quiénes abrieron o clickearon.
+api.get('/marketing/campanas/:id/metricas', async (c) => c.json(await metricasCampana(c.env.DB, c.get('ctx'), idc(c))));
+api.get('/marketing/campanas/:id/mapa', async (c) => c.json(await mapaCampana(c.env.DB, c.get('ctx'), origen(c), idc(c))));
+api.get('/marketing/campanas/:id/que-salio', async (c) => c.json(await queSalioCampana(c.env.DB, c.get('ctx'), idc(c))));
+api.get('/marketing/campanas/:id/quienes', async (c) => c.json(await quienesCampana(c.env.DB, c.get('ctx'), idc(c),
+  { que: c.req.query('que'), limite: Number(c.req.query('limite')) || undefined })));
 api.get('/marketing/campanas/:id', async (c) => c.json(await verCampana(c.env.DB, c.get('ctx'), idc(c))));
 api.put('/marketing/campanas/:id', async (c) => c.json(await cambiarCampana(c.env.DB, c.get('ctx'), idc(c), await c.req.json<CuerpoCampana>())));
 api.delete('/marketing/campanas/:id', async (c) => c.json(await borrarCampana(c.env.DB, c.get('ctx'), idc(c))));

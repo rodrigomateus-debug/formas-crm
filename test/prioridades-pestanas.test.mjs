@@ -71,7 +71,8 @@ test('prioridades: WhatsApp que espera respuesta, Claude lo escribe y sale por D
   assert.match(it.acciones[0].etiqueta, /^Contestarle a Ana/);
   assert.match(it.deduccion, /300 botellas/, 'dice qué pidió');
   const fuera = b.items.find((i) => i.clave === vieja);
-  assert.equal(fuera.recomendada, 'abrir', 'pasadas 24 horas WhatsApp solo deja plantillas');
+  assert.equal(fuera.recomendada, 'claude', 'pasadas 24 horas, lo resuelve Claude (plantilla o mail para aprobar), no «Abrir en Darwin»');
+  assert.ok(fuera.acciones.some((a) => a.clave === 'abrir'), 'Darwin queda como enlace');
   assert.ok(!fuera.acciones.some((a) => a.clave === 'whatsapp'));
 
   // Borrador: Claude escribe con el resumen de Darwin; no sale nada.
@@ -92,6 +93,15 @@ test('prioridades: WhatsApp que espera respuesta, Claude lo escribe y sale por D
   assert.deepEqual(aDarwin[0].body, { channel: 15552, message: 'Hola Ana, hoy te paso el precio.' });
   const despues = (await call('GET', '/bandeja', undefined, como(vera))).data;
   assert.ok(!despues.items.some((i) => i.clave === enVentana), 'ya no espera respuesta');
+
+  // La de más de 24 horas se le pasa a Claude: sale de la lista y le llega en «decididos». La de otra, no.
+  assert.equal((await call('POST', '/bandeja/delegar', { clave: vieja }, como(otra))).status, 404);
+  const dw = await call('POST', '/bandeja/delegar', { clave: vieja }, como(vera));
+  assert.equal(dw.status, 200, JSON.stringify(dw.data));
+  const tras = (await call('GET', '/bandeja', undefined, como(vera))).data;
+  assert.ok(!tras.items.some((i) => i.clave === vieja), 'delegada, no se muestra');
+  assert.ok(tras.decididos.some((d) => d.clave_origen === vieja && d.origen === 'whatsapp'));
+  assert.equal((await call('POST', '/bandeja/deshacer', { clave: dw.data.aviso }, como(vera))).status, 200);
 
   // Desde Claude, las mismas herramientas.
   const r = await mcpDe(await tokenDe(vera))('bandeja_whatsapp_borrador', { clave: vieja });

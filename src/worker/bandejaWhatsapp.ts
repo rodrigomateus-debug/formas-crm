@@ -29,10 +29,19 @@ export const fueraDeVentana = (c: { ultima_respuesta_cliente: string }) =>
   Date.now() - Date.parse(c.ultima_respuesta_cliente) > VENTANA_WA_HORAS * 3600_000;
 
 // Lo que dijo Darwin al pasarla o resumirla (session.forwarded / session.analyzed traen `summary`), lo más nuevo primero.
-export async function resumenDarwin(db: D1Database, conv: string): Promise<string | null> {
-  const r = await db.prepare(`SELECT COALESCE(json_extract(payload, '$.data.summary'), json_extract(payload, '$.data.data.summary')) AS s
-    FROM darwin_eventos WHERE conversation_id = ? AND s IS NOT NULL AND s != '' ORDER BY ocurrido_at DESC LIMIT 1`).bind(conv).first<{ s: string }>();
-  return r?.s ? String(r.s).replace(/\s+/g, ' ').trim().slice(0, 300) : null;
+export async function resumenesDarwin(db: D1Database, ids: string[]) {
+  const resumenes = new Map<string, string>();
+  if (!ids.length) return resumenes;
+  // Solo las conversaciones ya autorizadas. Recorrer los eventos de cada una desde el último
+  // hasta el primer resumen, en una sola consulta, sin traer los payloads al Worker.
+  const { results } = await db.prepare(`SELECT j.value AS conv, (
+    SELECT COALESCE(json_extract(e.payload, '$.data.summary'), json_extract(e.payload, '$.data.data.summary'))
+    FROM darwin_eventos e WHERE e.conversation_id = j.value AND json_valid(e.payload)
+      AND COALESCE(json_extract(e.payload, '$.data.summary'), json_extract(e.payload, '$.data.data.summary'), '') != ''
+    ORDER BY e.ocurrido_at DESC, e.id DESC LIMIT 1
+  ) AS s FROM json_each(?) j`).bind(JSON.stringify(ids)).all<{ conv: string; s: string | null }>();
+  for (const r of results) if (r.s) resumenes.set(r.conv, String(r.s).replace(/\s+/g, ' ').trim().slice(0, 300));
+  return resumenes;
 }
 
 const ESQUEMA = { type: 'object', additionalProperties: false, required: ['texto'], properties: { texto: { type: 'string' } } };
@@ -46,7 +55,7 @@ export async function borradorWhatsApp(env: Env, ctx: Ctx, c: Conversacion) {
   if (!env.ANTHROPIC_API_KEY) throw new HttpError(503, 'Falta la llave de Claude (ANTHROPIC_API_KEY).');
   const db = env.DB;
   const lineas = [`Cliente: ${c.contacto || c.titulo || 'sin nombre'}`, `Quien atiende: ${ctx.user.name}`];
-  const resumen = await resumenDarwin(db, c.conversation_id);
+  const resumen = (await resumenesDarwin(db, [c.conversation_id])).get(c.conversation_id);
   if (resumen) lineas.push(`Resumen de Darwin: ${resumen}`);
   const campos = await db.prepare('SELECT campos FROM darwin_conversaciones WHERE conversation_id = ?').bind(c.conversation_id).first<{ campos: string | null }>();
   if (campos?.campos && campos.campos !== '{}') lineas.push(`Datos que juntó la IA: ${campos.campos.slice(0, 800)}`);

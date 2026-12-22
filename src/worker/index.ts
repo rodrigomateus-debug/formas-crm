@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { matchedRoutes } from 'hono/route';
 import { marcarDesarrollo } from './pedidosAMano';
 import type { Ctx, Env } from './env';
 import { HttpError } from './env';
@@ -26,6 +27,7 @@ import { sincronizarOrdenesCompra } from './ordenescompra';
 import { revisarTareasAutomaticas } from './tareasAuto';
 import { avisarVueltas, sincronizarMuestras } from './muestras';
 import { reatarPendientes } from './productos';
+import { correrTandas, reservarTurno, CRON_SINCRO, CRON_CAMPANAS, CRON_MANTENIMIENTO } from './turnosMantenimiento';
 import { completarTalles } from './tallesdb';
 import { completarBusqueda, completarTelefonos } from './records';
 import { drenarCola } from './propietarios';
@@ -39,13 +41,14 @@ import { resumirPendientes } from './darwin';
 import { crearCharlasDeLaSemana, procesarPendientes as procesarCharlas } from './charlas';
 import { cerrarVisitas, documentosApi, visor } from './documentos';
 import { destinoDeClic, PIXEL, registrarApertura, registrarClic, type Visita } from './seguimiento';
-import { cabecerasReintento, esSobrecargaD1, Sobrecarga } from './sobrecarga';
+import { cabecerasReintento, esPasajeroD1, esSobrecargaD1, Sobrecarga } from './sobrecarga';
 import { dispararSincroPedidos } from './sincrostp';
 import { despertarAgente } from './facturacionDisparo';
 import { anotarFalla, limpiarErrores, rutaLimpia } from './errores';
 import { limpiarCambios } from './cambiosUnicos';
 import { correrChequeos } from './chequeos';
-import { CRON_CAMPANAS, limpiarCorridas, medirCorrida, nombrePaso } from './saludBase';
+import { limpiarCorridas, medirCorrida, nombrePaso } from './saludBase';
+import { medirApi } from './medirApi';
 import { contarSobrecarga, origenDePedido } from './sobrecargaCuenta';
 import { servirImagen, servirTapa } from './plantillas';
 import { correrCampanas } from './campanas';
@@ -54,20 +57,21 @@ import { bajaDesdeMail, enlaceCatalogo, guardarPreferencias, idDeToken, paginaPr
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 const GMAIL_CRON = '5-59/10 * * * *';   // el mismo que en wrangler.jsonc
-const MARKETING_CRON = CRON_CAMPANAS;   // '2-59/5 * * * *': campañas de marketing (campanas.ts), en su propia corrida
 const app = new Hono<App>();
 
 app.onError((err, c) => {
   if (err instanceof StageError) return c.json({ error: err.message, missing: err.missing }, 400);
   // Base sobrecargada (sobrecarga.ts): 429 con Retry-After en vez de 500, así quien llama sabe que puede reintentar.
-  if (err instanceof Sobrecarga || esSobrecargaD1(err)) {
-    const ruta = new URL(c.req.url).pathname;
+  if (err instanceof Sobrecarga || esPasajeroD1(c.req.method, err)) {
+    // Agrupar por la ruta registrada, incluso si la base falló al autenticar. Las URLs reales
+    // pueden incluir tokens, enlaces firmados o direcciones de correo.
+    const ruta = matchedRoutes(c).find((r) => !r.path.includes('*'))?.path ?? '/*';
     console.error('D1 sobrecargada:', c.req.method, ruta, err.message);
     // Salud del Hub, parte 5: cuántas por día y de quién (Analytics Engine, no D1).
     const quien = (() => { try { const ctx = c.get('ctx') as Ctx | undefined; return (ctx?.realUser ?? ctx?.user)?.id ?? null; } catch { return null; } })();
-    contarSobrecarga(c.env, origenDePedido(ruta, c.req.header('authorization')), `${c.req.method} ${ruta}`, quien);
+    contarSobrecarga(c.env, origenDePedido(c.req.path, c.req.header('authorization')), `${c.req.method} ${ruta}`, quien, err);
     // Una página (no la API ni las integraciones): a la pantalla de ingreso con el aviso, en vez del JSON con el error de D1.
-    if (c.req.method === 'GET' && !/^\/(api|hooks|mcp|d)\b/.test(ruta) && (c.req.header('accept') ?? '').includes('text/html')) {
+    if (c.req.method === 'GET' && !/^\/(api|hooks|mcp|d)\b/.test(c.req.path) && (c.req.header('accept') ?? '').includes('text/html')) {
       return c.redirect('/login?error=carga');
     }
     return c.json({ error: 'La base del CRM está con mucha carga. Probá de nuevo en un minuto.', detail: err.message, reintentar: true }, 429, cabecerasReintento());
@@ -81,6 +85,7 @@ app.onError((err, c) => {
   return c.json({ error: 'Error interno del CRM.', detail: err.message }, 500);
 });
 
+app.use('*', medirApi);
 app.use('*', async (c, next) => {
   await ensureSeeded(c.env.DB);
   marcarDesarrollo(!!c.env.DEV_USER_EMAIL);   // pedidosAMano.ts: en local, sin llave guardada, los pedidos se crean como antes
@@ -114,7 +119,7 @@ app.use('/hooks/migrate/*', async (c, next) => {
   await next();
 });
 app.route('/hooks/migrate', migrate);
-// Los avisos de Amazon SES por SNS (envio.ts): entregas, rebotes y quejas. La clave de la dirección la da Marketing → Envío.
+// Los avisos de Amazon SES por SNS (envio.ts): entregas, rebotes y quejas. La clave de la dirección la da Email marketing → Envío.
 app.post('/hooks/ses/:clave', async (c) => c.json(await recibirSes(c.env, c.req.param('clave'), await c.req.text())));
 app.route('/hooks', hooks);
 
@@ -219,10 +224,10 @@ export default {
   async scheduled(event, env, ctx) {
     // Lo que falla en una tarea programada también queda en Salud del Hub (errores.ts), con la corrida en que pasó.
     // Salud del Hub, parte 5 (saludBase.ts): cuánto tarda cada paso y la corrida entera, para ver las que se pisan o tardan de más.
-    const medida = medirCorrida(event.cron);
+    const medida = medirCorrida(event.cron, event.scheduledTime);
     const safe = (fn: () => Promise<unknown>) => medida.paso(fn).catch(async (e) => {
       console.error((e as Error).message);
-      if (e instanceof Sobrecarga || esSobrecargaD1(e)) contarSobrecarga(env, 'tarea', nombrePaso(fn));
+      if (e instanceof Sobrecarga || esSobrecargaD1(e)) contarSobrecarga(env, 'tarea', nombrePaso(fn), null, e);
       if (!(e instanceof Sobrecarga)) await anotarFalla(env.DB, e, { origen: 'tarea', ruta: `cron ${event.cron}` });
     });
     const turno = Math.floor(new Date(event.scheduledTime).getUTCMinutes() / 10);
@@ -232,14 +237,27 @@ export default {
       try { await correr(); } finally { await medida.terminar(env.DB); }
     })());
     async function correr() {
-      await ensureSeeded(env.DB);
+      if (event.cron === CRON_MANTENIMIENTO) {
+        const reservado = await safe(() => reservarTurno(env.DB, event.scheduledTime));
+        medida.mantenimiento(!reservado);
+        if (!reservado) return;
+        await correrTandas(event.scheduledTime, [
+          { tanda: 50, maximo: 1000, ejecutar: async (n) => await safe(() => completarTelefonos(env.DB, n)) === n },
+          { tanda: 50, maximo: 1000, ejecutar: async (n) => await safe(() => completarBusqueda(env.DB, n)) === n },
+          { tanda: 30, maximo: 300, ejecutar: async (n) => await safe(() => drenarCola(env.DB, n)) === n },
+          { tanda: 15, maximo: 150, ejecutar: async (n) => await safe(() => completarTalles(env.DB, n)
+            .then((r) => r.pdvs === n || r.pedidos === n)) === true },
+          { tanda: 2, maximo: 10, ejecutar: async (n) => await safe(() => reatarPendientes(env.DB, n).then((r) => r.mas)) === true },
+        ], () => medida.ocupada);
+        return;
+      }
+      await medida.paso(() => ensureSeeded(env.DB));
       // Campañas de marketing: las programadas y las que se están mandando. Con el envío real (parte 6) manda hasta 4
       // minutos por corrida, a la tasa de la configuración, así que va sola y no le quita tiempo ni consultas al resto.
-      if (event.cron === MARKETING_CRON) {
+      if (event.cron === CRON_CAMPANAS) {
         await safe(() => correrCampanas(env));
-        // El permiso por defecto (marketing.ts): una vez por hora, en la primera corrida de la hora, liviano (hasta 300 en tandas de
-        // 50) para no pisarse con otras cargas de D1; si la base está sobrecargada, safe lo corta y sigue la hora siguiente.
-        if (new Date(event.scheduledTime).getUTCMinutes() < 5) await safe(() => permisoPorDefecto(env.DB));
+        // Marketing retoma el permiso automático después de los envíos, si la base respondió bien.
+        if (!medida.ocupada) await safe(() => permisoPorDefecto(env.DB, { programada: event.scheduledTime }));
         return;
       }
       if (event.cron === GMAIL_CRON) {
@@ -273,10 +291,16 @@ export default {
         // movimiento, de a 15 por corrida (cada una es una consulta a Claude).
         const horaUtc = new Date(event.scheduledTime).getUTCHours();
         if (horaUtc >= 3 && horaUtc < 9) await safe(() => resumirPendientes(env, { budget: b, max: 15 }));
-        await safe(() => syncAll(env, b));
-        await safe(() => syncCalendars(env, b));   // reuniones de Google Calendar (calendar.ts)
+        // Los avisos con horario mantienen la prioridad. Alternar quién empieza para que
+        // un Gmail atrasado no deje siempre a Calendar sin cupo. Con D1 ocupada se retoma luego.
+        const correo = () => syncAll(env, b);
+        const reuniones = () => syncCalendars(env, b);
+        for (const paso of turno % 2 ? [reuniones, correo] : [correo, reuniones]) {
+          if (medida.ocupada || b.left() < 3) break;
+          await safe(paso);
+        }
       }
-      else {
+      else if (event.cron === CRON_SINCRO) {
         // Facturas: siempre las que avisó el informe de cada hora; el barrido de todos los pedidos, solo de 3 a 4 de la mañana
         // (Finnegans cobra por cantidad de consultas).
         const hora = new Date(event.scheduledTime).getUTCHours();
@@ -287,8 +311,6 @@ export default {
           // viernes de 9 a 20, cuando se cargan) con los últimos 7 días, y de noche (3:30) los últimos 60.
           const dia = new Date(event.scheduledTime).getUTCDay();
           const b = Budget.of(env);
-          // Antes, los productos de los pedidos que quedaron sin su artículo de ClickUp (solo la base de datos, productos.ts).
-          await safe(() => reatarPendientes(env.DB));
           if (dia >= 1 && dia <= 5 && hora >= 12 && hora <= 23) await safe(() => sincronizarOrdenesCompra(env, { budget: b }));
           else if (barrido) await safe(() => sincronizarOrdenesCompra(env, { dias: 60, budget: b }));
           // Las muestras (muestras.ts): una consulta más al mismo informe, de las dos empresas, sin el corte por pedido.
@@ -316,14 +338,6 @@ export default {
         if (turno === 2 && ahora.getUTCDay() >= 1 && ahora.getUTCDay() <= 5 && ahora.getUTCHours() >= 12 && ahora.getUTCHours() <= 23) {
           await safe(() => dispararSincroPedidos(env, ahora.getTime()));
         }
-        // Los talles de lo que todavía no se calculó o se calculó con reglas viejas (tallesdb.ts; solo la base de datos).
-        await safe(() => completarTalles(env.DB));
-        // Los teléfonos de los contactos y empresas para el buscador (records.ts): los que faltan o con reglas viejas.
-        await safe(() => completarTelefonos(env.DB));
-        // El texto sin tildes del buscador de los registros que estaban antes de la migración 0146 (records.ts).
-        await safe(() => completarBusqueda(env.DB));
-        // «Propietarios anteriores» de los contactos y empresas anotados en la cola (propietarios.ts), de a 300.
-        await safe(() => drenarCola(env.DB));
         // Tareas automáticas que se cierran solas (tareasAuto.ts; solo la base de datos), una vez por hora a los :40.
         if (turno === 4) await safe(() => revisarTareasAutomaticas(env));
         // Las visitas a Documentos con 30 minutos sin señales y su evento en la ficha (documentos.ts; solo la base de datos).

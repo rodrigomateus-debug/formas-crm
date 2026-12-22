@@ -190,7 +190,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'update_record',
-    description: 'Actualiza propiedades de un registro (para vaciar una propiedad mandá null). Mover un negocio de etapa = cambiar dealstage; si la etapa pide datos (required_props de list_pipelines, como «Feedback del cliente» al pasar a «Ajuste de Cotización» en Corporate), mandalos en el mismo llamado o el cambio se rechaza diciendo qué falta. Las propiedades de selección múltiple van como lista o separadas por «;». En un pedido, la etapa es hs_pipeline_stage: los de Corporate no van a «$ Pendiente de Anticipo» (se rechaza) y su «Pendiente de boceto u OC» es la misma etapa que «Pendiente Boceto Digital» (list_properties, etapas_por_unidad). A mano (Ventas, Back office y Producción) se mueve solo antes de producción (confirmado, anticipo, boceto, listo para producción); de ahí en adelante sale de los estados de los productos en Producción (produccion_editar), y anular es solo de administración. El N° de PDV de un negocio (pdv_finnegans) elegilo con negocio_pdv_pedidos, no lo tipees: así es el pedido exacto. Queda en el historial con el origen "mcp".',
+    description: 'Actualiza propiedades de un registro (para vaciar una propiedad mandá null). El monto de un negocio (amount) va como número en pesos (430510); si lo mandás como texto se lee como en la Argentina, con punto de miles y coma decimal («430.510,50»). Mover un negocio de etapa = cambiar dealstage; si la etapa pide datos (required_props de list_pipelines, como «Feedback del cliente» al pasar a «Ajuste de Cotización» en Corporate), mandalos en el mismo llamado o el cambio se rechaza diciendo qué falta. Las propiedades de selección múltiple van como lista o separadas por «;». En un pedido, la etapa es hs_pipeline_stage: los de Corporate no van a «$ Pendiente de Anticipo» (se rechaza) y su «Pendiente de boceto u OC» es la misma etapa que «Pendiente Boceto Digital» (list_properties, etapas_por_unidad). A mano (Ventas, Back office y Producción) se mueve solo antes de producción (confirmado, anticipo, boceto, listo para producción); de ahí en adelante sale de los estados de los productos en Producción (produccion_editar), y anular es solo de administración. El N° de PDV de un negocio (pdv_finnegans) elegilo con negocio_pdv_pedidos, no lo tipees: así es el pedido exacto. Queda en el historial con el origen "mcp".',
     inputSchema: {
       type: 'object',
       properties: { id: { type: 'integer' }, properties: { type: 'object' } },
@@ -978,7 +978,7 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
           + 'Salvo los administradores, cada usuario puede cambiar desde acá solo lo suyo (lo que tiene de propietario o sin propietario, y sus tareas). '
           + 'Documentos (PDF con seguimiento de lectura): documentos, crear_enlace_documento, quien_vio, documento_vistas y vistas_sin_comercial. '
           + 'Vistas de las listas (pestañas, «Todos», «Míos»): vistas y vista_guardar. '
-          + 'Menú lateral de cada uno (orden y secciones ocultas de CRM, Operaciones, Recursos y Reportes): menu_lateral y menu_lateral_guardar. Apodo con el que el Hub saluda a cada uno: apodo_guardar (el propio; el de otros, administradores). '
+          + 'Menú lateral de cada uno (orden y secciones ocultas de CRM, Marketing, Operaciones, Recursos y Reportes): menu_lateral y menu_lateral_guardar. Apodo con el que el Hub saluda a cada uno: apodo_guardar (el propio; el de otros, administradores). '
           + 'Email marketing (perfil Marketing y administradores): herramientas marketing_*; empezá por marketing_opciones. '
           + 'Salud del Hub (administradores): errores anotados del servidor, la pantalla, las tareas y el conector con salud_errores y salud_error_marcar; chequeos de datos con salud_chequeos (arreglar con salud_chequeo_arreglar, solo si el usuario lo pide); la prueba de humo con salud_humo; la solidez de la base (consultas pesadas, índices que faltan, tablas que crecen, tamaño, tareas que se pisan) con salud_base; todo junto y el riesgo de falla en 7 días con salud_resumen (empezar por ahí). '
           + 'Valen los mismos permisos de perfil que en la pantalla: si una herramienta contesta que algo no está en tu perfil, es así también en el Hub.',
@@ -1005,7 +1005,8 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
         return ok({ content: [{ type: 'text', text: JSON.stringify(result, null, 1) }], structuredContent: Array.isArray(result) ? { results: result } : result });
       } catch (e) {
         // Base ocupada: se cuenta (Salud del Hub, parte 5; Analytics Engine, no D1), con la herramienta y el usuario.
-        if (e instanceof Sobrecarga || esSobrecargaD1(e) || (e instanceof HttpError && e.status === 429)) contarSobrecarga(env, 'conector', tool.name, (ctx.realUser ?? ctx.user).id);
+        // El cupo del conector y otros límites de negocio también devuelven 429, pero no son fallas de D1.
+        if (e instanceof Sobrecarga || esSobrecargaD1(e)) contarSobrecarga(env, 'conector', tool.name, (ctx.realUser ?? ctx.user).id, e);
         // Un error que no es una respuesta esperada (permisos, validaciones) queda en Salud del Hub (errores.ts).
         if (esFalla(e)) {
           const p = anotarFalla(env.DB, e, { origen: 'conector', ruta: tool.name, usuarioId: (ctx.realUser ?? ctx.user).id });

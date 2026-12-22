@@ -288,11 +288,11 @@ function Detalle({ c, recargar }: { c: Campana; recargar: () => void }) {
       </div>
 
       {real(c) && c.modo === 'prueba' && <div className="panel panel-body small mk-avisos" style={{ marginBottom: 12 }}>
-        <b>El envío real está prendido.</b> Cuando la programes, sale de verdad por Amazon SES, a la tasa y con el tope por día de Marketing → Envío.
+        <b>El envío real está prendido.</b> Cuando la programes, sale de verdad por Amazon SES, a la tasa y con el tope por día de Email marketing → Envío.
       </div>}
       {!real(c) && c.modo === 'prueba' && <div className="panel panel-body small mk-avisos" style={{ marginBottom: 12 }}>
         <b>Modo prueba.</b> Al llegar la hora se arma la lista y se controla cada mail como si saliera, pero no se manda ninguno: queda «simulado».
-        Para mandar de verdad, un administrador prende el envío real en Marketing → Envío.
+        Para mandar de verdad, un administrador prende el envío real en Email marketing → Envío.
       </div>}
 
       <Pasos c={c} accion={accion} abrir={setModal} pendiente={sucio || procesando} />
@@ -539,7 +539,7 @@ function Programar({ c, onClose, onListo }: { c: Campana; onClose: () => void; o
         <b>Sale de verdad.</b> {conteo.error && <p role="alert">{conteo.error}</p>}
         {conteo.data?.errores.map((error) => <p key={error} role="alert">{error}</p>)}
         {conteo.data?.conteo ? <>Hoy le llega a <b>{n(conteo.data.conteo.entran)}</b> {conteo.data.conteo.entran === 1 ? 'contacto' : 'contactos'}. </> : null}
-        Arranca a la hora elegida (con «Mandar ahora», en los próximos 5 minutos) y sale de a poco, a la tasa y con el tope por día de Marketing → Envío.
+        Arranca a la hora elegida (con «Mandar ahora», en los próximos 5 minutos) y sale de a poco, a la tasa y con el tope por día de Email marketing → Envío.
         <label className="row" style={{ gap: 8, marginTop: 8 }}><input type="checkbox" disabled={!conteo.data?.conteo?.entran || !!conteo.data.errores.length} checked={confirmo} onChange={(e) => setConfirmo(e.target.checked)} />Confirmo que esta campaña sale de verdad</label>
       </div>}
     </Modal>

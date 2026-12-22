@@ -342,18 +342,19 @@ Ahora (`src/worker/produccionAvisos.ts`):
 - **Quién**: solo el perfil Producción (no Logística, comerciales ni administradores, salvo que tengan perfil Producción).
 - **Conector**: `produccion_avisos_nuevos` (administradores) los manda ya; lo que llegó se ve con `notificaciones`.
 
-## Responsable automático al pasar a Listo (18/12/2026)
+## Responsable automático al entrar el PDV (18/12 y 21/12/2026)
 
 Pedido de Rodrigo: que ningún pedido listo para producción quede sin responsable (`src/worker/produccionAsignar.ts`).
 
-- Cuando un pedido llega a «Listo para producción», su PDV y sus productos abiertos sin nadie (sin los servicios) quedan
+- Apenas el PDV de un pedido entra a Producción («Ingreso de pedido», en cualquier etapa del pedido; hasta el 21/12/2026
+  era recién al pasar a «Listo para producción»), el PDV y sus productos abiertos sin nadie (sin los servicios) quedan
   asignados a la persona de Producción de su unidad. De entrada: Formas Shop, NoEstres y Mercado Libre a Cecilia;
   Corporate a Soledad (`settings.produccion_asignar`, migración 0171).
 - **Una vez por PDV** (tabla `produccion_auto_asignado`): si después lo reasignan o le sacan la asignación, no se vuelve a
   pisar, ni si el pedido vuelve a una etapa anterior y otra vez a Listo. Si el PDV ya tenía a alguien, no se toca.
-- Sale enseguida al cambiar la etapa (pantalla o Claude), cuando el Hub arma el PDV de un pedido que ya estaba listo
-  (`crearPdvsDelHub`) y en la corrida de cada 10 minutos. Vale para Listo o más adelante (sin anulados ni entregados).
-- Lo que ya estaba en Listo o más adelante antes de publicarse no se toca solo: Configuración → Integraciones →
+- Sale enseguida cuando el Hub arma el PDV (`crearPdvsDelHub`, también «Traer pedidos nuevos»), al pasar a Listo y en
+  la corrida de cada 10 minutos. Vale para cualquier etapa del pedido, sin anulados ni entregados.
+- Lo que ya estaba abierto antes del 18/12 no se toca solo: Configuración → Integraciones →
   «Producción: responsable automático» lo lista y «Completar los que faltan» (administradores) lo asigna.
 - **Quién**: ver y cambiar a quién va cada unidad, Producción y administradores (en la pantalla, solo administradores
   porque Configuración es de ellos; Producción por Claude). Completar los de antes, solo administradores. El
@@ -367,7 +368,7 @@ Pedido de Rodrigo: que ningún pedido listo para producción quede sin responsab
 | Tablas `produccion` (una fila por PDV y por artículo), `produccion_opciones` y `clickup_personas`; propiedad `proveedor_de` | `migrations/0040_produccion.sql` |
 | Lectura, vista, edición, proveedores | `src/worker/produccion.ts` |
 | Se llena con la sincronización de ClickUp: la lista ya trae cada artículo con sus campos y asignados, así que no hay consultas de más. Al releer un PDV se sacan los artículos que ya no están. La primera vez hace una lectura completa de la lista (`clickup_state.produccion`). Los estados de la lista se releen una vez por día. | `src/worker/clickup.ts` (`syncClickup`) |
-| API: `GET /api/produccion?unidades=…&cerrados=1`, `PATCH /api/produccion/:tarea` con `{ campo, valor }`, `GET`/`PUT /api/produccion/config`, `GET /api/records/company/:id/produccion` | `src/worker/api.ts` |
+| API: `GET /api/produccion?unidades=…&cerrados=1` (con `fechas_estado=1` suma `estado_desde` en cada artículo y `entregado_el` en el PDV: lo lee el tablero de Formas, formas-tablero; en el conector, `fechas_estado` de `produccion`), `PATCH /api/produccion/:tarea` con `{ campo, valor }`, `GET`/`PUT /api/produccion/config`, `GET /api/records/company/:id/produccion` | `src/worker/api.ts` |
 | Pantalla | `web/src/pages/Produccion.tsx` |
 | Prueba de punta a punta con ClickUp simulado | `test/produccion.test.mjs` |
 

@@ -15,6 +15,7 @@ import { Avatar, EditarEnLinea, alEsc, useCierreAlta, ChatDarwin, ChatWhatsApp, 
 import { StageProps } from './Board';
 import { LogoProducto, LogosCard, useLogos } from './Logos';
 import { MarketingCard } from './EmailMarketing';
+import { Boceteador, useBoceteadorDeLink, usePuedeBocetear, type AbrirBoceteador } from './Boceteador';
 import { AvisoSubida, BocetoChips, BocetosNegocioCard, BocetoVisor, BotonArchivos, claveEmpresas, SoltarBocetos, useBocetos, useSubirBocetos, type Boceto, type ProductoRef } from './Bocetos';
 import { useCambioArchivos } from './CargarAdjunto';
 import { Select, useFloating } from '../Select';
@@ -23,7 +24,7 @@ import { BotonNp, ChipNpProducto, ModalNp, useNp } from './NpProveedor';
 import { RemitosCard } from './Remitos';
 import { NcDePedido } from './NoConformidades';
 import { MuestrasCard } from './RecorridosMuestras';
-import { FacturacionCard, useFacturaPendiente } from './Facturacion';
+import { FacturacionCard, FaltaPdf, type EstadoPdf, useFacturaPendiente } from './Facturacion';
 import { VisitantesCard } from './Documentos';
 import { ConsultasCard } from './Consultas';
 import { ConversacionPanel, useNoLeidosDe } from './Conversacion';
@@ -982,7 +983,7 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
   };
   // Al terminar de subir, se abre el primero en el visor para ver que quedó bien.
   const sub = useSubirBocetos('order', recordId, productos, (s) => { cambio(); abrir(s[0], s); });
-  // El logo original de cada producto (logos.ts): el elegido o el principal de la empresa.
+  // El logo original de cada producto (logos.ts): el elegido, o el que se sugiere de la empresa.
   const lg = useLogos('order', recordId, empresas);
   // Se cargó un boceto o un logo desde la conversación del pedido (CargarAdjunto.tsx).
   useCambioArchivos(recordId, () => { bo.reload(); lg.reload(); onCambio?.(); });
@@ -991,6 +992,10 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
   // Sin producto: los que no son de ningún renglón (los de cualquier talle de un producto son de ese producto).
   const sinProducto = bocetos.filter((b) => !items.some((it) => claveProducto(it) === b.producto));
   const puedeSubir = !!bo.data?.configurado;
+  // El Boceteador adentro del Hub: uno nuevo, o cambiarle algo a uno del pedido (Boceteador.tsx).
+  const puedeBocetear = usePuedeBocetear() && puedeSubir;
+  const [boceteador, setBoceteador] = useState<AbrirBoceteador | null>(null);
+  useBoceteadorDeLink(`/orders/${recordId}`, puedeBocetear, setBoceteador);
   const usar = async (b: Boceto, key: string) => {
     const p = productos.find((x) => x.key === key);
     try { await http('POST', `/bocetos/${b.id}/usar`, { order_id: recordId, producto: p?.key ?? null, producto_nombre: p?.nombre ?? b.producto_nombre }); toast('Boceto agregado al pedido'); cambio(); }
@@ -1076,6 +1081,7 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
       <div className="panel-head"><h3>Productos <span className="muted small">({nProductos}{nServicios ? ` + ${nServicios} ${nServicios === 1 ? 'servicio' : 'servicios'}` : ''}{entregadas.length ? ` · ${entregadas.length} ${entregadas.length === 1 ? 'entregado' : 'entregados'}` : ''})</span></h3>
         <span className="row" style={{ gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
           {productosNp.length > 0 && <BotonNp np={np.data} onAbrir={() => setNpAbierto({ foco: null })} />}
+          {puedeBocetear && productos.length > 0 && <button type="button" className="btn sm" onClick={() => setBoceteador({})} title="Hacer un boceto con el Boceteador, sin salir del Hub">Nuevo boceto</button>}
           {puedeSubir && productos.length > 0 && <BotonArchivos onArchivos={sub.elegir} disabled={sub.subiendo} title="Subir bocetos (PDF o fotos); también podés soltarlos encima">{sub.subiendo ? 'Subiendo…' : '+ Bocetos'}</BotonArchivos>}
         </span>
       </div>
@@ -1147,7 +1153,9 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
         ? <ModalNp recordId={recordId} np={np.data} productos={productosNp} foco={npAbierto.foco} onClose={() => setNpAbierto(null)} onGuardado={() => { np.reload(); onCambio?.(); }} />
         : null)}
       {ver && <BocetoVisor key={ver.id} b={ver} esPedido productos={productos} subidos={subidos} onIr={(b) => setVer(bocetos.find((y) => y.id === b.id) ?? b)}
-        onClose={() => abrir(null)} onCambio={cambio} logos={{ type: 'order', recordId, res: lg.data, onCambio: () => lg.reload() }} />}
+        onClose={() => abrir(null)} onCambio={cambio} logos={{ type: 'order', recordId, res: lg.data, onCambio: () => lg.reload() }}
+        onBoceteador={puedeBocetear ? (b) => { abrir(null); setBoceteador({ repetir: `boceto:${b.id}`, entero: true, producto: b.producto ?? undefined }); } : undefined} />}
+      {boceteador && <Boceteador type="order" recordId={recordId} {...boceteador} onClose={() => setBoceteador(null)} onGuardado={(b) => { setBoceteador(null); cambio(); abrir(b, [b]); }} />}
     </SoltarBocetos>
   );
 }
@@ -1207,7 +1215,7 @@ function ProductoConTalles({ x, abierto, onVerTalles, qty, children }: {
   );
 }
 
-interface FileRow { id: number; kind: string; name: string; source: string; created_at: string; ready: boolean; meta: Record<string, any> }
+interface FileRow { id: number; kind: string; name: string; source: string; created_at: string; ready: boolean; meta: Record<string, any>; pdf?: EstadoPdf }
 // Compras de la empresa en Finnegans (las calcula el CRM cada noche): estado, última compra, cuánto compra y cuánto debe.
 // Proveedor o impresor (produccion.ts): lo que tiene ahora en producción, con las fechas de ingreso y retiro.
 interface ArticuloProveedor { task_id: string; nombre: string; estado: string; cantidad: number | null; npdv: string | null; cliente: string | null; record_id: number | null;
@@ -1416,9 +1424,11 @@ function FilesCard({ recordId }: { recordId: number }) {
                 ? [f.meta.fecha && fmtDate(f.meta.fecha), f.meta.total != null && fmtMoney(f.meta.total), f.meta.cae && `CAE ${f.meta.cae}`].filter(Boolean).join(' · ')
                 : `ClickUp · ${fmtDate(f.meta.date ?? f.created_at)}`}
             </div>
+            {/* En su propio renglón: al lado del número no entra en la columna de la ficha ni en el celular. */}
+            {!f.ready && f.pdf?.estado === 'no_llego' && <FaltaPdf recordId={recordId} fileId={f.id} pdf={f.pdf} onPedido={files.reload} />}
           </div>
           {f.ready ? <a className="btn sm" href={`/api/files/${f.id}`} target="_blank" rel="noreferrer">Ver</a>
-            : <span className="small muted" title="Se baja sola de Finnegans en la próxima hora">PDF en camino</span>}
+            : f.pdf?.estado !== 'no_llego' && <FaltaPdf recordId={recordId} fileId={f.id} pdf={f.pdf} onPedido={files.reload} />}
         </div>
       ))}
       {!list.length && <div className="panel-body muted small">{files.loading ? <Cargando chico /> : 'Cuando Finnegans tenga la factura con CAE, aparece acá sola. Para pedirla, el botón «Facturar» está arriba, en el recuadro Facturación.'}</div>}

@@ -1,7 +1,10 @@
 import { Hono } from 'hono';
+import { CRON_CAMPANAS } from './turnosMantenimiento';
 import type { Ctx, Env } from './env';
+import { esSobrecargaD1, Sobrecarga } from './sobrecarga';
 import { now } from './env';
 import { requireRole } from './auth';
+import { resumirTiempos } from './tiemposApi';
 import { probarIntegraciones } from './saludIntegraciones';
 import { lista as listaChequeos } from './chequeos';
 import { LIMITE_BYTES, evaluarBase, pisadas, consultaParaPlan, tablasRecorridas, type Consulta, type Corrida, type Historia, type Informe, type Sobrecargas, type Externo, alertasOtras, riesgo, frenteDe, FRENTES, type Frente, type OtrasPartes } from './saludBaseCalc';
@@ -36,19 +39,27 @@ export const nombrePaso = (fn: () => unknown) =>
 
 // Para index.ts: mide cada paso de una corrida y al final deja un renglón. Si la base está ocupada no pasa nada (se pierde
 // ese renglón): medir nunca rompe la tarea.
-export function medirCorrida(cron: string) {
+export function medirCorrida(cron: string, programada: number) {
   const inicio = Date.now();
+  let ocupada = false;
+  let postergada: number | null = null;
   const pasos: Array<{ paso: string; ms: number }> = [];
   return {
+    mantenimiento: (postergar: boolean) => { postergada = Number(postergar); },
+    get ocupada() { return ocupada; },
     paso: async <T>(fn: () => Promise<T>) => {
       const t = Date.now();
-      try { return await fn(); } finally { pasos.push({ paso: nombrePaso(fn), ms: Date.now() - t }); }
+      try { return await fn(); }
+      catch (e) {
+        if (e instanceof Sobrecarga || esSobrecargaD1(e)) ocupada = true;
+        throw e;
+      } finally { pasos.push({ paso: nombrePaso(fn), ms: Date.now() - t }); }
     },
     terminar: async (db: D1Database) => {
       const fin = Date.now();
       const top = pasos.filter((p) => p.ms >= 50).sort((a, b) => b.ms - a.ms).slice(0, 5);
-      await db.prepare('INSERT INTO salud_corridas (cron, inicio, fin, ms, pasos) VALUES (?, ?, ?, ?, ?)')
-        .bind(cron, new Date(inicio).toISOString(), new Date(fin).toISOString(), fin - inicio, JSON.stringify(top)).run().catch(() => undefined);
+      await db.prepare('INSERT INTO salud_corridas (cron, inicio, fin, ms, pasos, programada, ocupada, postergada) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(cron, new Date(inicio).toISOString(), new Date(fin).toISOString(), fin - inicio, JSON.stringify(top), programada, Number(ocupada), postergada).run().catch(() => undefined);
     },
   };
 }
@@ -90,22 +101,23 @@ async function leer(db: D1Database) {
   return { ultimo: v?.ultimo ?? null, historia: v?.historia ?? [] };
 }
 async function corridas24(db: D1Database) {
-  const { results } = await db.prepare('SELECT cron, inicio, fin, ms, pasos FROM salud_corridas WHERE inicio >= ? ORDER BY inicio')
+  const { results } = await db.prepare('SELECT cron, inicio, fin, ms, pasos, postergada FROM salud_corridas WHERE inicio >= ? ORDER BY inicio')
     .bind(new Date(Date.now() - 86_400_000).toISOString()).all<Omit<Corrida, 'pasos'> & { pasos: string }>();
   return results.map((r) => ({ ...r, pasos: JSON.parse(r.pasos || '[]') as Corrida['pasos'] }));
 }
 
 // Resumen por tarea programada de las últimas 24 horas, para la pantalla.
 function resumenCorridas(cs: Corrida[]) {
-  const por = new Map<string, { cron: string; corridas: number; msMax: number; msTotal: number; pasos: Map<string, number> }>();
+  const por = new Map<string, { cron: string; corridas: number; postergadas: number; msMax: number; msTotal: number; pasos: Map<string, number> }>();
   for (const c of cs) {
-    const x = por.get(c.cron) ?? { cron: c.cron, corridas: 0, msMax: 0, msTotal: 0, pasos: new Map() };
+    const x = por.get(c.cron) ?? { cron: c.cron, corridas: 0, postergadas: 0, msMax: 0, msTotal: 0, pasos: new Map() };
+    if (c.postergada) x.postergadas++;
     x.corridas++; x.msMax = Math.max(x.msMax, c.ms); x.msTotal += c.ms;
     for (const p of c.pasos) x.pasos.set(p.paso, (x.pasos.get(p.paso) ?? 0) + p.ms);
     por.set(c.cron, x);
   }
   return [...por.values()].map((x) => ({
-    cron: x.cron, corridas: x.corridas, msMax: x.msMax, msProm: Math.round(x.msTotal / x.corridas),
+    cron: x.cron, corridas: x.corridas, postergadas: x.postergadas, msMax: x.msMax, msProm: Math.round(x.msTotal / x.corridas),
     pasos: [...x.pasos.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([paso, ms]) => ({ paso, ms })),
   }));
 }
@@ -125,9 +137,12 @@ function externoDe(x: any): Externo | undefined {
 function sobrecargasDe(x: any): Sobrecargas {
   const arr = (v: unknown) => (Array.isArray(v) ? v : []);
   return {
+    motivos: arr(x?.motivos).slice(0, 10).map((d: any) => ({ motivo: corto(d?.motivo, 40), n: num(d?.n) })),
     porDia: arr(x?.porDia).slice(0, 60).map((d: any) => ({ dia: corto(d?.dia, 10), origen: corto(d?.origen, 20), n: num(d?.n) })),
     donde: arr(x?.donde).slice(0, 20).map((d: any) => ({ origen: corto(d?.origen, 20), donde: corto(d?.donde, 140), usuario: d?.usuario ? num(d.usuario) : null, n: num(d?.n) })),
-    minutos: arr(x?.minutos).slice(0, 5).map((d: any) => ({ minuto: corto(d?.minuto, 16), n: num(d?.n) })),
+    minutos: arr(x?.minutos).slice(0, 5).map((d: any) => ({ minuto: corto(d?.minuto, 16), n: num(d?.n),
+      ...(d?.principal ? { principal: corto(d.principal, 300), principalVeces: num(d.principalVeces), principalMs: num(d.principalMs) } : {}),
+    })),
     total24: num(x?.total24), medido: !!x?.medido,
   };
 }
@@ -136,7 +151,6 @@ function sobrecargasDe(x: any): Sobrecargas {
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 export const saludBaseApi = new Hono<App>();
-export const CRON_CAMPANAS = '2-59/5 * * * *';
 
 async function respuesta(env: Env) {
   const { ultimo, historia } = await leer(env.DB);
@@ -166,6 +180,7 @@ saludBaseApi.post('/salud/base', async (c) => {
   }));
   await planes(db, consultas, filas);
   const informe: Informe = {
+    tiemposApi: resumirTiempos(b.tiemposApi),
     at: now(),
     base: { bytes: b.base?.bytes == null ? null : num(b.base.bytes), tablas: b.base?.tablas == null ? null : num(b.base.tablas) },
     dias: (Array.isArray(b.dias) ? b.dias : []).slice(0, 10).map((d: any) => ({ dia: corto(d?.dia, 10), lecturas: num(d?.lecturas), escrituras: num(d?.escrituras), filasLeidas: num(d?.filasLeidas), filasEscritas: num(d?.filasEscritas) })),

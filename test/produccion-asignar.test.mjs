@@ -1,4 +1,5 @@
-// Responsable de Producción automático (produccionAsignar.ts): cuando un pedido pasa a «Listo para producción», su PDV y
+// Responsable de Producción automático (produccionAsignar.ts): apenas el PDV de un pedido entra a Producción (desde el
+// 21/12/2026; antes, al pasar a «Listo para producción»), el PDV y
 // sus productos sin nadie quedan asignados a la persona de Producción de su unidad (Formas Shop y NoEstres a una,
 // Corporate a otra), una sola vez: si después lo reasignan o le sacan la asignación, no se vuelve a pisar. La configuración
 // la cambian Producción y los administradores; completar los de antes, solo administradores; lo mismo desde el conector.
@@ -9,7 +10,9 @@ import { execFileSync } from 'node:child_process';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
-const BASE = 80000 + Math.floor(Math.random() * 9000);
+// Rango propio (300000 a 389999): varias pruebas sortean su PDV entre 80000 y 89999 y, si salía el mismo número, el Hub no
+// armaba el PDV de este pedido (PDV_EN_OTRO_PEDIDO_SQL).
+const BASE = 300000 + Math.floor(Math.random() * 90000);
 const STAGE = { confirmado: '4b27b500-f031-4927-9811-68a0b525cbae', listo: '3725360f-519b-4b18-a593-494d60a29c9f' };
 async function call(method, path, body, headers = {}) {
   const res = await fetch(`${CRM}/api${path}`, { method, headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
@@ -50,7 +53,7 @@ async function esperarAsignado(id, quiere) {
   return pdv;
 }
 
-test('responsable automático al pasar a Listo: por unidad, una vez, sin pisar reasignaciones', async () => {
+test('responsable automático al entrar el PDV: por unidad, una vez, sin pisar reasignaciones', async () => {
   antes = (await call('GET', '/produccion/config')).data;
   await call('PUT', '/produccion/config', { replica_clickup: false });
   antesAsignar = (await call('GET', '/produccion/asignar')).data;
@@ -72,14 +75,10 @@ test('responsable automático al pasar a Listo: por unidad, una vez, sin pisar r
   assert.equal(g.data.por_unidad['NO ESTRÉS'], ceci.id, 'NOESTRES se reconoce sin tilde ni espacio');
   assert.ok(g.data.responsables.some((r) => r.id === sole.id));
 
-  // Confirmado: todavía nadie.
+  // Pedido confirmado: apenas el Hub arma el PDV («Ingreso de pedido»), Formas Shop a Ceci y Corporate a Soledad; el PDV
+  // y sus productos.
   const shop = await pedido(1, 'FORMAS SHOP');
   const corp = await pedido(2, 'CORPORATE');
-  assert.deepEqual((await pdvDe(shop.id)).asignados, []);
-
-  // Pasa a Listo: Formas Shop a Ceci, Corporate a Soledad; el PDV y sus productos.
-  await call('PATCH', `/records/order/${shop.id}`, { props: { hs_pipeline_stage: STAGE.listo } });
-  await call('PATCH', `/records/order/${corp.id}`, { props: { hs_pipeline_stage: STAGE.listo } });
   let ps = await esperarAsignado(shop.id, [CU.ceci]);
   assert.deepEqual(ps.asignados, [CU.ceci]);
   assert.ok(ps.articulos.length >= 2 && ps.articulos.every((a) => JSON.stringify(a.asignados) === JSON.stringify([CU.ceci])), 'los productos también');
@@ -103,8 +102,10 @@ test('responsable automático al pasar a Listo: por unidad, una vez, sin pisar r
   const ne = await pedido(3, 'NO ESTRÉS', STAGE.listo);
   assert.deepEqual((await esperarAsignado(ne.id, [CU.ceci])).asignados, [CU.ceci]);
 
-  // Un PDV que ya pasó por Listo antes de que existiera esto: no se toca solo; se completa a mano (solo administradores).
+  // Un PDV de antes de que existiera esto: no se toca solo; se completa a mano (solo administradores).
   const viejo = await pedido(4, 'CORPORATE');
+  sql(`DELETE FROM produccion_auto_asignado WHERE record_id = ${viejo.id}`);
+  sql(`UPDATE produccion SET asignados = '[]' WHERE record_id = ${viejo.id} OR pdv_task IN (SELECT task_id FROM produccion WHERE record_id = ${viejo.id} AND es_pdv = 1)`);
   sql(`UPDATE records SET props = json_set(props, '$.hs_pipeline_stage', '${STAGE.listo}'), created_at = '2020-01-01T00:00:00Z' WHERE id = ${viejo.id}`);
   await call('POST', '/integrations/clickup/sync', {});
   assert.deepEqual((await pdvDe(viejo.id)).asignados, [], 'lo de antes no se toca solo');

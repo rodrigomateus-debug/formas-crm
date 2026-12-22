@@ -2,15 +2,16 @@ import { Hono } from 'hono';
 import type { Ctx, Env } from './env';
 import { HttpError } from './env';
 import { canWrite } from './auth';
-import { getActivity, listTasks, updateActivity } from './activities';
+import { getActivity, tareasDeBandeja, updateActivity } from './activities';
 import { pendientesDeRespuesta } from './darwin';
 import { assertActividadVisible } from './alcance';
 import { feriados, habilesEntre, hoyBA, esHabil, sumarHabiles } from './ncPlazos';
+import { destinatariosDeBandeja } from './bandejaMail';
 import { borradorMail, mandarMail, paraDeTarea, type Tarea } from './bandejaMail';
 import { textoAMano, anotarPasada, avisosDe, cargarAvisos, cerrarAviso, decididosDe, delegados, delegarAviso, delegarRegistro, deshacerDelegado, elegirAviso, enManosDe, esAviso, pasadaDe, posponerAviso, QUE_LO_HAGA, tareaDelAviso } from './bandejaAvisos';
 import { negociosFrenados, plata } from './bandejaPlata';
 import { llamarApi } from './mcpPuente';
-import { borradorWhatsApp, conversacionPendiente, fueraDeVentana, mandarWhatsAppPendiente, resumenDarwin } from './bandejaWhatsapp';
+import { borradorWhatsApp, conversacionPendiente, fueraDeVentana, mandarWhatsAppPendiente, resumenesDarwin } from './bandejaWhatsapp';
 
 // Prioridades: lo que le toca a cada uno, para la app /prioridades y el conector (docs/PRIORIDADES.md). No guarda nada:
 // arma los ítems desde las tareas y Darwin, y los botones usan updateActivity como Tareas.
@@ -55,9 +56,9 @@ export async function armarBandeja(db: D1Database, ctx: Ctx) {
   const items: Array<ItemBandeja & { orden: number }> = [];
 
   // Tareas suyas o en las que colabora, abiertas, vencidas o de los próximos 7 días (500 es el tope de listTasks).
-  const tareas = await listTasks(db, ctx, { owner: user.id, participa: true, status: 'open', due: 'week', limit: 500 });
+  const tareas = await tareasDeBandeja(db, ctx, hoy);
   const delegadas = await delegados(db, ctx);
-  for (const t of tareas.results as Array<Record<string, any>>) {
+  for (const t of tareas) {
     if (!t.due_at || delegadas.has(`tarea:${t.id}`)) continue;
     const dia = hoyBA(new Date(t.due_at));
     let semaforo: Semaforo; let detalle: string;
@@ -91,6 +92,7 @@ export async function armarBandeja(db: D1Database, ctx: Ctx) {
   // WhatsApp de Darwin asignados a la persona o de sus contactos, sin contestar hace más de una hora. Mientras WhatsApp deja
   // escribir libre (24 horas desde el último mensaje del cliente), Claude deja la respuesta escrita y sale por Darwin.
   const wa = await pendientesDeRespuesta(db, user, 1, user.id);
+  const temas = await resumenesDarwin(db, wa.pendientes.map((p) => String(p.conversation_id))).catch(() => null);
   for (const p of wa.pendientes as Array<Record<string, any>>) {
     if (delegadas.has(`whatsapp:${p.conversation_id}`)) continue;
     const huella = String(p.ultima_respuesta_cliente);
@@ -98,7 +100,7 @@ export async function armarBandeja(db: D1Database, ctx: Ctx) {
     const espera = horas >= 48 ? plural(Math.floor(horas / 24), 'día', 'días') : plural(horas, 'hora', 'horas');
     const quien = p.contacto || p.titulo || 'Un cliente';
     const fuera = fueraDeVentana({ ultima_respuesta_cliente: huella });
-    const tema = await resumenDarwin(db, String(p.conversation_id)).catch(() => null);
+    const tema = temas?.get(String(p.conversation_id));
     const abrir: Accion = { clave: 'abrir', etiqueta: 'Abrir en Darwin', link: p.link || undefined };
     // Pasadas las 24 horas, WhatsApp solo deja mandar una plantilla: igual lo resuelve su Claude (la plantilla de Darwin o un
     // mail, para aprobar), en vez de mandar a la persona a Darwin (pedido de Ro del 21/12/2026).
@@ -123,16 +125,18 @@ export async function armarBandeja(db: D1Database, ctx: Ctx) {
 
   items.sort((a, b) => SEMAFORO_ORDEN[a.semaforo] - SEMAFORO_ORDEN[b.semaforo] || a.orden - b.orden);
   // Las primeras tareas que son escribirle a un cliente con mail: lo recomendado es que Claude le escriba (bandejaMail.ts).
-  const porId = new Map((tareas.results as Array<Record<string, any>>).map((t) => [`tarea:${t.id}`, t as Tarea]));
-  await Promise.all(items.filter((it) => it.tipo === 'tarea').slice(0, 25).map(async (it) => {
-    const p = await paraDeTarea(db, ctx, porId.get(it.clave)!).catch(() => null);
-    if (!p) return;
+  const porId = new Map(tareas.map((t) => [`tarea:${t.id}`, t]));
+  const primeras = items.filter((it) => it.tipo === 'tarea').slice(0, 25);
+  const correos = await destinatariosDeBandeja(db, ctx, primeras.map((it) => porId.get(it.clave)!)).catch(() => null);
+  for (const it of primeras) {
+    const p = correos?.get(porId.get(it.clave)!.id);
+    if (!p) continue;
     it.para = { nombre: p.nombre, email: p.email };
     // Escribirle ya es Claude haciéndolo (lo mirás antes de que salga): no hace falta además «Que lo haga Claude».
     it.acciones = [{ clave: 'mail', etiqueta: 'Escribirle' }, ...it.acciones.filter((x) => x.clave !== 'claude')];
     it.recomendada = 'mail';
     it.recomendacion = `Claude le escribe a ${p.nombre}; lo mirás y sale desde tu mail`;
-  }));
+  }
   const cuenta = { rojo: 0, amarillo: 0, verde: 0 } as Record<Semaforo, number>;
   for (const it of items) {
     cuenta[it.semaforo]++;

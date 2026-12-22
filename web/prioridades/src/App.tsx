@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { http, type Accion, type Bandeja, type EnManos, type Item, type Semaforo } from './api';
+import { http, type Plata, type Accion, type Bandeja, type EnManos, type Item, type Semaforo } from './api';
+import { EstadoLectura, useLectura } from './useLectura';
 import { PlataVista } from './Plata';
 import { Icono, iconoDe } from './iconos';
 
@@ -21,12 +22,14 @@ const GUARDADA = 'prioridades-pestana';
 const fecha = (iso: string) => `${DIAS[new Date(`${iso}T12:00:00Z`).getUTCDay()]} ${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
 export default function App() {
-  const [datos, setDatos] = useState<Bandeja | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [posponiendo, setPosponiendo] = useState<Item | null>(null);
   const [escribiendo, setEscribiendo] = useState<Item | null>(null);
   const [contestando, setContestando] = useState<Item | null>(null);
   const [pestana, setPestana] = useState<Pestana | null>(() => (localStorage.getItem(GUARDADA) as Pestana | null));
+  const plata = useLectura<Plata>('/bandeja/plata', pestana === 'plata', 120_000);
+  const bandeja = useLectura<Bandeja>('/bandeja', pestana !== 'plata');
+  const { datos, setDatos, error, actualizar: cargar } = bandeja;
+  const [pendientes, setPendientes] = useState<string[]>([]);
   const [aviso, setAviso] = useState<{ texto: string; err?: boolean } | null>(null);
   // Lo que no se deshace (facturar, emitir): se pregunta una vez antes de pasárselo a Claude.
   const [confirmando, setConfirmando] = useState<{ it: Item; a: Accion } | null>(null);
@@ -41,23 +44,9 @@ export default function App() {
     reloj.current = window.setTimeout(() => setAviso(null), 3000);
   }, []);
 
-  const cargar = useCallback(async () => {
-    try {
-      const d = await http<Bandeja>('GET', '/bandeja');
-      setDatos(d);
-      // La primera vez abre en Decisiones si hay algo para decidir; después, en la última que eligió.
-      setPestana((p) => p ?? (d.items.some((i) => i.pestana === 'decisiones') ? 'decisiones' : 'tareas'));
-      setError(null);
-    } catch (e) { setError((e as Error).message); }
-  }, []);
-
   useEffect(() => {
-    cargar();
-    // Al volver a la app se trae de nuevo: lo resuelto en el Hub o en Darwin sale solo.
-    const alVolver = () => { if (document.visibilityState === 'visible') cargar(); };
-    document.addEventListener('visibilitychange', alVolver);
-    return () => document.removeEventListener('visibilitychange', alVolver);
-  }, [cargar]);
+    if (datos) setPestana((p) => p ?? (datos.items.some((i) => i.pestana === 'decisiones') ? 'decisiones' : 'tareas'));
+  }, [datos]);
 
   // Cuando su Claude lo termina, el renglón se va: queda en «En manos de Claude» como listo.
   useEffect(() => {
@@ -67,39 +56,38 @@ export default function App() {
 
   const sacar = (clave: string) => setDatos((d) => d && { ...d, items: d.items.filter((i) => i.clave !== clave) });
 
-  const resolver = async (it: Item) => {
-    sacar(it.clave);
+  // Ocultar la tarjeta solo mientras se guarda. Si falla el POST, vuelve aunque D1 siga
+  // ocupada. Al confirmar sí se quita de la copia local y se renueva la bandeja una vez.
+  const cambiar = async (it: Item, guardar: () => Promise<void>) => {
+    setPendientes((p) => [...p, it.clave]);
     try {
-      await http('POST', '/bandeja/resolver', { clave: it.clave });
-      avisar(it.tipo === 'aviso' ? 'Listo.' : 'Tarea hecha.');
+      await guardar();
+      sacar(it.clave);
+      cargar();
     } catch (e) { avisar((e as Error).message, true); }
-    cargar();
+    finally { setPendientes((p) => p.filter((clave) => clave !== it.clave)); }
   };
+  const resolver = (it: Item) => cambiar(it, async () => {
+    await http('POST', '/bandeja/resolver', { clave: it.clave });
+    avisar(it.tipo === 'aviso' ? 'Listo.' : 'Tarea hecha.');
+  });
 
-  const posponer = async (it: Item, hasta: string) => {
+  const posponer = (it: Item, hasta: string) => cambiar(it, async () => {
     setPosponiendo(null);
-    sacar(it.clave);
-    try {
-      const r = await http<{ hasta: string }>('POST', '/bandeja/posponer', { clave: it.clave, hasta });
-      avisar(`Pospuesta para el ${fecha(r.hasta)}.`);
-    } catch (e) { avisar((e as Error).message, true); }
-    cargar();
-  };
+    const r = await http<{ hasta: string }>('POST', '/bandeja/posponer', { clave: it.clave, hasta });
+    avisar(`Pospuesta para el ${fecha(r.hasta)}.`);
+  });
 
-  const descartar = async (it: Item) => {
-    sacar(it.clave);
-    try { await http('POST', '/bandeja/descartar', { clave: it.clave }); } catch (e) { avisar((e as Error).message, true); }
-    cargar();
-  };
+  const descartar = (it: Item) => cambiar(it, async () => {
+    await http('POST', '/bandeja/descartar', { clave: it.clave });
+  });
 
-  const elegir = async (it: Item, a: Accion) => {
+  const elegir = (it: Item, a: Accion) => {
     if (a.hace === 'claude' || a.hace == null) return pasarAClaude(it, () => http('POST', '/bandeja/elegir', { clave: it.clave, opcion: a.opcion }), a.etiqueta);
-    sacar(it.clave);
-    try {
+    return cambiar(it, async () => {
       const r = await http<{ hecho: boolean }>('POST', '/bandeja/elegir', { clave: it.clave, opcion: a.opcion });
       avisar(r.hecho ? `Listo: ${a.etiqueta}.` : `Anotado: ${a.etiqueta}. Tu Claude lo hace en su próxima pasada.`);
-    } catch (e) { avisar((e as Error).message, true); }
-    cargar();
+    });
   };
 
   // «Que lo haga Claude» (y las opciones de un aviso que hace su Claude): queda para su próxima pasada. La tarjeta no se
@@ -110,13 +98,13 @@ export default function App() {
     window.setTimeout(() => setPasados((ps) => ps.map((p) => (p.it.clave === it.clave ? { ...p, vuela: false } : p))), 700);
     try {
       const r = (await pedir()) as { aviso?: string; clave?: string };
+      cargar();
       const aviso = r?.aviso ?? (it.tipo === 'aviso' ? it.clave : null);
       setPasados((ps) => ps.map((p) => (p.it.clave === it.clave ? { ...p, aviso } : p)));
     } catch (e) {
       setPasados((ps) => ps.filter((p) => p.it.clave !== it.clave));
       avisar((e as Error).message, true);
     }
-    cargar();
   };
   const delegar = (it: Item, a?: Accion) => pasarAClaude(it, () => http('POST', '/bandeja/delegar', { clave: it.clave }),
     a && a.etiqueta !== 'Que lo haga Claude' ? a.etiqueta : undefined);
@@ -124,12 +112,12 @@ export default function App() {
   const aMano = (it: Item, texto: string) => pasarAClaude(it, () => http('POST', '/bandeja/delegar', { clave: it.clave, texto }), `«${texto.replace(/[.\s]+$/, '')}»`);
 
   const deshacer = async (clave: string, delItem?: string) => {
-    if (delItem) setPasados((ps) => ps.filter((p) => p.it.clave !== delItem));
     try {
       await http('POST', '/bandeja/deshacer', { clave });
+      if (delItem) setPasados((ps) => ps.filter((p) => p.it.clave !== delItem));
       avisar('Listo, volvió a tu lista.');
+      cargar();
     } catch (e) { avisar((e as Error).message, true); }
-    cargar();
   };
 
   const mandado = (it: Item, para: string) => {
@@ -139,14 +127,10 @@ export default function App() {
     cargar();
   };
 
-  const negocio = async (it: Item, a: Accion) => {
-    sacar(it.clave);
-    try {
-      const r = await http<{ hecho: string }>('POST', '/bandeja/negocio', { clave: it.clave, accion: a.clave });
-      avisar(`${r.hecho}.`);
-    } catch (e) { avisar((e as Error).message, true); }
-    cargar();
-  };
+  const negocio = (it: Item, a: Accion) => cambiar(it, async () => {
+    const r = await http<{ hecho: string }>('POST', '/bandeja/negocio', { clave: it.clave, accion: a.clave });
+    avisar(`${r.hecho}.`);
+  });
 
   const contestado = (it: Item, para: string) => {
     setContestando(null);
@@ -174,7 +158,7 @@ export default function App() {
   const [extra, setExtra] = useState<HTMLDivElement | null>(null);
   const dePestana = (i: Item) => (i.pestana ?? 'tareas') === pestana;
   const pasadosAca = pasados.filter((p) => dePestana(p.it));
-  const visibles = (datos?.items ?? []).filter((i) => dePestana(i) && !pasados.some((p) => p.it.clave === i.clave));
+  const visibles = (datos?.items ?? []).filter((i) => dePestana(i) && !pendientes.includes(i.clave) && !pasados.some((p) => p.it.clave === i.clave));
   // Las tarjetas y los renglones de lo recién pasado a Claude, cada uno donde estaba.
   const filas: Array<{ it: Item; pasado?: (typeof pasados)[number] }> = visibles.map((it) => ({ it }));
   for (const p of [...pasadosAca].sort((a, b) => a.pos - b.pos)) filas.splice(Math.min(p.pos, filas.length), 0, { it: p.it, pasado: p });
@@ -199,15 +183,9 @@ export default function App() {
         {/* El selector de unidades de Plata va acá, fijo arriba con las pestañas (PlataVista lo pone con un portal). */}
         <div id="barra-extra" className="barra-extra" ref={setExtra} />
       </header>
-      {pestana === 'plata' ? <PlataVista destino={extra} /> : (
+      {pestana === 'plata' ? <PlataVista destino={extra} lectura={plata} /> : (
       <main className="lista">
-        {error && (
-          <div className="estado">
-            <span>{error}</span>
-            <button type="button" className="btn" onClick={cargar}>Probar de nuevo</button>
-          </div>
-        )}
-        {!datos && !error && <div className="estado">Cargando…</div>}
+        <EstadoLectura lectura={bandeja} />
         {datos && !error && filas.length === 0 && <div className="estado">{enManos.some((m) => m.estado === 'en_curso') ? 'Nada más: lo demás lo tiene Claude.' : pestana === 'decisiones' ? 'Nada para decidir.' : 'Nada pendiente.'}</div>}
         {filas.map(({ it, pasado }) => (pasado
           ? <PasadoAClaude key={it.clave} it={it} vuela={pasado.vuela} eleccion={pasado.eleccion} cuando={cuando}

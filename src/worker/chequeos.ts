@@ -4,6 +4,7 @@ import { HttpError, now } from './env';
 import { requireRole } from './auth';
 import { cu } from './clickup';
 import { crearPdvsDelHub } from './produccionhub';
+import { PDF_NO_LLEGO_SQL } from './facturaPdf';
 import { ETAPA_PRODUCCION_SQL, PDV_EN_OTRO_PEDIDO_SQL, SIN_PDV_SQL } from './pedidosSinPdv';
 
 // Salud del Hub, parte 2: chequeos de datos (pedido de Rodrigo del 17/12/2026; docs/SALUD.md). Una vez por día, de
@@ -55,6 +56,14 @@ export const CHEQUEOS: Chequeo[] = [
     ejemplos: `SELECT o.campo || ': ' || o.nombre || ' → ' || r.name AS texto, '/companies/' || r.id AS link
       FROM produccion_opciones o JOIN records r ON r.id = o.company_id
       WHERE o.combinada_en IS NULL AND r.archived = 1 AND r.merged_into IS NULL LIMIT 10`,
+  },
+  {
+    clave: 'facturas_sin_pdf',
+    titulo: 'Facturas a las que no les llegó el PDF',
+    explicacion: 'La factura está en el pedido pero su PDF no se pudo bajar de Finnegans, o pasaron más de 3 días. En el pedido, «Volver a buscar» lo pide de nuevo.',
+    contar: `SELECT COUNT(*) AS n FROM files f WHERE ${PDF_NO_LLEGO_SQL}`,
+    ejemplos: `SELECT r.name || ' · ' || COALESCE(json_extract(f.meta, '$.numero'), f.name) AS texto, '/orders/' || r.id AS link
+      FROM files f JOIN records r ON r.id = f.record_id WHERE ${PDF_NO_LLEGO_SQL} ORDER BY f.id DESC LIMIT 10`,
   },
   {
     clave: 'subarticulos_sin_articulo',
@@ -128,6 +137,28 @@ export const CHEQUEOS: Chequeo[] = [
           SELECT a.from_type, a.from_id, a.to_type, r.merged_into, a.label, 0, a.created_at FROM associations a JOIN records r ON r.id = a.to_id
           WHERE r.merged_into IS NOT NULL AND r.merged_into != a.from_id`,
         `DELETE FROM associations WHERE from_id IN (${COMBINADOS}) OR to_id IN (${COMBINADOS})`,
+      ],
+    },
+  },
+  {
+    clave: 'logos_empresa_combinada',
+    titulo: 'Logos guardados en una empresa combinada',
+    explicacion: 'El logo quedó en la empresa que se combinó en otra: no se ve en la empresa que quedó ni se ofrece en sus pedidos y negocios (el archivo sigue en Drive).',
+    contar: `SELECT COUNT(*) AS n FROM logos WHERE archived = 0 AND company_id IN (${COMBINADOS})`,
+    ejemplos: `SELECT COALESCE(l.etiqueta, l.nombre) || ' → ' || COALESCE(q.name, r.name) AS texto, '/companies/' || r.merged_into AS link
+      FROM logos l JOIN records r ON r.id = l.company_id LEFT JOIN records q ON q.id = r.merged_into
+      WHERE l.archived = 0 AND r.merged_into IS NOT NULL LIMIT 10`,
+    arreglo: {
+      texto: 'Pasarlos a la empresa que quedó después de combinar. Si ya tiene un logo principal, sigue siendo ese.',
+      sql: [
+        // Dos pasadas por si hubo combinaciones encadenadas; al final, un solo principal por empresa.
+        ...[0, 1].flatMap(() => [
+          `UPDATE logos SET principal = 0 WHERE principal = 1 AND company_id IN (${COMBINADOS})
+            AND EXISTS (SELECT 1 FROM records r JOIN logos q ON q.company_id = r.merged_into WHERE r.id = logos.company_id AND q.principal = 1 AND q.archived = 0)`,
+          `UPDATE logos SET company_id = (SELECT merged_into FROM records WHERE id = logos.company_id) WHERE company_id IN (${COMBINADOS})`,
+        ]),
+        `UPDATE logos SET principal = 0 WHERE principal = 1
+          AND EXISTS (SELECT 1 FROM logos q WHERE q.company_id = logos.company_id AND q.principal = 1 AND q.archived = 0 AND q.id < logos.id)`,
       ],
     },
   },

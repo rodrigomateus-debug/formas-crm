@@ -3404,7 +3404,7 @@ api.get('/inbound', async (c) => {
 api.get('/gmail', async (c) => {
   requireRole(c.get('ctx'), 'admin');
   const db = c.env.DB;
-  const { results } = await db.prepare("SELECT key, value FROM settings WHERE key LIKE 'gmail_state:%' OR key = 'gmail_last_run'").all<{ key: string; value: string }>();
+  const { results } = await db.prepare("SELECT key, json_remove(value, '$.cola') AS value FROM settings WHERE key LIKE 'gmail_state:%' OR key = 'gmail_last_run'").all<{ key: string; value: string }>();
   const config = await gmailConfig(db);
   // Todo el equipo que se podría leer (para ver en Configuración qué bandejas quedan afuera si `users` no es 'all').
   const team = await mailboxesToRead(db, { ...config, users: 'all' });
@@ -3434,7 +3434,7 @@ api.post('/gmail/sync', async (c) => {
 api.get('/calendar', async (c) => {
   requireRole(c.get('ctx'), 'admin');
   const db = c.env.DB;
-  const { results } = await db.prepare("SELECT key, value FROM settings WHERE key LIKE 'calendar_state:%' OR key = 'calendar_last_run'").all<{ key: string; value: string }>();
+  const { results } = await db.prepare("SELECT key, json_remove(value, '$.pagina') AS value FROM settings WHERE key LIKE 'calendar_state:%' OR key = 'calendar_last_run'").all<{ key: string; value: string }>();
   return c.json({
     config: await calendarConfig(db), defaults: DEFAULT_CALENDAR, has_credentials: !!c.env.GOOGLE_SA_JSON,
     state: Object.fromEntries(results.map((r) => [r.key.replace('calendar_state:', ''), JSON.parse(r.value)])),

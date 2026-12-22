@@ -96,15 +96,21 @@ quien nunca nos dio el mail):
 - Con todos los temas. En el historial, origen `automatico` y sin persona.
 - **No toca** a quien ya tiene un estado guardado: a quien le sacaron el permiso, lo pausaron o ya lo tenía, no se le vuelve
   a dar. Tampoco a la supresión ni a los de Formas. Un mail mal escrito queda «sin permiso».
-- Corre solo, en el cron de marketing, una vez por hora (en la primera corrida de cada hora), hasta 300 contactos por
-  vez en tandas de 50, liviano para no cargar D1 (si la base está sobrecargada, sigue la hora siguiente). Lo que ya está
-  entra en unas horas; los contactos nuevos que cumplen, en la hora siguiente. Un administrador puede correrlo ya (hasta 1.000).
+- Una vez por hora empieza la revisión automática de hasta 300 contactos candidatos. Cada paso examina como máximo
+  1.000 contactos con correo, en orden de id, aunque ninguno cumpla las condiciones. Cada tanda guarda hasta 50 estados,
+  sus historiales y el avance en una transacción. Vuelve a comprobar el mail, las bajas y los permisos al guardar.
+- Después de los envíos, el cron de Marketing continúa donde quedó. Hace una pausa si D1 está ocupada, si un paso tarda
+  400 ms, si ya pasaron 2 segundos o si completó 12 pasos. Puede seguir cinco minutos después. Al agotar el cupo sigue
+  la hora siguiente. Al terminar la vuelta vuelve a revisar desde el principio en la próxima hora para detectar compras
+  y conversaciones nuevas de contactos viejos. El avance queda en `settings.mk_permiso_avance`.
+- Un administrador puede correr la revisión en el momento desde la pantalla o el conector (hasta 1.000 candidatos).
+  Esa acción recorre desde el principio sin modificar el avance automático.
 - Se ve arriba de Marketing → Supresión. Lo prende o apaga un administrador (`settings.mk_permiso_auto`, queda en
   `mk_config_cambios`); apagado, los que ya tienen permiso lo conservan.
 - El pie legal suma el «por qué le llega» de la base nueva: «estuviste en contacto con nuestro equipo comercial».
 
 API: `GET /api/marketing/permiso-por-defecto` (Marketing y Admin), `PUT` con `activo` y `POST …/correr` (Admin). Prueba:
-`test/permiso-defecto.test.mjs`.
+`test/permiso-defecto.test.mjs` y `test/sincronizaciones-carga.test.mjs`.
 
 ## Parte 3: segmentos y listas (`src/worker/segmentos.ts`, `Segmentos.tsx`, migración 0122)
 

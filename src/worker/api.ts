@@ -79,7 +79,7 @@ import { importarAdjuntoNc, importarNc } from './ncImportar';
 import { numerosNc } from './ncNumeros';
 import { alertasNc, parecidasNc } from './ncRelacion';
 import { recordatoriosAhora } from './ncPlazos';
-import { aprobarTodas, charlaDeLaSemana, charlaParaInicio, guardarCharlasConfig, iniciarCharla, listarCharlas, rearmarAgenda, revisarPropuesta, terminarCharla, verCharla, verCharlasConfig } from './charlas';
+import { aprobarTodas, charlaDeLaSemana, charlaParaInicio, guardarCharlasConfig, guardarModo, iniciarCharla, listarCharlas, rearmarAgenda, revisarPropuesta, terminarCharla, verCharla, verCharlasConfig } from './charlas';
 import { Budget } from './budget';
 import { resumenDireccion, esDireccion } from './direccion';
 import { inicioProduccion } from './inicioprod';
@@ -2545,9 +2545,10 @@ api.get('/charlas/config', async (c) => c.json(await verCharlasConfig(c.env, c.g
 api.put('/charlas/config', async (c) => c.json(await guardarCharlasConfig(c.env, c.get('ctx'), await c.req.json())));
 api.get('/charlas/:id{[0-9]+}', async (c) => c.json(await verCharla(c.env, c.get('ctx'), Number(c.req.param('id')), c.executionCtx)));
 api.post('/charlas/:id{[0-9]+}/agenda', async (c) => c.json(await rearmarAgenda(c.env.DB, c.get('ctx'), Number(c.req.param('id')))));
-api.post('/charlas/:id{[0-9]+}/iniciar', async (c) => c.json(await iniciarCharla(c.env, c.get('ctx'), Number(c.req.param('id')))));
+api.post('/charlas/:id{[0-9]+}/iniciar', async (c) => c.json(await iniciarCharla(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json().catch(() => ({})))));
+api.put('/charlas/modo', async (c) => c.json(await guardarModo(c.env.DB, c.get('ctx'), (await c.req.json().catch(() => ({})) as { modo?: unknown }).modo)));
 api.post('/charlas/:id{[0-9]+}/terminar', async (c) => c.json(await terminarCharla(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json(), c.executionCtx)));
-api.post('/charlas/:id{[0-9]+}/aprobar-todas', async (c) => c.json(await aprobarTodas(c.env, c.get('ctx'), c.executionCtx, Number(c.req.param('id')))));
+api.post('/charlas/:id{[0-9]+}/aprobar-todas', async (c) => c.json(await aprobarTodas(c.env, c.get('ctx'), c.executionCtx, Number(c.req.param('id')), await c.req.json().catch(() => ({})))));
 api.post('/charlas/propuestas/:id{[0-9]+}', async (c) => c.json(await revisarPropuesta(c.env, c.get('ctx'), c.executionCtx, Number(c.req.param('id')), await c.req.json())));
 
 // ---------- Buzón de ideas (ideas.ts): Chispín, abajo a la derecha. Todos proponen y votan; los administradores las marcan ----------

@@ -123,7 +123,7 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   permisos que la ficha del pedido: pide facturas quien puede pedirlas en la pantalla; Marketing solo mira.
 - **Charla semanal con la IA** (`charlasMcp.ts`, [CHARLAS.md](CHARLAS.md)): `charlas`, `charla` (agenda, transcripción,
   resumen y propuestas), `charla_rearmar_agenda`, `charla_propuesta` (aprobar con correcciones o descartar),
-  `charla_aprobar_todas` y `charlas_config` (administradores). Cada una lo suyo; el back office, también lo de quienes
+  `charla_aprobar_todas`, `charla_modo` (con validación o automático) y `charlas_config` (administradores). Cada una lo suyo; el back office, también lo de quienes
   atiende. La charla de voz en sí queda en la pantalla (necesita el micrófono).
 - **No conformidades** (`noConformidadesMcp.ts`, [NO-CONFORMIDADES.md](NO-CONFORMIDADES.md)): `no_conformidades` (la lista,
   con filtros), `no_conformidad` (completa, con productos, archivos e historial), `no_conformidad_articulos` (los productos

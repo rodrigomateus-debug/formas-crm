@@ -70,7 +70,7 @@ const esDarwin = (v: unknown) => { const s = String(v ?? '').trim(); return /^ht
 const telDeDarwin = (url: string | null) => { const d = String(url ?? '').split('/').pop()?.split('-').pop()?.replace(/\D/g, '') ?? ''; return d.length >= 10 ? `+${d}` : null; };
 
 // Los registros asociados a `ids` del tipo `tipo` (las asociaciones se guardan en un sentido o en el otro).
-async function asociados(db: D1Database, ids: number[], tipo: string): Promise<Rec[]> {
+export async function asociados(db: D1Database, ids: number[], tipo: string): Promise<Rec[]> {
   if (!ids.length) return [];
   const ph = ids.map(() => '?').join(',');
   const { results } = await db.prepare(`SELECT r.id, r.object_type, r.name, r.props, r.email, r.phone, r.owner_id FROM associations a

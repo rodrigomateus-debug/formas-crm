@@ -25,7 +25,7 @@ const ESTADO: Record<Estado, { texto: string; clase: string }> = {
 };
 const ACCION: Record<string, string> = {
   creada: 'La creó', cambiada: 'Cambió el mail', contactos: 'Contactos', prueba: 'Se mandó una prueba', programada: 'La programó', desprogramada: 'La volvió a borrador',
-  arranco: 'Empezó a salir', terminada: 'Terminó', pausada: 'La pausó', reanudada: 'La siguió', cancelada: 'La canceló', frenada: 'Se pausó sola', en_espera: 'Esperando',
+  empezo: 'Empezó a salir', enviada: 'Terminó', pausada: 'La pausó', reanudada: 'La siguió', cancelada: 'La canceló', frenada: 'Se pausó sola', en_espera: 'Esperando',
 };
 const ENVIO: Record<string, string> = { pendiente: 'Le sale', enviando: 'Saliendo', enviado: 'Salió', dudoso: 'Sin confirmar', error: 'No salió', cancelado: 'Cancelado', salteado: 'No le salió' };
 const ZONA = 'America/Argentina/Buenos_Aires';

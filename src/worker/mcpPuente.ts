@@ -13,7 +13,7 @@ import { HttpError } from './env';
 import { api } from './api';
 import { documentosApi } from './documentos';
 import { CABECERA_CLAVE } from './cambiosUnicos';
-import { esSobrecargaD1, Sobrecarga } from './sobrecarga';
+import { esPasajeroD1, Sobrecarga } from './sobrecarga';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 
@@ -57,7 +57,7 @@ export async function llamarApi(env: Env, ctx: Ctx, exec: Exec | undefined, meto
       res = await puente(ctx).fetch(new Request(url, init), env, (exec ?? sinExec(pendientes)) as ExecutionContext);
       break;
     } catch (e) {
-      if (!(e instanceof Sobrecarga || esSobrecargaD1(e)) || i >= ESPERAS_OCUPADA.length) throw e;
+      if (!(e instanceof Sobrecarga || esPasajeroD1(metodo, e)) || i >= ESPERAS_OCUPADA.length) throw e;
       await new Promise((r) => setTimeout(r, ESPERAS_OCUPADA[i] * (0.75 + Math.random() / 2)));
     }
   }

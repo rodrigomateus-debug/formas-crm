@@ -13,8 +13,19 @@ const TOKEN = process.env.CRM_TOKEN;
 const USER = process.env.FINNEGANS_GO_USUARIO;
 const PASS = process.env.FINNEGANS_GO_PASSWORD;
 const SPACE = process.env.FINNEGANS_GO_ESPACIO_DE_TRABAJO;
-// Empresa de cada factura → id de empresa de Teamplace para el PDF (EMPRE01 = 16). FP DEMO no tiene CAE: no se baja.
-const EMPRESA_ID = { EMPRE01: 16 };
+// Con qué imprimible sale cada empresa y su id en Teamplace. FP DEMO («7», sin CAE), siempre con «FP DEMO Proforma» y nunca
+// otro (regla del 17/12/2026); hasta el 21/12/2026 no se bajaban y quedaban en «PDF en camino» para siempre. Una empresa que
+// se sume acá va también en EMPRESAS_PDF (src/worker/finnegans.ts).
+const REPORTES = {
+  EMPRE01: { empresaId: 16, archivo: 'FacturaSF.jrxml', formato: 'FACTURA DE VENTA FP' },
+  7: { empresaId: 90, archivo: 'ProformaFPDemo.jrxml', formato: 'FP DEMO Proforma' },
+};
+const reporteDe = (f) => REPORTES[f.empresa ?? 'EMPRE01'];
+function urlPdf(host, f) {
+  const r = reporteDe(f);
+  return `https://${host}/BSA/Sr2?XMLFILE=${r.archivo}&DATASOURCE=SOUTEXVF_0240&primaryKey=${f.transaccion_id}`
+    + `&MULTIREPORTPARAMS=${encodeURIComponent(`${r.archivo}|SOUTEXVF_0240|${r.formato}|1|`)}&EMPRESAIDTRANSACCION=${r.empresaId}`;
+}
 
 if (!CRM || !TOKEN) { console.error('Faltan CRM_URL y CRM_TOKEN.'); process.exit(1); }
 const crm = (path, init = {}) => fetch(`${CRM}${path}`, { ...init, headers: { authorization: `Bearer ${TOKEN}`, ...(init.headers ?? {}) } });
@@ -27,14 +38,20 @@ const saltear = new Set();   // las que Finnegans no devolvió en esta corrida, 
 // 07/12/2026: «que siempre muestre la factura»).
 const intentos = new Map();
 const REINTENTOS = 4;
+let sinId = 0;   // todavía sin su número interno de Finnegans (sin CAE, o no apareció): no se pueden bajar
 async function pendientes() {
   const res = await crm('/hooks/facturas/pendientes?limit=100');
   if (!res.ok) { console.error(`CRM: HTTP ${res.status} ${await res.text()}`); process.exit(1); }
   const total = Number(res.headers.get('x-total') ?? 0);
-  return { total, list: (await res.json()).filter((f) => f.transaccion_id && EMPRESA_ID[f.empresa ?? 'EMPRE01'] && !saltear.has(f.id)) };
+  const todas = await res.json();
+  sinId = todas.filter((f) => !f.transaccion_id).length;
+  return { total, list: todas.filter((f) => f.transaccion_id && reporteDe(f) && !saltear.has(f.id)) };
 }
+// Que el pedido diga que no llegó y por qué, en vez de seguir «en camino». La próxima corrida la vuelve a intentar.
+const avisar = (f, motivo) => crm(`/hooks/facturas/${f.id}/pdf-error`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ motivo }) })
+  .then((r) => { if (!r.ok) console.error(`${f.numero}: no se pudo avisar al CRM (HTTP ${r.status}).`); }, (e) => console.error(`${f.numero}: no se pudo avisar al CRM (${e.message}).`));
 let { total, list: pending } = await pendientes();
-console.log(`${total || pending.length} facturas sin PDF.`);
+console.log(`${total || pending.length} facturas sin PDF${sinId ? `, ${sinId} sin su número interno de Finnegans todavía` : ''}.`);
 if (!pending.length) process.exit(0);
 if (!USER || !PASS) { console.error('Faltan FINNEGANS_GO_USUARIO y FINNEGANS_GO_PASSWORD.'); process.exit(1); }
 
@@ -59,19 +76,17 @@ let ok = 0, fallidas = 0;
 const hasta = Date.now() + 20 * 60_000;
 while (pending.length && Date.now() < hasta) {
 for (const f of pending) {
-  const url = `https://${host}/BSA/Sr2?XMLFILE=FacturaSF.jrxml&DATASOURCE=SOUTEXVF_0240&primaryKey=${f.transaccion_id}`
-    + `&MULTIREPORTPARAMS=FacturaSF.jrxml%7CSOUTEXVF_0240%7CFACTURA%20DE%20VENTA%20FP%7C1%7C&EMPRESAIDTRANSACCION=${EMPRESA_ID[f.empresa ?? 'EMPRE01']}`;
-  const pdf = await ctx.request.get(url);
+  const pdf = await ctx.request.get(urlPdf(host, f));
   const body = await pdf.body();
   if (!pdf.ok() || body.subarray(0, 5).toString() !== '%PDF-') {
     const n = (intentos.get(f.id) ?? 0) + 1;
     intentos.set(f.id, n);
-    if (n >= REINTENTOS) { console.error(`${f.numero}: Finnegans no devolvió el PDF (HTTP ${pdf.status()}) en ${n} intentos.`); saltear.add(f.id); fallidas++; }
+    if (n >= REINTENTOS) { console.error(`${f.numero}: Finnegans no devolvió el PDF (HTTP ${pdf.status()}) en ${n} intentos.`); await avisar(f, `Finnegans no devolvió el PDF en ${n} intentos.`); saltear.add(f.id); fallidas++; }
     else console.log(`${f.numero}: el PDF todavía no está (HTTP ${pdf.status()}), reintento ${n}/${REINTENTOS - 1}.`);
     continue;
   }
   const up = await crm(`/hooks/facturas/${f.id}/pdf`, { method: 'PUT', headers: { 'content-type': 'application/pdf' }, body });
-  if (up.ok) { ok++; console.log(`${f.numero}: listo (${body.length} bytes).`); } else { console.error(`${f.numero}: el CRM respondió ${up.status} ${await up.text()}`); saltear.add(f.id); fallidas++; }
+  if (up.ok) { ok++; console.log(`${f.numero}: listo (${body.length} bytes).`); } else { console.error(`${f.numero}: el CRM respondió ${up.status} ${await up.text()}`); await avisar(f, 'El PDF bajó, pero no se pudo guardar en el Hub.'); saltear.add(f.id); fallidas++; }
 }
 ({ list: pending } = await pendientes());
 // Si solo quedan las que se están reintentando, un minuto de espera antes de la próxima vuelta.

@@ -125,7 +125,16 @@ test('logos del cliente: en la empresa, revisados, y elegidos en cada producto',
   assert.equal((await api('GET', `/logos/${cdr.id}/archivo`)).status, 404);
 });
 
-const sql = (command) => JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command', command], { stdio: 'pipe' }).toString())[0].results;
+const sql = (command) => {
+  for (let i = 0; ; i++) {
+    try { return JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command', command], { stdio: 'pipe' }).toString())[0].results; }
+    catch (e) {
+      // La base local está ocupada por el servidor (SQLITE_BUSY): se reintenta.
+      if (i >= 5 || !/database is locked|SQLITE_BUSY/.test(String(e.stderr ?? '') + String(e.stdout ?? '') + e.message)) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000 * (i + 1));
+    }
+  }
+};
 const empresa = async (name) => (await api('POST', '/records/company', { props: { name: `${name} ${RUN}` } })).data;
 const logosDe = async (tipo, id) => (await api('GET', `/records/${tipo}/${id}/logos`)).data;
 

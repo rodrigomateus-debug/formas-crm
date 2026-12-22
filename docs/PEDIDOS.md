@@ -44,7 +44,7 @@ Prueba: `test/pedidos-sin-crear.test.mjs` (y `test/produccion-traer.test.mjs` tr
 | El pedido y su estado | ClickUp, lista **PEC** (`901326159292`): una tarea por PDV y una subtarea por artículo | Cada 10 minutos, salvo a las :00 y las :30 (cron del Worker) | `src/worker/clickup.ts` |
 | La empresa del pedido | Finnegans: `pedidoVenta/<pedido>` → `cliente/<código>` → CUIT, y se busca la empresa por CUIT; si no, por razón social | Al crear el pedido | `clickup.ts` (`companyFor`) |
 | La factura | Finnegans: `reports/ApiGetDocumentosDestinoByIdentificacionExternaDeals` (facturas del pedido, también las que pasan por un remito, como en Corporate) y `facturaVenta/<id>` (número y CAE) | A las :00 y a las :30 | `src/worker/finnegans.ts` |
-| El PDF de la factura | Finnegans GO (`/BSA/Sr2`, el mismo PDF que «Previsualizar»), con sesión iniciada | Cada hora, de 8 a 19, de lunes a viernes (GitHub) | `scripts/facturas-pdf.mjs`, workflow «Facturas de pedidos (PDF)» |
+| El PDF de la factura | Finnegans GO (`/BSA/Sr2`, el mismo PDF que «Previsualizar»), con sesión iniciada. Formas, con «FACTURA DE VENTA FP»; FP DEMO, siempre con «FP DEMO Proforma». Si no llega, el pedido dice «El PDF no llegó» con «Volver a buscar» (`facturaPdf.ts`, conector `factura_pdf`) | Al emitir desde el Hub y cada media hora, de 8 a 19, de lunes a viernes (GitHub) | `scripts/facturas-pdf.mjs`, workflow «Facturas de pedidos (PDF)» |
 | Los productos | Finnegans: los renglones de `pedidoVenta/<pedido>` (cantidad, precio, descuentos) y `producto/<código>` (nombre, descripción y foto) | Al abrir el pedido; se guardan y se vuelven a leer cada 6 horas (la ficha del producto, cada 30 días) | `src/worker/productos.ts`, tabla `line_items` y `products` |
 | El remito | ClickUp: la foto del remito firmado que suben al entregar («PDV 31167.jpeg»), en la tarea del PDV o (lo más común) en la del artículo | Con el estado (si está en el PDV) o al abrir el pedido entregado (si está en el artículo) | `clickup.ts`; se abre por `GET /api/files/<id>` |
 
@@ -447,8 +447,18 @@ Finnegans.
   en el momento. Si el pedido se anula, pasa a «Anulado». El registro de entradas guarda cada aviso sin los tokens que
   manda Finnegans. Se prende y se apaga en Finnegans (`PATCH custom/BProc/FORMAS_HUB_PEDIDOS/config`
   con `{"activo": true}`).
-- **Anulados.** Un pedido anulado en Finnegans pasa a «Anulado» en el CRM: por el aviso, o por el informe de cada hora
-  (los pedidos con todos sus renglones anulados). ClickUp lo anula por su lado, con su propia integración con Finnegans.
+- **Anulados** (`src/worker/anuladosFin.ts`, pedido de Rodrigo del 21/12/2026). Un pedido que se anula en Finnegans se anula
+  en el Hub en el momento, con el aviso de Finnegans: el pedido, su PDV y sus artículos no entregados, como cuando lo anula un
+  administrador a mano. Se avisa (`pdv_anulado_fin`, campanita y mail) al comercial, a quien lo tiene en Producción y, si
+  tenía entrega, a Logística, con la OC para frenar al proveedor. Producción no lo revive: con el pedido anulado no se cambia
+  el estado de sus artículos. Un administrador lo desanula cambiando la etapa del pedido, y sus artículos vuelven a como estaban.
+  - *Respaldo.* Los anulados **no salen en los informes** de Finnegans (no salen como «Anulada»: no están). La corrida de cada
+    hora, «Traer pedidos nuevos» y «Sincronizar ahora» consultan los del Hub sin entregar que no vinieron en el informe (hasta 8
+    por corrida, cada uno una vez por día) y anulan solo si Finnegans devuelve el documento con su número y sin renglones ni conceptos.
+    Un error o un 404 no anula nada, y si faltan más de 40 de golpe se toma como un informe cortado. Lo que un administrador
+    desanuló en el Hub no se vuelve a anular solo.
+  - Las OC anuladas tampoco salen en su informe: se controlan igual y dejan de verse en el pedido.
+  - Prueba: `test/anulados-finnegans.test.mjs`.
 - **Anulado a mano en el CRM** (pedido de Rodrigo del 20/11/2026; solo administración puede). Antes de anular, la
   pantalla pide confirmación con lo que va a pasar («En ClickUp también se anula el PDV y 4 artículos…»): el servidor
   contesta 409 con `confirmar: 'anular'` y la pantalla (`http` en `web/src/lib.tsx`) pregunta y repite con

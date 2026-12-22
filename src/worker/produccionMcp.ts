@@ -21,6 +21,8 @@ export const PRODUCCION_TOOLS: Tool[] = [
       + '`comercial` (id de usuario: los PDV de los pedidos de esa persona; es el dueño del pedido, `owner_id`, el «Comercial» de la pantalla y el «Propietario» de Pedidos), '
       + '`asignado` (id de usuario: los PDV con algo asignado a esa persona de Producción, `asignados_todos`, que son ids de `personas`). '
       + 'Un artículo con `quitado_fin` (fecha) es uno cuyo producto se sacó del pedido en Finnegans: se resuelve con produccion_quitado_finnegans. '
+      + 'Un artículo con `generico` ({ sku, tipo, color }) es un SKU genérico de Finnegans («Producción simple», «Desarrollo», «Importación»): su nombre es lo que '
+      + 'la vendedora escribió en el renglón del pedido; con `sin_detalle` el renglón no decía qué producto es y se le pone nombre con produccion_subarticulo (renombrar). '
       + 'Uno con `cantidad_fin` (número) es uno cuya cantidad cambió en Finnegans cuando ya había arrancado: `cantidad` sigue siendo la de antes; se resuelve con produccion_cantidad_finnegans. '
       + 'Cada PDV trae `evento` (true si el pedido es un evento: el dato clave que Producción ve marcado con «★ Evento»), '
       + '`para_avanzar` (true si el comercial lo pasó a «Listo para producción» y Producción todavía no movió ningún producto de «pdv»: la etiqueta «Para avanzar» de la pantalla; '
@@ -133,7 +135,9 @@ export const PRODUCCION_TOOLS: Tool[] = [
     description: 'Edita un subartículo que Producción creó desde otro artículo (una pieza de un kit, con `de` en la herramienta produccion), como el botón «Editar» '
       + 'debajo de su nombre: `accion` "renombrar" (con `nombre`), "foto" (con `base64` y `tipo`, o `url` https de la imagen; JPG, PNG, WebP, GIF o HEIC hasta 5 MB; '
       + 'reemplaza la que tenga), "sacar_foto" o "borrar" (lo borra del PDV; el estado del kit se recalcula con las piezas que quedan). `tarea`: el task_id del subartículo. '
-      + 'Los artículos que vienen del pedido no se cambian así. Solo Producción y administradores, en las unidades que se editan desde el Hub. Devuelve cómo quedó el PDV.',
+      + 'Un artículo genérico del pedido (en la herramienta produccion viene con `generico`: SKU genérico de Finnegans) solo se renombra, con `accion` "renombrar": '
+      + 'se escribe qué producto es, sobre todo si viene con `sin_detalle` (el renglón de Finnegans no lo decía). '
+      + 'Los demás artículos que vienen del pedido no se cambian así. Solo Producción y administradores, en las unidades que se editan desde el Hub. Devuelve cómo quedó el PDV.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -230,10 +234,10 @@ export const PRODUCCION_TOOLS: Tool[] = [
   },
   {
     name: 'produccion_asignar',
-    description: 'El responsable de Producción automático: cuando un pedido llega a «Listo para producción», su PDV (y sus artículos abiertos sin nadie) '
+    description: 'El responsable de Producción automático: apenas el PDV de un pedido entra a Producción («Ingreso de pedido», en cualquier etapa del pedido; antes del 21/12/2026 era al pasar a Listo), el PDV (y sus artículos abiertos sin nadie) '
       + 'queda asignado solo, una vez, a la persona de Producción de su unidad. Devuelve `por_unidad` (unidad → id de usuario; null = nadie), `desde` '
-      + '(lo que llegó a Listo antes no se tocó solo), `responsables` (quiénes se pueden elegir: perfil Producción con persona en el «Asignado»), '
-      + '`sin_asignar` (PDV que ya pasaron por Listo y siguen sin nadie; `anterior: true` = de antes de `desde`, se completan con '
+      + '(lo de antes no se tocó solo), `responsables` (quiénes se pueden elegir: perfil Producción con persona en el «Asignado»), '
+      + '`sin_asignar` (PDV abiertos que siguen sin nadie; `anterior: true` = de antes de `desde`, se completan con '
       + 'produccion_asignar_completar) y `ultimas` (las últimas asignaciones automáticas; `ya_tenia` = el PDV ya tenía a alguien y no se tocó). '
       + 'Si después lo reasignan o le sacan la asignación, no se vuelve a pisar. Producción y administradores.',
     readOnly: true,
@@ -242,7 +246,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
   },
   {
     name: 'produccion_asignar_guardar',
-    description: 'Cambia a quién se asigna solo cada unidad al pasar a «Listo para producción» (como Configuración → Integraciones → «Producción: '
+    description: 'Cambia a quién se asigna solo el PDV de cada unidad al entrar a Producción (como Configuración → Integraciones → «Producción: '
       + 'responsable automático»). `por_unidad`: { "FORMAS SHOP": id, "NO ESTRÉS": id, "MERCADO LIBRE": id, "CORPORATE": id } con ids de usuario '
       + 'de `responsables` (produccion_asignar); null = nadie. Solo cambia los próximos: lo ya asignado queda como está. Producción y administradores.',
     inputSchema: { type: 'object', properties: { por_unidad: { type: 'object', additionalProperties: { type: ['integer', 'null'] } } }, required: ['por_unidad'] },
@@ -250,7 +254,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
   },
   {
     name: 'produccion_asignar_completar',
-    description: 'Asigna ya a su responsable los PDV que pasaron por «Listo para producción» y siguen sin nadie, también los de antes de que existiera '
+    description: 'Asigna ya a su responsable los PDV abiertos que siguen sin nadie, también los de antes de que existiera '
       + 'la asignación automática (`sin_asignar` de produccion_asignar). Los que ya tienen a alguien no se tocan. Solo administradores '
       + '(cambia muchos de una vez: pedir confirmación antes).',
     inputSchema: { type: 'object', properties: {} },

@@ -3,6 +3,7 @@ import { Budget, OutOfBudget } from './budget';
 import { fin, finnegansToken } from './finnegans';
 import { lista } from './produccion';
 import { clavePedido } from './totales';
+import { sacarOcAnuladas } from './anuladosFin';
 
 // Órdenes de compra a proveedores (pedido de Rodrigo del 17/11/2026): en Producción y en Pedidos, cada producto con el
 // número de su OC de Finnegans, con link a la OC en Finnegans GO.
@@ -119,6 +120,8 @@ export async function sincronizarOrdenesCompra(env: Env, opts: { dias?: number; 
       ON CONFLICT(ie) DO UPDATE SET pedidos = excluded.pedidos, leido_at = excluded.leido_at, intentos = ordenes_compra_detalles.intentos + 1`)
       .bind(o.ie, JSON.stringify(pedidos), new Date().toISOString()));
   }
+  // Las anuladas no salen en el informe: las que el Hub tiene de esos días y no vinieron (anuladosFin.ts).
+  const sacadas = await sacarOcAnuladas(env, token, new Set(ocs.keys()), hoyBA(dias), b);
   // Los pedidos del CRM, por su número de Finnegans.
   const { results } = await db.prepare(`SELECT id, json_extract(props, '$.pedido_finnegans') AS pedido FROM records
       WHERE object_type = 'order' AND archived = 0 AND json_extract(props, '$.pedido_finnegans') IS NOT NULL`).all<{ id: number; pedido: string }>();
@@ -147,7 +150,7 @@ export async function sincronizarOrdenesCompra(env: Env, opts: { dias?: number; 
   }
   // Los detalles guardados de más de una semana ya no sirven (el informe ya tiene el pedido).
   stmts.push(...leidos, db.prepare('DELETE FROM ordenes_compra_detalles WHERE leido_at < ?').bind(new Date(Date.now() - 7 * 86_400_000).toISOString()));
-  const estado = { at, dias, consultas: b.used, filas: Array.isArray(filas) ? filas.length : 0, ocs: ocs.size, anuladas: [...ocs.values()].filter((o) => o.anulada).length,
+  const estado = { at, dias, consultas: b.used, filas: Array.isArray(filas) ? filas.length : 0, ocs: ocs.size, anuladas: [...ocs.values()].filter((o) => o.anulada).length + sacadas,
     sin_pedido: [...ocs.values()].filter((o) => !o.porPedido.size).length, cruzadas, detalles };
   stmts.push(db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('ordenes_compra_sync', ?)").bind(JSON.stringify(estado)));
   await db.batch(stmts);

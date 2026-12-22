@@ -7,6 +7,7 @@ export interface Env {
   FRENO_CONECTOR?: RateLimit;
   // Cada «base ocupada» (429), contada en Analytics Engine (sobrecargaCuenta.ts, Salud del Hub parte 5). Sin el binding no se cuenta.
   SOBRECARGAS?: AnalyticsEngineDataset;
+  TIEMPOS_API?: AnalyticsEngineDataset;
   // Cloudflare Access: el equipo (ej. "formas" en formas.cloudflareaccess.com) y el AUD de la aplicación.
   ACCESS_TEAM_DOMAIN?: string;
   ACCESS_AUD?: string;

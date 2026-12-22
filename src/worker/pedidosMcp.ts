@@ -19,7 +19,7 @@ export const PEDIDOS_TOOLS: Tool[] = [
   {
     name: 'pedido_detalle',
     description: 'Lo que muestra la ficha de un pedido además de sus propiedades (para eso, get_record): productos (de Finnegans o, si no tiene renglones, '
-      + 'los artículos de ClickUp; `status` es el estado de Producción del Hub, y los artículos de Producción que no están en Finnegans, entregados incluidos, vienen con `sin_renglon: true` y sin precio; si además traen `quitado_fin`, se sacaron del pedido en Finnegans y Producción todavía no los anuló: produccion_quitado_finnegans), razón social con la que se factura, direcciones de entrega con el reparto de productos, archivos (factura, remitos, OC) '
+      + 'los artículos de ClickUp; `status` es el estado de Producción del Hub, y los artículos de Producción que no están en Finnegans, entregados incluidos, vienen con `sin_renglon: true` y sin precio; si además traen `quitado_fin`, se sacaron del pedido en Finnegans y Producción todavía no los anuló: produccion_quitado_finnegans; un producto con `generico` ({ sku, tipo, color }) tiene SKU genérico: `name` es la descripción del renglón de Finnegans, donde la vendedora escribe el producto real), razón social con la que se factura, direcciones de entrega con el reparto de productos, archivos (factura, remitos, OC; en la factura, `pdf.estado` dice si el PDF está listo, en_camino o no_llego, con el motivo: factura_pdf lo vuelve a buscar) '
       + 'y el recuadro Facturación (solicitud, preguntas del agente, propuesta y factura emitida) y el NP del proveedor (general y por producto). `partes` elige cuáles (default: todas).',
     readOnly: true,
     inputSchema: { type: 'object', properties: { id: ID, partes: { type: 'array', items: { type: 'string', enum: [...PARTES] } } }, required: ['id'] },
@@ -168,9 +168,17 @@ export const PEDIDOS_TOOLS: Tool[] = [
       { body: { ...(a.general !== undefined ? { general: a.general } : {}), ...(a.productos != null ? { productos: a.productos } : {}) } }),
   },
   {
+    name: 'factura_pdf',
+    description: 'Vuelve a buscar en Finnegans el PDF de la factura de un pedido cuando no llegó (el botón «Volver a buscar» de la ficha). Solo lee de Finnegans: '
+      + 'no emite ni cambia nada. Tarda unos 3 minutos; después, pedido_detalle con partes archivos dice si está (pdf.estado: listo). Una vez cada 5 minutos por factura.',
+    inputSchema: { type: 'object', properties: { id: ID, file_id: { type: 'integer', description: 'Una factura sola (el id del archivo en pedido_detalle). Sin esto, todas las del pedido a las que les falta el PDF.' } }, required: ['id'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', `/records/order/${Number(a.id)}/factura-pdf`, { body: a.file_id ? { file_id: Number(a.file_id) } : {} }),
+  },
+  {
     name: 'pedido_sincronizar',
     description: 'Sincroniza ahora un pedido con Finnegans (el botón «Sincronizar ahora» del Cronograma y de la ficha): trae solo ese pedido y dice si está pago '
       + '(pago.v: ok = pagó, parcial = pagó una parte, no = no pagó nada), con saldo, cobrado, por facturar y total sin IVA, facturas nuevas y remito. '
+      + 'Si el pedido está anulado en Finnegans, lo anula también en el Hub con sus productos y contesta que quedó anulado. '
       + 'Sin esto, esos datos se actualizan solos una vez por hora en horario de trabajo. Un pedido se puede sincronizar una vez cada 5 minutos '
       + '(y entre todos hasta 30 por hora: Finnegans cobra por consulta). Con `solo_ver: true` dice la última sincronización sin consultar Finnegans.',
     inputSchema: { type: 'object', properties: { id: ID, solo_ver: { type: 'boolean' } }, required: ['id'] },

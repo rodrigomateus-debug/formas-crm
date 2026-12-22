@@ -335,7 +335,7 @@ api.get('/menu', async (c) => {
   const me = c.get('ctx').user;
   return c.json({ grupos: menuDe(me, await leerPrefMenu(c.env.DB, me.id)) });
 });
-// Guarda el orden y lo oculto de un grupo: {orden: ['orders', 'deals', …], ocultos: ['marketing']}. Solo secciones de ese
+// Guarda el orden y lo oculto de un grupo: {orden: ['orders', 'deals', …], ocultos: ['companies']}. Solo secciones de ese
 // grupo que el perfil deja ver; esconder no cambia permisos. Es de cada uno (también para «Solo mira»: no toca datos).
 api.put('/menu/:grupo', async (c) => {
   const me = c.get('ctx').user;
@@ -2391,7 +2391,8 @@ api.get('/integrations/bocetos/probar', async (c) => {
 api.get('/produccion', async (c) => {
   const q = c.req.query();
   const unidades = q.unidades ? q.unidades.split(',').map((u) => u.trim()).filter(Boolean) : undefined;
-  return c.json(await vistaProduccion(c.env.DB, c.get('ctx').user, { unidades, cerrados: q.cerrados === '1', creado_desde: q.creado_desde, creado_hasta: q.creado_hasta }));
+  return c.json(await vistaProduccion(c.env.DB, c.get('ctx').user, { unidades, cerrados: q.cerrados === '1', creado_desde: q.creado_desde, creado_hasta: q.creado_hasta,
+    fechas_estado: q.fechas_estado === '1' }));
 });
 api.get('/produccion/config', async (c) => c.json(await produccionConfig(c.env.DB)));
 api.put('/produccion/config', async (c) => {

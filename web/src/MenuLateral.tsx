@@ -4,7 +4,7 @@ import { useLocation } from 'react-router-dom';
 import { http, leerContador, versionCambios, Icon, useMeta } from './lib';
 
 // Menú lateral a gusto de cada uno (pedido de Rodrigo del 15/12/2026; servidor: src/worker/menu.ts).
-// Al lado del nombre de cada grupo (CRM, Operaciones, Recursos, Reportes) hay un ícono: abre la lista de las secciones de ese
+// Al lado del nombre de cada grupo (CRM, Marketing, Operaciones, Recursos, Reportes) hay un ícono: abre la lista de las secciones de ese
 // grupo para ordenarlas (arrastrando o con las flechas) y ocultarlas o mostrarlas. Se guarda al toque, para ese usuario y
 // en el servidor (lo ve igual en cualquier computadora). Solo aparecen las secciones que su perfil permite: esconder no da
 // ni saca permisos. «Volver a como viene» borra lo de ese grupo.

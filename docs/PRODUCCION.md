@@ -382,7 +382,7 @@ Pedido de Rodrigo: que ningún pedido listo para producción quede sin responsab
 | Tablas `produccion` (una fila por PDV y por artículo), `produccion_opciones` y `clickup_personas`; propiedad `proveedor_de` | `migrations/0040_produccion.sql` |
 | Lectura, vista, edición, proveedores | `src/worker/produccion.ts` |
 | Se llena con la sincronización de ClickUp: la lista ya trae cada artículo con sus campos y asignados, así que no hay consultas de más. Al releer un PDV se sacan los artículos que ya no están. La primera vez hace una lectura completa de la lista (`clickup_state.produccion`). Los estados de la lista se releen una vez por día. | `src/worker/clickup.ts` (`syncClickup`) |
-| API: `GET /api/produccion?unidades=…&cerrados=1`, `PATCH /api/produccion/:tarea` con `{ campo, valor }`, `GET`/`PUT /api/produccion/config`, `GET /api/records/company/:id/produccion` | `src/worker/api.ts` |
+| API: `GET /api/produccion?unidades=…&cerrados=1` (con `fechas_estado=1` suma `estado_desde` en cada artículo y `entregado_el` en el PDV: lo lee el tablero de Formas, formas-tablero; en el conector, `fechas_estado` de `produccion`), `PATCH /api/produccion/:tarea` con `{ campo, valor }`, `GET`/`PUT /api/produccion/config`, `GET /api/records/company/:id/produccion` | `src/worker/api.ts` |
 | Pantalla | `web/src/pages/Produccion.tsx` |
 | Prueba de punta a punta con ClickUp simulado | `test/produccion.test.mjs` |
 

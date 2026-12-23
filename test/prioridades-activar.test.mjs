@@ -178,8 +178,9 @@ test('Activar: el Hub lee mails y reuniones, deja avisos privados y «Contestarl
 });
 
 test('Activar: una casilla de afuera del dominio no puede', async () => {
-  const afuera = (await call('POST', '/users', { email: `ext.${RUN}@otra-empresa.test`, name: `Ext ${RUN}`, role: 'member', profile: 'comercial' })).data;
+  const afuera = (await call('POST', '/users', { email: `ext.${RUN}@otra-empresa.test`, name: `Ext ${RUN}`, role: 'viewer', profile: 'comercial' })).data;
+  // Un mail de afuera entra solo con «Solo mira»: tampoco puede prender nada.
   const b = (await call('GET', '/bandeja', undefined, como(afuera))).data;
   assert.equal(b.hub.disponible, false);
-  assert.equal((await call('POST', '/bandeja/hub', { activo: true }, como(afuera))).status, 400);
+  assert.ok([400, 403].includes((await call('POST', '/bandeja/hub', { activo: true }, como(afuera))).status));
 });

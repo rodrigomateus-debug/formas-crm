@@ -210,7 +210,8 @@ stpConfigApi.get('/stp/config', async (c) => {
         COALESCE(SUM(CASE WHEN u.dia >= ?1 THEN u.rechazos END), 0) AS rechazos
       FROM stp_claves k LEFT JOIN stp_uso u ON u.clave_id = k.id GROUP BY k.id ORDER BY k.id DESC`).bind(desde),
     db.prepare('SELECT mail, user_id FROM stp_mails ORDER BY mail'),
-    db.prepare('SELECT comercial_mail AS mail, COUNT(*) AS cotizaciones FROM cotizaciones WHERE owner_id IS NULL GROUP BY comercial_mail ORDER BY 2 DESC LIMIT 100'),
+    db.prepare(`SELECT comercial_mail AS mail, COUNT(*) AS cotizaciones FROM cotizaciones c
+      WHERE owner_id IS NULL OR (aplicada < version AND EXISTS (SELECT 1 FROM stp_mails s WHERE s.mail = c.comercial_mail)) GROUP BY comercial_mail ORDER BY 2 DESC LIMIT 100`),
   ]);
   return c.json({
     claves: (claves.results as Array<Record<string, unknown>>).map((k) => ({ ...k, prueba: !!k.prueba, activa: !!k.activa })),

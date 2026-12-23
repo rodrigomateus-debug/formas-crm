@@ -37,7 +37,7 @@ export const COTIZACIONES_TOOLS: Tool[] = [
       + 'solo la última cotización marcada. Mostrale antes a la persona qué opciones y qué monto queda. No se puede si el negocio ya tiene pedidos: el monto sale de ahí.',
     ver: comercial,
     inputSchema: { type: 'object', properties: { id: { type: 'integer', description: 'El id de cotizaciones_shop (no el número).' },
-      elegido: { type: 'array', minItems: 1, items: { type: 'object', properties: { producto: { type: 'integer', description: 'El lugar del producto en la lista «productos», desde 0.' }, cantidad: { type: 'number', description: 'Una de sus cantidades cotizadas.' } }, required: ['producto', 'cantidad'] } } }, required: ['id', 'elegido'] },
+      elegido: { type: 'array', minItems: 1, items: { type: 'object', properties: { producto: { type: 'integer', description: 'El lugar del producto en la lista «productos», desde 0.' }, cantidad: { type: 'number', description: 'Una de sus cantidades cotizadas.' }, precio_unitario: { type: 'number', description: 'Solo si esa cantidad está cotizada a más de un precio: cuál.' } }, required: ['producto', 'cantidad'] } } }, required: ['id', 'elegido'] },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'PATCH', `/cotizaciones/${Number(a.id)}`, { body: { elegido: a.elegido } }),
   },
   {
@@ -57,7 +57,8 @@ export const COTIZACIONES_TOOLS: Tool[] = [
   },
   {
     name: 'stp_mail_persona',
-    description: 'Administradores: dice de quién es un mail de formas.shop que el Hub no reconoce. Vale para las próximas cotizaciones y para las que ya habían llegado con ese mail.',
+    description: 'Administradores: dice de quién es un mail de formas.shop que el Hub no reconoce. Vale para las próximas cotizaciones y para las que ya habían llegado con ese mail: '
+      + 'esas van de a 20, así que mientras «quedan» sea mayor a 0 hay que llamarla otra vez igual.',
     ver: admin,
     inputSchema: { type: 'object', properties: { mail: { type: 'string' }, user_id: { type: 'integer', description: 'De list_users.' } }, required: ['mail', 'user_id'] },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'PUT', '/stp/mails', { body: { mail: a.mail, user_id: a.user_id } }),

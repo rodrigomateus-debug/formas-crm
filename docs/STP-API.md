@@ -164,6 +164,10 @@ curl -X POST -H "Authorization: Bearer $CLAVE" -H "Content-Type: application/pdf
   actividad y «Cotización adjuntada al negocio» en Sí.
 - El monto no se carga solo: las opciones no se suman. La comercial marca una cantidad de cada producto que va y esa suma es
   el monto; con varias cotizaciones, vale la última que marcó. Con pedidos, el monto sale de los pedidos.
+- Si la misma cantidad viene con dos precios (uno y dos logos), son dos opciones distintas. Si cambian los productos, la moneda o
+  el negocio, lo elegido se borra y hay que volver a marcar; el monto del negocio no se toca.
+- Con el negocio archivado, a la tienda se le contesta sin negocio y la cotización vuelve a «Cotizaciones sin negocio».
+- Asignar un mail pasa sus cotizaciones de a 20 por pedido; la pantalla sigue sola hasta terminar.
 - Los PDF van a R2 (`cotizaciones/…`), uno por versión.
 - La etapa no se mueve sola: hay un botón para pasar a «Envío de cotización».
 - Sin negocio, o con uno que no es de esa comercial, le llega un aviso y la ubica en Negocios → «Cotizaciones sin negocio».

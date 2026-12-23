@@ -57,6 +57,10 @@ async function negocioDe(db: D1Database, user: User, id: number): Promise<Record
   return (await db.prepare(`SELECT 1 FROM users WHERE id = ? AND id IN ${propiosSql(user)}`).bind(row.owner_id).first()) ? row : null;
 }
 
+// El negocio que se le contesta a STP: uno archivado no cuenta (en el Hub, la cotización figura sin negocio).
+const vivo = async (db: D1Database, id: number | null) =>
+  (id == null ? null : (await db.prepare('SELECT id FROM records WHERE id = ? AND archived = 0').bind(id).first<{ id: number }>())?.id ?? null);
+
 // ---------- Lo que llega ----------
 
 export type Resultado = 'creada' | 'actualizada' | 'sin_cambios' | 'mas_vieja';
@@ -79,7 +83,7 @@ export async function recibirCotizacion(env: Env, c: CotizacionStp): Promise<{ r
       await aplicar(env, r.id);
       return { resultado: 'creada', version: 1, negocio: deal };
     }
-    if (c.actualizada && ya.stp_at && c.actualizada < ya.stp_at) return { resultado: 'mas_vieja', version: ya.version, negocio: ya.deal_id };
+    if (c.actualizada && ya.stp_at && c.actualizada < ya.stp_at) return { resultado: 'mas_vieja', version: ya.version, negocio: await vivo(db, ya.deal_id) };
     // El negocio cambia solo si STP mandó otro distinto del último que había mandado: si la comercial lo eligió o lo corrigió
     // en el Hub, reenviar la cotización no lo deshace. Mandarla sin negocio tampoco la saca del que tiene.
     const otro = c.negocio && c.negocio !== ya.negocio_stp;
@@ -89,20 +93,21 @@ export async function recibirCotizacion(env: Env, c: CotizacionStp): Promise<{ r
     const cambio = ya.huella !== huella;
     if (!cambio && deal === ya.deal_id && !otro && duenio === ya.owner_id) {
       if (ya.aplicada < ya.version) await aplicar(env, ya.id);
-      return { resultado: 'sin_cambios', version: ya.version, negocio: ya.deal_id };
+      return { resultado: 'sin_cambios', version: ya.version, negocio: await vivo(db, ya.deal_id) };
     }
     const version = ya.version + (cambio ? 1 : 0);
+    // Lo elegido como monto vale para esos productos, en esa moneda y en ese negocio. Una descartada que ahora trae negocio, vuelve.
     const upd = db.prepare(`UPDATE cotizaciones SET numero = ?, deal_id = ?, negocio_stp = COALESCE(?, negocio_stp), owner_id = ?, comercial_mail = ?, cliente = ?, link = ?,
-        link_pdf = ?, moneda = ?, elegido = CASE WHEN productos = ? THEN elegido END, productos = ?, estado = ?, version = ?, aplicada = ?, huella = ?, stp_at = COALESCE(?, stp_at), actualizada_at = ?
+        link_pdf = ?, moneda = ?, elegido = CASE WHEN productos = ? AND ? THEN elegido END, descartada = CASE WHEN ? THEN 0 ELSE descartada END, productos = ?, estado = ?, version = ?, aplicada = ?, huella = ?, stp_at = COALESCE(?, stp_at), actualizada_at = ?
         WHERE id = ? AND version = ? AND huella = ? RETURNING id`)
-      .bind(c.numero, deal, c.negocio, duenio, c.comercial, c.cliente, c.link, c.link_pdf, c.moneda, productos, productos, c.estado, version, ya.version - 1, huella, c.actualizada, ts,
+      .bind(c.numero, deal, c.negocio, duenio, c.comercial, c.cliente, c.link, c.link_pdf, c.moneda, productos, c.moneda === ya.moneda && deal === ya.deal_id ? 1 : 0, deal ? 1 : 0, productos, c.estado, version, ya.version - 1, huella, c.actualizada, ts,
         ya.id, ya.version, ya.huella);
     const vieja = db.prepare('INSERT OR IGNORE INTO cotizacion_versiones (cotizacion_id, version, link, productos, recibida_at) VALUES (?, ?, ?, ?, ?)')
       .bind(ya.id, ya.version, ya.link, ya.productos, ya.actualizada_at);
     const res = await db.batch(cambio ? [vieja, upd] : [upd]);
     if (!res[res.length - 1].results.length) continue;
-    await aplicar(env, ya.id, ya.deal_id);
-    return { resultado: cambio ? 'actualizada' : 'sin_cambios', version, negocio: deal };
+    await aplicar(env, ya.id);
+    return { resultado: cambio ? 'actualizada' : 'sin_cambios', version, negocio: await vivo(db, deal) };
   }
   throw new HttpError(409, 'La misma cotización está entrando varias veces a la vez.');
 }
@@ -121,17 +126,22 @@ function textoNota(c: CotizacionRow) {
 }
 
 // Pasa la cotización a su negocio. Se puede repetir sin duplicar nada (la nota es una sola): si se cortó a la mitad, el
-// reenvío de STP la termina. `antes`: el negocio en el que estaba.
-export async function aplicar(env: Env, id: number, antes: number | null = null, actor?: Ctx) {
+// reenvío de STP la termina. La nota sale de cualquier otro negocio en el que haya quedado, sin depender de saber en cuál estaba.
+// `actor`: quien lo hizo en el Hub (a esa persona no hace falta avisarle).
+export async function aplicar(env: Env, id: number, actor?: Ctx) {
   const db = env.DB;
   const c = await db.prepare('SELECT * FROM cotizaciones WHERE id = ?').bind(id).first<CotizacionRow>();
   if (!c) return;
   const nota = await db.prepare("SELECT id FROM activities WHERE type = 'note' AND external_id = ?").bind(SUFIJO_NOTA(id)).first<{ id: number }>();
   const user = c.owner_id == null ? null : await db.prepare('SELECT * FROM users WHERE id = ?').bind(c.owner_id).first<User>();
-  if (nota && antes && antes !== c.deal_id) await unlinkActivity(db, nota.id, antes);
-  if (c.deal_id && user) {
+  if (nota) {
+    const { results } = await db.prepare("SELECT record_id FROM activity_links WHERE activity_id = ? AND object_type = 'deal' AND record_id IS NOT ?").bind(nota.id, c.deal_id).all<{ record_id: number }>();
+    for (const otro of results) await unlinkActivity(db, nota.id, otro.record_id);
+  }
+  const negocio = await vivo(db, c.deal_id);
+  if (negocio && user) {
     const ctx: Ctx = actor ?? { user, source: 'stp', sourceDetail: 'formas.shop' };
-    const deal = await getRow(db, c.deal_id, 'deal');
+    const deal = await getRow(db, negocio, 'deal');
     const subject = `Cotización N° ${c.numero} de formas.shop`, body = textoNota(c);
     if (nota) {
       await updateActivity(db, ctx, nota.id, { subject, body, archived: false });
@@ -143,7 +153,7 @@ export async function aplicar(env: Env, id: number, antes: number | null = null,
       const p = JSON.parse(deal.props) as Record<string, unknown>;
       if (String(p.cotizacion_adjuntada_al_negocio) !== 'true') await updateRecord(db, ctx, 'deal', deal.id, { cotizacion_adjuntada_al_negocio: true }, { strict: false });
     }
-  } else if (c.estado === 'vigente' && !c.descartada) await avisarSinNegocio(db, c);
+  } else if (c.estado === 'vigente' && !c.descartada && !actor) await avisarSinNegocio(db, c);
   await db.prepare('UPDATE cotizaciones SET aplicada = ? WHERE id = ? AND version = ?').bind(c.version, id, c.version).run();
 }
 
@@ -259,14 +269,11 @@ cotizacionesApi.patch('/cotizaciones/:id', async (c) => {
       descartada = 0;
     }
   }
+  if (deal && descartada && !(await vivo(db, deal))) deal = null; // su negocio se archivó: ya figura sin negocio
   if (deal && descartada) throw new HttpError(400, 'Tiene un negocio: sacala del negocio antes de descartarla.');
-  await db.prepare('UPDATE cotizaciones SET elegido = CASE WHEN deal_id IS ?1 THEN elegido END, deal_id = ?1, descartada = ?2 WHERE id = ?3').bind(deal, descartada, id).run();
+  await db.prepare('UPDATE cotizaciones SET elegido = CASE WHEN deal_id IS ?1 THEN elegido END, deal_id = ?1, descartada = ?2, aplicada = version - 1 WHERE id = ?3').bind(deal, descartada, id).run();
   // A nombre de quien lo hizo en el Hub: la nota y el historial del negocio lo dicen.
-  if (deal) await aplicar(c.env, id, cot.deal_id, ctx);
-  else if (cot.deal_id) {
-    const nota = await db.prepare("SELECT id FROM activities WHERE type = 'note' AND external_id = ?").bind(SUFIJO_NOTA(id)).first<{ id: number }>();
-    if (nota) await unlinkActivity(db, nota.id, cot.deal_id);
-  }
+  await aplicar(c.env, id, ctx);
   return c.json(mostrar((await filaDe(db, id))!));
 });
 
@@ -303,7 +310,7 @@ export async function guardarPdf(env: Env, claveId: number, stpId: string, bytes
   if (!c) return null;
   const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((x) => x.toString(16).padStart(2, '0')).join('');
   const antes = await db.prepare('SELECT r2_key, hash FROM cotizacion_pdfs WHERE cotizacion_id = ? AND version = ?').bind(c.id, c.version).first<{ r2_key: string; hash: string }>();
-  if (antes?.hash === hash) return { resultado: 'sin_cambios', version: c.version, negocio: c.deal_id };
+  if (antes?.hash === hash) return { resultado: 'sin_cambios', version: c.version, negocio: await vivo(db, c.deal_id) };
   // Un tope por día: una clave filtrada no puede llenar el almacenamiento.
   const hoy = await db.prepare('SELECT pdfs FROM stp_uso WHERE dia = ? AND clave_id = ?').bind(diaArg(), claveId).first<{ pdfs: number }>();
   if ((hoy?.pdfs ?? 0) >= MAX_PDFS_POR_DIA) throw new HttpError(429, 'Tope de PDF por día.');
@@ -313,11 +320,13 @@ export async function guardarPdf(env: Env, claveId: number, stpId: string, bytes
       ON CONFLICT(cotizacion_id, version) DO UPDATE SET r2_key = excluded.r2_key, size = excluded.size, hash = excluded.hash, recibido_at = excluded.recibido_at`)
     .bind(c.id, c.version, key, bytes.length, hash, now()).run();
   if (antes) await env.DOCUMENTOS.delete(antes.r2_key).catch(() => undefined);
-  return { resultado: antes ? 'reemplazado' : 'guardado', version: c.version, negocio: c.deal_id };
+  return { resultado: antes ? 'reemplazado' : 'guardado', version: c.version, negocio: await vivo(db, c.deal_id) };
 }
 export const diaArg = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
 
-// Un mail de STP es de tal persona. Vale también para las que ya habían llegado: si traían un negocio suyo, van solas.
+// Un mail de STP es de tal persona. Vale también para las que ya habían llegado: si traían un negocio suyo, van solas. De a
+// 20 por pedido (cada una son varias consultas): mientras `quedan`, se llama otra vez igual. Toma también las que se cortaron.
+const POR_TANDA = 20;
 export async function elegirMail(env: Env, ctx: Ctx, mail: string, userId: number) {
   requireRole(ctx, 'admin');
   const db = env.DB, m = mail.trim().toLowerCase();
@@ -326,11 +335,14 @@ export async function elegirMail(env: Env, ctx: Ctx, mail: string, userId: numbe
   if (!user) throw new HttpError(400, 'Elegí una persona activa del Hub.');
   await db.prepare('INSERT INTO stp_mails (mail, user_id, creado_por, creado_at) VALUES (?, ?, ?, ?) ON CONFLICT(mail) DO UPDATE SET user_id = excluded.user_id, creado_por = excluded.creado_por, creado_at = excluded.creado_at')
     .bind(m, userId, ctx.user.id, now()).run();
-  const { results } = await db.prepare('SELECT * FROM cotizaciones WHERE comercial_mail = ? AND owner_id IS NULL LIMIT 200').bind(m).all<CotizacionRow>();
+  const { results } = await db.prepare('SELECT * FROM cotizaciones WHERE comercial_mail = ? AND (owner_id IS NULL OR aplicada < version) ORDER BY id LIMIT ?').bind(m, POR_TANDA).all<CotizacionRow>();
   for (const c of results) {
-    const deal = c.negocio_stp ? (await negocioDe(db, user, c.negocio_stp))?.id ?? null : null;
-    await db.prepare('UPDATE cotizaciones SET owner_id = ?, deal_id = ? WHERE id = ?').bind(userId, deal, c.id).run();
+    if (c.owner_id == null) {
+      const deal = c.negocio_stp ? (await negocioDe(db, user, c.negocio_stp))?.id ?? null : null;
+      await db.prepare('UPDATE cotizaciones SET owner_id = ?1, deal_id = ?2, descartada = CASE WHEN ?2 IS NULL THEN descartada ELSE 0 END, aplicada = version - 1 WHERE id = ?3 AND owner_id IS NULL').bind(userId, deal, c.id).run();
+    }
     await aplicar(env, c.id);
   }
-  return { ok: true, cotizaciones: results.length };
+  const q = await db.prepare('SELECT COUNT(*) AS n FROM cotizaciones WHERE comercial_mail = ? AND (owner_id IS NULL OR aplicada < version)').bind(m).first<{ n: number }>();
+  return { ok: true, cotizaciones: results.length, quedan: q?.n ?? 0 };
 }

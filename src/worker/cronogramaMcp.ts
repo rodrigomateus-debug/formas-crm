@@ -54,7 +54,7 @@ export const CRONOGRAMA_TOOLS: Tool[] = [
       + 'Las entregas al interior (más lejos que interior_km del depósito) vienen con `interior: {km}` y no están en ningún recorrido: van por expreso '
       + '(cronograma_accion expreso, con un nombre de expresos o expresos_libreta) o, si las lleva el chofer, cronograma_accion interior con directo true '
       + '(quedan con lleva_chofer). Si hay un expreso que conviene, viene en `expreso_propuesto` {nombre, motivo, horario}: el último usado con esa empresa '
-      + 'o el de la agenda (expresos_libreta con sus destinos) que lleva a esa ciudad. Las ciudades de cada expreso se cargan con recorridos_guardar_destino destinos. El límite lo cambia un administrador con cronograma_interior_km.',
+      + 'o el de la agenda (expresos_libreta con sus destinos: {provincia, localidad}) que lleva a esa localidad o provincia. Los destinos de cada expreso se cargan con recorridos_guardar_destino destinos. El límite lo cambia un administrador con cronograma_interior_km.',
     readOnly: true,
     inputSchema: { type: 'object', properties: { fecha: DIA } },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/cronograma/ruta', { query: { fecha: a.fecha ?? hoyAR() } }),

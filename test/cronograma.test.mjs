@@ -851,9 +851,28 @@ test('cronograma: una entrega al interior va en «Van por expreso», no en el re
   r = await ruta();
   par = r.paradas.find((p) => p.clave === antes.clave);
   assert.equal(par.expreso_propuesto?.nombre, `Expreso Sierras ${RUN}`, JSON.stringify(par.expreso_propuesto));
-  assert.match(par.expreso_propuesto.motivo, /Río Cuarto/, 'el destino más específico');
+  assert.match(par.expreso_propuesto.motivo, /provincia de Córdoba/);
   assert.equal(par.expreso_propuesto.horario, '8 a 15');
-  assert.ok(r.expresos_libreta.some((x) => x.destinos?.includes('Río Cuarto')));
+  // Lo escrito a mano antes se lee como el listado: provincia entera o localidad con su provincia.
+  const sierras = r.expresos_libreta.find((x) => x.id === lugar.data.id);
+  assert.deepEqual(sierras?.destinos, [{ provincia: 'Córdoba', localidad: null }], 'Villa María y Río Cuarto quedan dentro de Córdoba entera');
+  // Elegidos del listado (pedido del 22/12/2026): una localidad gana a una provincia entera de otro expreso.
+  const cuarto = await api('POST', '/recorridos/libreta', { nombre: `Expreso Imperio ${RUN}`, direccion: 'Pergamino 3700', localidad: 'Villa Soldati', provincia: 'CABA',
+    tipo: 'expreso', destinos: [{ provincia: 'Cordoba', localidad: 'rio cuarto' }, { provincia: 'Santa Fe' }] });
+  assert.equal(cuarto.status, 200, JSON.stringify(cuarto.data));
+  r = await ruta();
+  par = r.paradas.find((p) => p.clave === antes.clave);
+  assert.equal(par.expreso_propuesto?.nombre, `Expreso Imperio ${RUN}`, JSON.stringify(par.expreso_propuesto));
+  assert.match(par.expreso_propuesto.motivo, /Río Cuarto \(Córdoba\)/);
+  assert.deepEqual(r.expresos_libreta.find((x) => x.id === cuarto.data.id)?.destinos,
+    [{ provincia: 'Córdoba', localidad: 'Río Cuarto' }, { provincia: 'Santa Fe', localidad: null }], 'guardado con los nombres del listado');
+  // Lo que no está en el listado no se guarda; [] lo vacía.
+  const malo = await api('PATCH', `/recorridos/libreta/${cuarto.data.id}`, { destinos: [{ provincia: 'Córdoba', localidad: 'Ciudad Inventada' }] });
+  assert.equal(malo.status, 400);
+  assert.match(malo.data.error, /Ciudad Inventada/);
+  assert.equal((await api('PATCH', `/recorridos/libreta/${cuarto.data.id}`, { destinos: [] })).status, 200);
+  assert.equal((await ruta()).paradas.find((p) => p.clave === antes.clave).expreso_propuesto?.nombre, `Expreso Sierras ${RUN}`);
+  await api('PATCH', `/recorridos/libreta/${cuarto.data.id}`, { activo: false });
   // Sacado de la libreta, ya no se propone.
   assert.equal((await api('PATCH', `/recorridos/libreta/${lugar.data.id}`, { activo: false })).status, 200);
   assert.equal((await ruta()).paradas.find((p) => p.clave === antes.clave).expreso_propuesto ?? null, null);

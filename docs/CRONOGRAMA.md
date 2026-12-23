@@ -524,7 +524,8 @@ vuelve, como siempre.
 ## Cambio de día de una entrega: fecha real del pedido y aviso
 
 Pedido de Rodrigo del 09/12/2026 (`src/worker/entregaReal.ts`). Cuando Logística pasa una entrega a otro día (o le saca el
-día), y también cuando Producción cambia la «Entrega real» de un PDV o de un artículo:
+día), y también cuando Producción cambia la «Entrega real» de un artículo (la del PDV sale de sus artículos, ver
+[PRODUCCION.md](PRODUCCION.md)):
 
 - El pedido queda con la **Fecha real de entrega** (`fecha_entrega_real`, solo lectura): el día más lejano de lo que falta
   entregar (cada artículo abierto con su fecha o la de su PDV, y cada lugar de entrega con día propio que no se hizo). Si

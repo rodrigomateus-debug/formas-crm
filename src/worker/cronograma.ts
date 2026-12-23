@@ -848,7 +848,7 @@ async function refrescar(env: Env, ctx: Ctx, pdvs: Iterable<string>) {
 }
 
 // Pasa un movimiento a otro día (o le saca la fecha, con `fecha` vacía): la fecha de cada artículo en ClickUp. En las
-// entregas, también la del PDV si era la misma (los artículos sin fecha propia usan la del PDV).
+// entregas, la del PDV se calcula sola de sus artículos (entregaPdv.ts).
 // `dirs` (en paralelo con `ids`): la entrega de un lugar de un pedido que va a varios. Ese lugar pasa a ese día; los demás
 // quedan donde estaban. En ClickUp, que tiene una sola fecha por artículo, queda la de la última entrega que falta.
 // `interno`: es la fecha que el propio CRM le pone al artículo por esa regla (no mueve los lugares).
@@ -903,18 +903,22 @@ async function moverSinAvisar(env: Env, ctx: Ctx, b: { ids?: unknown; dirs?: unk
   let escritos = 0;
   const pdvsTocados: string[] = [];
   if (b.tipo === 'entrega') {
-    // Cada artículo queda con su propia fecha. La del PDV se mueve solo si se movieron todos sus artículos abiertos: así
-    // pasar uno a otro día no arrastra a los demás (ni a los que ya se entregaron).
+    // Cada artículo queda con su propia fecha y la del PDV se calcula sola (la más alta). Los que no se mueven y no tenían
+    // fecha propia se quedan en el día en que estaban (`cadaUno`): pasar uno a otro día no arrastra a los demás.
     const pdvIds = [...new Set(filas.map((f) => f.pdv_task))];
     const todos = (await env.DB.prepare('SELECT * FROM produccion WHERE pdv_task IN (SELECT value FROM json_each(?))').bind(JSON.stringify(pdvIds)).all<FilaDb>()).results;
     const pedidos = new Set(filas.map((f) => f.task_id));
     for (const id of pdvIds) {
       const p = todos.find((x) => x.task_id === id);
       const arts = todos.filter((x) => x.pdv_task === id && !x.es_pdv && !['anulado', 'anulada', 'cancelado'].includes(x.estado));
-      for (const f of arts) if (pedidos.has(f.task_id) && f.entrega_real !== fecha) { await editarProduccion(env, ctx, f.task_id, col, fecha, { libre: true, sinRefrescar: true }); escritos++; }
-      const abiertos = arts.filter((x) => x.estado !== 'entregados');
-      const todosMovidos = abiertos.every((x) => pedidos.has(x.task_id)) && !arts.some((x) => x.estado === 'entregados');
-      if (p && (pedidos.has(p.task_id) || todosMovidos) && p.entrega_real !== fecha) { await editarProduccion(env, ctx, p.task_id, col, fecha, { libre: true, sinRefrescar: true }); escritos++; pdvsTocados.push(p.task_id); }
+      // El PDV entero (o uno todavía sin artículos): van todos los que faltan entregar.
+      const entero = pedidos.has(id);
+      const mueve = arts.filter((f) => pedidos.has(f.task_id) || (entero && f.estado !== 'entregados'));
+      const juntos = mueve.map((f) => f.task_id);
+      let toco = false;
+      for (const f of mueve) if (f.entrega_real !== fecha) { await editarProduccion(env, ctx, f.task_id, col, fecha, { libre: true, sinRefrescar: true, sinVista: true, juntos, cadaUno: true }); escritos++; toco = true; }
+      if (p && entero && !arts.length && p.entrega_real !== fecha) { await editarProduccion(env, ctx, id, col, fecha, { libre: true, sinRefrescar: true, sinVista: true }); escritos++; toco = true; }
+      if (toco) pdvsTocados.push(id);
     }
   } else {
     for (const f of filas) if ((f as unknown as Record<string, string | null>)[col] !== fecha) { await editarProduccion(env, ctx, f.task_id, col, fecha, { libre: true, sinRefrescar: true }); escritos++; }

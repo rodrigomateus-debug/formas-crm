@@ -1,4 +1,4 @@
-import { ownersOfUnitsSql, UNIDADES } from './records';
+import { ownersOfUnitsSql, UNIDADES, type RecordRow } from './records';
 import { actividadVisibleSql, mailVisibleSql, restringido, visibleSql } from './alcance';
 import { avisarAsignacion } from './avisos';
 import type { Ctx, User } from './env';
@@ -6,6 +6,7 @@ import { HttpError, now } from './env';
 import { refreshActivityDates } from './records';
 import { guardarColaboradores, resumenTareas, sacarPrincipalDeColaboradores } from './tareas';
 import { likeContiene } from './like';
+import { campanaCoincide, campanasEnActividad } from './campanasActividad';
 
 export type ActivityType = 'note' | 'email' | 'call' | 'meeting' | 'task' | 'whatsapp';
 export const ACTIVITY_TYPES: ActivityType[] = ['note', 'email', 'call', 'meeting', 'task', 'whatsapp'];
@@ -211,8 +212,13 @@ export async function updateActivity(db: D1Database, ctx: Ctx, id: number, input
 // Línea de tiempo de un registro. En empresas y negocios suma la actividad de los contactos asociados
 // (y en empresas, la de sus negocios), que es lo que el equipo espera ver en la ficha.
 // `user`: quien mira; en el perfil Ventas, lo que se suma de los contactos y negocios asociados es solo de los que ve (alcance.ts).
-export async function timeline(db: D1Database, recordId: number, opts: { types?: string[]; rollup?: boolean; limit?: number; before?: string; hiddenPipelines?: string[]; q?: string; owner?: number; user?: User } = {}) {
-  const rec = await db.prepare('SELECT object_type FROM records WHERE id = ?').bind(recordId).first<{ object_type: string }>();
+export async function timeline(db: D1Database, registro: number | Pick<RecordRow, 'id' | 'object_type'>, opts: { types?: string[]; rollup?: boolean; limit?: number; before?: string; hiddenPipelines?: string[]; q?: string; owner?: number; user?: User } = {}) {
+  // Reutilizar el tipo leído de la base por quien ya abrió la ficha. Si solo tenemos el id,
+  // consultarlo aquí. Las asociaciones y los correos siempre se filtran para el usuario actual.
+  const recordId = typeof registro === 'number' ? registro : registro.id;
+  const rec = typeof registro === 'number'
+    ? await db.prepare('SELECT object_type FROM records WHERE id = ?').bind(recordId).first<{ object_type: string }>()
+    : registro;
   if (!rec) throw new HttpError(404, `No existe el registro ${recordId}.`);
   const rollup = opts.rollup !== false && rec.object_type !== 'contact';
   const scope = rollup
@@ -223,7 +229,9 @@ export async function timeline(db: D1Database, recordId: number, opts: { types?:
   // Los mails, solo los de quienes ve quien mira (alcance.ts, `mailVisibleSql`).
   const mails = opts.user ? `AND ${mailVisibleSql('a', opts.user)}` : '';
   const types = (opts.types ?? []).filter((t) => ACTIVITY_TYPES.includes(t as ActivityType));
-  const typeSql = types.length ? `AND a.type IN (${types.map((t) => `'${t}'`).join(', ')})` : '';
+  // «campana»: los mails de campaña, que no son actividades (campanasActividad.ts). Pedir solo eso no trae actividades.
+  const pideCampanas = !opts.types?.length || opts.types.includes('campana');
+  const typeSql = types.length ? `AND a.type IN (${types.map((t) => `'${t}'`).join(', ')})` : opts.types?.includes('campana') ? 'AND 0' : '';
   const before = opts.before ?? '9999';
   const limit = Math.min(opts.limit ?? 50, 200);
   const { results } = await db.prepare(
@@ -243,11 +251,18 @@ export async function timeline(db: D1Database, recordId: number, opts: { types?:
     `SELECT a.type, COUNT(*) AS n FROM activities a WHERE a.archived = 0 ${mails} AND a.id IN (SELECT l.activity_id FROM activity_links l WHERE ${scope}) GROUP BY a.type`,
   ).bind(recordId, '', JSON.stringify(opts.hiddenPipelines ?? [])).all<{ type: string; n: number }>();
   const acts = results.map(shape);
+  // Se cuentan siempre (la pestaña «Campañas»), y se listan si no se filtró por otro tipo ni por responsable (no tienen).
+  const todas = await campanasEnActividad(db, recordId, rec.object_type, { rollup, user: opts.user });
+  // Si las actividades vinieron cortadas por el límite, las campañas llegan hasta la misma fecha y las demás salen con «Ver más».
+  const fechas = acts.filter((x) => x.type !== 'task' && !x.meta?.pinned).map((x) => x.occurred_at);
+  const desde = acts.length >= limit && fechas.length ? fechas.reduce((a, b) => (a < b ? a : b)) : '';
+  const campanas = !pideCampanas || opts.owner ? [] : todas.filter((x) => x.occurred_at < before && x.occurred_at >= desde && (!opts.q?.trim() || campanaCoincide(x, opts.q.trim())));
   const tareas = await resumenTareas(db, opts.user?.id ?? 0, acts.filter((x) => x.type === 'task').map((x) => x.id));
   return {
     activities: acts.map((x) => (tareas.has(x.id) ? { ...x, ...tareas.get(x.id)! } : x)),
+    campanas,
     changes: changes.results,
-    counts: Object.fromEntries(counts.results.map((c) => [c.type, c.n])),
+    counts: { ...Object.fromEntries(counts.results.map((c) => [c.type, c.n])), ...(todas.length ? { campana: todas.length } : {}) } as Record<string, number>,
   };
 }
 

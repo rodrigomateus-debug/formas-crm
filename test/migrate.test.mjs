@@ -66,6 +66,15 @@ before(async () => {
 });
 after(() => server.close());
 
+// Quien trabaja solo en el Hub no entra en la carga (migrate-solo-hub.test.mjs). Acá el usuario local (el que crea los
+// registros «nativos») puede estar en esa lista: se vacía durante la prueba y se deja como estaba.
+let soloHub = null;
+before(async () => {
+  const r = await fetch(`${CRM}/api/integrations/hubspot-solo-hub`);
+  if (r.ok) { soloHub = (await r.json()).usuarios.map((u) => u.id); await fetch(`${CRM}/api/integrations/hubspot-solo-hub`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{"usuarios":[]}' }); }
+});
+after(async () => { if (soloHub) await fetch(`${CRM}/api/integrations/hubspot-solo-hub`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ usuarios: soloHub }) }); });
+
 const api = async (path, opts = {}) => (await fetch(`${CRM}/api${path}`, opts)).json();
 
 test('migra usuarios, registros, asociaciones, historia de etapas y actividades', async () => {

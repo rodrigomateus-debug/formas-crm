@@ -9,6 +9,11 @@ azul de Formas) y del otro el botón **Ingresar con Google**, que es la única f
 - Solo con una cuenta de Google con el mail verificado.
 - El mail tiene que ser de un dominio de Formas (`LOGIN_DOMINIOS`; por defecto `formas.ar`, `formaspublicitarias.com` y
   `soutex.com.ar`).
+- **Invitados de afuera** (03/12/2026, un usuario de solo vista para alguien de otra empresa): un mail de otro dominio entra solo si está como usuario activo con permiso **«Solo mira»**. No se puede dar
+  de alta ni pasar a «Edita» o «Edita y borra» (la API lo rechaza), y si igual cambiara, queda afuera en el próximo clic
+  (`userByEmail`, `auth.ts`). Sin usuario, ve el aviso de siempre («no es de Formas»). Necesita una cuenta de Google con ese
+  mail; si la pantalla de consentimiento del cliente OAuth es **Interna**, Google no deja entrar a nadie de afuera: hay que
+  pasarla a **Externa** (publicada). Si Cloudflare Access sigue adelante del CRM, además hay que sumar el mail en su política.
 - Y tiene que estar como usuario activo en **Configuración → Usuarios**, igual que con Access. Desactivar a alguien lo
   deja afuera en el próximo clic, aunque tenga la sesión abierta.
 - La sesión dura 30 días. **Cerrar sesión** está en el menú de tu usuario (tu foto, abajo a la izquierda), al final.

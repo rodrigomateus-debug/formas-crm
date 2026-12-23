@@ -6,6 +6,7 @@ import { Meta, type Property } from './meta';
 import { displayName, emailDomain, mergeRecords, normDomain, normPhone, splitName, ultimaActividadSql, updateRecord, NATIVE_ID_START, type Props } from './records';
 import { ORDER_STAGE_ALIAS } from './seed';
 import { encolar } from './propietarios';
+import { soloHubIds } from './soloHub';
 
 // Carga masiva desde HubSpot (la usa scripts/migrate-hubspot.mjs). Conserva los ids de HubSpot en registros,
 // actividades y (si el usuario no existía) propietarios, así los links y los tableros siguen valiendo.
@@ -70,6 +71,10 @@ migrate.post('/', async (c) => {
   const items = body.items ?? [];
   const stmts: D1PreparedStatement[] = [];
   const meta = new Meta(db);
+  // Quienes ya trabajan solo en el Hub (soloHub.ts): nada de lo que traiga HubSpot toca lo suyo.
+  const soloHub = await soloHubIds(db);
+  const soloHubJ = JSON.stringify([...soloHub]);
+  let salteados = 0;
 
   switch (body.kind) {
     case 'users': {
@@ -138,10 +143,11 @@ migrate.post('/', async (c) => {
       // Lo que ya está en el CRM: las propiedades de HubSpot se aplican encima (no se reemplaza el JSON entero), así no se
       // pierde lo que es solo del CRM (tipo de relación, compras de Finnegans, lo de ClickUp…).
       const prev = new Map<number, Props>();
+      const prevOwner = new Map<number, number | null>();
       const ids = items.map((r) => Number(r.hs_id));
       if (ids.length) {
-        const { results } = await db.prepare('SELECT id, props FROM records WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).all<{ id: number; props: string }>();
-        for (const row of results) prev.set(row.id, JSON.parse(row.props || '{}'));
+        const { results } = await db.prepare('SELECT id, props, owner_id FROM records WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).all<{ id: number; props: string; owner_id: number | null }>();
+        for (const row of results) { prev.set(row.id, JSON.parse(row.props || '{}')); prevOwner.set(row.id, row.owner_id); }
       }
       const guard = body.force ? '' : 'WHERE records.updated_at <= excluded.updated_at';
       for (const r of items) {
@@ -157,6 +163,9 @@ migrate.post('/', async (c) => {
           if (v != null) props[name] = v;
           else vaciadas.push(name);
         }
+        // De alguien que trabaja solo en el Hub (en el Hub o según HubSpot): no se crea ni se pisa. Lo que hace en el Hub manda.
+        const ownerHub = prevOwner.get(Number(r.hs_id));
+        if ((ownerHub != null && soloHub.has(ownerHub)) || (props.owner_id != null && soloHub.has(Number(props.owner_id)))) { salteados++; continue; }
         if (type === 'contact' && props.firstname && props.lastname) Object.assign(props, splitName(props.firstname, props.lastname));
         if (type === 'order' && props.hs_pipeline_stage) props.hs_pipeline_stage = ORDER_STAGE_ALIAS[String(props.hs_pipeline_stage)] ?? props.hs_pipeline_stage;
         if (type === 'order' && props.pdv_finnegans) clickupOrders.push({ id: Number(r.hs_id), pdv: String(props.pdv_finnegans).replace(/\D/g, '') });
@@ -224,25 +233,39 @@ migrate.post('/', async (c) => {
       const scope = (body.replace ?? []).map(Number);
       if (scope.length) {
         const j = JSON.stringify(scope);
-        stmts.push(db.prepare(`DELETE FROM associations WHERE (from_id IN (SELECT value FROM json_each(?1)) AND to_id < ?2)
-          OR (to_id IN (SELECT value FROM json_each(?1)) AND from_id < ?2)`).bind(j, NATIVE_ID_START));
+        // Las que tienen con registros de quien trabaja solo en el Hub tampoco: esas las maneja esa persona.
+        stmts.push(db.prepare(`DELETE FROM associations WHERE ((from_id IN (SELECT value FROM json_each(?1)) AND to_id < ?2)
+          OR (to_id IN (SELECT value FROM json_each(?1)) AND from_id < ?2))
+          AND NOT EXISTS (SELECT 1 FROM records x WHERE x.id IN (associations.from_id, associations.to_id) AND x.owner_id IN (SELECT value FROM json_each(?3)))`).bind(j, NATIVE_ID_START, soloHubJ));
       }
       for (const a of items) {
         const sql = `INSERT INTO associations (from_type, from_id, to_type, to_id, label, is_primary)
           SELECT f.object_type, f.id, t.object_type, t.id, ?, ? FROM records f, records t WHERE f.id = ? AND t.id = ?
+            AND COALESCE(f.owner_id, 0) NOT IN (SELECT value FROM json_each(?)) AND COALESCE(t.owner_id, 0) NOT IN (SELECT value FROM json_each(?))
           ON CONFLICT (from_id, to_id) DO UPDATE SET is_primary = ${scope.length ? 'excluded.is_primary' : 'MAX(is_primary, excluded.is_primary)'}`;
-        stmts.push(db.prepare(sql).bind(a.label ?? null, a.primary ? 1 : 0, Number(a.from), Number(a.to)));
-        stmts.push(db.prepare(sql).bind(a.label ?? null, a.primary ? 1 : 0, Number(a.to), Number(a.from)));
+        stmts.push(db.prepare(sql).bind(a.label ?? null, a.primary ? 1 : 0, Number(a.from), Number(a.to), soloHubJ, soloHubJ));
+        stmts.push(db.prepare(sql).bind(a.label ?? null, a.primary ? 1 : 0, Number(a.to), Number(a.from), soloHubJ, soloHubJ));
       }
       break;
     }
     case 'activities': {
       const owners = await ownerIds(db);
       const guard = body.force ? '' : 'WHERE activities.updated_at <= excluded.updated_at';
+      const actIds = items.map((a) => Number(a.hs_id));
+      const actOwner = new Map<number, number | null>();
+      if (actIds.length) {
+        const { results } = await db.prepare('SELECT id, owner_id FROM activities WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(actIds)).all<{ id: number; owner_id: number | null }>();
+        for (const row of results) actOwner.set(row.id, row.owner_id);
+      }
       for (const a of items) {
         const id = Number(a.hs_id);
+        // De quien trabaja solo en el Hub (en el Hub o según HubSpot): no se crea ni se pisa (su tarea cerrada no se reabre).
+        const ownerHub = actOwner.get(id) ?? null;
+        const ownerHs = owners.get(String(a.owner_hs)) ?? null;
+        if ((ownerHub != null && soloHub.has(ownerHub)) || (ownerHs != null && soloHub.has(ownerHs))) { salteados++; continue; }
         // Con `replace_links`, la actividad queda asociada solo a lo que dice HubSpot (entre registros de HubSpot).
-        if (body.replace_links) stmts.push(db.prepare('DELETE FROM activity_links WHERE activity_id = ? AND record_id < ?').bind(id, NATIVE_ID_START));
+        if (body.replace_links) stmts.push(db.prepare(`DELETE FROM activity_links WHERE activity_id = ? AND record_id < ?
+          AND NOT EXISTS (SELECT 1 FROM records x WHERE x.id = activity_links.record_id AND x.owner_id IN (SELECT value FROM json_each(?)))`).bind(id, NATIVE_ID_START, soloHubJ));
         stmts.push(db.prepare(`INSERT INTO activities (id, type, occurred_at, owner_id, subject, body, direction, status, outcome, due_at, completed_at,
             priority, task_type, meta, thread_id, created_at, updated_at, source, hs_id)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'hubspot', ?)
@@ -254,7 +277,8 @@ migrate.post('/', async (c) => {
             (a.body ?? '').slice(0, 30000), a.direction ?? null, a.status ?? null, a.outcome ?? null, a.due_at ?? null, a.completed_at ?? null,
             a.priority ?? null, a.task_type ?? null, JSON.stringify(a.meta ?? {}), a.thread_id ?? null, a.created_at ?? now(), a.updated_at ?? a.created_at ?? now(), String(a.hs_id)));
         for (const rid of a.links ?? []) {
-          stmts.push(db.prepare('INSERT OR IGNORE INTO activity_links (activity_id, record_id, object_type) SELECT ?, id, object_type FROM records WHERE id = ?').bind(id, Number(rid)));
+          stmts.push(db.prepare(`INSERT OR IGNORE INTO activity_links (activity_id, record_id, object_type) SELECT ?, id, object_type FROM records WHERE id = ?
+            AND COALESCE(owner_id, 0) NOT IN (SELECT value FROM json_each(?))`).bind(id, Number(rid), soloHubJ));
         }
       }
       break;
@@ -285,6 +309,7 @@ migrate.post('/', async (c) => {
       const hs = String(body.owner_hs ?? '');
       const user = await db.prepare('SELECT id FROM users WHERE hs_owner_id = ?').bind(hs).first<{ id: number }>();
       if (!user) throw new HttpError(404, `No hay usuario del CRM para el propietario ${hs}`);
+      if (soloHub.has(user.id)) throw new HttpError(409, `El propietario ${hs} trabaja solo en el Hub: no se le corre el 1 a 1 con HubSpot.`);
       const [recs, acts] = await db.batch([
         db.prepare('SELECT id, object_type FROM records WHERE owner_id = ? AND archived = 0 AND id < ?').bind(user.id, NATIVE_ID_START),
         db.prepare(`SELECT id, type FROM activities WHERE owner_id = ?1 AND archived = 0 AND id < ?2
@@ -299,10 +324,14 @@ migrate.post('/', async (c) => {
       for (const it of items) {
         const id = Number(it.id);
         if (!(id < NATIVE_ID_START)) continue;
-        if (it.kind === 'activity') { stmts.push(db.prepare('UPDATE activities SET archived = 1, updated_at = ? WHERE id = ?').bind(ts, id)); continue; }
+        // Lo de quien trabaja solo en el Hub no se archiva aunque HubSpot ya no lo tenga.
+        if (it.kind === 'activity') {
+          stmts.push(db.prepare('UPDATE activities SET archived = 1, updated_at = ? WHERE id = ? AND COALESCE(owner_id, 0) NOT IN (SELECT value FROM json_each(?))').bind(ts, id, soloHubJ));
+          continue;
+        }
         stmts.push(db.prepare(`INSERT INTO changes (record_id, prop, old_value, new_value, changed_at, source)
-          SELECT id, 'archived', 'false', 'true', ?, 'hubspot' FROM records WHERE id = ? AND archived = 0`).bind(ts, id));
-        stmts.push(db.prepare('UPDATE records SET archived = 1, updated_at = ? WHERE id = ?').bind(ts, id));
+          SELECT id, 'archived', 'false', 'true', ?, 'hubspot' FROM records WHERE id = ? AND archived = 0 AND COALESCE(owner_id, 0) NOT IN (SELECT value FROM json_each(?))`).bind(ts, id, soloHubJ));
+        stmts.push(db.prepare('UPDATE records SET archived = 1, updated_at = ? WHERE id = ? AND COALESCE(owner_id, 0) NOT IN (SELECT value FROM json_each(?))').bind(ts, id, soloHubJ));
       }
       break;
     }
@@ -327,10 +356,19 @@ migrate.post('/', async (c) => {
   if (body.kind === 'records') {
     const COL = { email: 'lower(email)', phone: 'phone', domain: 'domain', darwin: "CAST(json_extract(props, '$.link_a_darwin') AS TEXT)" };
     for (const k of sameKey) {
-      const dup = await db.prepare(`SELECT id FROM records WHERE object_type = ? AND archived = 0 AND id >= ? AND id != ? AND ${COL[k.by]} = ?`)
-        .bind(k.type, NATIVE_ID_START, k.id, k.key).first<{ id: number }>();
+      // El creado en el Hub por quien trabaja solo en el Hub no se combina (quedaría archivado dentro del de HubSpot).
+      const dup = await db.prepare(`SELECT id FROM records WHERE object_type = ? AND archived = 0 AND id >= ? AND id != ? AND ${COL[k.by]} = ?
+          AND COALESCE(owner_id, 0) NOT IN (SELECT value FROM json_each(?))`)
+        .bind(k.type, NATIVE_ID_START, k.id, k.key, soloHubJ).first<{ id: number }>();
       if (!dup) continue;
+      // Negocio creado en el Hub (Darwin) con su gemelo de HubSpot: queda el de HubSpot, pero con la etapa y el cierre del
+      // Hub, que es donde se trabajó (15/12/2026: los cerrados en el Hub volvían a abrirse con la etapa de HubSpot).
+      const hub = k.type === 'deal'
+        ? await db.prepare('SELECT props, pipeline_id, stage_id, stage_entered_at, amount, close_date FROM records WHERE id = ?').bind(dup.id)
+          .first<{ props: string; pipeline_id: string | null; stage_id: string | null; stage_entered_at: string | null; amount: number | null; close_date: string | null }>()
+        : null;
       await mergeRecords(db, ctx, k.type, k.id, dup.id);
+      if (hub?.stage_id) await etapaDelHub(db, k.id, hub);
       merged++;
     }
   }
@@ -338,14 +376,33 @@ migrate.post('/', async (c) => {
     for (const o of clickupOrders) {
       if (!o.pdv) continue;
       const dup = await db.prepare(`SELECT id, props FROM records WHERE object_type = 'order' AND archived = 0 AND id >= ? AND id != ?
-        AND CAST(json_extract(props, '$.pdv_finnegans') AS TEXT) = ?`).bind(NATIVE_ID_START, o.id, o.pdv).first<{ id: number; props: string }>();
+        AND CAST(json_extract(props, '$.pdv_finnegans') AS TEXT) = ? AND COALESCE(owner_id, 0) NOT IN (SELECT value FROM json_each(?))`)
+        .bind(NATIVE_ID_START, o.id, o.pdv, soloHubJ).first<{ id: number; props: string }>();
       if (!dup) continue;
       const p = JSON.parse(dup.props) as Props;
-      await mergeRecords(db, ctx, 'order', o.id, dup.id);
+      // Si no se pueden combinar (los dos con una facturación en curso), quedan los dos y sigue con el resto.
+      try { await mergeRecords(db, ctx, 'order', o.id, dup.id); } catch (e) { if (e instanceof HttpError && e.status === 409) continue; throw e; }
       const keep = Object.fromEntries(CLICKUP_PROPS.filter((k) => p[k] != null && p[k] !== '').map((k) => [k, p[k]]));
       if (Object.keys(keep).length) await updateRecord(db, ctx, 'order', o.id, keep, { system: true, strict: false });
       merged++;
     }
   }
-  return c.json({ ok: true, statements: stmts.length, merged });
+  return c.json({ ok: true, statements: stmts.length, merged, salteados });
 });
+
+// Lo que se trabajó en el Hub en un negocio combinado: etapa, embudo, motivo de pérdida, monto y fecha de cierre.
+const ETAPA_HUB = ['pipeline', 'dealstage', 'motivo_de_cierre_perdido', 'closed_lost_reason', 'amount', 'closedate'];
+async function etapaDelHub(db: D1Database, id: number, hub: { props: string; pipeline_id: string | null; stage_id: string | null; stage_entered_at: string | null; amount: number | null; close_date: string | null }) {
+  const row = await db.prepare('SELECT props, stage_id FROM records WHERE id = ?').bind(id).first<{ props: string; stage_id: string | null }>();
+  if (!row || row.stage_id === hub.stage_id) return;
+  const hp = JSON.parse(hub.props || '{}') as Props;
+  const p = JSON.parse(row.props || '{}') as Props;
+  for (const k of ETAPA_HUB) { if (hp[k] != null && hp[k] !== '') p[k] = hp[k]; else if (k !== 'pipeline' && k !== 'dealstage') delete p[k]; }
+  const ts = now();
+  await db.batch([
+    db.prepare(`UPDATE records SET props = ?, pipeline_id = ?, stage_id = ?, stage_entered_at = ?, amount = ?, close_date = ?, updated_at = ? WHERE id = ?`)
+      .bind(JSON.stringify(p), hub.pipeline_id, hub.stage_id, hub.stage_entered_at ?? ts, hub.amount, hub.close_date, ts, id),
+    db.prepare("INSERT INTO changes (record_id, prop, old_value, new_value, changed_at, source) VALUES (?, 'dealstage', ?, ?, ?, 'crm')")
+      .bind(id, row.stage_id, hub.stage_id, hub.stage_entered_at ?? ts),
+  ]);
+}

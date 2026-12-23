@@ -8,6 +8,7 @@ import { Meta } from './meta';
 import { getRow, mergeRecords, rowToRecord, searchRecords, sqlFor, type Filter } from './records';
 import { associationsOf, primaryCompanyId } from './associations';
 import { limpiarGrupales } from './calendar';
+import { campanasParaClaude } from './campanasActividad';
 import { createActivity, getActivity, listTasks, timeline, updateActivity, ACTIVITY_TYPES } from './activities';
 import { applyBundle, type Bundle } from './upsert';
 import { orderProducts } from './productos';
@@ -129,7 +130,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'get_record',
-    description: 'Trae un registro por id con todas sus propiedades, sus asociaciones (contactos, empresas, negocios, pedidos) y la actividad reciente (notas, mails, llamadas, reuniones, WhatsApp, tareas). En los pedidos, también sus productos (de Finnegans o, si no tiene renglones, los artículos del PDV de ClickUp).',
+    description: 'Trae un registro por id con todas sus propiedades, sus asociaciones (contactos, empresas, negocios, pedidos) y la actividad reciente (notas, mails, llamadas, reuniones, WhatsApp, tareas). Los mails automáticos de campañas de marketing vienen aparte, en `campanas_recibidas` (campaña, asunto, fecha y si llegó, rebotó, lo abrió o hizo clic): no los escribió una comercial ni cuentan como contacto. En los pedidos, también sus productos (de Finnegans o, si no tiene renglones, los artículos del PDV de ClickUp).',
     readOnly: true,
     inputSchema: {
       type: 'object',
@@ -144,7 +145,7 @@ const TOOLS: Tool[] = [
       const hidden = visible ? (await meta.pipelines()).map((p) => p.id).filter((id) => !visible.includes(id)) : [];
       const assoc = await associationsOf(env.DB, row.id, hidden, ctx.user);
       const lim = a.activity_limit ?? 15;
-      const tl = lim ? await timeline(env.DB, row.id, { limit: lim, hiddenPipelines: hidden, user: ctx.user }) : null;
+      const tl = lim ? await timeline(env.DB, row, { limit: lim, hiddenPipelines: hidden, user: ctx.user }) : null;
       return {
         ...slim(base, rowToRecord(row)),
         archived: !!row.archived,
@@ -154,6 +155,7 @@ const TOOLS: Tool[] = [
           direction: x.direction, status: x.status, owner_id: x.owner_id,
         })),
         activity_counts: tl?.counts,
+        ...(tl?.campanas.length ? { campanas_recibidas: campanasParaClaude(tl.campanas) } : {}),
         // El nombre de la etapa del pedido como lo ve su unidad (Corporate: «Pendiente de boceto u OC»; etapasPedido.ts).
         ...(row.object_type === 'order' ? { etapa_nombre: await (async () => {
           const props = rowToRecord(row).props;
@@ -346,11 +348,9 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'merge_records',
-    description: 'Combina dos registros duplicados del mismo tipo: el secundario se archiva y sus asociaciones, actividades y datos vacíos pasan al principal.',
+    description: 'Combina dos registros duplicados del mismo tipo: el secundario se archiva y sus asociaciones, actividades, datos vacíos y todo lo que cuelga de él (producción, entregas, muestras, no conformidades, encargos…) pasan al principal. Dos pedidos con una facturación en curso cada uno no se combinan.',
     inputSchema: { type: 'object', properties: { primary_id: { type: 'integer' }, secondary_id: { type: 'integer' } }, required: ['primary_id', 'secondary_id'] },
-    // Por la misma ruta que la pantalla (mcpPuente.ts): al combinar empresas, sus proveedores e impresores de Producción,
-    // razones sociales y grupo pasan a la que queda (api.ts). Antes del 17/12/2026 iba directo a mergeRecords y eso no
-    // pasaba: las opciones de impresor quedaban atadas a la empresa archivada.
+    // Por la misma ruta que la pantalla (mcpPuente.ts). Qué pasa al que queda: combinar.ts.
     run: async (a, ctx, env, base, exec) => {
       const p = await getRow(env.DB, Number(a.primary_id));
       const rec = await llamarApi(env, ctx, exec, 'POST', `/records/${p.object_type}/${p.id}/merge`, { body: { other_id: Number(a.secondary_id) } });
@@ -529,7 +529,7 @@ const TOOLS: Tool[] = [
       const meta = new Meta(db);
       const first = await getRow(db, Number(a.id));
       await assertVisible(db, meta, ctx.user, first);
-      const companyId = first.object_type === 'company' ? first.id : await primaryCompanyId(db, first.id);
+      const companyId = first.object_type === 'company' ? null : await primaryCompanyId(db, first.id);
       const company = companyId ? await getRow(db, companyId) : null;
       const row = company && await puedeVer(db, ctx.user, company) ? company : first;
       const visible = await visiblePipelineIds(meta, ctx.user);
@@ -544,7 +544,7 @@ const TOOLS: Tool[] = [
         return { id: d.id, name: d.name, url: link(base, 'deal', d.id), etapa: await stageLabel(d.props.dealstage), abierto: !st?.is_closed, ganado: !!st?.is_won,
           monto: d.props.amount ?? null, cierre: d.props.closedate ?? null, ultimo_contacto: d.props.notes_last_contacted ?? null };
       }));
-      const tl = await timeline(db, row.id, { limit: 25, hiddenPipelines: hidden, user: ctx.user });
+      const tl = await timeline(db, row, { limit: 25, hiddenPipelines: hidden, user: ctx.user });
       const COMPRAS = ['estado_cliente', 'grupo', 'estado_propio', 'fecha_ultima_compra', 'fecha_primera_compra', 'cantidad_de_compras', 'compra_12m_usd', 'compra_historica_usd',
         'ticket_promedio_usd', 'cada_cuanto_compra', 'saldo_pendiente', 'saldo_vencido', 'vendedora_finnegans', 'unidad_finnegans'];
       return {
@@ -561,6 +561,8 @@ const TOOLS: Tool[] = [
           evento: o.props.tipo_de_pedido === 'EVENTO', factura: o.props.factura_numero ?? null, facturacion: facturacionPedido(o.props), url: link(base, 'order', o.id) })),
         tareas_abiertas: tl.activities.filter((x) => x.type === 'task' && x.status !== 'COMPLETED').map((x) => ({ id: x.id, subject: x.subject, vence: x.due_at, owner_id: x.owner_id })),
         actividad_reciente: tl.activities.filter((x) => x.type !== 'task').map((x) => ({ id: x.id, type: x.type, when: x.occurred_at, direction: x.direction, subject: x.subject, body: x.body.slice(0, 700) })),
+        // Mails automáticos de marketing: no son un contacto de la comercial.
+        ...(tl.campanas.length ? { campanas_recibidas: campanasParaClaude(tl.campanas) } : {}),
         hoy: new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10),
       };
     },
@@ -605,7 +607,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'get_activity',
-    description: 'Trae una actividad completa (cuerpo entero del mail o nota) por id.',
+    description: 'Trae una actividad completa (cuerpo entero del mail o nota) por id. Los mails de campaña no son actividades: están en `campanas_recibidas` de get_record.',
     readOnly: true,
     inputSchema: { type: 'object', properties: { id: { type: 'integer' } }, required: ['id'] },
     // Con los mismos permisos que la pantalla (GET /activities/:id): un mail de otra persona solo si ve lo de ella.
@@ -980,7 +982,7 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
           + 'Salvo los administradores, cada usuario puede cambiar desde acá solo lo suyo (lo que tiene de propietario o sin propietario, y sus tareas). '
           + 'Documentos (PDF con seguimiento de lectura): documentos, crear_enlace_documento, quien_vio, documento_vistas y vistas_sin_comercial. '
           + 'Vistas de las listas (pestañas, «Todos», «Míos»): vistas y vista_guardar. '
-          + 'Menú lateral de cada uno (orden y secciones ocultas de CRM, Operaciones, Recursos y Reportes): menu_lateral y menu_lateral_guardar. Apodo con el que el Hub saluda a cada uno: apodo_guardar (el propio; el de otros, administradores). '
+          + 'Menú lateral de cada uno (orden y secciones ocultas de CRM, Marketing, Operaciones, Recursos y Reportes): menu_lateral y menu_lateral_guardar. Apodo con el que el Hub saluda a cada uno: apodo_guardar (el propio; el de otros, administradores). '
           + 'Email marketing (perfil Marketing y administradores): herramientas marketing_*; empezá por marketing_opciones. '
           + 'Salud del Hub (administradores): errores anotados del servidor, la pantalla, las tareas y el conector con salud_errores y salud_error_marcar; chequeos de datos con salud_chequeos (arreglar con salud_chequeo_arreglar, solo si el usuario lo pide); la prueba de humo con salud_humo; la solidez de la base (consultas pesadas, índices que faltan, tablas que crecen, tamaño, tareas que se pisan) con salud_base; todo junto y el riesgo de falla en 7 días con salud_resumen (empezar por ahí). '
           + 'Valen los mismos permisos de perfil que en la pantalla: si una herramienta contesta que algo no está en tu perfil, es así también en el Hub.',

@@ -81,6 +81,7 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
 - **Configuración** (`configuracionMcp.ts`): `configuracion`, solo para mirar y solo administradores (integraciones,
   Gmail, calendario, agente de facturación, remitos de Recorridos, usuarios y cuánto tiene cada uno). Cambiarla, los
   tokens, los avisos a otros sistemas (tienen secretos) e importar o exportar quedan en pantalla.
+  `hubspot_solo_hub` (ver y cambiar quiénes trabajan solo en el Hub: la carga desde HubSpot no toca lo suyo), solo administradores.
 - **Producción** (`produccionMcp.ts`): `produccion` (el tablero, con filtros; los listos para avanzar primero y `para_avanzar`), `produccion_editar` (estado, asignados,
   proveedor, impresor, fechas, cantidad controlada; un artículo o todos sus talles; sale a ClickUp),
   `produccion_editar_lote` (editar en lote: el mismo cambio en varios artículos o PDV, como la barra de selección de la
@@ -99,7 +100,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
 - **Cronograma y Entregas** (`cronogramaMcp.ts`): `cronograma_semana`, `cronograma_ruta`, `cronograma_accion` (mover,
   hecho, colgar, enviado, bultos, chofer, hora, expreso, nota del día, sugerencia), `notas_logistica`, `remitos_pedido`,
   `remitos_para_revisar`, `entrega_accion` (revisar remito, asignar renglón, finalizar o reabrir la entrega) y
-  `entregas_proximas_avisar` (admin: manda ya el aviso de las entregas de dentro de dos días hábiles) y
+  `entregas_proximas_avisar` (admin: manda ya el aviso de las entregas de dentro de dos días hábiles; con `solo_ver`, lo muestra sin
+  avisar), `entregas_cambios_avisar` (admin: avisa ya lo que cambió en las entregas ya avisadas) y
   `entregas_colgadas_avisar` (admin, 17/12/2026: revisa ya lo colgado y manda los recordatorios que tocan). Editan
   Logística, Producción y admin; Ventas mira la semana, anota en la entrega de sus pedidos y ve sus remitos de entrega;
   Marketing no lo tiene.

@@ -15,7 +15,8 @@ ve). Se eligen en Configuración → Usuarios.
 
 Permisos (para los que no son Admin): **Edita** crea y edita, y borra los negocios y pedidos que creó él mismo
 ([ver abajo](#borrar-lo-que-uno-creó-pedido-de-rodrigo-del-18122026)); **Edita y borra** además borra y restaura cualquier
-registro; **Solo mira** no cambia nada.
+registro; **Solo mira** no cambia nada. Un mail de afuera de Formas (un invitado) solo puede tener **Solo mira**
+([LOGIN.md](LOGIN.md#quién-entra)).
 
 **Solo para mirar en la pantalla:** con el permiso «Solo mira», o cuando un superadmin usa «Ver como», el servidor rechaza
 cualquier cambio. La pantalla lo esconde en vez de dejarlo tocar:
@@ -271,11 +272,11 @@ ni con operaciones:
 | Documentos | Toda la biblioteca y el tracking de todos los enlaces | Subir y crear enlaces |
 | Analíticas | Consultas por WhatsApp, todas | Mirar |
 | Notas de productos | Sí | Mirar |
-| Marketing (menú y ficha) | Estado de marketing de cualquier contacto y la lista de supresión ([EMAIL-MARKETING.md](EMAIL-MARKETING.md)) | Cambiar permiso, temas y estado (con motivo), también en lote desde Contactos o desde los «sin permiso» de un segmento (dar o sacar); no carga la supresión desde un archivo. Solo mira: no. El permiso por defecto (clientes y quienes hablaron con un comercial) lo ve y no lo cambia: lo prende o apaga Admin |
-| Segmentos y listas (menú Marketing) | Todos los segmentos y listas, con su conteo, y los segmentos sugeridos | Armarlos (también desde un sugerido), cargar listas fijas (también desde Contactos, «Agregar a una lista») y borrarlos. Solo mira: los ve. Comercial, Back office y Operaciones: no los ven |
-| Plantillas de mail (menú Marketing) | Todas, con su vista previa, y el pie legal | Armarlas, subir imágenes y borrarlas; el pie legal lo cambia solo Admin. Solo mira: las ve. Comercial, Back office y Operaciones: no |
-| Campañas de mail (menú Marketing) | Todas, con su simulación e historial | Armarlas, mandar pruebas a casillas de Formas, pedir revisión, programar, pausar y cancelar; aprueba Admin u otra persona de Marketing (no quien la armó o la cambió, salvo quien tenga «Aprueba sus propias campañas», que da un administrador). Solo mira: las ve. Comercial, Back office y Operaciones: no |
-| Envío real por Amazon SES (Marketing → Envío) | La configuración, lo mandado, rebotes y quejas, y cómo está la cuenta de SES | Nada: la configura y prende o apaga solo Admin. Programar una campaña con el envío real prendido pide confirmar que sale de verdad. Solo mira: lo ve. Comercial, Back office y Operaciones: no |
+| Email marketing (menú y ficha) | Estado de marketing de cualquier contacto y la lista de supresión ([EMAIL-MARKETING.md](EMAIL-MARKETING.md)) | Cambiar permiso, temas y estado (con motivo), también en lote desde Contactos o desde los «sin permiso» de un segmento (dar o sacar); no carga la supresión desde un archivo. Solo mira: no. El permiso por defecto (clientes y quienes hablaron con un comercial) lo ve y no lo cambia: lo prende o apaga Admin |
+| Segmentos y listas (menú Email marketing) | Todos los segmentos y listas, con su conteo, y los segmentos sugeridos | Armarlos (también desde un sugerido), cargar listas fijas (también desde Contactos, «Agregar a una lista») y borrarlos. Solo mira: los ve. Comercial, Back office y Operaciones: no los ven |
+| Plantillas de mail (menú Email marketing) | Todas, con su vista previa, y el pie legal | Armarlas, subir imágenes y borrarlas; el pie legal lo cambia solo Admin. Solo mira: las ve. Comercial, Back office y Operaciones: no |
+| Campañas de mail (menú Email marketing) | Todas, con su simulación e historial | Armarlas, mandar pruebas a casillas de Formas, pedir revisión, programar, pausar y cancelar; aprueba Admin u otra persona de Marketing (no quien la armó o la cambió, salvo quien tenga «Aprueba sus propias campañas», que da un administrador). Solo mira: las ve. Comercial, Back office y Operaciones: no |
+| Envío real por Amazon SES (Email marketing → Envío) | La configuración, lo mandado, rebotes y quejas, y cómo está la cuenta de SES | Nada: la configura y prende o apaga solo Admin. Programar una campaña con el envío real prendido pide confirmar que sale de verdad. Solo mira: lo ve. Comercial, Back office y Operaciones: no |
 | Producción, Cronograma, Recorridos, Entregas, Configuración | No | No |
 | Tareas, actividad y conversaciones | Las suyas y las de lo que ve | Lo de siempre |
 | Inicio | Los números de negocios de todo el equipo (o de una persona) y sus tareas; sin la estimación ni los pedidos | |
@@ -336,7 +337,7 @@ ve quien ve el pedido. Desde Claude, `boceto_preparar`, igual.
 ## NP del proveedor (pedido de Rodrigo del 16/12/2026)
 
 El número de pedido o de retiro que da el proveedor (`npproveedor.ts`, `NpProveedor.tsx`). Se carga en los productos del
-pedido con «+ NP proveedor» (al lado de «+ Bocetos»): uno para todo el pedido y, si hace falta, uno por producto, que le
+pedido con «NP proveedor» (al lado de «Subir bocetos»): uno para todo el pedido y, si hace falta, uno por producto, que le
 gana al general.
 
 - **Lo ve** quien ve el pedido, y además: Producción en la tabla y el tablero (cada producto y la fila del PDV),
@@ -367,6 +368,8 @@ La barra lateral va en grupos, cada uno con una línea sutil arriba (`App.tsx`):
 
 - arriba, sin título: Inicio, Tareas y Conversaciones;
 - **CRM**: Contactos, Empresas, Negocios y Pedidos (Producción ve solo Pedidos; Logística, ninguna desde el 10/12/2026);
+- **Marketing** (desde el 21/12/2026): Email marketing (perfil Marketing y administradores) y Documentos (todos menos
+  Producción y Logística; Ventas y Back office ven el grupo solo con Documentos);
 - **Operaciones**, en el orden del trabajo: Producción, Cronograma, Recorridos y Entregas, Choferes en el perfil
   Logística y, al final, Notas de productos. El perfil Ventas ve Cronograma (para mirar), Recorridos y Notas de productos.
 
@@ -375,7 +378,7 @@ Al abrir el Hub, el perfil **Producción** arranca en **Producción** y el perfi
 
 ### Cada uno ordena y oculta lo suyo (pedido de Rodrigo del 15/12/2026)
 
-Al lado del nombre de cada grupo (CRM, Operaciones, Recursos, Reportes) hay un ícono ⋯ que abre la lista de sus
+Al lado del nombre de cada grupo (CRM, Marketing, Operaciones, Recursos, Reportes) hay un ícono ⋯ que abre la lista de sus
 secciones: se ordenan arrastrando o con las flechas, se ocultan o muestran con la tilde, y «Volver a como viene» deja el
 grupo como siempre (`MenuLateral.tsx`, `src/worker/menu.ts`, tabla `menu_usuario`).
 
@@ -384,6 +387,7 @@ grupo como siempre (`MenuLateral.tsx`, `src/worker/menu.ts`, tabla `menu_usuario
 - **Qué secciones**: solo las que su perfil ya ve (el catálogo de `menu.ts` repite las reglas de `App.tsx`). Si intenta
   ordenar u ocultar una que no ve, la API contesta 400. Esconder no da ni saca permisos: la pantalla y la API siguen
   cerrando lo mismo, y una sección oculta se puede abrir por su link.
+- **Si una sección cambia de grupo** (`MUDADAS` en `menu.ts`), lo que cada uno había ocultado sigue oculto en el grupo nuevo.
 - **Arriba, sin grupo** (Inicio, Tareas, Conversaciones, Charla semanal) no se personaliza.
 - **Claude**: `menu_lateral` y `menu_lateral_guardar` (con `volver_a_como_viene`), por las mismas rutas.
 - La versión celular tiene su propio menú y no cambia.
@@ -460,7 +464,8 @@ y los que parecen repetidos.
 ## Subartículos de Producción (pedido de Rodrigo del 17/12/2026)
 
 Lo que Producción crea desde otro artículo («+ Agregar pieza», por ejemplo las piezas de un kit) se ve siempre debajo de
-ese artículo, un escalón más adentro y plegable. Debajo de su nombre tiene «Editar»: foto, nombre y, al final, borrar.
+ese artículo, un escalón más adentro y plegable. A la derecha de su nombre, al pasar el mouse,
+tiene «Editar»: foto, nombre y, al final, borrar.
 - Lo ven todos los que ven Producción (administradores, Producción, Logística y Depósito con Producción).
 - Renombrar, poner o sacar la foto y borrar: solo Producción y administradores, y en las unidades que se editan desde el
   Hub. Los artículos que vienen del pedido de Finnegans no se cambian así.

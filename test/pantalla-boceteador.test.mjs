@@ -135,6 +135,23 @@ test('repetir con cambios y nuevo boceto', browser ? {} : { skip: 'sin Chromium'
     await entero.getByRole('button', { name: 'Cancelar' }).click();
   } else await nb.getByRole('button', { name: 'Cancelar' }).click();
 
+  // Los botones de «Productos», cada uno con su ícono, los dos de bocetos siempre a la par y sin salirse de la tarjeta (Ro, 22/12/2026).
+  const cab = p.locator('.productos-cab');
+  for (const [ancho, tema] of [[1920, 'light'], [1360, 'light'], [1360, 'dark'], [1100, 'light'], [820, 'light'], [390, 'light'], [390, 'dark'], [340, 'light']]) {
+    await p.setViewportSize({ width: ancho, height: 900 });
+    await p.emulateMedia({ colorScheme: tema });
+    await p.evaluate((x) => localStorage.setItem('crm-tema', x), tema);
+    await p.goto(`${CRM}/orders/${nuevo.id}`);
+    await cab.getByRole('button', { name: 'NP proveedor' }).waitFor();
+    await cab.getByRole('button', { name: 'Subir bocetos' }).waitFor();
+    const m = await cab.evaluate((e) => ({ borde: e.getBoundingClientRect().right,
+      botones: [...e.querySelectorAll('button')].map((b) => ({ icono: !!b.querySelector('svg'), y: Math.round(b.getBoundingClientRect().top), der: b.getBoundingClientRect().right })) }));
+    assert.equal(m.botones.length, 3);
+    assert.ok(m.botones.every((b) => b.icono && b.der <= m.borde) && m.botones[1].y === m.botones[2].y, `${ancho}: ${JSON.stringify(m)}`);
+    if (CAPTURAS) { await p.waitForTimeout(500); await p.locator('.panel', { has: cab }).last().screenshot({ path: `${CAPTURAS}/botones-${ancho}-${tema}.png` }); }
+  }
+  await p.emulateMedia({ colorScheme: 'light' });
+
   // En el celular entra sin correrse de costado.
   await p.setViewportSize({ width: 390, height: 800 });
   await p.goto(`${CRM}/orders/${nuevo.id}?boceteador=1&repetir=boceto:${b.id}`);

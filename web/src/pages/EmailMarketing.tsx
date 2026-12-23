@@ -49,7 +49,7 @@ export function EstadoMarketing({ estado }: { estado: Estado }) {
 
 // ---------- En la ficha del contacto ----------
 
-// «Marketing» en la ficha: si puede recibir mails de marketing, con qué permiso y de qué temas; si se dio de baja, lo ve
+// «Email marketing» en la ficha: si puede recibir mails de marketing, con qué permiso y de qué temas; si se dio de baja, lo ve
 // también su comercial, para no escribirle masivos desde Gmail.
 export function MarketingCard({ contactId, onCambio }: { contactId: number; onCambio?: () => void }) {
   const res = useAsync(() => http<Marketing>('GET', `/records/contact/${contactId}/marketing`), [contactId]);
@@ -58,12 +58,12 @@ export function MarketingCard({ contactId, onCambio }: { contactId: number; onCa
   const [verHist, setVerHist] = useState(false);
   const m = res.data;
   if (res.error) return null;   // Producción y Logística no lo ven
-  if (!m) return <div className="panel assoc-card"><div className="panel-head"><h3>Marketing</h3></div><div className="panel-body"><Cargando chico /></div></div>;
+  if (!m) return <div className="panel assoc-card"><div className="panel-head"><h3>Email marketing</h3></div><div className="panel-body"><Cargando chico /></div></div>;
   const listo = () => { res.reload(); onCambio?.(); };
   const temas = m.opciones.temas.filter((t) => m.temas.includes(t.clave)).map((t) => t.nombre);
   return (
     <div className="panel assoc-card">
-      <div className="panel-head"><h3>Marketing</h3><EstadoMarketing estado={m.estado} /></div>
+      <div className="panel-head"><h3>Email marketing</h3><EstadoMarketing estado={m.estado} /></div>
       <div className="panel-body stack small" style={{ gap: 6 }}>
         {!m.email && <div className="muted">Sin email: no puede recibir marketing.</div>}
         {m.supresion && <div>
@@ -205,7 +205,7 @@ function Historial({ m, onClose }: { m: Marketing; onClose: () => void }) {
   );
 }
 
-// ---------- La pantalla (CRM → Marketing) ----------
+// ---------- La pantalla (menú Marketing → Email marketing) ----------
 
 interface Supresion { filas: Array<{ email: string; motivo: string; fuente: string; detalle: string | null; at: string; quien: string | null; contact_id: number | null }>;
   totales: Record<string, number>; total: number }
@@ -221,7 +221,7 @@ export default function EmailMarketingPage() {
   );
   return (
     <div className="content">
-      <div className="page-head"><h1>Marketing</h1></div>
+      <div className="page-head"><h1>Email marketing</h1></div>
       <p className="muted" style={{ marginTop: -8, marginBottom: 16, maxWidth: 760 }}>
         A quién le pueden llegar mails de marketing, a quién no, con qué contenido y cuándo.
       </p>

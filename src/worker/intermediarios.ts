@@ -213,12 +213,11 @@ export async function listaIntermediarios(db: D1Database, user: User) {
 }
 
 // Al combinar dos empresas, la que queda toma el lugar de la otra como cliente final o intermediario.
-export async function intermediariosAEmpresa(db: D1Database, ctx: Ctx, de: number, a: number) {
-  await db.batch([
-    db.prepare('UPDATE pedidos_cliente_final SET cliente_final_id = ? WHERE cliente_final_id = ?').bind(a, de),
-    db.prepare('UPDATE pedidos_cliente_final SET intermediario_id = ? WHERE intermediario_id = ?').bind(a, de),
-  ]);
+// Al combinar dos empresas (mergeRecords, records.ts): los negocios que tenían de cliente final a la que se va pasan a la
+// que queda. Las filas de pedidos_cliente_final las pasa la lista de combinar.ts.
+export async function clienteFinalAEmpresa(db: D1Database, ctx: Ctx, de: number, a: number) {
   const { results } = await db.prepare(`SELECT id FROM records WHERE object_type = 'deal' AND json_extract(props, '$.cliente_final_id') = ?`).bind(de).all<{ id: number }>();
+  if (!results.length) return;
   const queda = await empresa(db, a);
   for (const d of results) await updateRecord(db, ctx, 'deal', d.id, { cliente_final: queda?.name ?? null, cliente_final_id: queda ? a : null }, { system: true }).catch(() => undefined);
 }

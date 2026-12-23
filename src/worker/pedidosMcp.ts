@@ -121,9 +121,9 @@ export const PEDIDOS_TOOLS: Tool[] = [
   {
     name: 'direcciones_pedido',
     description: 'Guarda las direcciones de entrega de un pedido y cuánto de cada producto va a cada una. Reemplaza todas de una vez (o queda todo, o no cambia nada): '
-      + 'leé antes pedido_detalle → direcciones y mandá la lista completa. Cada dirección: {id (si ya existía), direccion, detalle, observaciones, nombre, '
+      + 'leé antes pedido_detalle → direcciones y mandá la lista completa. Cada dirección: {id (si ya existía), direccion, detalle, contacto (quién recibe, con su teléfono), horario (en qué horario reciben, «lunes a viernes de 9 a 17»), observaciones, nombre, '
       + 'retira (base de Formas si el cliente retira)}. cantidades: [{direccion: posición en la lista (desde 0), clave: la del producto, cantidad}]. '
-      + 'Las direcciones escritas a mano no se validan con Google Maps.',
+      + 'El contacto y el horario que no se mandan quedan como estaban. Las direcciones escritas a mano no se validan con Google Maps.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -150,7 +150,7 @@ export const PEDIDOS_TOOLS: Tool[] = [
   {
     name: 'pedido_np_proveedor',
     description: 'Carga el NP del proveedor de un pedido: el número de pedido o de retiro que da el proveedor, para que Producción, Logística y Depósito '
-      + 'sepan qué pedido ir a buscar (lo ven en Producción, en el Cronograma y en Hoy en el depósito). Es el «+ NP proveedor» de los productos del pedido. '
+      + 'sepan qué pedido ir a buscar (lo ven en Producción, en el Cronograma y en Hoy en el depósito). Es el «NP proveedor» de los productos del pedido. '
       + '`general`: el de todo el pedido (vale para todos los productos). `productos`: {clave: NP} para un producto que viene de otro proveedor; le gana al '
       + 'general. La clave es el código del renglón (o su nombre si no tiene código; pedido_detalle → productos); en una prenda con talles, mandá el '
       + 'código de cada talle. Lo que no se manda queda como está; null o "" lo saca (un producto sin el suyo vuelve a usar el general). '

@@ -37,7 +37,46 @@ export async function aplicarVentas(db: D1Database, entrada: unknown) {
   const ins = db.prepare('INSERT INTO ventas_dia (unidad, dia, monto, pedidos) VALUES (?, ?, ?, ?) ON CONFLICT(unidad, dia) DO UPDATE SET monto = excluded.monto, pedidos = excluded.pedidos');
   await db.batch([borrar, ...filas.slice(0, 50).map((f) => ins.bind(...f))]);
   for (let i = 50; i < filas.length; i += 100) await db.batch(filas.slice(i, i + 100).map((f) => ins.bind(...f)));
-  return { dias: filas.length };
+  const vendedoras = await aplicarVentasVendedoras(db, desde, hasta, (e as { vendedoras?: unknown }).vendedoras);
+  return { dias: filas.length, vendedoras };
+}
+
+// La venta de cada vendedora por mes (scripts/pedidos-totales.mjs ventasPorVendedora), en settings ('ventas_vendedoras'):
+// {shop: {"Ana Pérez": {"2026-03": {monto, pedidos}}}}. Solo se reemplazan los meses que el rango cubre enteros (la corrida de
+// cada hora trae 120 días y empieza a mitad de un mes: ese mes queda como lo dejó la corrida diaria). Devuelve cuántos meses.
+const CLAVE_VENDEDORAS = 'ventas_vendedoras';
+type VentaMes = { monto: number; pedidos: number };
+export type VentasVendedoras = Partial<Record<UnidadEos, Record<string, Record<string, VentaMes>>>>;
+export async function leerVentasVendedoras(db: D1Database): Promise<VentasVendedoras> {
+  const r = await db.prepare('SELECT value FROM settings WHERE key = ?').bind(CLAVE_VENDEDORAS).first<{ value: string }>();
+  try { return r ? JSON.parse(r.value) : {}; } catch { return {}; }
+}
+async function aplicarVentasVendedoras(db: D1Database, desde: string, hasta: string, entrada: unknown) {
+  if (!entrada || typeof entrada !== 'object') return 0;
+  const primerMes = desde.endsWith('-01') ? desde.slice(0, 7) : (() => { const [a, m] = desde.split('-').map(Number); return new Date(Date.UTC(a, m, 1)).toISOString().slice(0, 7); })();
+  const ultimoMes = hasta.slice(0, 7);
+  const cubierto = (mes: string) => mes >= primerMes && mes <= ultimoMes;
+  const actual = await leerVentasVendedoras(db);
+  // Primero se vacían los meses cubiertos (una vendedora que ese mes ya no tiene ventas queda en 0), después se cargan.
+  for (const k of UNIDADES_EOS) for (const meses of Object.values(actual[k] ?? {})) for (const mes of Object.keys(meses)) if (cubierto(mes)) delete meses[mes];
+  let n = 0;
+  for (const k of UNIDADES_EOS) {
+    const porNombre = (entrada as Record<string, unknown>)[k];
+    if (!porNombre || typeof porNombre !== 'object') continue;
+    for (const [nombre, meses] of Object.entries(porNombre as Record<string, unknown>)) {
+      const quien = nombre.trim().slice(0, 80);
+      if (!quien || !meses || typeof meses !== 'object') continue;
+      for (const [mes, v] of Object.entries(meses as Record<string, { monto?: unknown; pedidos?: unknown }>)) {
+        const monto = Number(v?.monto), pedidos = Number(v?.pedidos);
+        if (!/^\d{4}-\d{2}$/.test(mes) || !cubierto(mes) || !Number.isFinite(monto) || !Number.isFinite(pedidos)) continue;
+        ((actual[k] ??= {})[quien] ??= {})[mes] = { monto: Math.round(monto * 100) / 100, pedidos: Math.max(0, Math.round(pedidos)) };
+        n++;
+      }
+    }
+  }
+  await db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+    .bind(CLAVE_VENDEDORAS, JSON.stringify(actual)).run();
+  return n;
 }
 
 async function leerIndices(db: D1Database): Promise<Indices | null> {

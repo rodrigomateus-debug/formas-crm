@@ -27,6 +27,9 @@ cualquier cambio. La pantalla lo esconde en vez de dejarlo tocar:
 
 (`soloMira` en `web/src/lib.tsx`.)
 
+**Secuencias** (22/12/2026, [SECUENCIAS.md](SECUENCIAS.md#quién)): Comercial, Back office y Admin mandan desde su propia casilla a
+los contactos que pueden editar; Marketing las mira. Las prende y habilita a cada persona un administrador.
+
 ## Perfil Ventas (pedido de Rodrigo del 12/11/2026)
 
 Una vendedora (perfil Comercial que no es administradora) ve:

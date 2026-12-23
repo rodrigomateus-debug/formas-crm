@@ -239,7 +239,7 @@ export async function mandarSes(env: Env, cfg: ConfigEnvio, m: MailSes) {
 
 // ---------- Links firmados de cada mail (baja, preferencias, catálogo) ----------
 
-async function claveLinks(env: Env) {
+export async function claveLinks(env: Env) {
   const s = env.MK_SECRET ?? env.SESSION_SECRET;
   if (!s) throw new Error('Falta MK_SECRET para firmar los links de baja.');
   return crypto.subtle.importKey('raw', enc.encode(`mk-envio:${s}`), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);

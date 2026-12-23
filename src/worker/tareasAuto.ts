@@ -46,8 +46,9 @@ export async function volverDeStandby(db: D1Database, ahora = new Date()) {
 // «Completar datos para facturar»: se vuelve a mirar el negocio. Si ya no falta nada, la tarea queda hecha; si falta menos
 // que antes, la tarea dice solo lo que falta.
 export async function revisarDatosFacturar(db: D1Database, ctx: Ctx) {
-  const { results } = await db.prepare(`SELECT id, body, external_id FROM activities
-    WHERE type = 'task' AND archived = 0 AND status != 'COMPLETED' AND external_id LIKE 'facturar:%' ORDER BY id LIMIT 300`)
+  // «facturar;» es lo que sigue a «facturar:»: el rango va por el índice; con LIKE se leían todas las tareas.
+  const { results } = await db.prepare(`SELECT id, body, external_id FROM activities INDEXED BY activities_external
+    WHERE type = 'task' AND archived = 0 AND status != 'COMPLETED' AND external_id >= 'facturar:' AND external_id < 'facturar;' ORDER BY id LIMIT 300`)
     .all<{ id: number; body: string; external_id: string }>();
   const out = { cerradas: 0, actualizadas: 0 };
   for (const t of results) {

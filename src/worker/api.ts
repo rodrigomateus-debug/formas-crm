@@ -13,7 +13,7 @@ import type { Ctx, Env, ObjectType, Profile, User } from './env';
 import { assertType, HttpError, now, OBJECT_TYPES, PROFILES } from './env';
 import { imagenDeJson } from './imagenJson';
 import { motivoNoBorra, asegurarPuedeBorrar, esAdminBorra } from './borrarPropios';
-import { requireRole, canWrite, esSuperadmin, firmaCodigo, newToken, sha256 } from './auth';
+import { requireRole, canWrite, esDeFormas, esSuperadmin, firmaCodigo, mailInterno, newToken, sha256, SOLO_MIRA_AFUERA } from './auth';
 import { Meta, catalogoInicio, type Property } from './meta';
 import {
   archiveRecords, buildWhere, createRecord, getRow, mergeRecords, ORDER_ANULADO, restoreRecord, rowToRecord, searchRecords, sqlFor, tagsFor, tagSql, updateRecord,
@@ -33,7 +33,7 @@ import { borrarNota as borrarNotaLogistica, crearNota, horariosDePedido, notasDe
 import { textoPactada, type ModoHora } from '../../web/src/ruta';
 import { fotoVehiculo, guardarFotoVehiculo, guardarVehiculo, quitarFotoVehiculo, vehiculos } from './vehiculos';
 import { actualizarEntregaReal, pedidosDeTareas } from './entregaReal';
-import { asignarChofer, avisarEntregasManana, esDia, colgarMovimiento, revisarColgados, guardarEnviado, guardarBultos, direccionesSemana, guardarHora, guardarExpreso, guardarInterior, guardarTransportista, quitarTransportista, soltarPunto, actualizarLugares, buscarLugares, guardarLugaresConfig, lugaresConfig, puedeEditarCronograma, borrarNota, cronogramaConfig, dividirEntrega, fijarPunto, guardarCronogramaConfig, guardarDireccion, guardarFeriado, guardarNota, guardarRutas, marcarHecho, moverMovimiento, resolverSugerencia, rutaDelDia, vistaCronograma, filtrarPorComercial } from './cronograma';
+import { asignarChofer, esDia, colgarMovimiento, revisarColgados, guardarEnviado, guardarBultos, direccionesSemana, guardarHora, guardarExpreso, guardarInterior, guardarTransportista, quitarTransportista, soltarPunto, actualizarLugares, buscarLugares, guardarLugaresConfig, lugaresConfig, puedeEditarCronograma, borrarNota, cronogramaConfig, dividirEntrega, fijarPunto, guardarCronogramaConfig, guardarDireccion, guardarFeriado, guardarNota, guardarRutas, marcarHecho, moverMovimiento, resolverSugerencia, rutaDelDia, vistaCronograma, filtrarPorComercial } from './cronograma';
 import { cronogramaVentas, diasVentas, direccionesVentas } from './cronogramaVentas';
 import { resolverCantidad, resolverQuitado } from './cambiosFinnegans';
 import { agregarOpcion, combinarOpciones, guardarMailProduccion, buscarEmpresasParaOpcion, listaOpciones, agregarPieza, borrarPieza, fotoPieza, renombrarPieza, servirFotoPieza, editarProduccion, editarProduccionGrupo, editarProduccionLote, guardarProduccionConfig, opcionesAEmpresa, produccionConfig, produccionDeEmpresa, produccionDePedido, puedeEditarProduccion, replicaClickup, vistaProduccion } from './produccion';
@@ -75,8 +75,8 @@ import { actualizarBoceto, bocetoDesdeAdjunto, bocetoPorId, bocetosDe, bocetosDe
 import { datosBoceteador } from './boceteador';
 import { bajarArchivo, driveConfig, guardarDriveConfig, probarDrive } from './drive';
 import { proximaSincro, sincronizarPedido } from './sincroPedido';
-import { estadoPdf, pedirPdf } from './facturaPdf';
-import { fin, finnegansState, finnegansToken, pedidoIds, revisarRemitos, syncFacturas, type Destino } from './finnegans';
+import { dispararPdfPendientes, estadoPdf, pedirPdf } from './facturaPdf';
+import { documentosDestino, fin, finnegansState, finnegansToken, pedidoIds, revisarRemitos, syncFacturas, type Destino } from './finnegans';
 import { actualizarFotos, fotosEstado } from './fotos';
 import { agregarFotosNota, borrarFotoNota, borrarNotaProducto, crearNotaProducto, editarNotaProducto, fichaProducto, fotoNotaProducto, primeraFotoNota, productosConNotas, productosVendidos } from './notasproducto';
 import { montosDesdePedidos, tienePedidos } from './montos';
@@ -95,11 +95,14 @@ import { inicioProduccion } from './inicioprod';
 import { inicioVendedora } from './forecast';
 import { kpisEos, unidadesEosDe, UNIDADES_EOS, type UnidadEos } from './eos';
 import { kpisEosProduccion } from './eosProduccion';
+import { avisarEntregasManana, revisarCambiosEntregas } from './avisosEntrega';
 import { direccionesDe, guardarDirecciones, mapsConfigurado, sugerencias, type GuardarInput } from './direcciones';
 import { adjuntosDePedidos, produccionDePedidos } from './pedidosprod';
 import { festejosDePedidos } from './festejos';
 import { cierresPendientes, siguienteCierre, terminarCierre } from './festejosCierres';
 import { assertActividadVisible, assertVisible, atiende, profileDeLista, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, esVentas, gerenciaDe, idsVisibles, ladoComercial, ladoOperaciones, nombrePerfil, perfilesDe, restringido, soloLogistica, sinVentas, VE, esDeposito } from './alcance';
+import { origenDePedido } from './sobrecargaCuenta';
+import { anotarLectura, type OrigenLectura } from './lecturaFichas';
 import { adjuntoDeposito, bocetoDeLaMesa, bultosDeposito, buscarPdv, chatDeposito, controlar, diaDeposito, fotoReal, escribirDeposito, leidoDeposito, MOTIVOS, paraVerificar, verAdjuntoDeposito, verificar } from './deposito';
 import { numeroWhatsapp } from './documentos';
 import { agenda, buscarDestinos, crearEncargo, diasDelDestino, editarEncargo, encargoPorId, guardarDestino, guardarRecorridosConfig, importarHistorial, listarEncargos,
@@ -119,6 +122,7 @@ import { cambioUnico } from './cambiosUnicos';
 import { limpiarApodo } from './apodo';
 import { configMensajes, contactoDeTarea, guardarConfigMensajes } from './tareaCliente';
 import { escribirA, sumarContactoPrincipal, vincularTarea, vinculosDeTarea } from './tareaVinculos';
+import { guardarSoloHub, soloHubConNombres } from './soloHub';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 export const api = new Hono<App>();
@@ -507,6 +511,10 @@ api.get('/records/:type/:id', async (c) => {
   const type = assertType(c.req.param('type'));
   const row = await getRow(c.env.DB, Number(c.req.param('id')), type);
   if (type === 'deal') await assertDealVisible(new Meta(c.env.DB), c.get('ctx').user, row.pipeline_id);
+  // Rastro de quién abre la ficha (lecturaFichas.ts): llega acá solo si la visibilidad ya dio OK. Va a Analytics Engine,
+  // no a la base, y sin datos personales.
+  anotarLectura(c.env, type, row.id, c.get('ctx').user.id, nombrePerfil(c.get('ctx').user),
+    origenDePedido(c.req.path, c.req.header('authorization')) as OrigenLectura);
   if (row.archived) {
     const merged = await c.env.DB.prepare('SELECT merged_into FROM records WHERE id = ?').bind(row.id).first<{ merged_into: number | null }>();
     if (merged?.merged_into) return c.json({ redirect: merged.merged_into, record: rowToRecord(row) });
@@ -2855,7 +2863,15 @@ api.post('/produccion/asignar/completar', async (c) => {
 api.post('/cronograma/entregas-manana/avisar', async (c) => {
   requireRole(c.get('ctx'), 'admin');
   const hoy = c.req.query('hoy');
-  return c.json(await avisarEntregasManana(c.env, { force: true, now: hoy && esDia(hoy) ? new Date(`${hoy}T19:00:00Z`) : undefined }));
+  // Con otro día, en producción, no se toca lo que ya se dio por cerrado: solo avisa. `ver=1`: lo que avisaría, sin avisar.
+  const otroDia = !!hoy && esDia(hoy);
+  return c.json(await avisarEntregasManana(c.env, { force: true, ver: c.req.query('ver') === '1', cerrar: !otroDia || !!c.env.DEV_USER_EMAIL, now: otroDia ? new Date(`${hoy}T19:00:00Z`) : undefined }));
+});
+// Lo que cambió en las entregas ya avisadas, a mano y ya (sale solo cada 10 minutos). `hoy`, solo en desarrollo.
+api.post('/cronograma/entregas-cambios/avisar', async (c) => {
+  requireRole(c.get('ctx'), 'admin');
+  const hoy = c.env.DEV_USER_EMAIL ? c.req.query('hoy') : undefined;
+  return c.json(await revisarCambiosEntregas(c.env, { force: c.req.query('esperar') !== '1', now: hoy && esDia(hoy) ? new Date(`${hoy}T19:30:00Z`) : undefined }));
 });
 api.post('/cronograma/mover', async (c) => c.json(await moverMovimiento(c.env, c.get('ctx'), await c.req.json())));
 // Dividir una entrega: parte sale el día de la tarjeta y el resto otro día, al mismo lugar (Logística, Producción y admin).
@@ -2951,6 +2967,23 @@ api.put('/config/pedidos-a-mano', async (c) => {
   return c.json(await guardarPedidosAMano(c.env.DB, c.get('ctx'), b.prendida));
 });
 
+// Quiénes trabajan solo en el Hub: la carga desde HubSpot no toca lo suyo (soloHub.ts). Solo administradores.
+api.get('/integrations/hubspot-solo-hub', async (c) => {
+  requireRole(c.get('ctx'), 'admin');
+  return c.json(await soloHubConNombres(c.env.DB));
+});
+api.put('/integrations/hubspot-solo-hub', async (c) => {
+  requireRole(c.get('ctx'), 'admin');
+  const b = await c.req.json<{ usuarios?: unknown }>().catch(() => ({} as { usuarios?: unknown }));
+  if (!Array.isArray(b.usuarios)) throw new HttpError(400, 'Mandá «usuarios» con la lista de ids de usuario del Hub.');
+  const ids = b.usuarios.map(Number);
+  const { results } = await c.env.DB.prepare('SELECT id FROM users WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).all<{ id: number }>();
+  const faltan = ids.filter((id) => !results.some((r) => r.id === id));
+  if (faltan.length) throw new HttpError(400, `No hay usuarios del Hub con estos ids: ${faltan.join(', ')}`);
+  await guardarSoloHub(c.env.DB, ids);
+  return c.json(await soloHubConNombres(c.env.DB));
+});
+
 api.get('/integrations/pedidos', async (c) => {
   const pend = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM files WHERE kind = 'factura' AND data IS NULL").first<{ n: number }>();
   return c.json({
@@ -2993,7 +3026,7 @@ api.get('/integrations/finnegans/documentos', async (c) => {
   if (!pedido) throw new HttpError(400, 'Falta ?pedido=PEDVTASTP - 31577');
   const token = await finnegansToken(c.env);
   if (!token) throw new HttpError(503, 'Faltan FINNEGANS_CLIENT_ID y FINNEGANS_CLIENT_SECRET.');
-  const documentos = (await fin<Destino[]>(c.env, token, 'reports/ApiGetDocumentosDestinoByIdentificacionExternaDeals', { PARAMWEBREPORT_IdentificacionExternaOrigen: pedidoIds(pedido)[0] })) ?? [];
+  const documentos = await documentosDestino(c.env, token, pedido);
   return c.json({ pedido: pedidoIds(pedido), documentos });
 });
 
@@ -3003,7 +3036,9 @@ api.post('/integrations/finnegans/sync', async (c) => {
   const b = await c.req.json<{ barrido?: boolean }>().catch(() => ({} as { barrido?: boolean }));
   const facturas = await syncFacturas(c.env, { barrido: b.barrido !== false });
   // Y los remitos de los pedidos listos con entrega cercana (estados de despacho del cronograma).
-  return c.json({ ...facturas, remitos: await revisarRemitos(c.env, { forzar: true }) });
+  const remitos = await revisarRemitos(c.env, { forzar: true });
+  // Y si quedó algún PDF listo para bajar, se llama a la tarea que los baja.
+  return c.json({ ...facturas, remitos, pdf: await dispararPdfPendientes(c.env) });
 });
 
 // ---------- Administración ----------
@@ -3246,6 +3281,7 @@ api.post('/users', async (c) => {
   if (sinMail && !String(b.name ?? '').trim()) throw new HttpError(400, 'Falta el nombre.');
   const email = sinMail ? `deposito.${crypto.randomUUID().slice(0, 8)}@deposito.invalid` : String(b.email ?? '').trim().toLowerCase();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new HttpError(400, 'Falta un mail válido.');
+  if (role !== 'viewer' && !mailInterno(email) && !esDeFormas(c.env, email)) throw new HttpError(400, `${SOLO_MIRA_AFUERA} Elegí ese permiso para ${email}.`);
   const name = String(b.name ?? '').trim() || email;
   const { team_id, extra_teams } = equiposDe(b, { team_id: null, extra_teams: '[]' });
   // Un usuario eliminado con ese mail vuelve (con su historial); uno que ya está no se duplica.
@@ -3354,6 +3390,7 @@ api.patch('/users/:id', async (c) => {
     await c.env.DB.prepare('UPDATE users SET ve_usuarios = ? WHERE id = ?').bind(JSON.stringify(pedidos.filter((n) => existen.has(n))), cur.id).run();
   }
   const { profile, role, perfiles } = profileAndRole(b, { profile: String(cur.profile), role: String(cur.role), perfiles: cur.perfiles == null ? null : String(cur.perfiles) });
+  if (role !== 'viewer' && !mailInterno(String(cur.email)) && !esDeFormas(c.env, String(cur.email))) throw new HttpError(400, `${SOLO_MIRA_AFUERA} ${cur.email} no puede tener otro.`);
   if (cur.role === 'admin' && (role !== 'admin' || b.active === false)) {
     const otros = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND active = 1 AND id != ?").bind(cur.id).first<{ n: number }>();
     if (!otros?.n) throw new HttpError(400, 'Es el único administrador activo: primero hacé administrador a otra persona.');

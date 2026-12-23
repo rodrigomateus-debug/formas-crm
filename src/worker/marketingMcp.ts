@@ -1,4 +1,4 @@
-import { EMPRESA } from '../empresa';
+import { EMPRESA, NOMBRE_INTERNOS } from '../empresa';
 import { bajarUrl } from './bajar';
 import type { Ctx, Env, User } from './env';
 import { HttpError } from './env';
@@ -98,7 +98,7 @@ export const MARKETING_TOOLS: Tool[] = [
         flujo: 'borrador → pedir_revision → (otra persona, o la misma si tiene «Aprueba sus propias campañas») aprobar o devolver → programar (fecha en hora de Argentina, o ahora) → enviando → enviada. Se puede pausar, reanudar, desprogramar o cancelar.' },
       envio: (await leerEnvio(env.DB)).activo
         ? 'Envío real activo. Programar manda correos reales. Pedí confirmación de la audiencia y del envío antes de programar.'
-        : `Modo prueba. Las campañas se simulan. Las pruebas sí llegan a casillas de ${EMPRESA.nombre}.`,
+        : `Modo prueba. Las campañas se simulan. Las pruebas sí llegan a casillas de ${NOMBRE_INTERNOS}.`,
       yo: { id: ctx.user.id, nombre: ctx.user.name, perfil: ctx.user.role === 'admin' ? 'admin' : 'marketing', solo_mira: ctx.user.role === 'viewer',
         puede_cambiar_pie_tope_y_cargar_supresion: ctx.user.role === 'admin' },
     }),
@@ -549,7 +549,7 @@ export const MARKETING_TOOLS: Tool[] = [
   },
   {
     name: 'marketing_campana_prueba',
-    description: `Manda la campaña de prueba, tal cual sale, a casillas de ${EMPRESA.nombre} (hasta 10; por defecto, la del usuario). Sale desde la casilla del usuario, con [Prueba] en el asunto. `
+    description: `Manda la campaña de prueba, tal cual sale, a casillas de ${NOMBRE_INTERNOS} (hasta 10; por defecto, la del usuario). Sale desde la casilla del usuario (si el Hub no puede usarla, desde la dirección de los newsletters), con [Prueba] en el asunto. `
       + 'contact_id usa los datos de ese contacto.',
     ver: deMarketing,
     inputSchema: { type: 'object', properties: { id: ID, version: VERSION_CAMPANA, emails: { type: 'array', items: { type: 'string' } }, contact_id: ID }, required: ['id'] },
@@ -715,7 +715,7 @@ export const MARKETING_TOOLS: Tool[] = [
     name: 'marketing_campana_metricas',
     description: 'Los resultados de una campaña: enviados, entregados, abrieron (abrieron_solo_apple es la parte estimada: Apple Mail baja las imágenes solo), '
       + 'clickearon, clics, tasa_apertura, ctr (clickearon sobre entregados), ctor (clickearon sobre abrieron), rebotes, quejas, bajas, los clics de cada link '
-      + '(links: n, url sin UTM, clics, personas) y por_hora (UTC). No cuentan los antivirus que prueban los links solos (descartados_antivirus). '
+      + '(links: n, url sin UTM, clics, personas) y por_hora (UTC). No cuentan los antivirus y filtros de correo, que abren el mail y prueban los links solos en los primeros 2 minutos (descartados_antivirus). '
       + 'seguimiento: si la medición está prendida.',
     readOnly: true,
     ver: deMarketing,

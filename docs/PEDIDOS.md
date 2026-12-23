@@ -277,7 +277,8 @@ retoma desde la última posición guardada, respetando los vínculos ya hechos.
 
 La ficha, la vista previa y la versión celular comparten el panel de `web/src/pages/ProductosPedido.tsx`.
 El primer producto pendiente se abre al entrar. Tocá el nombre para desplegar o plegar cada artículo
-por separado. Los entregados siguen al final. El total incluye todos los renglones del pedido, incluso
+por separado. Plegado siguen a la vista el estado, el último boceto, la orden de compra y el aviso de las notas
+de Producción. Los entregados siguen al final y muestran la orden de compra y las notas al abrirlos. El total incluye todos los renglones del pedido, incluso
 los plegados. Cuando el único subtotal coincide con el total, el importe se muestra una sola vez al pie.
 
 ### La OC de cada producto

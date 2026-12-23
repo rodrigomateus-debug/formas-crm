@@ -1,4 +1,4 @@
-import { EMPRESA } from '../../../src/empresa';
+import { EMPRESA, NOMBRE_INTERNOS } from '../../../src/empresa';
 import { useEffect, useRef, useState } from 'react';
 import { useSalidaMarketing } from './useSalidaMarketing';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -576,12 +576,12 @@ function Prueba({ c, onClose }: { c: Campana; onClose: () => void }) {
   return (
     <Modal title="Mandar una prueba" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancelar</button><button className="btn primary" disabled={mandando || !emails.trim()} onClick={ir}>{mandando ? 'Mandando…' : 'Mandar'}</button></>}>
       <div className="stack" style={{ gap: 10 }}>
-        <label className="field">A qué casillas (solo de {EMPRESA.nombre}, hasta 10)<textarea className="input" rows={2} value={emails} onChange={(e) => setEmails(e.target.value)} /></label>
+        <label className="field">A qué casillas (solo de {NOMBRE_INTERNOS}, hasta 10)<textarea className="input" rows={2} value={emails} onChange={(e) => setEmails(e.target.value)} /></label>
         <div className="field">Con los datos de
           {contacto ? <div className="row" style={{ gap: 6 }}><b>{contacto.name}</b><button className="btn sm ghost" onClick={() => setContacto(null)}>Cambiar</button></div>
             : <RecordPicker type="contact" placeholder="Un contacto real (si no, datos de ejemplo)" onPick={(r) => setContacto({ id: r.id, name: r.name })} />}
         </div>
-        <p className="small muted" style={{ margin: 0 }}>Sale desde tu casilla, con «[Prueba]» en el asunto. Es el mismo mail que va a salir, con los links y el pie.</p>
+        <p className="small muted" style={{ margin: 0 }}>Sale desde tu casilla (si el Hub no puede usarla, desde la dirección de los newsletters), con «[Prueba]» en el asunto. Es el mismo mail que va a salir, con los links y el pie.</p>
       </div>
     </Modal>
   );

@@ -176,6 +176,8 @@ export function ProductosPedido({ recordId, max, onCambio, empresas = '', res }:
     const abierto = !plegable || (abiertas.get(k) ?? x === pendientes[0]);
     const archivos = deProducto(...filas.map(claveProducto));
     const progreso = pg && pg.fase !== 'leyendo' && pg.producto === clave ? pg : null;
+    const notas = <NotasDelProducto sku={nota.sku} resumen={nota.notas} nombre={nombre} foto={nota.image_url} recordId={recordId}
+      taskId={nota.clickup_task} puedeAgregar={abierto && puedeNotas} textoAgregar={productos.length > 1 ? 'Nota' : 'Agregar nota'} />;
     return (
       <ProductoPedido key={k} x={x} plegable={plegable} abierto={abierto}
         onAbrir={() => setAbiertas((v) => new Map(v).set(k, !abierto))}
@@ -187,6 +189,11 @@ export function ProductosPedido({ recordId, max, onCambio, empresas = '', res }:
             <div className="producto-ocs"><OcProducto ocs={ocs} /></div>
             <ChipNpProducto np={numero} claves={filas.map(claveProducto)} onAbrir={() => setNpAbierto({ foco: productos.length > 1 ? clave : null })} />
           </div>}
+          {/* Plegado, la orden de compra y el aviso de las notas siguen a la vista (Ro, 23/12/2026). En los entregados, al abrir. */}
+          {!abierto && !entradaEntregada(x) && <div className="producto-compra">
+            <div className="producto-ocs"><OcProducto ocs={ocs} /></div>
+            {notas}
+          </div>}
           {/* Si se repite un boceto desde la conversación se ve enseguida, aunque el producto esté plegado. */}
           <BocetoChips lista={abierto ? archivos : archivos.slice(0, 1)} onAbrir={(b) => abrir(b)} />
           {abierto && <div className="producto-acciones">
@@ -195,8 +202,7 @@ export function ProductosPedido({ recordId, max, onCambio, empresas = '', res }:
               : puedeSubir && productos.length > 1 && <BotonArchivos className="btn ghost sm agregar boceto-mas" multiple={false} disabled={sub.subiendo}
                   title={`Subir un boceto de ${nombre}${x.k === 'grupo' ? ' (vale para todos sus talles)' : ''}`}
                   onArchivos={(f) => sub.elegir(f, { key: clave, nombre })}><Icon name="plus" size={14} />Boceto</BotonArchivos>}
-            <NotasDelProducto sku={nota.sku} resumen={nota.notas} nombre={nombre} foto={nota.image_url} recordId={recordId}
-              taskId={nota.clickup_task} puedeAgregar={puedeNotas} textoAgregar={productos.length > 1 ? 'Nota' : 'Agregar nota'} />
+            {notas}
           </div>}
         </>}
       </ProductoPedido>

@@ -70,7 +70,8 @@ test('Productos del pedido agrupa talles, separa servicios y conserva los permis
   }
   datos.items = [...prenda,
     { name: 'Artículo personalizado con una descripción muy larga', code: 'OTROS', quantity: 1, subtotal: 500, currency: 'ARS' },
-    { name: 'Segundo personalizado', code: 'OTROS', quantity: 2, subtotal: 800, currency: 'ARS' },
+    { name: 'Segundo personalizado', code: 'OTROS', sku: 'SEG', quantity: 2, subtotal: 800, currency: 'ARS',
+      oc: [{ nombre: 'Otra', numero: 'OC 1002', url: 'https://example.test/oc2' }], notas: { n: 1, gravedad: 'no', ultima: 'Se despega la tapa' } },
     { name: 'Ya entregado', code: 'BOLSA', status: 'Entregado', quantity: 1 },
     { name: 'Envío', code: 'ENV', tipo: 'servicio', quantity: 1 }];
   datos.total += 1300;
@@ -78,6 +79,12 @@ test('Productos del pedido agrupa talles, separa servicios y conserva los permis
   const productos = panel.locator('.product-item');
   assert.equal(await productos.count(), 5);
   assert.equal(await productos.first().locator('.producto-subtotal').count(), 1);
+  // Plegados: la OC (o «Sin OC») y el aviso de las notas a la vista; los entregados, recién al abrirlos.
+  assert.match(await productos.nth(1).innerText(), /Sin OC/);
+  assert.ok(await productos.nth(2).getByRole('link', { name: 'OC 1002' }).isVisible());
+  assert.ok(await productos.nth(2).locator('.nota-prod-chip').isVisible());
+  assert.equal(await productos.last().locator('.producto-compra').count(), 0);
+  assert.equal(await productos.nth(1).locator('.nota-prod-mas').count(), 0);
   const desplegar = (i) => productos.nth(i).locator('button.product-name');
   await desplegar(1).click();
   assert.equal(await desplegar(2).getAttribute('aria-expanded'), 'false');

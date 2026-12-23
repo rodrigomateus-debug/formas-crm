@@ -4,6 +4,7 @@ import { HttpError } from './env';
 import { esMarketing } from './alcance';
 import { emailValido, normEmail, temasConfig } from './marketing';
 import { leerPie } from './plantillas';
+import { revisarAutomaticos } from './seguimiento';
 import { firmaValida, certUrlDeAws, type MensajeSns } from './firmaSns';
 
 // Email marketing, parte 6 (docs/EMAIL-MARKETING.md): el envío real, por Amazon SES (API v2).
@@ -442,7 +443,7 @@ export async function procesarEvento(db: D1Database, ev: EventoSes) {
     if (v) stmts.push(db.prepare('UPDATE mk_envios SET queja_at = ? WHERE id = ?').bind(ts, v.id));
   } else if (tipo === 'Delivery') {
     registrar(v?.email ?? null, {});
-    if (v) stmts.push(db.prepare('UPDATE mk_envios SET entregado_at = COALESCE(entregado_at, ?) WHERE id = ?').bind(ts, v.id));
+    if (v) stmts.push(db.prepare('UPDATE mk_envios SET entregado_at = COALESCE(entregado_at, ?) WHERE id = ?').bind(ts, v.id), ...revisarAutomaticos(db, v.id));
   } else if (tipo === 'Reject') {
     registrar(v?.email ?? null, ev.reject ?? {});
     if (v) stmts.push(db.prepare("UPDATE mk_envios SET estado = 'error', error = ? WHERE id = ?").bind(`SES lo rechazó: ${ev.reject?.reason ?? 'sin motivo'}`, v.id));

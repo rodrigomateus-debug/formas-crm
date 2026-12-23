@@ -1,3 +1,4 @@
+import { EMPRESA, tieneSeccion } from '../empresa';
 import { Hono } from 'hono';
 import type { Ctx, Env, User } from './env';
 import { HttpError } from './env';
@@ -23,7 +24,7 @@ const cookie = (req: Request, nombre: string, valor: string, maxAge: number, pat
 const aleatorio = () => [...crypto.getRandomValues(new Uint8Array(18))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
 const ERRORES: Record<string, string> = {
-  dominio: 'Esa cuenta de Google no es de Formas. Ingresá con tu mail del trabajo.',
+  dominio: `Esa cuenta de Google no es de ${EMPRESA.nombre}. Ingresá con tu mail del trabajo.`,
   usuario: 'Tu mail todavía no tiene usuario en el CRM. Pedile a un administrador que te agregue en Configuración → Usuarios.',
   desactivado: 'Tu usuario está desactivado en el CRM. Hablalo con un administrador.',
   cancelado: 'No se completó el ingreso con Google. Probá de nuevo.',
@@ -41,7 +42,7 @@ login.get('/login', async (c) => {
   if (c.req.query('error') !== 'carga' && c.env.SESSION_SECRET && await leerFirmado(c.env.SESSION_SECRET, leerCookie(c.req.raw, COOKIE_SESION))) return c.redirect(volverSeguro(c.req.query('volver')));
   const error = c.req.query('error');
   const aviso = !configurado(c.env) ? ERRORES.config : error ? ERRORES[error] ?? ERRORES.cancelado : c.req.query('salio') ? 'Saliste del CRM.' : '';
-  return c.html(pagina({ volver: volverSeguro(c.req.query('volver')), aviso, esError: !!error || !configurado(c.env), habilitado: configurado(c.env), conCodigo: !!c.env.SESSION_SECRET, abrirCodigo: error === 'codigo' || error === 'intentos' }), 200,
+  return c.html(pagina({ volver: volverSeguro(c.req.query('volver')), aviso, esError: !!error || !configurado(c.env), habilitado: configurado(c.env), conCodigo: !!c.env.SESSION_SECRET && tieneSeccion('deposito'), abrirCodigo: error === 'codigo' || error === 'intentos' }), 200,
     { 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'referrer-policy': 'same-origin' });
 });
 
@@ -149,6 +150,15 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '
 // La G de Google, con sus colores (como pide Google para el botón).
 const G = `<svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>`;
 
+// Otra empresa: la misma página con sus colores y su logo, sin la foto de los productos de Formas.
+const ES_FORMAS = EMPRESA.clave === 'formas';
+const ESTILO_EMPRESA = ES_FORMAS ? '' : `  :root, :root[data-theme] { --navy: ${EMPRESA.colores.boton}; --navy-2: ${EMPRESA.colores.principal}; --green: ${EMPRESA.colores.acento}; --logo: url(${EMPRESA.logoHub}); }
+  .hero { background: ${EMPRESA.colores.principal}; }
+  .hero::after { display: none; }
+  .hero-bottom h2, .hero-bottom p { text-shadow: none; }
+  @media (max-width: 900px) { .hero { min-height: 96px; } }
+`;
+
 function pagina({ volver, aviso, esError, habilitado, conCodigo, abrirCodigo }: { volver: string; aviso: string; esError: boolean; habilitado: boolean; conCodigo: boolean; abrirCodigo: boolean }) {
   const href = `/auth/google${volver !== '/' ? `?volver=${encodeURIComponent(volver)}` : ''}`;
   return `<!doctype html>
@@ -156,10 +166,10 @@ function pagina({ volver, aviso, esError, habilitado, conCodigo, abrirCodigo }: 
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Ingresar · Formas Hub</title>
+<title>Ingresar · ${EMPRESA.hub}</title>
 <meta name="color-scheme" content="light dark" />
 <meta name="robots" content="noindex" />
-<link rel="icon" href="/formas-favicon.svg" type="image/svg+xml" />
+<link rel="icon" href="${EMPRESA.faviconHub.ruta}" type="${EMPRESA.faviconHub.tipo}" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -251,26 +261,25 @@ function pagina({ volver, aviso, esError, habilitado, conCodigo, abrirCodigo }: 
     .logo { display: none; }
     .pie { margin-top: 32px; }
   }
-</style>
+${ESTILO_EMPRESA}</style>
 </head>
 <body>
 <main class="login">
   <section class="hero" aria-hidden="true">
-    <img class="foto" src="/login/hero.webp" alt="" />
-    <div class="hero-top"><img src="/formas-logo-white.png" alt="" /><span>Hub</span></div>
+${ES_FORMAS ? '    <img class="foto" src="/login/hero.webp" alt="" />\n' : ''}    <div class="hero-top"><img src="${EMPRESA.logoHub}" alt="" /><span>Hub</span></div>
     <div class="hero-bottom">
-      <h2>Clientes, pedidos y producción, <b>en un solo lugar.</b></h2>
-      <p>Todo lo que pasa con cada cliente de Formas, desde el primer contacto hasta la entrega.</p>
+      <h2>${ES_FORMAS ? 'Clientes, pedidos y producción' : 'Clientes, campañas y catálogos'}, <b>en un solo lugar.</b></h2>
+      <p>${ES_FORMAS ? 'Todo lo que pasa con cada cliente de Formas, desde el primer contacto hasta la entrega.' : `Los contactos de ${EMPRESA.nombre} y lo que les mandamos.`}</p>
     </div>
   </section>
   <section class="panel">
     <div class="card">
-      <div class="logo" role="img" aria-label="Formas · Your brand loved"></div>
-      <h1>Ingresá a Formas Hub</h1>
-      <p class="sub">Con tu cuenta de Google de Formas.</p>
+      <div class="logo" role="img" aria-label="${ES_FORMAS ? 'Formas · Your brand loved' : EMPRESA.nombre}"></div>
+      <h1>Ingresá a ${EMPRESA.hub}</h1>
+      <p class="sub">Con tu cuenta de Google de ${EMPRESA.nombre}.</p>
       ${aviso ? `<div class="aviso${esError ? ' error' : ''}" role="${esError ? 'alert' : 'status'}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><span>${esc(aviso)}</span></div>` : ''}
       <a class="google" href="${esc(href)}"${habilitado ? '' : ' aria-disabled="true" tabindex="-1"'}>${G}<span>Ingresar con Google</span></a>
-      <p class="nota">Solo pueden entrar las cuentas de Formas que tienen usuario en Formas Hub.</p>
+      <p class="nota">Solo pueden entrar las cuentas de ${EMPRESA.nombre} que tienen usuario en ${EMPRESA.hub}.</p>
       ${conCodigo ? `<details class="codigo"${abrirCodigo ? ' open' : ''}>
         <summary>¿Sos del depósito? Entrá con tu código</summary>
         <form method="post" action="/auth/codigo">
@@ -279,7 +288,7 @@ function pagina({ volver, aviso, esError, habilitado, conCodigo, abrirCodigo }: 
           <button type="submit">Entrar</button>
         </form>
       </details>` : ''}
-      <div class="pie"><i></i>Formas Publicitarias</div>
+      <div class="pie"><i></i>${EMPRESA.nombreCompleto}</div>
     </div>
   </section>
 </main>

@@ -34,6 +34,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 | Agregar un calendario, menú o modal | Flote arriba de los modales y entre en el celular | [13](#13-flotantes-tapados-y-pantallas-corridas) |
 | Bajar una parte de la pantalla aparte (`lazy`) | Uses `importarConRecarga` | [14](#14-publicar-pantallas-abiertas-y-migraciones) |
 | Sumar una migración | Sea compatible con el código anterior y no repita número con otro PR abierto | [14](#14-publicar-pantallas-abiertas-y-migraciones) |
+| Contar lo que hace la gente desde afuera | Descartes a los programas por cómo actúan, no solo por cómo se presentan | [18](#18-un-robot-que-parece-una-persona) |
 | Escribir una prueba | Los números de PDV salgan de un rango que no use otra; las fechas «hace N horas» valgan a cualquier hora | [16](#16-pruebas-que-fallan-al-azar) |
 
 ## Base de datos (D1)
@@ -261,6 +262,21 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   - Un dato que completa el Hub no prueba que alguien haya trabajado: si otra regla lo usa como señal («con proveedor» =
     ya arrancó), hay que distinguir quién lo puso.
 - **Pruebas.** `test/proveedor-sku-hub.test.mjs`, `test/cambios-razon-cantidad-finnegans.test.mjs`.
+
+## Medir
+
+### 18. Un robot que parece una persona
+
+- **Qué pasó.** La primera campaña medida dio 64,5 % de personas con clic y 485 clics en 200 mails. Ninguno era de una persona.
+- **Por qué.** Los filtros de correo de las empresas abren el mail y prueban todos los links ni bien llega, con un navegador
+  común. El Hub los descartaba por el nombre del programa, si el clic era en los primeros 10 segundos o si tocaban tres
+  links distintos; el mail tenía dos. Y cuando los descubría, los clics de antes ya habían contado.
+- **Cómo se arregló.** No cuenta nada de los primeros 2 minutos desde la entrega (el clic automático más lento fue a los 104
+  segundos), ni dos links distintos en menos de 10 segundos, y se corrige también lo ya anotado (`revisarAutomaticos` en
+  `src/worker/seguimiento.ts`). La migración 0222 aplicó la regla a lo guardado.
+- **Qué cuidar.** Un número demasiado bueno se revisa antes de mostrarlo: mirá cuánto tardó cada clic desde que salió el mail.
+  Un filtro más lento que 2 minutos que toca un solo link todavía pasaría; para eso se guarda la red (`asn`).
+- **Prueba.** `test/seguimiento-campanas.test.mjs`.
 
 ## Para sumar una entrada
 

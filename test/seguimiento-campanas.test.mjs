@@ -1,6 +1,6 @@
 // Email marketing, parte 7 (src/worker/seguimiento.ts; Rodrigo eligió el seguimiento propio del Hub el 21/12/2026):
 // aperturas y clics. Cada mail real lleva un píxel y sus links pasan por /d/mk/l/… con firma; la baja y las preferencias
-// no. Los antivirus (programas, clics en los primeros segundos, HEAD) no cuentan. Métricas y «quiénes» para Marketing y
+// no. Los antivirus (programas, HEAD, lo de los primeros 2 minutos, dos links en segundos) no cuentan. Métricas y «quiénes» para Marketing y
 // Admin, también por el conector. La llave la cambia Admin y el pie del mail avisa que se mide.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -72,8 +72,8 @@ test('campañas: aperturas y clics propios del Hub, sin antivirus, con métricas
 
     const marca = `Seg${RUN}`;
     const permiso = async (c) => assert.equal((await call('PATCH', `/records/contact/${c.id}/marketing`, { estado: 'puede_recibir', base: 'cliente', temas: ['catalogos'], motivo: 'cliente' }, E)).status, 200);
-    const a = await crear({ firstname: 'Ana', lastname: marca, email: `ana.${RUN}@empresa-seg.com` });
-    const b = await crear({ firstname: 'Beto', lastname: marca, email: `beto.${RUN}@empresa-seg.com` });
+    const a = await crear({ firstname: 'Ana', lastname: marca, email: `ana.${RUN}@empresa-estado.com` });
+    const b = await crear({ firstname: 'Beto', lastname: marca, email: `beto.${RUN}@empresa-estado.com` });
     await permiso(a); await permiso(b);
     const seg = (await call('POST', '/marketing/segmentos', { nombre: `Seg ${RUN}`, tipo: 'dinamico', regla: { groups: [[{ prop: 'lastname', op: 'contains', value: marca }]] } }, E)).data;
     const pl = (await call('POST', '/marketing/plantillas', { nombre: `Pl seg ${RUN}`, asunto: 'Novedades', bloques: [
@@ -101,7 +101,7 @@ test('campañas: aperturas y clics propios del Hub, sin antivirus, con métricas
     assert.equal(cam.estado, 'enviada', JSON.stringify(cam.envios));
     const mios = enviados.filter((m) => m.EmailTags.some((x) => x.Name === 'campana' && x.Value === String(id)));
     assert.equal(mios.length, 2);
-    const html = mios.find((m) => m.Destination.ToAddresses[0] === `ana.${RUN}@empresa-seg.com`).Content.Simple.Body.Html.Data.replace(/&amp;/g, '&');
+    const html = mios.find((m) => m.Destination.ToAddresses[0] === `ana.${RUN}@empresa-estado.com`).Content.Simple.Body.Html.Data.replace(/&amp;/g, '&');
 
     // El mail: los dos botones pasan por el Hub (con el destino y sus UTM), la baja y las preferencias no; píxel y aviso en el pie.
     const links = [...html.matchAll(/href="https?:\/\/[^"/]+(\/d\/mk\/l\/[^"]+)"/g)].map((m) => m[1]);
@@ -122,8 +122,17 @@ test('campañas: aperturas y clics propios del Hub, sin antivirus, con métricas
       const r = await fetch(`${CRM}${l}`, { redirect: 'manual', headers: { 'user-agent': 'python-requests/2.31' } });
       assert.equal(r.status, 302);
     }
+    // El filtro de correo de una empresa: con un navegador común, abre el mail y toca los dos links ni bien llega. Tampoco cuenta
+    // (23/12/2026: 485 clics así en 200 mails).
+    await fetch(`${CRM}${pixel}`, { headers: { 'user-agent': NAVEGADOR } });
+    for (const l of [presupuesto, catalogo]) assert.equal((await sinSeguir(l)).status, 302);
+    await new Promise((ok) => setTimeout(ok, 1500));
+    const m0 = (await call('GET', `/marketing/campanas/${id}/metricas`, undefined, E)).data;
+    assert.deepEqual([m0.abrieron, m0.clickearon, m0.clics], [0, 0, 0], 'lo de los primeros 2 minutos no cuenta');
+
     // Más tarde, Ana abre el mail y toca «Pedir presupuesto» dos veces.
     sql(`UPDATE mk_envios SET enviado_at = '${new Date(Date.now() - 3600_000).toISOString()}' WHERE campana_id = ${id}`);
+    sql(`UPDATE mk_interacciones SET created_at = strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '-1 hour') WHERE campana_id = ${id}`);
     const img = await fetch(`${CRM}${pixel}`, { headers: { 'user-agent': NAVEGADOR } });
     assert.equal(img.status, 200);
     assert.equal(img.headers.get('content-type'), 'image/gif');
@@ -134,6 +143,11 @@ test('campañas: aperturas y clics propios del Hub, sin antivirus, con métricas
     assert.equal(destino.origin + destino.pathname, 'https://formas.shop/presupuesto');
     assert.equal(destino.searchParams.get('utm_medium'), 'email');
     await sinSeguir(presupuesto);
+    // Y otro filtro, más lento, prueba los dos links del mail de Beto en segundos: el segundo delata también al primero.
+    const deBeto = mios.find((x) => x.Destination.ToAddresses[0].startsWith('beto.')).Content.Simple.Body.Html.Data.replace(/&amp;/g, '&');
+    const linksBeto = [...deBeto.matchAll(/href="https?:\/\/[^"/]+(\/d\/mk\/l\/[^"]+)"/g)].map((x) => x[1]);
+    assert.equal(linksBeto.length, 2);
+    for (const l of linksBeto) await sinSeguir(l);
     await new Promise((ok) => setTimeout(ok, 1500));   // la anotación va aparte
 
     // Las métricas (solo Marketing y Admin).
@@ -163,6 +177,25 @@ test('campañas: aperturas y clics propios del Hub, sin antivirus, con métricas
     assert.equal((await call('GET', `/marketing/campanas/${id}/quienes?que=sin_abrir`, undefined, E)).data.quienes.length, 0, 'sin entregas confirmadas por SES');
     assert.equal((await call('GET', `/marketing/campanas/${id}/quienes?que=otra`, undefined, E)).status, 400);
 
+    // Por estado del cliente: el de hoy de la empresa principal del contacto. El número y la lista coinciden siempre.
+    const emp = await call('POST', '/records/company', { props: { name: `Empresa ${RUN}` }, associations: [a.id] });
+    assert.equal(emp.status, 201, JSON.stringify(emp.data));
+    sql(`UPDATE records SET props = json_set(props, '$.estado_cliente', 'Perdido') WHERE id = ${emp.data.id}`);
+    // El Hub ya les había puesto a los dos la empresa de su dominio: la principal de Ana pasa a ser la nueva.
+    sql(`UPDATE associations SET is_primary = (to_id = ${emp.data.id}) WHERE from_id = ${a.id} AND to_type = 'company'`);
+    const pe = (await call('GET', `/marketing/campanas/${id}/metricas`, undefined, E)).data.por_estado;
+    assert.deepEqual(pe.map((x) => [x.estado, x.enviados, x.apertura, x.clic, x.bajas]), [['Perdido', 1, 1, 1, 0], ['Sin estado', 1, 0, 0, 0]]);
+    const lista = async (qs) => (await call('GET', `/marketing/campanas/${id}/quienes?${qs}`, undefined, E)).data.quienes;
+    for (const x of pe) for (const k of ['enviados', 'apertura', 'clic', 'sin_abrir', 'rebotes', 'bajas']) {
+      assert.equal((await lista(`que=${k}&estado=${encodeURIComponent(x.estado)}`)).length, x[k], `${x.estado} ${k}`);
+    }
+    const [perdida] = await lista('que=clic&estado=Perdido');
+    assert.deepEqual([perdida.contact_id, perdida.empresa_id, perdida.empresa, perdida.estado_cliente], [a.id, emp.data.id, `Empresa ${RUN}`, 'Perdido']);
+    assert.ok('comercial_id' in perdida);
+    assert.equal((await lista('que=enviados')).length, 2);
+    assert.equal((await call('GET', `/marketing/campanas/${id}/quienes?que=clic&estado=Otro`, undefined, E)).status, 400);
+    assert.equal((await call('GET', `/marketing/campanas/${id}/quienes?que=clic&estado=Perdido`, undefined, { 'x-dev-user': olga.email })).status, 403);
+
     // Qué salió: un negocio nuevo de Ana después de su clic cuenta; los pedidos, solo Admin.
     const neg = await call('POST', '/records/deal', { props: { dealname: `Negocio ${RUN}`, pipeline: 'default', dealstage: 'appointmentscheduled', amount: 150000 }, associations: [a.id] });
     assert.equal(neg.status, 201, JSON.stringify(neg.data));
@@ -180,6 +213,9 @@ test('campañas: aperturas y clics propios del Hub, sin antivirus, con métricas
     assert.ok(!(await mcp(olga, 'tools/list', {})).tools.some((x) => x.name === 'marketing_campana_metricas'));
     const porClaude = JSON.parse((await mcp(eva, 'tools/call', { name: 'marketing_campana_metricas', arguments: { id } })).content[0].text);
     assert.equal(porClaude.clickearon, 1);
+    assert.equal(porClaude.por_estado[0].estado, 'Perdido');
+    const quienesClaude = JSON.parse((await mcp(eva, 'tools/call', { name: 'marketing_campana_quienes', arguments: { id, que: 'clic', estado: 'Perdido' } })).content[0].text);
+    assert.deepEqual(quienesClaude.quienes.map((x) => x.contact_id), [a.id]);
     const cambio = await mcp(eva, 'tools/call', { name: 'marketing_seguimiento', arguments: { prendido: false } });
     assert.ok(cambio.isError, 'Marketing no la apaga');
 

@@ -326,13 +326,15 @@ ficha de cada pedido ([NO-CONFORMIDADES.md](NO-CONFORMIDADES.md)). Como en Studi
 | Producción | todas | sí | sí | sí | sí |
 | Back office | todas | en los pedidos que ve | las que ve | las de su responsabilidad y las del área Administración | no |
 | Comercial (Ventas) | las que cargó, las de sus cuentas y las de quienes ve («Qué ve»); con «Lo de todos», todas | en los pedidos que ve | las que ve | las de su responsabilidad y las del área Ventas de sus cuentas | no |
-| Logística | las que cargó, las de su responsabilidad y las del área Logística | en los pedidos que ve | las que ve | las de su responsabilidad y las del área Logística | no |
+| Logística | las que cargó, las de su responsabilidad, las del área Logística y, solo para mirar, las que lleva Producción | en los pedidos que ve | las que ve, menos las que solo mira | las de su responsabilidad y las del área Logística | no |
 | Marketing | no tiene la entrada ni la API | | | | |
 | «Solo mira» | según su perfil | no | no | no | no |
 
 El reclamo es fecha, canal, destino, causa, severidad, descripción, productos y archivos; el tratamiento es acción, área,
-responsable, estado, cierre, verificación y costo. Una que no ve, para esa persona no existe (404); la que le avisaron (`ncAvisos.ts`), la ve. «La tomo»: quien la
-gestiona, el área a la que le toca o quien recibió el aviso. Quién recibe los avisos: administradores (No conformidades → Avisos). Importar lo de Studio: solo administradores (`ncImportar.ts`). Los números (Analíticas, Inicio, `no_conformidades_numeros`) son de las que cada uno ve. Las notas de la bitácora las escribe quien ve la NC; ponerle el pedido a una que no tiene, quien gestiona. Lo hablado con el cliente (oferta, si aceptó, satisfacción) lo cargan la ejecutiva de la cuenta, quien la cargó y quien la trata; el reclamo al proveedor, quien la trata. Las parecidas son entre las que cada uno ve; las alertas por producto (cuentas sin clientes ni pedidos, en Producción y Productos) las ve todo el que entra a No conformidades, no Marketing. Los archivos los saca
+responsable, estado, cierre, verificación y costo. Una que no ve responde que no tiene permiso (403), sin datos de la no conformidad. «Las que lleva Producción» (Ro, 23/12/2026) son
+las del área Producción y las que van a Producción y todavía no tienen área; si pasan a otra área, Logística deja de verlas. En esas no
+cambia nada, no suma archivos ni notas y no la toma. La que le avisaron (`ncAvisos.ts`), la ve. «La tomo»: quien la
+gestiona, el área a la que le toca o quien recibió el aviso. Quién recibe los avisos: administradores (No conformidades → Avisos). Importar lo de Studio: solo administradores (`ncImportar.ts`). Los números (Analíticas, Inicio, `no_conformidades_numeros`) son de las que cada uno ve. Las notas de la bitácora las escribe quien ve la NC (Logística no, en las que solo mira); ponerle el pedido a una que no tiene, quien gestiona. Lo hablado con el cliente (oferta, si aceptó, satisfacción) lo cargan la ejecutiva de la cuenta, quien la cargó y quien la trata; el reclamo al proveedor, quien la trata. Las parecidas son entre las que cada uno ve; las alertas por producto (cuentas sin clientes ni pedidos, en Producción y Productos) las ve todo el que entra a No conformidades, no Marketing. Los archivos los saca
 quien los subió o quien gestiona. Juan y Lara, que en Studio veían todas o las de otras personas, pasan a administradores
 (Configuración → Usuarios). Se controla en `src/worker/noConformidades.ts` (`veTodas`, `gestiona`, `ncVisibleSql`,
 `tocaTratamiento`), así vale igual para la pantalla y para Claude. Prueba: `test/no-conformidades.test.mjs`.

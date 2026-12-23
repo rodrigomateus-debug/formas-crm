@@ -139,7 +139,7 @@ export async function mandarBocetos(env: Env, ctx: Ctx, exec: Exec | undefined, 
     if (peso + (d.size ?? 0) > MAX_ARCHIVOS) { await res.body?.cancel(); throw pesado(); }
     // El mismo archivo en dos productos se adjunta una vez.
     if (d.drive_id && datos.some((x) => x.drive_id === d.drive_id)) { await res.body?.cancel(); continue; }
-    if (d.estado === 'para_aprobar') avisos.push(`«${d.nombre}» todavía no está aprobado.`);
+    if (d.estado === 'para_aprobar') avisos.push(`«${d.nombre}» está marcado para aprobar: alguien vio algo para corregir.`);
     datos.push(d);
     if (!mandar) { peso += d.size ?? 0; await res.body?.cancel(); continue; }
     const bytes = new Uint8Array(await res.arrayBuffer());

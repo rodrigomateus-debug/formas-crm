@@ -1,3 +1,4 @@
+import { EMPRESA } from '../empresa';
 import type { Ctx } from './env';
 import { now } from './env';
 
@@ -28,7 +29,8 @@ export const tieneRelacionSql = (al: string, r: (typeof RELACIONES)[number]) => 
 // Proveedor o impresor (pedido de Rodrigo del 17/12/2026: «puede haber clientes, proveedores, impresores o una
 // combinación»), aunque además sea cliente.
 export const esProveedorSql = (al: string) => `(${tieneRelacionSql(al, 'proveedor')} OR ${tieneRelacionSql(al, 'impresor')})`;
-export const DOMINIOS_FORMAS = ['formaspublicitarias.com', 'formas.ar', 'soutex.com.ar'];
+// Los mails de la casa: no reciben marketing (src/empresa.ts). Para saber quién puede mandar está EMPRESA.dominiosEnvian.
+export const DOMINIOS_FORMAS = EMPRESA.dominiosInternos;
 type Props = Record<string, unknown>;
 const vacio = (v: unknown) => v == null || v === '';
 

@@ -250,6 +250,69 @@ test('el PDF: queda guardado en el negocio, uno por versión, y lo abre solo qui
   assert.equal((await pdf(c.id, '%PDF-1.4', 'fstp_inventada')).status, 401);
 });
 
+test('la misma cantidad a dos precios son dos opciones, y se elige una', async () => {
+  const productos = [{ nombre: 'Remera', opciones: [{ cantidad: 100, precio_unitario: 1200 }, { cantidad: 100, precio_unitario: 1000 }, { cantidad: 100, precio_unitario: 1000 }] }];
+  assert.equal(leerCotizacion(cot({ productos })).productos[0].opciones.length, 2, 'la repetida igual no cuenta');
+  const d = await deal('Dos precios', st.ana.email), c = cot({ negocio: d.id, productos });
+  await stp('POST', '/cotizaciones', c);
+  const la = async () => (await api('GET', `/cotizaciones?negocio=${d.id}`, undefined, st.ana.email)).data.cotizaciones[0];
+  const { id } = await la();
+  const elegir = (e) => api('PATCH', `/cotizaciones/${id}`, { elegido: [{ producto: 0, cantidad: 100, ...e }] }, st.ana.email);
+  assert.equal((await elegir({})).status, 400, 'sin decir el precio no adivina');
+  assert.equal((await elegir({ precio_unitario: 1100 })).status, 400);
+  assert.equal((await elegir({ precio_unitario: 1200 })).data.monto_elegido, 120000);
+  assert.equal((await ver(d.id)).props.amount, 120000);
+  // Con los mismos productos pero en otra moneda, o en otro negocio, lo elegido no vale más.
+  await stp('POST', '/cotizaciones', { ...c, moneda: 'USD' });
+  assert.equal((await la()).elegido, null);
+  await stp('POST', '/cotizaciones', c);
+  assert.equal((await elegir({ precio_unitario: 1000 })).data.monto_elegido, 100000);
+  const otro = await deal('Al que la mueve la tienda', st.ana.email);
+  assert.equal((await stp('POST', '/cotizaciones', { ...c, negocio: otro.id })).data.negocio, otro.id);
+  const movida = (await api('GET', `/cotizaciones?negocio=${otro.id}`, undefined, st.ana.email)).data.cotizaciones[0];
+  assert.equal(movida.elegido, null);
+  assert.deepEqual([(await notas(d.id)).length, (await notas(otro.id)).length], [0, 1]);
+  // Como si se hubiera cortado al mudarla: la nota en los dos negocios. El próximo envío la deja en uno.
+  const [nota] = await notas(otro.id);
+  await api('PATCH', `/activities/${nota.id}`, { links: [d.id, otro.id] });
+  assert.equal((await notas(d.id)).length, 1);
+  await stp('POST', '/cotizaciones', { ...c, negocio: otro.id, cliente: 'Otro nombre' });
+  assert.deepEqual([(await notas(d.id)).length, (await notas(otro.id)).length], [0, 1]);
+});
+
+test('una descartada a la que la tienda le pone negocio, vuelve; con el negocio archivado, no figura vinculada', async () => {
+  const c = cot({ numero: `D${RUN}` });
+  await stp('POST', '/cotizaciones', c);
+  const sin = async () => (await api('GET', '/cotizaciones?sin_negocio=1', undefined, st.ana.email)).data.cotizaciones.find((x) => x.numero === c.numero);
+  const { id } = await sin();
+  await api('PATCH', `/cotizaciones/${id}`, { descartada: true }, st.ana.email);
+  assert.equal(await sin(), undefined);
+  const d = await deal('Descartada que vuelve', st.ana.email);
+  assert.equal((await stp('POST', '/cotizaciones', { ...c, negocio: d.id })).data.vinculada, true);
+  assert.equal((await api('DELETE', `/records/deal/${d.id}`)).status, 200);
+  for (const cambio of [{}, { cliente: 'Otro' }]) {
+    const r = await stp('POST', '/cotizaciones', { ...c, negocio: d.id, ...cambio });
+    assert.deepEqual([r.status, r.data.vinculada, r.data.negocio, r.data.negocio_url], [200, false, null, null], JSON.stringify(r.data));
+  }
+  assert.equal((await pdf(c.id, '%PDF-1.4 x')).data.negocio, null);
+  assert.ok(await sin(), 'aparece para elegirle otro negocio');
+  assert.equal((await api('PATCH', `/cotizaciones/${id}`, { descartada: true }, st.ana.email)).status, 200);
+  assert.equal(await sin(), undefined);
+});
+
+test('asignar un mail con muchas cotizaciones va de a tandas y termina todas', async () => {
+  const mail = `muchas.${RUN}@formas.ar`, d = await deal('Muchas', st.bea.email);
+  for (let i = 0; i < 23; i += 6) await Promise.all(Array.from({ length: Math.min(6, 23 - i) }, () => stp('POST', '/cotizaciones', cot({ comercial: mail, negocio: d.id }))));
+  const asignar = async () => (await api('PUT', '/stp/mails', { mail, user_id: st.bea.id })).data;
+  const una = await asignar();
+  assert.deepEqual([una.cotizaciones, una.quedan], [20, 3], JSON.stringify(una));
+  assert.equal((await api('GET', '/stp/config')).data.sin_persona.find((x) => x.mail === mail).cotizaciones, 3);
+  const dos = await asignar();
+  assert.deepEqual([dos.cotizaciones, dos.quedan], [3, 0]);
+  assert.equal((await notas(d.id)).length, 23);
+  assert.ok(!(await api('GET', '/stp/config')).data.sin_persona.some((x) => x.mail === mail));
+});
+
 test('un mail que el Hub no conoce: no se pierde; el administrador elige de quién es y va sola a su negocio', async () => {
   const mail = `tienda.${RUN}@formas.ar`;
   const d = await deal('Con mail raro', st.bea.email);

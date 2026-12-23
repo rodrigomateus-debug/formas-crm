@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { googleFalso } from './google-falso.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -87,4 +88,18 @@ test('Depósito: los bocetos del pedido, en su producto o como generales', async
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'deposito_dia', arguments: { fecha: DIA } } }) })).json();
   const tm = JSON.parse(r.result.content[0].text).tarjetas.find((x) => x.pdv === NPDV);
   assert.deepEqual(tm.productos.find((p) => p.nombre.startsWith('Gorra')).bocetos.map((b) => b.id), [gorraV2]);
+
+  // Y el archivo (bocetosClaude.ts): el link baja el boceto de la mesa y no el de un pedido que no pasa por ahí.
+  if (!(await call('GET', '/integrations/bocetos')).data.cuenta_de_servicio) return;
+  const g = await googleFalso();
+  try {
+    await call('PUT', '/integrations/bocetos', { carpeta: 'https://drive.google.com/drive/folders/0ARaizDeBocetos123', usuario: 'rodrigo.mateus@formaspublicitarias.com' });
+    sql(`UPDATE bocetos SET drive_id = 'mesa-${RUN}' WHERE id = ${general}`);
+    g.drive.archivos.push({ id: `mesa-${RUN}`, mime: 'application/pdf', data: Buffer.from('%PDF-mesa') });
+    const pedir = async (id) => (await (await fetch(`${CRM}/mcp/${tok}`, { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'deposito_boceto', arguments: { id } } }) })).json()).result;
+    const { link } = JSON.parse((await pedir(general)).content.find((c) => c.type === 'text').text);
+    assert.equal(await (await fetch(link)).text(), '%PDF-mesa');
+    assert.equal((await pedir(ajeno)).isError, true);
+  } finally { await g.cerrar(); }
 });

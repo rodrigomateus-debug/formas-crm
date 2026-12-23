@@ -75,7 +75,7 @@ test('perfil Depósito: sin mail, con código, y solo «Hoy en el depósito»', 
   // Claude: con el token de alguien de Depósito, solo deposito_dia.
   const deDep = mcp(await tokenDe(dep));
   const nombres = (await deDep('tools/list', {})).tools.map((t) => t.name);
-  assert.deepEqual(nombres.sort(), ['deposito_bultos', 'deposito_buscar_pdv', 'deposito_chat', 'deposito_chat_escribir', 'deposito_controlar', 'deposito_dia', 'deposito_foto_real']);
+  assert.deepEqual(nombres.sort(), ['deposito_boceto', 'deposito_bultos', 'deposito_buscar_pdv', 'deposito_chat', 'deposito_chat_escribir', 'deposito_controlar', 'deposito_dia', 'deposito_foto_real', 'deposito_rotulos']);
   const r = await deDep('tools/call', { name: 'deposito_dia', arguments: { fecha: '2026-12-15' } });
   assert.equal(r.isError, undefined, r.content?.[0]?.text);
   assert.equal(JSON.parse(r.content[0].text).hoy, '2026-12-15');
@@ -192,7 +192,7 @@ test('perfil Depósito: el chat interno del pedido, y nada de la conversación d
   // Claude, igual.
   const deDep = mcp(await tokenDe(dep));
   const nombres = (await deDep('tools/list', {})).tools.map((t) => t.name).sort();
-  assert.deepEqual(nombres, ['deposito_bultos', 'deposito_buscar_pdv', 'deposito_chat', 'deposito_chat_escribir', 'deposito_controlar', 'deposito_dia', 'deposito_foto_real']);
+  assert.deepEqual(nombres, ['deposito_boceto', 'deposito_bultos', 'deposito_buscar_pdv', 'deposito_chat', 'deposito_chat_escribir', 'deposito_controlar', 'deposito_dia', 'deposito_foto_real', 'deposito_rotulos']);
   const leer = await deDep('tools/call', { name: 'deposito_chat', arguments: { pedido_id: pedido.id } });
   assert.equal(leer.isError, undefined, leer.content?.[0]?.text);
   assert.equal(JSON.parse(leer.content[0].text).mensajes.length, 3);
@@ -398,7 +398,7 @@ test('perfil Depósito: control por producto, cuántos llegaron, bultos y verifi
   // Claude.
   const deDep = mcp(await tokenDe(dep));
   const nombres = (await deDep('tools/list', {})).tools.map((t) => t.name).sort();
-  assert.deepEqual(nombres, ['deposito_bultos', 'deposito_buscar_pdv', 'deposito_chat', 'deposito_chat_escribir', 'deposito_controlar', 'deposito_dia', 'deposito_foto_real']);
+  assert.deepEqual(nombres, ['deposito_boceto', 'deposito_bultos', 'deposito_buscar_pdv', 'deposito_chat', 'deposito_chat_escribir', 'deposito_controlar', 'deposito_dia', 'deposito_foto_real', 'deposito_rotulos']);
   const busMcp = await deDep('tools/call', { name: 'deposito_buscar_pdv', arguments: { pdv: NPDV } });
   assert.ok(JSON.parse(busMcp.content[0].text).tarjetas.length >= 2);
   const viaMcp = await deDep('tools/call', { name: 'deposito_controlar', arguments: { tarjeta: entra.clave, producto: gorraE.id, estado: 'ok', recibido: 100 } });

@@ -10,7 +10,7 @@ ve). Se eligen en Configuración → Usuarios.
 | Back office | Lo mismo, y lo de las personas que atiende lo ve **y lo edita**: les asigna, carga a su nombre y pide encargos por ellas. |
 | Producción | Lo suyo: pedidos, Producción, Entregas y Cronograma (ver abajo). Edita Producción. |
 | Logística | Producción, Entregas, Recorridos y Cronograma (ver abajo; sin la pantalla Pedidos desde el 10/12/2026). Revisa remitos y cierra entregas. |
-| Depósito | Solo «Hoy en el depósito» (lo que sale y entra, sin montos) y el chat interno de esos pedidos con Producción y Logística. Entra con código de 8 números ([DEPOSITO.md](DEPOSITO.md)). Va solo. |
+| Depósito | Solo «Hoy en el depósito» (lo que sale y entra, sin montos) y el chat interno de esos pedidos con Producción y Logística. Imprime los rótulos de las cajas de las entregas, que llevan la dirección ([ROTULOS.md](ROTULOS.md)). Entra con código de 8 números ([DEPOSITO.md](DEPOSITO.md)). Va solo. |
 | Marketing | Contactos, empresas y negocios de todos, Documentos y Consultas por WhatsApp; sin pedidos ni operaciones ([ver abajo](#perfil-marketing-pedido-de-rodrigo-del-01122026)). Va solo. |
 
 Permisos (para los que no son Admin): **Edita** crea y edita, y borra los negocios y pedidos que creó él mismo
@@ -359,6 +359,11 @@ quien los subió o quien gestiona. Juan y Lara, que en Studio veían todas o las
 subir un boceto: lo ve y lo usa quien ve ese pedido o negocio y puede escribir. **No**: «Solo mira», ni viendo el Hub como otro.
 Para repetir solo se ofrecen bocetos de pedidos y negocios que la persona ve. Los datos de un boceto (`/bocetos/:id/datos`) los
 ve quien ve el pedido. Desde Claude, `boceto_preparar`, igual.
+
+**Bocetos desde Claude** (23/12/2026): buscarlos, verlos y bajarlos, quien los ve en la pantalla (Comercial y Back office, los de sus
+pedidos y negocios; Producción y Logística, los de los pedidos; administradores, todos; «Solo mira», según su perfil). Mandarlos por
+mail o a la conversación: los mismos, menos «Solo mira». Depósito, solo ver y bajar los de la mesa. Marketing, nada. Lo del chat
+interno de un pedido no se manda por mail.
 
 ## NP del proveedor (pedido de Rodrigo del 16/12/2026)
 

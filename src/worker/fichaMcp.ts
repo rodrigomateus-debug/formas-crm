@@ -101,7 +101,7 @@ export const FICHA_TOOLS: Tool[] = [
   {
     name: 'bocetos',
     description: 'Los bocetos de un negocio o pedido (y, en un pedido, los de sus negocios), con estado (aprobado, como arrancan todos; para_aprobar si alguien vio que está mal), tipo y producto. '
-      + 'nota: qué cambió si repite otro. tiene_datos: se hizo con el Boceteador y se puede volver a abrir. Se suben desde la pantalla; para hacer o repetir uno, boceto_preparar.',
+      + 'nota: qué cambió si repite otro. tiene_datos: se hizo con el Boceteador y se puede volver a abrir. Para ver, bajar o mandar uno, boceto_archivo y boceto_mandar con «boceto:<id>». Se suben desde la pantalla; para hacer o repetir uno, boceto_preparar.',
     readOnly: true,
     inputSchema: { type: 'object', properties: { type: TIPO, id: ID }, required: ['type', 'id'] },
     run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', `/records/${tipoDe(a.type)}/${Number(a.id)}/bocetos`),
@@ -110,7 +110,8 @@ export const FICHA_TOOLS: Tool[] = [
     name: 'boceto_preparar',
     description: 'Prepara un boceto en un pedido o negocio y devuelve el `link` que lo abre con todo cargado. Con `repetir` (una clave de usados_antes o de un boceto del mismo '
       + 'registro, como «boceto:12»; tiene que ser PDF) abre «Repetir con cambios»: logo, medida y boceto quedan igual y cambian el PDV (sale del pedido), la cantidad y las '
-      + 'observaciones. Sin `repetir`, abre el Boceteador para uno nuevo. NO lo guarda: el PDF se dibuja en el navegador, así que la persona abre el link, lo mira y toca '
+      + 'observaciones. Sin `repetir`, abre el Boceteador para uno nuevo, con el producto traído de formas.shop por su código (fotos, medidas, color, material y área de '
+      + 'impresión) y el logo que ese producto ya tiene elegido (logo_cambiar); con un solo producto no hace falta `producto`. NO lo guarda: el PDF se dibuja en el navegador, así que la persona abre el link, lo mira y toca '
       + '«Guardar en el pedido». producto: la clave de productos_logo_boceto.',
     readOnly: true,
     inputSchema: {

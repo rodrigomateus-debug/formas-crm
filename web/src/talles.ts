@@ -70,3 +70,21 @@ export function productosParaElegir(items: RenglonPedido[], grupos?: Record<stri
   }
   return out;
 }
+
+// Para el Boceteador: lo mismo, pero cada opción con su `id` y su cantidad. Un artículo genérico de Finnegans lleva el mismo
+// código en varios renglones que son productos distintos (docs/BUGS.md): con otro nombre, es otra opción. El mismo código y el
+// mismo nombre en dos renglones es un producto, con la suma.
+export function opcionesDeBoceto(items: Array<RenglonPedido & { quantity: number | null }>, grupos?: Record<string, { nombre: string }> | null) {
+  const out = new Map<string, { id: string; key: string; nombre: string; claves: string[]; foto: string | null; cantidad: number | null }>();
+  for (const it of items) {
+    const [p] = productosParaElegir([it], grupos);
+    if (!p) continue;
+    const id = it.grupo && grupos?.[it.grupo] ? it.grupo : `${p.key}|${p.nombre}`;
+    const ya = out.get(id);
+    if (!ya) { out.set(id, { ...p, id, cantidad: it.quantity }); continue; }
+    if (!ya.claves.includes(p.key)) ya.claves.push(p.key);
+    ya.foto ??= p.foto;
+    if (it.quantity != null) ya.cantidad = (ya.cantidad ?? 0) + it.quantity;
+  }
+  return [...out.values()];
+}

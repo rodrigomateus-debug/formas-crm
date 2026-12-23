@@ -58,7 +58,7 @@ export const CONVERSACION_TOOLS: Tool[] = [
   {
     name: 'usar_de_antes',
     description: 'Usa en un pedido o negocio un logo o boceto anterior (`clave` de usados_antes): entra a su conversación como un mensaje con el archivo adjunto, igual que en la '
-      + 'pantalla. texto: el mensaje (opcional). interno=true: al chat interno. Después, cargar_usado_antes lo asigna a un producto.',
+      + 'pantalla. También manda a la conversación un boceto del mismo registro («boceto:12», de bocetos o bocetos_buscar). texto: el mensaje (opcional; para mencionar, @[Nombre](id)). interno=true: al chat interno. Después, cargar_usado_antes lo asigna a un producto.',
     inputSchema: { type: 'object', properties: { id: REGISTRO, clave: { type: 'string' }, texto: { type: 'string' }, interno: { type: 'boolean' } }, required: ['id', 'clave'] },
     run: async (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', (await ficha(env, a.id)).replace(/conversacion$/, 'usados-antes'),
       { body: { clave: a.clave, texto: a.texto, ...(a.interno ? { interno: true } : {}) } }),

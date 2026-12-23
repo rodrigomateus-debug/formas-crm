@@ -107,3 +107,16 @@ export async function bajarArchivo(env: Env, id: string) {
   if (!res.ok) throw new Error(`Drive no dio el archivo: HTTP ${res.status}`);
   return res;
 }
+
+// La vista previa que hace Drive de la primera página (de un PDF) o de la imagen, con el lado más largo en `lado` px. Null si no la hizo.
+// El token va solo a Google.
+const DE_GOOGLE = /^https:\/\/(?:[a-z0-9-]+\.)*(?:googleusercontent|google|googleapis)\.com\//;
+export async function miniaturaDrive(env: Env, id: string, lado: number) {
+  const { token } = await acceso(env);
+  const { thumbnailLink: link } = await drive<{ thumbnailLink?: string }>(env, token, `/drive/v3/files/${encodeURIComponent(id)}?supportsAllDrives=true&fields=thumbnailLink`);
+  if (!link || !(DE_GOOGLE.test(link) || (env.DRIVE_API_URL && link.startsWith(`${api(env)}/`)))) return null;
+  const res = await fetch(link.replace(/=s\d+[^=/]*$/, `=s${lado}`), { headers: { authorization: `Bearer ${token}` }, redirect: 'manual' });
+  const mime = res.headers.get('content-type')?.split(';')[0] ?? '';
+  if (res.status !== 200 || !/^image\/(jpeg|png|webp|gif)$/.test(mime)) { await res.body?.cancel(); return null; }
+  return { mime, bytes: new Uint8Array(await res.arrayBuffer()) };
+}

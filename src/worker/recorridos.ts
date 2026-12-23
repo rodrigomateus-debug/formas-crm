@@ -970,7 +970,7 @@ export async function htmlRemito(db: D1Database, d: DatosRemito) {
 <div class="barra"><button type="button" onclick="window.print()">Imprimir</button><span>${esc(d.numero ? 'Una hoja A4 por remito. Imprimilo dos veces: una copia queda en el destino y la firmada vuelve a Formas.' : 'Todavía sin número: se numera al imprimirlo desde el Hub.')}</span></div>
 <main class="hoja">
   <header>
-    <div class="marca"><img src="/login/formas-logo.png" alt="Formas"><div class="empresa"><b>Formas Publicitarias SA</b><span>B. Matienzo 1308 · Florida (1602), Buenos Aires</span><span>Responsable Inscripto</span><span>Ing. Brutos CM 901-227475-1 · Inic. Act. 1/1/2007</span></div></div>
+    <div class="marca"><img src="/login/formas-logo.png" alt="Formas"><div class="empresa"><b>Formas Publicitarias SA</b><span>B. Matienzo 1308 · Florida Oeste (B1604AVB), Buenos Aires</span><span>Responsable Inscripto</span><span>Ing. Brutos CM 901-227475-1 · Inic. Act. 1/1/2007</span></div></div>
     <div class="letra"><b>R</b><span>No válido como factura</span></div>
     <div class="datos"><b>${esc(d.titulo)}</b><span class="num">${esc(numero)}</span><span>Fecha: ${esc(`${dd}/${m}/${y}`)}</span></div>
   </header>

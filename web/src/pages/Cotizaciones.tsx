@@ -13,7 +13,7 @@ import { StageProps } from './Board';
 
 interface Rango { opciones: number; desde: number; hasta: number }
 interface Pdf { url: string; size: number; recibido_at: string }
-interface Elegido { producto: number; cantidad: number }
+interface Elegido { producto: number; cantidad: number; precio_unitario: number }
 interface Cot extends Rango {
   id: number; numero: string; cliente: string | null; link: string; link_pdf: string | null; pdf: Pdf | null; moneda: string;
   productos: Array<{ sku: string | null; nombre: string; opciones: Array<{ cantidad: number; precio_unitario: number }> }>;
@@ -29,25 +29,25 @@ const cuantas = (r: Rango) => cuenta(r.opciones, 'opción', 'opciones');
 const plano = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 // Los productos con sus cantidades, una por renglón y los importes en columna. Si se puede elegir, se marca una cantidad por
-// producto y la suma va al monto.
+// producto y la suma va al monto. `marcado`: de cada producto, el lugar de la opción (la misma cantidad puede tener dos precios).
 function Productos({ c, onUsar }: { c: Cot; onUsar?: (e: Elegido[]) => Promise<void> }) {
-  const [marcado, setMarcado] = useState<Record<number, number>>(() => (c.elegido ? Object.fromEntries(c.elegido.map((e) => [e.producto, e.cantidad]))
-    : c.opciones === 1 ? { 0: c.productos[0].opciones[0].cantidad } : {}));
+  const [marcado, setMarcado] = useState<Record<number, number>>(() => (c.elegido ? Object.fromEntries(c.elegido.map((e) => [e.producto, c.productos[e.producto].opciones.findIndex((o) => o.cantidad === e.cantidad && o.precio_unitario === e.precio_unitario)]))
+    : c.opciones === 1 ? { 0: 0 } : {}));
   const [busy, setBusy] = useState(false);
-  const elegido = Object.entries(marcado).map(([p, cantidad]) => ({ producto: Number(p), cantidad }));
-  const suma = Math.round(elegido.reduce((s, e) => s + e.cantidad * (c.productos[e.producto].opciones.find((o) => o.cantidad === e.cantidad)?.precio_unitario ?? 0), 0) * 100) / 100;
-  const igual = !!c.elegido && c.elegido.length === elegido.length && c.elegido.every((e) => marcado[e.producto] === e.cantidad);
-  const tocar = (p: number, cantidad: number) => setMarcado((m) => { const { [p]: antes, ...resto } = m; return antes === cantidad ? resto : { ...resto, [p]: cantidad }; });
+  const elegido = Object.entries(marcado).map(([p, o]) => ({ producto: Number(p), ...c.productos[Number(p)].opciones[o] }));
+  const suma = Math.round(elegido.reduce((s, e) => s + e.cantidad * e.precio_unitario, 0) * 100) / 100;
+  const igual = !!c.elegido && c.elegido.length === elegido.length && c.elegido.every((e) => elegido.some((x) => x.producto === e.producto && x.cantidad === e.cantidad && x.precio_unitario === e.precio_unitario));
+  const tocar = (p: number, opcion: number) => setMarcado((m) => { const { [p]: antes, ...resto } = m; return antes === opcion ? resto : { ...resto, [p]: opcion }; });
   return (
     <div className="cot-detalle">
       <p className="cot-ayuda">{onUsar ? 'Marcá lo que es más probable que compre. ' : ''}Valores sin IVA.</p>
       {c.productos.map((p, i) => (
         <div key={i} className="cot-producto" role="group" aria-label={p.nombre}>
           <div className="cot-nombre">{p.nombre}</div>
-          {p.opciones.map((o) => {
+          {p.opciones.map((o, j) => {
             const datos = <><span>{fmtNumber(o.cantidad)} u. <span className="muted">a {fmtMoneyExact(o.precio_unitario, c.moneda)}</span></span><span className="cot-importe">{fmtMoneyExact(o.cantidad * o.precio_unitario, c.moneda)}</span></>;
-            return onUsar ? <label key={o.cantidad} className="cot-linea elegible"><input type="checkbox" checked={marcado[i] === o.cantidad} onChange={() => tocar(i, o.cantidad)} />{datos}</label>
-              : <div key={o.cantidad} className="cot-linea">{datos}</div>;
+            return onUsar ? <label key={j} className="cot-linea elegible"><input type="checkbox" checked={marcado[i] === j} onChange={() => tocar(i, j)} />{datos}</label>
+              : <div key={j} className="cot-linea">{datos}</div>;
           })}
         </div>
       ))}
@@ -207,6 +207,15 @@ export function StpIntegracion() {
     if (k.activa && !k.prueba && !window.confirm('¿Apagar la clave? formas.shop deja de mandar cotizaciones al Hub hasta que la prendas.')) return;
     void hacer(() => http('PATCH', `/stp/claves/${k.id}`, { activa: !k.activa }), k.activa ? 'Clave apagada' : 'Clave prendida');
   };
+  // El Hub las pasa de a tandas: se sigue mientras queden, y si una no avanza, se corta (el mail vuelve a aparecer para retomar).
+  const asignar = (mail: string, user_id: number) => hacer(async () => {
+    for (let antes = Infinity; ;) {
+      const { quedan } = await http<{ quedan: number }>('PUT', '/stp/mails', { mail, user_id });
+      if (!quedan) return;
+      if (quedan >= antes) throw new Error(`Quedaron ${cuenta(quedan, 'cotización', 'cotizaciones')} sin pasar: elegí la persona otra vez para seguir.`);
+      antes = quedan;
+    }
+  }, 'Listo: sus cotizaciones ya son de esa persona');
   const personas = meta.users.filter((u) => u.active);
   return (
     <div className="panel"><div className="panel-head"><h2>Cotizaciones de formas.shop</h2><Beta de="cotizaciones" />
@@ -236,7 +245,7 @@ export function StpIntegracion() {
             <div key={s.mail} className="row cot-clave">
               <span className="grow">{s.mail} <span className="muted">· {cuenta(s.cotizaciones, 'cotización', 'cotizaciones')}</span></span>
               <Select className="input sm" style={{ width: 220 }} value="" placeholder="Elegir persona" aria-label={`Persona de ${s.mail}`} disabled={busy}
-                onChange={(e) => hacer(() => http('PUT', '/stp/mails', { mail: s.mail, user_id: Number(e.target.value) }), 'Listo: sus cotizaciones ya son de esa persona')}>
+                onChange={(e) => asignar(s.mail, Number(e.target.value))}>
                 {personas.map((u) => <option key={u.id} value={u.id}>{userOption(u)}</option>)}
               </Select>
             </div>

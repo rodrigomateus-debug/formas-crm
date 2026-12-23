@@ -10,7 +10,10 @@ export interface Item {
 export interface EnManos { clave: string; titulo: string; link: string | null; estado: 'en_curso' | 'listo'; eleccion?: string; resultado?: string; delegado_at: string; hecho_at?: string }
 export interface Bandeja { items: Item[]; hoy: string; en_manos?: EnManos[]; pasada?: { ultima: string | null; proxima: string | null };
   // Según el perfil y si su Claude pasa por Prioridades.
-  puede?: { plata: boolean; claude: boolean } }
+  puede?: { plata: boolean; claude: boolean };
+  // «Activar»: el Hub hace las pasadas por la persona (mails nuevos y reuniones), cada hora.
+  hub?: Hub }
+export interface Hub { disponible: boolean; activo: boolean; pasada_at: string | null; proxima: string | null; error: string | null }
 export interface PedidoPlata { id: number; nombre: string; monto: number; fecha: string | null; link: string }
 export interface Montos { total: number; n: number; pedidos: PedidoPlata[] }
 export interface BloquePlata {

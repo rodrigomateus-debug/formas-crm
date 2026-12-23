@@ -7,11 +7,12 @@ import { pendientesDeRespuesta } from './darwin';
 import { assertActividadVisible } from './alcance';
 import { feriados, habilesEntre, hoyBA, esHabil, sumarHabiles } from './ncPlazos';
 import { destinatariosDeBandeja } from './bandejaMail';
-import { borradorMail, mandarMail, paraDeTarea, type Tarea } from './bandejaMail';
-import { conClaude, SIN_CLAUDE, textoAMano, anotarPasada, avisosDe, cargarAvisos, cerrarAviso, decididosDe, delegados, delegarAviso, delegarRegistro, deshacerDelegado, elegirAviso, enManosDe, esAviso, pasadaDe, posponerAviso, QUE_LO_HAGA, tareaDelAviso } from './bandejaAvisos';
+import { borradorMail, mandarDesdeSuCasilla, mandarMail, paraDeTarea, type Tarea } from './bandejaMail';
+import { conClaude, SIN_CLAUDE, textoAMano, anotarPasada, avisosDe, cargarAvisos, cerrarAviso, decididosDe, delegados, delegarAviso, delegarRegistro, deshacerDelegado, elegirAviso, enManosDe, esAviso, pasadaDe, posponerAviso, QUE_LO_HAGA, tareaDelAviso, responderDelAviso } from './bandejaAvisos';
 import { negociosFrenados, plata, veoPlata } from './bandejaPlata';
 import { llamarApi } from './mcpPuente';
 import { borradorWhatsApp, conversacionPendiente, fueraDeVentana, mandarWhatsAppPendiente, resumenesDarwin } from './bandejaWhatsapp';
+import { activarHub, borradorRespuesta, estadoHub, pasadaHub } from './prioridadesHub';
 
 // Prioridades: lo que le toca a cada uno, para la app /prioridades y el conector (docs/PRIORIDADES.md). No guarda nada:
 // arma los ítems desde las tareas y Darwin, y los botones usan updateActivity como Tareas.
@@ -238,7 +239,18 @@ export async function resolver(db: D1Database, ctx: Ctx, clave: unknown, resulta
 
 export const bandejaApi = new Hono<App>();
 
-bandejaApi.get('/bandeja', async (c) => c.json(await armarBandeja(c.env.DB, c.get('ctx'))));
+bandejaApi.get('/bandeja', async (c) => c.json({ ...await armarBandeja(c.env.DB, c.get('ctx')), hub: await estadoHub(c.env, c.get('ctx')) }));
+
+// «Activar» (prioridadesHub.ts): el Hub hace las pasadas por la persona. Solo para sí misma; al prenderlo, la primera sale ya.
+bandejaApi.get('/bandeja/hub', async (c) => c.json(await estadoHub(c.env, c.get('ctx'))));
+bandejaApi.post('/bandeja/hub', async (c) => {
+  const body = await c.req.json<{ activo?: unknown }>().catch(() => ({} as { activo?: unknown }));
+  const ctx = c.get('ctx');
+  canWrite(ctx);
+  const estado = await activarHub(c.env, ctx, body.activo);
+  if (estado.activo) c.executionCtx.waitUntil(pasadaHub(c.env, ctx.user).catch((e) => console.error('prioridades hub', (e as Error).message)));
+  return c.json(estado);
+});
 
 bandejaApi.post('/bandeja/posponer', async (c) => {
   const body = await c.req.json<{ clave?: string; hasta?: string }>().catch(() => ({} as { clave?: string; hasta?: string }));
@@ -248,6 +260,10 @@ bandejaApi.post('/bandeja/posponer', async (c) => {
 // Claude escribe el mail de la tarea (no manda nada).
 bandejaApi.post('/bandeja/borrador', async (c) => {
   const body = await c.req.json<{ clave?: string }>().catch(() => ({} as { clave?: string }));
+  if (esAviso(body.clave)) {
+    const r = await responderDelAviso(c.env.DB, c.get('ctx'), body.clave);
+    return c.json({ para: { nombre: r.nombre, email: r.email }, ...(await borradorRespuesta(c.env, c.get('ctx'), r)) });
+  }
   const { t, para } = await tareaConPara(c.env.DB, c.get('ctx'), body.clave);
   return c.json({ para: { nombre: para.nombre, email: para.email }, ...(await borradorMail(c.env, c.get('ctx'), t, para)) });
 });
@@ -255,6 +271,15 @@ bandejaApi.post('/bandeja/borrador', async (c) => {
 bandejaApi.post('/bandeja/mandar', async (c) => {
   const body = await c.req.json<{ clave?: string; asunto?: string; texto?: string }>().catch(() => ({} as { clave?: string; asunto?: string; texto?: string }));
   canWrite(c.get('ctx'));
+  if (esAviso(body.clave)) {
+    // La respuesta a un mail: desde su casilla, en el mismo hilo; el aviso queda hecho.
+    const ctx = c.get('ctx');
+    const r = await responderDelAviso(c.env.DB, ctx, body.clave);
+    await mandarDesdeSuCasilla(c.env, ctx, { email: r.email, asunto: body.asunto, texto: body.texto, links: [], origen: 'prioridades', clave: body.clave.replace(':', '-'),
+      hilo: { id: r.hilo, message_id: r.message_id } });
+    await cerrarAviso(c.env.DB, ctx, body.clave, 'hecho', `Le contestaste a ${r.nombre}`);
+    return c.json({ ok: true, para: { nombre: r.nombre, email: r.email } });
+  }
   const { t, para } = await tareaConPara(c.env.DB, c.get('ctx'), body.clave);
   return c.json(await mandarMail(c.env, c.get('ctx'), t, para, body.asunto, body.texto));
 });

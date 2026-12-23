@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { http, type Plata, type Accion, type Bandeja, type EnManos, type Item, type Semaforo } from './api';
+import { http, type Plata, type Accion, type Bandeja, type EnManos, type Hub, type Item, type Semaforo } from './api';
 import { EstadoLectura, useLectura } from './useLectura';
 import { PlataVista } from './Plata';
 import { Icono, iconoDe } from './iconos';
@@ -185,6 +185,21 @@ export default function App() {
   for (const p of [...pasadosAca].sort((a, b) => a.pos - b.pos)) filas.splice(Math.min(p.pos, filas.length), 0, { it: p.it, pasado: p });
   const enManos = (datos?.en_manos ?? []).filter((m) => !pasados.some((p) => p.aviso === m.clave && m.estado === 'en_curso'));
   const cuando = cuandoPasa(datos?.pasada?.proxima ?? null);
+  // «Activar» (pedido de Ro del 22/12/2026): a quien no tiene su Claude pasando, el Hub le hace las pasadas con un toque.
+  const hub = datos?.hub;
+  const ofrecerHub = !!hub?.disponible && !hub.activo && !conClaude;
+  const cambiarHub = async (activo: boolean) => {
+    try {
+      const h = await http<Hub>('POST', '/bandeja/hub', { activo });
+      setDatos((d) => (d ? { ...d, hub: h } : d));
+      if (activo) {
+        avisar('Listo. El Hub está mirando tu mail y tu agenda: en un minuto aparece acá lo que necesita algo tuyo.');
+        // La primera pasada tarda lo que tarda Claude en leer: se vuelve a mirar a los 20 y a los 60 segundos.
+        window.setTimeout(cargar, 20_000);
+        window.setTimeout(cargar, 60_000);
+      } else avisar('Apagado. El Hub deja de mirar tu mail.');
+    } catch (e) { avisar((e as Error).message, true); }
+  };
 
   return (
     <div className="app">
@@ -207,12 +222,15 @@ export default function App() {
       {pestana === 'plata' ? <PlataVista destino={extra} lectura={plata} /> : (
       <main className="lista">
         <EstadoLectura lectura={bandeja} />
-        {datos && !error && filas.length === 0 && <div className="estado">{enManos.some((m) => m.estado === 'en_curso') ? 'Nada más: lo demás lo tiene Claude.' : pestana === 'decisiones' ? 'Nada para decidir.' : 'Nada pendiente.'}</div>}
+        {datos && !error && ofrecerHub && <Activar vacio={!datos.items.length} onActivar={() => cambiarHub(true)} />}
+        {datos && !error && filas.length === 0 && !(ofrecerHub && !datos.items.length) && <div className="estado">{enManos.some((m) => m.estado === 'en_curso') ? 'Nada más: lo demás lo tiene Claude.'
+          : pestana === 'decisiones' ? 'Nada para decidir.' : 'Nada pendiente.'}{hub?.activo && hub.proxima ? ` El Hub vuelve a mirar tu mail a las ${hora(hub.proxima)}.` : ''}</div>}
         {filas.map(({ it, pasado }) => (pasado
           ? <PasadoAClaude key={it.clave} it={it} vuela={pasado.vuela} eleccion={pasado.eleccion} cuando={cuando}
               onDeshacer={pasado.aviso ? () => deshacer(pasado.aviso!, it.clave) : undefined} />
           : <Tarjeta key={it.clave} it={it} onAccion={(a) => accion(it, a)} onAMano={conClaude ? (t) => aMano(it, t) : undefined} />))}
         {datos && enManos.length > 0 && <EnManosDeClaude lista={enManos} cuando={cuando} onDeshacer={(m) => deshacer(m.clave)} />}
+        {datos && !error && hub?.activo && <HubActivo hub={hub} onApagar={() => cambiarHub(false)} />}
       </main>
       )}
       {contestando && <WhatsApp it={contestando} onMandado={(para) => contestado(contestando, para)} onCerrar={() => setContestando(null)} />}
@@ -222,6 +240,33 @@ export default function App() {
       {posponiendo && <Posponer onElegir={(h) => posponer(posponiendo, h)} onCerrar={() => setPosponiendo(null)} />}
       {aviso && <div className={`toast${aviso.err ? ' err' : ''}`} role="status">{aviso.texto}</div>}
     </div>
+  );
+}
+
+// La primera vez (o cuando no hay nada del Hub): qué hace «Activar», antes de tocarlo. Nada se prende sin su toque.
+function Activar({ vacio, onActivar }: { vacio: boolean; onActivar: () => void }) {
+  return (
+    <section className="panel activar" aria-labelledby="activar-titulo">
+      <h2 id="activar-titulo">Activá tus prioridades</h2>
+      <p>{vacio ? 'Hoy no tenés nada pendiente en el Hub. ' : ''}Con un toque, el Hub mira tu mail y tu agenda cada hora y te trae acá lo que necesita una respuesta tuya.</p>
+      <ul>
+        <li><b>Mails que esperan tu respuesta</b><span>Claude te deja la respuesta escrita; sale desde tu mail solo si la aprobás.</span></li>
+        <li><b>Reuniones de hoy y mañana</b><span>Las que tenés que preparar o todavía no respondiste.</span></li>
+        <li><b>Facturas, vencimientos y avisos que llegan por mail</b><span>Lo que no es para vos lo descartás y no vuelve.</span></li>
+      </ul>
+      <button type="button" className="btn primary" onClick={onActivar}>Activar</button>
+      <small>Solo lo ves vos. Lo apagás cuando quieras.</small>
+    </section>
+  );
+}
+
+function HubActivo({ hub, onApagar }: { hub: Hub; onApagar: () => void }) {
+  return (
+    <p className="hub-activo">
+      {hub.error ? `El Hub no pudo leer tu mail en la última pasada: ${hub.error}` : hub.pasada_at ? `El Hub miró tu mail a las ${hora(hub.pasada_at)}.` : 'El Hub está mirando tu mail.'}
+      {hub.proxima ? ` Vuelve a las ${hora(hub.proxima)}.` : ''}
+      {' '}<button type="button" className="btn enlace" onClick={onApagar}>Apagar</button>
+    </p>
   );
 }
 
@@ -293,7 +338,7 @@ function Tarjeta({ it, onAccion, onAMano }: { it: Item; onAccion: (a: Accion) =>
   const secundarias = it.acciones.filter((a) => a !== principal && a.clave !== 'elegir' && a.clave !== 'abrir' && a.clave !== 'descartar');
   const abrir = it.acciones.find((a) => a.clave === 'abrir');
   const descartar = it.acciones.find((a) => a.clave === 'descartar');
-  const etiqueta = (a: Accion) => (a.clave === 'mail' && it.para ? `Escribirle a ${it.para.nombre.split(' ')[0]}` : a.etiqueta);
+  const etiqueta = (a: Accion) => (a.clave === 'mail' && it.para ? `${a.etiqueta === 'Contestarle' ? 'Contestarle' : 'Escribirle'} a ${it.para.nombre.split(' ')[0]}` : a.etiqueta);
   const boton = (a: Accion, clase: string) => (
     <button key={`${a.clave}${a.opcion ?? ''}`} type="button" className={`btn ${clase}`} onClick={() => onAccion(a)}>
       <Icono nombre={iconoDe(a)} /><span>{etiqueta(a)}</span>

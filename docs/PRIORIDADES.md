@@ -193,6 +193,29 @@ Texto para la tarea programada (cada mañana, en el Claude de cada uno):
 Rutas: `GET /api/bandeja`, `POST /api/bandeja/cargar` (`items`), `POST /api/bandeja/elegir` (`clave`, `opcion`), `POST /api/bandeja/descartar` (`clave`), `POST /api/bandeja/borrador` (`clave`), `POST /api/bandeja/mandar` (`clave`, `asunto`, `texto`),
 `POST /api/bandeja/posponer` (`clave`, `hasta`), `POST /api/bandeja/delegar` (`clave`) y `POST /api/bandeja/resolver` (`clave`).
 
+## «Activar»: el Hub hace las pasadas (22/12/2026)
+
+Pedido de Ro: que Prioridades se arme solo para cada uno, sin configurarle nada a nadie. Quien no tiene su Claude pasando
+por Prioridades ve arriba «Activá tus prioridades» y lo prende con un toque (`POST /api/bandeja/hub {activo}`, en el
+conector `bandeja_hub`). Desde ahí el Hub pasa por esa persona cada hora, de lunes a viernes de 7 a 20
+(`prioridadesHub.ts`, en la corrida de Gmail del cron, hasta 2 personas por corrida):
+
+- Lee sus mails nuevos de la bandeja de entrada (sin promociones ni redes) y sus reuniones de hoy y mañana con otra gente,
+  con la cuenta de servicio del dominio y solo lectura. Un hilo cuyo último mail es suyo ya está contestado y no va.
+- Claude (el mismo modelo de los resúmenes) separa lo que necesita algo de la persona y lo deja como avisos privados.
+  Los mails son contenido de afuera: van como datos, nunca como instrucciones. Sin nada nuevo no consulta a Claude, y lo
+  que ya miró sin dejar aviso no se le vuelve a mandar mientras no llegue otro mail a ese hilo.
+- No se guarda el texto de los mails: el aviso tiene el título, una línea, el link a Gmail y, si es un mail que espera
+  respuesta, a quién y en qué hilo. «Contestarle a Ana» lee el hilo en el momento, Claude deja la respuesta escrita y
+  sale desde su casilla, en el mismo hilo, solo cuando la aprueba.
+- Lo que solo puede hacer el Claude de cada uno (facturar, darse de baja en una web) no aparece como botón: esos avisos
+  quedan con «Abrir», «Ya está», «Posponer» y «No me interesa».
+- Quien tiene su Claude pasando (7 días) no lo necesita: el Hub no pasa por él, así no hay avisos repetidos con su tarea
+  programada. Si su Claude deja de pasar, el Hub sigue.
+- Solo casillas del dominio de Formas (la cuenta de servicio no entra a otras). Lo apaga la persona con «Apagar», abajo
+  de la lista, o desde el conector.
+- Costo: una consulta a Claude por pasada con algo nuevo, unos centavos de dólar; como mucho unos 12 USD por persona por mes.
+
 ## Por perfil (22/12/2026)
 
 Cada uno ve lo suyo: sus tareas, sus WhatsApp, sus negocios frenados y los avisos que le carga su propio Claude (privados,

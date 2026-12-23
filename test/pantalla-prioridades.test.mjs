@@ -379,3 +379,33 @@ test('Producción no ve Plata: si la tenía abierta, cae en Decisiones', opcione
   assert.equal(await page.getByText('no está en tu perfil').count(), 0, 'sin el error');
   await ctx.close();
 });
+
+// «Activar» (pedido de Ro del 22/12/2026): quien no tiene nada en el Hub ni su Claude pasando ve qué hace el Hub por él y
+// lo prende con un toque; después, abajo, cuándo vuelve a mirar y «Apagar».
+test('Sin Claude ni pendientes: «Activar» prende las pasadas del Hub y se puede apagar', opciones, async () => {
+  const martin = await api('POST', '/users', { email: `martin-prio.${RUN}@formas.ar`, name: `Martín ${RUN}`, role: 'admin', profile: 'admin' });
+  for (const tema of ['light', 'dark']) {
+    const ctx = await navegador.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: CAPTURAS ? 2 : 1, isMobile: true, hasTouch: true, locale: 'es-AR',
+      colorScheme: tema, extraHTTPHeaders: { 'x-dev-user': martin.email } });
+    await ctx.addInitScript(() => localStorage.setItem('prioridades-pestana', 'decisiones'));
+    const page = await ctx.newPage();
+    await page.goto(`${CRM}/prioridades/`);
+    const card = page.getByRole('region', { name: 'Activá tus prioridades' });
+    await card.waitFor();
+    assert.equal(await page.getByText('Nada para decidir.').count(), 0, 'en vez de la pantalla vacía, qué falta');
+    if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/activar-${tema}.png` });
+    await ctx.close();
+  }
+  const ctx = await navegador.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'es-AR', extraHTTPHeaders: { 'x-dev-user': martin.email } });
+  const page = await ctx.newPage();
+  await page.goto(`${CRM}/prioridades/`);
+  await page.getByRole('button', { name: 'Activar' }).click();
+  await page.getByText(/El Hub está mirando tu mail y tu agenda/).waitFor();
+  await page.getByRole('button', { name: 'Apagar' }).waitFor();
+  assert.equal(await page.getByRole('region', { name: 'Activá tus prioridades' }).count(), 0);
+  assert.equal((await api('GET', '/bandeja/hub', undefined, { 'x-dev-user': martin.email })).activo, true);
+  await page.getByRole('button', { name: 'Apagar' }).click();
+  await page.getByRole('region', { name: 'Activá tus prioridades' }).waitFor();
+  assert.equal((await api('GET', '/bandeja/hub', undefined, { 'x-dev-user': martin.email })).activo, false);
+  await ctx.close();
+});

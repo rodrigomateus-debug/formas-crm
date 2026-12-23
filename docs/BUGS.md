@@ -114,7 +114,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   cantidad. Al releer el pedido, los renglones se borran y se reescriben: no se podían distinguir y quedaron sin su
   artículo. La corrección de los nombres viejos (#476) seguía ese vínculo, así que los salteó. Lo que ate o corrija
   artículos desde el pedido tiene que andar con dos renglones iguales, conservar el vínculo al releer y no pisar un
-  nombre puesto a mano. El arreglo y sus pruebas están en el #522.
+  nombre puesto a mano (#522). Pruebas: `test/genericos-nombre-finnegans.test.mjs`, `test/atar-renglones.test.mjs`.
 - **Los anulados.** Un pedido anulado **no sale** en los informes, ni siquiera con estado «Anulada». Al pedirlo suelto
   vuelve con su número, pero sin renglones ni conceptos. Un 404, un error o que no venga en un informe **no prueban** que se
   haya anulado (#493). Prueba: `test/anulados-finnegans.test.mjs`.
@@ -146,11 +146,11 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Qué pasó.** Negocios cerrados en el Hub volvieron a aparecer abiertos después de traer datos de HubSpot.
 - **Por qué.** La importación completa de una persona da por bueno lo de HubSpot y pisa lo cambiado en el Hub. Además,
   cuando encuentra el mismo negocio de los dos lados, los combina y queda la etapa de HubSpot.
-- **Estado: la causa sigue en el código** (`scripts/migrate-hubspot.mjs`, `src/worker/migrate.ts`). Los datos se
-  devolvieron con el historial (`changes`), y la sincronización está frenada.
+- **Cómo se arregló.** La importación ya no toca nada de quien trabaja solo en el Hub (`src/worker/soloHub.ts`), y el
+  negocio combinado queda con la etapa del Hub (#529). Los datos pisados se devolvieron con el historial (`changes`).
 - **Qué cuidar.** No correr ni reactivar «Sincronizar desde HubSpot» sin el OK explícito del dueño del proyecto. Una importación nueva no
   puede pisar un campo que alguien cambió en el Hub, y tiene que dejar el valor anterior en `changes`.
-- **Prueba.** Falta: `test/migrate.test.mjs` y `test/migrate-owner.test.mjs` no cubren que se respete la etapa del Hub.
+- **Pruebas.** `test/migrate-solo-hub.test.mjs`, `test/migrate.test.mjs`.
 
 ### 9. Combinar registros deja cosas atadas al archivado
 

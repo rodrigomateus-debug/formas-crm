@@ -33,6 +33,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 | Agregar un calendario, menú o modal | Flote arriba de los modales y entre en el celular | [13](#13-flotantes-tapados-y-pantallas-corridas) |
 | Bajar una parte de la pantalla aparte (`lazy`) | Uses `importarConRecarga` | [14](#14-publicar-pantallas-abiertas-y-migraciones) |
 | Sumar una migración | Sea compatible con el código anterior y no repita número con otro PR abierto | [14](#14-publicar-pantallas-abiertas-y-migraciones) |
+| Escribir una prueba | Los números de PDV salgan de un rango que no use otra; las fechas «hace N horas» valgan a cualquier hora | [16](#16-pruebas-que-fallan-al-azar) |
 
 ## Base de datos (D1)
 
@@ -225,6 +226,23 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Importaciones cruzadas.** `produccionhub.ts` y `produccion.ts` se importan entre sí: una constante importada y usada al
   cargar el archivo llega `undefined`, y el Worker no arranca. Lo compartido va en un archivo sin imports, como
   `src/worker/pedidosSinPdv.ts` (#442).
+
+### 16. Pruebas que fallan al azar
+
+- **Qué pasó.** Cuatro pruebas de Producción fallaron al publicar y frenaron el deploy, con un código que había pasado entero
+  en su PR.
+- **Por qué.** Todas las pruebas comparten la base. Dos archivos sorteaban sus números de PDV en el mismo rango (70000 a
+  89999) y uno ocupa varios seguidos. Si coinciden, el Hub no arma un segundo PDV con el mismo número (es lo correcto) y la
+  prueba no encuentra el suyo. El registro de esa corrida no guarda los números: se confirmó repitiendo el choque a propósito.
+- **Cómo se arregló.** Rango propio para cada una: `test/produccion-asignar.test.mjs` (300000 a 389999, #498) y
+  `test/produccion-hub.test.mjs` (500000 a 589999, #533).
+- **Qué cuidar.** Buscá con grep los rangos usados antes de elegir uno. Otras pruebas todavía comparten entre 60000 y 99999:
+  si una de Producción falla sin motivo, mirá esto primero, antes de relanzar.
+- **También por la hora (23/12/2026).** `test/darwin.test.mjs` fallaba siempre entre las 5 y las 6 de la mañana de Buenos
+  Aires: usa mensajes de hace 30 y 29 horas y espera un solo resumen del día, pero en esa franja caen a los dos lados de la
+  medianoche (son dos días y dos resúmenes, que es lo correcto). Ahora los corre para que sean del mismo día (#537). Si una
+  prueba usa «hace N horas» y el Hub agrupa por día, tienen que caer en el mismo día de Buenos Aires a cualquier hora.
+- **Pruebas.** Falta una que detecte rangos repetidos y otra que corra las pruebas a distintas horas.
 
 ## Para sumar una entrada
 

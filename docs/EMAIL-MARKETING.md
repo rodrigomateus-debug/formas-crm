@@ -540,6 +540,19 @@ Estas herramientas llaman directo a las funciones del módulo: las rutas `/marke
 solo manda si la persona lo confirmó. La dirección de SNS (lleva una clave) y las claves de AWS no salen por Claude.
 Prueba: `test/marketing-mcp.test.mjs`.
 
+## Los mails de campaña en la línea de tiempo (`campanasActividad.ts`, `CampanaActividad.tsx`, migración 0207)
+
+Pedido de Rodrigo del 21/12/2026. En la ficha del contacto, cada mail de campaña que salió de verdad aparece en su fecha, con
+la etiqueta violeta «Automático · Campaña X» donde iría quien lo mandó, y con lo que se sabe: entregado, rebotó, spam, sin confirmar y, con el seguimiento de
+campañas, si lo abrió o hizo clic. En la empresa, el negocio y el pedido sale una tarjeta por campaña, con sus contactos. La
+pestaña «Campañas» aparece solo si recibió alguna.
+
+- Se leen de `mk_envios` al abrir la ficha y **no se guardan como actividades**: no mueven «Última actividad» ni «Último
+  contacto», ni cuentan en KPIs, avisos o segmentos. En la respuesta de `/timeline` van en `campanas`, no en `activities`.
+- Las ve quien ve el contacto, salvo Producción, Logística y Depósito (tampoco ven la tarjeta de Marketing). «Ver campaña»
+  es solo de Marketing y administradores.
+- Desde Claude: `campanas_recibidas` en `get_record` y `preparar_reunion`.
+
 ## Quién puede qué
 
 | Perfil | Ficha → Email marketing | Marketing → Email marketing (menú) |

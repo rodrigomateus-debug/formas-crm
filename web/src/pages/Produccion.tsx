@@ -60,6 +60,7 @@ interface Articulo {
 // Un producto con talles (talles.ts): el nombre sin el talle y el costo del logo del producto entero.
 interface GrupoTalles { nombre: string; costo_logo: CostoLogo | null }
 interface Pdv extends Articulo {
+  entrega_editable?: boolean;   // false: varios artículos, la entrega real sale de ellos y no se cambia en el PDV (entregaPdv.ts)
   npdv: string | null; unidad: string | null; vendedor: string | null; record_id: number | null; pedido: string | null; owner_id: number | null;
   entrega_prometida: string | null; etapa: string | null; etapa_auto: boolean; listos: number; total: number; editable: boolean;
   asignados_todos: number[]; articulos: Articulo[];
@@ -882,8 +883,10 @@ export function Corrida({ pactada, real }: { pactada: string | null; real: strin
 }
 
 // `varias`: en un producto con talles, los talles tienen fechas distintas («Varias»); elegir una la pone en todos.
-function FechaCelda({ valor, editable, onChange, label, alerta, varias }: { valor: string | null; editable: boolean; onChange: (v: string) => void; label: string; alerta?: boolean; varias?: boolean }) {
+// `calculada`: la entrega real de un PDV con varios artículos (entregaPdv.ts): sale de ellos y no se cambia acá.
+function FechaCelda({ valor, editable, onChange, label, alerta, varias, calculada }: { valor: string | null; editable: boolean; onChange: (v: string) => void; label: string; alerta?: boolean; varias?: boolean; calculada?: boolean }) {
   const texto = varias ? 'Varias' : dia(valor);
+  if (calculada) return <span className={`fecha-calculada${alerta ? ' fecha-alerta' : ''}`} title="Se calcula sola: es la más alta de sus artículos. Cambiá la de cada artículo.">{texto || <span className="muted">—</span>}</span>;
   if (!editable) return <span className={alerta ? 'fecha-alerta' : undefined}>{texto || <span className="muted">—</span>}</span>;
   return (
     <SelectorFecha valor={valor} onElegir={onChange} className={`fecha-btn${alerta ? ' fecha-alerta' : ''}${texto ? '' : ' vacia'}`}
@@ -991,7 +994,7 @@ function BarraLote({ v, arts, pdvs, nPdv, nProductos, onLimpiar, onCambio }: {
     if (enviando) return;
     setEnviando(true);
     try {
-      // El PDV entero va también él en sus campos propios (asignados, entrega real).
+      // El PDV entero va también él en asignados y, si no tiene artículos, en entrega real (con artículos se calcula sola).
       const tareas = [...arts, ...(campo === 'asignados' || campo === 'entrega_real' ? pdvs : [])];
       let cambiados = 0;
       const fallas: FallaLote[] = [];
@@ -1088,7 +1091,7 @@ function CambioLote({ campo, v, texto, enviando, onCerrar, onAplicar }: {
             <span>{valor ? dia(valor) : valor === '' ? 'Sin fecha (se borra)' : 'Elegí el día'}</span><Icon name="meeting" size={14} />
           </SelectorFecha>
         </div>
-        {fecha === 'entrega_real' && <p className="muted small" style={{ margin: 0 }}>Como de a uno: cambia la «Fecha real de entrega» de cada pedido y le avisa al comercial y su back office.</p>}
+        {fecha === 'entrega_real' && <p className="muted small" style={{ margin: 0 }}>La del PDV se calcula sola: queda la más alta de sus artículos. También cambia la «Fecha real de entrega» de cada pedido y le avisa al comercial y su back office.</p>}
       </>}
       {campo === 'asignados' && <>
         <div className="seg" role="group" aria-label="Cómo">
@@ -1333,7 +1336,7 @@ const GrupoPdv = memo(function GrupoPdv({ marcados, marcar, p, v, editar, editar
         </span> : <Asignados ids={p.asignados_todos} personas={v.personas} editable={false} label={`PDV ${p.npdv}`} />}</td>}
         {ver('cantidad') && <td className="numcell muted">{productos.length > 1 ? `${productos.length} art.` : ''}</td>}
         {ver('pactada') && <td className="prod-pactada" title="Entrega pactada: la que puso el comercial en Finnegans">{pactada ? dia(pactada) : <span className="muted">—</span>}</td>}
-        {ver('real') && <td><span className="prod-real"><FechaCelda valor={p.entrega_real} editable={ed} label={`Entrega real del PDV ${p.npdv}`} alerta={atrasado(p.entrega_real)} onChange={(x) => editar(p, p.task_id, 'entrega_real', x)} /><Corrida pactada={pactada} real={p.entrega_real} /></span></td>}
+        {ver('real') && <td><span className="prod-real"><FechaCelda valor={p.entrega_real} editable={ed} label={`Entrega real del PDV ${p.npdv}`} alerta={atrasado(p.entrega_real)} calculada={p.entrega_editable === false} onChange={(x) => editar(p, p.task_id, 'entrega_real', x)} /><Corrida pactada={pactada} real={p.entrega_real} /></span></td>}
         {/* Las OC del pedido que no quedaron en ningún artículo (o todas, si el pedido no muestra artículos). */}
         {ver('oc') && <td><OcLinks ocs={ocsSueltas(p)} /></td>}
         {nArt > 0 && <td colSpan={nArt} className="small muted">

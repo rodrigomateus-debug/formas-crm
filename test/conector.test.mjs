@@ -400,6 +400,12 @@ test('conector: recorridos y choferes, con los permisos de la pantalla', async (
   assert.ok(d.id);
   await igual(await deVera('recorridos_guardar_destino', { id: d.id, email: 'no-es-mail' }), 'PATCH', `/recorridos/libreta/${d.id}`, { email: 'no-es-mail' }, vera);
   assert.ok(JSON.stringify(ok(await deVera('recorridos_destinos', { q: `Libreta ${RUN}` }))).includes(`Libreta ${RUN}`));
+  // A qué provincias y localidades lleva un expreso, del listado: lo mismo que la pantalla, también el error.
+  const malos = { id: d.id, tipo: 'expreso', destinos: [{ provincia: 'Mendoza', localidad: 'Pueblo Inventado' }] };
+  await igual(await deVera('recorridos_guardar_destino', malos), 'PATCH', `/recorridos/libreta/${d.id}`, malos, vera);
+  ok(await deVera('recorridos_guardar_destino', { id: d.id, tipo: 'expreso', destinos: [{ provincia: 'Mendoza' }, { provincia: 'San Juan', localidad: 'Caucete' }] }));
+  const libreta = (await call('GET', '/recorridos/libreta')).data.destinos.find((x) => x.id === d.id);
+  assert.deepEqual(libreta.destinos, [{ provincia: 'Mendoza', localidad: null }, { provincia: 'San Juan', localidad: 'Caucete' }]);
   // Camionetas: las carga Logística; una vendedora recibe el mismo error que en la pantalla.
   const cam = { nombre: `Chofer ${RUN}`, modelo: 'Kangoo', cap_c40: 20 };
   await igual(await deVera('chofer_camioneta', cam), 'PUT', '/choferes/vehiculo', cam, vera);
@@ -583,6 +589,13 @@ test('conector: entregas_proximas_avisar, solo administradores', async () => {
   const a = await admin('entregas_proximas_avisar', { hoy: '2026-11-12' });
   assert.equal(a.isError, undefined, a.content?.[0]?.text);
   assert.equal(a.structuredContent.dia, '2026-11-16', 'jueves: lo del lunes');
+  // Mirarlo sin avisar, y lo que cambió después de las 16 (avisosEntrega.ts).
+  assert.equal((await deVera('entregas_proximas_avisar', { hoy: '2026-11-12', solo_ver: true })).isError, true);
+  const ver = await admin('entregas_proximas_avisar', { hoy: '2026-11-12', solo_ver: true });
+  assert.equal(ver.structuredContent.avisos, 0);
+  assert.ok(Array.isArray(ver.structuredContent.entregas));
+  assert.equal((await deVera('entregas_cambios_avisar', {})).isError, true);
+  assert.equal(typeof (await admin('entregas_cambios_avisar', {})).structuredContent.avisos, 'number');
 });
 
 // Las entregas colgadas (17/12/2026): desde Claude, como en la pantalla, solo los administradores revisan ya lo colgado.

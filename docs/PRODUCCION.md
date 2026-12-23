@@ -30,7 +30,7 @@ se edita desde ahí.
 | Asignado | Asignados de la tarea (con la foto de su usuario del CRM, o la de ClickUp) | Sí, en el artículo y en el PDV, en todas las unidades (ver «Reasignar») |
 | Cantidad | CANTIDAD | No |
 | Pactada | La fecha de entrega del pedido de venta en Finnegans (la que puso el comercial) | No: se cambia en Finnegans |
-| Real | ENTREGAS (FECHA REAL), la de producción | Sí, en el PDV y en cada artículo |
+| Real | ENTREGAS (FECHA REAL), la de producción | Sí, en cada artículo. La del PDV se calcula sola (ver «Entrega real del PDV») |
 | OC | La orden de compra al proveedor en Finnegans, con link a la OC en Finnegans GO (ver «Órdenes de compra») | No |
 | Proveedor | PROVEEDOR | Sí |
 | Impresor | IMPRESOR | Sí |
@@ -78,6 +78,20 @@ pastilla, el producto no está en una cotización del STP (pedidos cargados dire
 | Tabla `stp_costos_logo` | `migrations/0071_costos_logo.sql` |
 | Guardar y cruzar con los artículos | `src/worker/costoslogo.ts` (`POST /hooks/productos/costos-logo`, token de administrador) |
 | Prueba de punta a punta | `test/produccion.test.mjs` |
+
+**Entrega real del PDV** (desde el 22/12/2026, `src/worker/entregaPdv.ts`). No se carga a mano: es la más alta
+de las fechas de sus artículos. Si uno se entrega el 17/1 y otro el 25/1, el PDV dice 25/1.
+
+- Cuentan los artículos que faltan entregar; con todo entregado, queda la más alta. Los anulados, los servicios (envío,
+  setup) y los que no tienen fecha no cuentan.
+- Con un solo producto (o una prenda con sus talles) se puede cambiar también desde el PDV: va a ese producto. Con varios,
+  en el PDV es solo texto (`entrega_editable: false`) y la API contesta 409. Un PDV sin artículos lleva la suya.
+- En lote, elegir el PDV le pone la fecha a sus artículos. En el Cronograma se mueven artículos y el PDV los sigue; los que
+  no se mueven y no tenían fecha propia se quedan en su día.
+- Al entregar, anular o borrar un artículo se vuelve a calcular; si cambia, la «Fecha real de entrega» del pedido la sigue,
+  en su historial y sin aviso (nadie movió la entrega).
+- La migración 0211 emparejó una vez los PDV abiertos que la tenían a mano. Pruebas: `test/entrega-pdv.test.mjs` y
+  `test/pantalla-entrega-pdv.test.mjs`.
 
 **Entrega pactada y entrega real** (pedido de Rodrigo del 13/11/2026). La pactada es la del comercial: la fecha de
 entrega del pedido de venta en Finnegans. Es del PDV entero y puede cambiar después de creado: cada vez que el CRM relee
@@ -368,7 +382,7 @@ Pedido de Rodrigo: que ningún pedido listo para producción quede sin responsab
 | Tablas `produccion` (una fila por PDV y por artículo), `produccion_opciones` y `clickup_personas`; propiedad `proveedor_de` | `migrations/0040_produccion.sql` |
 | Lectura, vista, edición, proveedores | `src/worker/produccion.ts` |
 | Se llena con la sincronización de ClickUp: la lista ya trae cada artículo con sus campos y asignados, así que no hay consultas de más. Al releer un PDV se sacan los artículos que ya no están. La primera vez hace una lectura completa de la lista (`clickup_state.produccion`). Los estados de la lista se releen una vez por día. | `src/worker/clickup.ts` (`syncClickup`) |
-| API: `GET /api/produccion?unidades=…&cerrados=1`, `PATCH /api/produccion/:tarea` con `{ campo, valor }`, `GET`/`PUT /api/produccion/config`, `GET /api/records/company/:id/produccion` | `src/worker/api.ts` |
+| API: `GET /api/produccion?unidades=…&cerrados=1` (con `fechas_estado=1` suma `estado_desde` en cada artículo y `entregado_el` en el PDV: lo lee el tablero de Formas, formas-tablero; en el conector, `fechas_estado` de `produccion`), `PATCH /api/produccion/:tarea` con `{ campo, valor }`, `GET`/`PUT /api/produccion/config`, `GET /api/records/company/:id/produccion` | `src/worker/api.ts` |
 | Pantalla | `web/src/pages/Produccion.tsx` |
 | Prueba de punta a punta con ClickUp simulado | `test/produccion.test.mjs` |
 

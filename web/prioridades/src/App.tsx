@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { http, type Plata, type Accion, type Bandeja, type EnManos, type Item, type Semaforo } from './api';
+import { http, type Plata, type Accion, type Bandeja, type EnManos, type Hub, type Item, type Semaforo } from './api';
 import { EstadoLectura, useLectura } from './useLectura';
 import { PlataVista } from './Plata';
 import { Icono, iconoDe } from './iconos';
@@ -18,6 +18,8 @@ const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', '
 type Pestana = 'decisiones' | 'tareas' | 'plata';
 const PESTANAS: Array<{ id: Pestana; texto: string }> = [{ id: 'decisiones', texto: 'Decisiones' }, { id: 'tareas', texto: 'Tareas' }, { id: 'plata', texto: 'Plata' }];
 const GUARDADA = 'prioridades-pestana';
+// Si ve Plata (según su perfil): se guarda para no mostrar la pestaña antes de saberlo la próxima vez.
+const VE_PLATA = 'prioridades-plata';
 
 const fecha = (iso: string) => `${DIAS[new Date(`${iso}T12:00:00Z`).getUTCDay()]} ${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
@@ -25,10 +27,29 @@ export default function App() {
   const [posponiendo, setPosponiendo] = useState<Item | null>(null);
   const [escribiendo, setEscribiendo] = useState<Item | null>(null);
   const [contestando, setContestando] = useState<Item | null>(null);
-  const [pestana, setPestana] = useState<Pestana | null>(() => (localStorage.getItem(GUARDADA) as Pestana | null));
+  const [vePlata, setVePlata] = useState(() => localStorage.getItem(VE_PLATA) !== '0');
+  const [pestana, setPestana] = useState<Pestana | null>(() => {
+    const g = localStorage.getItem(GUARDADA) as Pestana | null;
+    return g === 'plata' && localStorage.getItem(VE_PLATA) === '0' ? 'decisiones' : g;
+  });
   const plata = useLectura<Plata>('/bandeja/plata', pestana === 'plata', 120_000);
   const bandeja = useLectura<Bandeja>('/bandeja', pestana !== 'plata');
   const { datos, setDatos, error, actualizar: cargar } = bandeja;
+  // Plata es del lado comercial: a Producción, Logística, Depósito y Marketing no se les muestra. Si la tenían abierta
+  // (o la ruta dice que no), caen en Decisiones.
+  const noVePlata = useCallback(() => {
+    localStorage.setItem(VE_PLATA, '0');
+    setVePlata(false);
+    setPestana((p) => (p === 'plata' ? 'decisiones' : p));
+  }, []);
+  useEffect(() => {
+    if (datos?.puede == null) return;
+    if (!datos.puede.plata) noVePlata();
+    else { localStorage.setItem(VE_PLATA, '1'); setVePlata(true); }
+  }, [datos?.puede, noVePlata]);
+  useEffect(() => { if ((plata.error as { status?: number } | null)?.status === 403) noVePlata(); }, [plata.error, noVePlata]);
+  // Sin su Claude pasando por Prioridades no se ofrece nada que quede para la próxima pasada.
+  const conClaude = datos?.puede?.claude !== false;
   const [pendientes, setPendientes] = useState<string[]>([]);
   const [aviso, setAviso] = useState<{ texto: string; err?: boolean } | null>(null);
   // Lo que no se deshace (facturar, emitir): se pregunta una vez antes de pasárselo a Claude.
@@ -164,6 +185,21 @@ export default function App() {
   for (const p of [...pasadosAca].sort((a, b) => a.pos - b.pos)) filas.splice(Math.min(p.pos, filas.length), 0, { it: p.it, pasado: p });
   const enManos = (datos?.en_manos ?? []).filter((m) => !pasados.some((p) => p.aviso === m.clave && m.estado === 'en_curso'));
   const cuando = cuandoPasa(datos?.pasada?.proxima ?? null);
+  // «Activar» (pedido de Ro del 22/12/2026): a quien no tiene su Claude pasando, el Hub le hace las pasadas con un toque.
+  const hub = datos?.hub;
+  const ofrecerHub = !!hub?.disponible && !hub.activo && !conClaude;
+  const cambiarHub = async (activo: boolean) => {
+    try {
+      const h = await http<Hub>('POST', '/bandeja/hub', { activo });
+      setDatos((d) => (d ? { ...d, hub: h } : d));
+      if (activo) {
+        avisar('Listo. El Hub está mirando tu mail y tu agenda: en un minuto aparece acá lo que necesita algo tuyo.');
+        // La primera pasada tarda lo que tarda Claude en leer: se vuelve a mirar a los 20 y a los 60 segundos.
+        window.setTimeout(cargar, 20_000);
+        window.setTimeout(cargar, 60_000);
+      } else avisar('Apagado. El Hub deja de mirar tu mail.');
+    } catch (e) { avisar((e as Error).message, true); }
+  };
 
   return (
     <div className="app">
@@ -171,7 +207,7 @@ export default function App() {
         <h1>Prioridades</h1>
         {datos && <span className="fecha">{fecha(datos.hoy)}</span>}
         <nav className="pestanas" role="tablist">
-          {PESTANAS.map((p) => {
+          {PESTANAS.filter((p) => p.id !== 'plata' || vePlata).map((p) => {
             const n = p.id === 'plata' ? null : datos?.items.filter((i) => (i.pestana ?? 'tareas') === p.id).length;
             return (
               <button key={p.id} type="button" role="tab" aria-selected={pestana === p.id} className={pestana === p.id ? 'activa' : ''} onClick={() => elegirPestana(p.id)}>
@@ -186,12 +222,15 @@ export default function App() {
       {pestana === 'plata' ? <PlataVista destino={extra} lectura={plata} /> : (
       <main className="lista">
         <EstadoLectura lectura={bandeja} />
-        {datos && !error && filas.length === 0 && <div className="estado">{enManos.some((m) => m.estado === 'en_curso') ? 'Nada más: lo demás lo tiene Claude.' : pestana === 'decisiones' ? 'Nada para decidir.' : 'Nada pendiente.'}</div>}
+        {datos && !error && ofrecerHub && <Activar vacio={!datos.items.length} onActivar={() => cambiarHub(true)} />}
+        {datos && !error && filas.length === 0 && !(ofrecerHub && !datos.items.length) && <div className="estado">{enManos.some((m) => m.estado === 'en_curso') ? 'Nada más: lo demás lo tiene Claude.'
+          : pestana === 'decisiones' ? 'Nada para decidir.' : 'Nada pendiente.'}{hub?.activo && hub.proxima ? ` El Hub vuelve a mirar tu mail a las ${hora(hub.proxima)}.` : ''}</div>}
         {filas.map(({ it, pasado }) => (pasado
           ? <PasadoAClaude key={it.clave} it={it} vuela={pasado.vuela} eleccion={pasado.eleccion} cuando={cuando}
               onDeshacer={pasado.aviso ? () => deshacer(pasado.aviso!, it.clave) : undefined} />
-          : <Tarjeta key={it.clave} it={it} onAccion={(a) => accion(it, a)} onAMano={(t) => aMano(it, t)} />))}
+          : <Tarjeta key={it.clave} it={it} onAccion={(a) => accion(it, a)} onAMano={conClaude ? (t) => aMano(it, t) : undefined} />))}
         {datos && enManos.length > 0 && <EnManosDeClaude lista={enManos} cuando={cuando} onDeshacer={(m) => deshacer(m.clave)} />}
+        {datos && !error && hub?.activo && <HubActivo hub={hub} onApagar={() => cambiarHub(false)} />}
       </main>
       )}
       {contestando && <WhatsApp it={contestando} onMandado={(para) => contestado(contestando, para)} onCerrar={() => setContestando(null)} />}
@@ -201,6 +240,33 @@ export default function App() {
       {posponiendo && <Posponer onElegir={(h) => posponer(posponiendo, h)} onCerrar={() => setPosponiendo(null)} />}
       {aviso && <div className={`toast${aviso.err ? ' err' : ''}`} role="status">{aviso.texto}</div>}
     </div>
+  );
+}
+
+// La primera vez (o cuando no hay nada del Hub): qué hace «Activar», antes de tocarlo. Nada se prende sin su toque.
+function Activar({ vacio, onActivar }: { vacio: boolean; onActivar: () => void }) {
+  return (
+    <section className="panel activar" aria-labelledby="activar-titulo">
+      <h2 id="activar-titulo">Activá tus prioridades</h2>
+      <p>{vacio ? 'Hoy no tenés nada pendiente en el Hub. ' : ''}Con un toque, el Hub mira tu mail y tu agenda cada hora y te trae acá lo que necesita una respuesta tuya.</p>
+      <ul>
+        <li><b>Mails que esperan tu respuesta</b><span>Claude te deja la respuesta escrita; sale desde tu mail solo si la aprobás.</span></li>
+        <li><b>Reuniones de hoy y mañana</b><span>Las que tenés que preparar o todavía no respondiste.</span></li>
+        <li><b>Facturas, vencimientos y avisos que llegan por mail</b><span>Lo que no es para vos lo descartás y no vuelve.</span></li>
+      </ul>
+      <button type="button" className="btn primary" onClick={onActivar}>Activar</button>
+      <small>Solo lo ves vos. Lo apagás cuando quieras.</small>
+    </section>
+  );
+}
+
+function HubActivo({ hub, onApagar }: { hub: Hub; onApagar: () => void }) {
+  return (
+    <p className="hub-activo">
+      {hub.error ? `El Hub no pudo leer tu mail en la última pasada: ${hub.error}` : hub.pasada_at ? `El Hub miró tu mail a las ${hora(hub.pasada_at)}.` : 'El Hub está mirando tu mail.'}
+      {hub.proxima ? ` Vuelve a las ${hora(hub.proxima)}.` : ''}
+      {' '}<button type="button" className="btn enlace" onClick={onApagar}>Apagar</button>
+    </p>
   );
 }
 
@@ -252,25 +318,33 @@ function EnManosDeClaude({ lista, cuando, onDeshacer }: { lista: EnManos[]; cuan
 // Dónde se puede escribir otra solución: en todo lo que su Claude puede hacer.
 const conOtraCosa = (it: Item) => it.acciones.some((a) => a.clave === 'claude' || a.clave === 'elegir' || a.clave === 'mail') || it.tipo !== 'whatsapp';
 
-function Tarjeta({ it, onAccion, onAMano }: { it: Item; onAccion: (a: Accion) => void; onAMano: (texto: string) => void }) {
+function Tarjeta({ it, onAccion, onAMano }: { it: Item; onAccion: (a: Accion) => void; onAMano?: (texto: string) => void }) {
   const sem = SEMAFORO[it.semaforo];
   const [escribe, setEscribe] = useState(false);
   const [texto, setTexto] = useState('');
   const listo = texto.trim().length >= 3;
-  const otraCosa = conOtraCosa(it) && (escribe
-    ? (
-      <form className="otra-cosa" onSubmit={(e) => { e.preventDefault(); if (listo) onAMano(texto.trim()); }}>
-        <label htmlFor={`otra-${it.clave}`}>¿Qué querés que haga Claude?</label>
-        <textarea id={`otra-${it.clave}`} rows={2} maxLength={500} autoFocus value={texto} placeholder="Por ejemplo: escribile a Adaly y preguntale si ya se pagó"
-          onChange={(e) => setTexto(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Escape') { setEscribe(false); setTexto(''); } }} />
-        <div className="acciones">
-          <button type="submit" className="btn primary" disabled={!listo}><Icono nombre="claude" />Que lo haga Claude</button>
-          <button type="button" className="btn ghost" onClick={() => { setEscribe(false); setTexto(''); }}>Cancelar</button>
-        </div>
-      </form>
-    )
-    : <button type="button" className="btn ghost" onClick={() => setEscribe(true)}><Icono nombre="lapiz" />Otra cosa…</button>);
+  const cerrar = () => { setEscribe(false); setTexto(''); };
+  // Botones (rediseño del 22/12/2026, Ro: «quedó todo muy feo la tipografía, alineación, división»). Tres niveles, siempre
+  // en el mismo orden y separados del texto por una línea:
+  // 1. Lo recomendado, a todo el ancho y en el color de la marca. En Decisiones, las opciones van una abajo de la otra a todo
+  //    el ancho, con el texto a la izquierda (son frases), y la recomendada primera y en color.
+  // 2. Las otras acciones de la tarjeta, de a dos y del mismo ancho (Ya la hice, Posponer…).
+  // 3. Enlaces livianos en un renglón: Otra cosa…, Abrir y, a la derecha, No me interesa. En Decisiones, Posponer va acá,
+  //    para que no compita con las opciones.
+  const esPrincipal = (a: Accion) => a.clave === it.recomendada && (a.clave !== 'elegir' || a.opcion === 0);
+  const principal = it.acciones.find(esPrincipal) ?? it.acciones.find((a) => a.clave !== 'abrir' && a.clave !== 'descartar' && a.clave !== 'posponer');
+  const opciones = it.acciones.filter((a) => a.clave === 'elegir');
+  const decision = opciones.length > 0;
+  const secundarias = it.acciones.filter((a) => a !== principal && a.clave !== 'elegir' && a.clave !== 'abrir' && a.clave !== 'descartar');
+  const abrir = it.acciones.find((a) => a.clave === 'abrir');
+  const descartar = it.acciones.find((a) => a.clave === 'descartar');
+  const etiqueta = (a: Accion) => (a.clave === 'mail' && it.para ? `${a.etiqueta === 'Contestarle' ? 'Contestarle' : 'Escribirle'} a ${it.para.nombre.split(' ')[0]}` : a.etiqueta);
+  const boton = (a: Accion, clase: string) => (
+    <button key={`${a.clave}${a.opcion ?? ''}`} type="button" className={`btn ${clase}`} onClick={() => onAccion(a)}>
+      <Icono nombre={iconoDe(a)} /><span>{etiqueta(a)}</span>
+    </button>
+  );
+  const conOtra = !!onAMano && conOtraCosa(it);
   return (
     <article className="panel item" aria-label={it.titulo}>
       <div className="meta">
@@ -281,30 +355,33 @@ function Tarjeta({ it, onAccion, onAMano }: { it: Item; onAccion: (a: Accion) =>
       {it.detalle && <p className="detalle">{it.detalle}</p>}
       {it.deduccion && <p className="deduccion">{it.deduccion}</p>}
       {it.recomendacion && <p className="sugerencia">{it.recomendacion}</p>}
-      {(() => {
-        const boton = (a: Accion) => {
-          const recomendada = a.clave === it.recomendada && (a.clave !== 'elegir' || a.opcion === 0);
-          const etiqueta = a.clave === 'mail' && it.para ? `Escribirle a ${it.para.nombre.split(' ')[0]}` : a.etiqueta;
-          const clase = recomendada ? ' primary' : a.clave === 'abrir' || a.clave === 'descartar' ? ' ghost' : ' suave';
-          return <button key={`${a.clave}${a.opcion ?? ''}`} type="button" className={`btn${clase}`} onClick={() => onAccion(a)}><Icono nombre={iconoDe(a)} />{etiqueta}</button>;
-        };
-        const esPrincipal = (a: Accion) => a.clave === it.recomendada && (a.clave !== 'elegir' || a.opcion === 0);
-        // La recomendada sola arriba; abajo las demás, y «Abrir» y «No me interesa» como enlaces livianos al final.
-        const principal = it.acciones.filter(esPrincipal);
-        const resto = it.acciones.filter((a) => !esPrincipal(a) && a.clave !== 'abrir' && a.clave !== 'descartar');
-        const livianas = it.acciones.filter((a) => !esPrincipal(a) && (a.clave === 'abrir' || a.clave === 'descartar'));
-        const sola = principal.length && resto.length + livianas.length >= 2;
-        if (escribe) return otraCosa;
-        return (
-          <>
-            <div className="acciones">
-              {sola ? principal.map(boton) : [...principal, ...resto, ...livianas].map(boton)}
+      {escribe ? (
+        <form className="acciones otra-cosa" onSubmit={(e) => { e.preventDefault(); if (listo) onAMano?.(texto.trim()); }}>
+          <label htmlFor={`otra-${it.clave}`}>¿Qué querés que haga Claude?</label>
+          <textarea id={`otra-${it.clave}`} rows={2} maxLength={500} autoFocus value={texto} placeholder="Por ejemplo: escribile a Adaly y preguntale si ya se pagó"
+            onChange={(e) => setTexto(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Escape') cerrar(); }} />
+          <div className="secundarias angosta">
+            <button type="button" className="btn suave" onClick={cerrar}><span>Cancelar</span></button>
+            <button type="submit" className="btn primary" disabled={!listo}><Icono nombre="claude" /><span>Que lo haga Claude</span></button>
+          </div>
+        </form>
+      ) : (
+        <div className="acciones">
+          {decision
+            ? <div className="opciones">{[...opciones].sort((a, b) => Number(esPrincipal(b)) - Number(esPrincipal(a))).map((a) => boton(a, `opcion ${esPrincipal(a) ? 'primary' : 'suave'}`))}</div>
+            : principal && <div className="principal">{boton(principal, 'primary')}</div>}
+          {!decision && secundarias.length > 0 && <div className="secundarias">{secundarias.map((a) => boton(a, 'suave'))}</div>}
+          {(conOtra || abrir || descartar || (decision && secundarias.length > 0)) && (
+            <div className="terciarias">
+              {decision && secundarias.map((a) => boton(a, 'enlace'))}
+              {conOtra && <button type="button" className="btn enlace" onClick={() => setEscribe(true)}><Icono nombre="lapiz" /><span>Otra cosa…</span></button>}
+              {abrir && boton(abrir, 'enlace')}
+              {descartar && boton(descartar, 'enlace aparte')}
             </div>
-            {sola && <div className="acciones">{resto.map(boton)}</div>}
-            {(otraCosa || (sola && livianas.length > 0)) && <div className="livianas">{otraCosa}{sola && livianas.map(boton)}</div>}
-          </>
-        );
-      })()}
+          )}
+        </div>
+      )}
     </article>
   );
 }
@@ -320,9 +397,11 @@ function Confirmar({ a, titulo, onSi, onCerrar }: { a: Accion; titulo: string; o
       <div className="hoja" role="dialog" aria-modal="true" aria-labelledby="confirmar-titulo" onClick={(e) => e.stopPropagation()}>
         <h2 id="confirmar-titulo">{a.etiqueta}</h2>
         <p className="confirmar-detalle">{titulo}</p>
-        <p className="confirmar-detalle">{a.confirmar}</p>
-        <button type="button" className="btn primary" onClick={onSi}><Icono nombre="claude" />Sí, que lo haga Claude</button>
-        <button type="button" className="btn ghost" onClick={onCerrar}>Cancelar</button>
+        <p className="confirmar-aviso">{a.confirmar}</p>
+        <div className="fila">
+          <button type="button" className="btn suave" onClick={onCerrar}>Cancelar</button>
+          <button type="button" className="btn primary" onClick={onSi}><Icono nombre="claude" />Sí, que lo haga</button>
+        </div>
       </div>
     </div>
   );

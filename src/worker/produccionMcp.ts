@@ -38,6 +38,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
       properties: { buscar: { type: 'string' }, pedido: { type: 'integer' }, unidades: { type: 'array', items: { type: 'string' } }, cerrados: { type: 'boolean' },
         creado_desde: { type: 'string', description: 'AAAA-MM-DD: PDV creados desde ese día.' }, creado_hasta: { type: 'string', description: 'AAAA-MM-DD: PDV creados hasta ese día.' }, eventos: { type: 'boolean', description: 'Solo los PDV de pedidos que son evento.' },
         con_mensajes: { type: 'boolean', description: 'Solo los PDV cuyo pedido tiene mensajes (conversación o, para el equipo, chat interno), los de más mensajes primero.' },
+        fechas_estado: { type: 'boolean', description: 'Suma desde cuándo está cada artículo en su estado (estado_desde; null si no cambió desde noviembre de 2026) y el «Entregado el» del pedido (entregado_el).' },
         para_avanzar: { type: 'boolean', description: 'Solo los PDV listos para avanzar, que Producción todavía no arrancó (pedido en «Listo para producción» y ningún producto movido de «pdv»).' },
         entrega_desde: { type: 'string', description: 'AAAA-MM-DD: PDV con entrega (real o, si no tiene, pactada) desde ese día.' }, entrega_hasta: { type: 'string', description: 'AAAA-MM-DD: PDV con entrega hasta ese día.' },
         comercial: { type: 'integer', description: 'id de usuario del comercial (dueño del pedido).' }, asignado: { type: 'integer', description: 'id de usuario de quien lo produce (asignado).' }, limite: { type: 'integer' },
@@ -47,7 +48,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
       const desde = typeof a.creado_desde === 'string' && a.creado_desde ? a.creado_desde : undefined;
       const hasta = typeof a.creado_hasta === 'string' && a.creado_hasta ? a.creado_hasta : undefined;
       const v = await llamarApi(env, ctx, exec, 'GET', '/produccion', { query: { unidades: Array.isArray(a.unidades) ? a.unidades.join(',') : undefined, cerrados: a.cerrados ? 1 : undefined,
-        creado_desde: desde, creado_hasta: hasta } });
+        creado_desde: desde, creado_hasta: hasta, fechas_estado: a.fechas_estado ? 1 : undefined } });
       const texto = String(a.buscar ?? '').toLowerCase();
       let pdvs: Array<Record<string, unknown>> = v.pdvs ?? [];
       if (a.pedido != null) pdvs = pdvs.filter((p) => Number(p.record_id) === Number(a.pedido));
@@ -92,7 +93,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
     name: 'produccion_editar',
     description: 'Cambia un artículo (o el PDV) en Producción, como en el tablero; el cambio sale a ClickUp. Cambiar entrega_real actualiza la «Fecha real de entrega» del pedido, la deja en su historial y le avisa al comercial y su back office (vuelve en entrega_real). `tarea`: el task_id del artículo (de la herramienta produccion). '
       + 'campo: estado (uno de los estados del tablero), asignados (lista de ids de personas del tablero), proveedor o impresor (option_id; uno nuevo se agrega antes con produccion_agregar_opcion), cantidad_controlada, '
-      + 'o una fecha (ingreso_proveedor, retiro_proveedor, egreso_impresor, retiro_impresor, ingreso_impresor o entrega_real; AAAA-MM-DD o null). '
+      + 'o una fecha (ingreso_proveedor, retiro_proveedor, egreso_impresor, retiro_impresor, ingreso_impresor o entrega_real; AAAA-MM-DD o null). La entrega_real del PDV se calcula sola: es la más alta de sus artículos sin entregar. Se cambia en cada artículo; en el PDV solo si tiene un único producto (`entrega_editable` en la herramienta produccion), y va a ese producto. '
       + 'Con `tareas` (lista) cambia todos los talles de un producto a la vez. Solo Producción y administradores.',
     inputSchema: {
       type: 'object',
@@ -108,7 +109,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
   {
     name: 'produccion_editar_lote',
     description: 'Editar en lote en Producción (como seleccionar varios renglones en la tabla y usar la barra de abajo): el mismo cambio en varios artículos, de uno o de varios PDV, hasta 300 por vez. '
-      + '`tareas`: task_id de artículos y/o de PDV (de la herramienta produccion). Un PDV suma sus artículos abiertos (`con_articulos: false` para no sumarlos) y, en asignados y entrega_real, se cambia él también. '
+      + '`tareas`: task_id de artículos y/o de PDV (de la herramienta produccion). Un PDV suma sus artículos abiertos (`con_articulos: false` para no sumarlos) y, en asignados, se cambia él también. En entrega_real la fecha va a sus artículos y la del PDV se calcula sola (la más alta). '
       + '`campo`: estado, asignados, proveedor, impresor o una fecha (entrega_real, ingreso_proveedor, retiro_proveedor, egreso_impresor, retiro_impresor, ingreso_impresor); `valor` como en produccion_editar (una fecha en null la borra). '
       + 'En asignados, `modo`: reemplazar (default: quedan esas personas), sumar o sacar (sobre las que ya tiene cada uno). '
       + 'Cada uno pasa por los mismos permisos, validaciones e historial que de a uno (otra unidad que se trabaja en ClickUp, un kit cuyo estado sale de sus piezas…): '

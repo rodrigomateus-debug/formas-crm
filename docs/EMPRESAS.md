@@ -48,9 +48,11 @@ instalada están en `web/public/soutex/`.
 
 ## Pasar de un Hub al otro
 
-Un link en el menú («Ir a Formas Hub»), solo para administradores. Son dos sitios: cada uno pide su ingreso y muestra su base.
-Sale de la variable `OTROS_HUBS` de cada configuración de wrangler (`soutex=https://…`). En `wrangler.jsonc` todavía no está: se
-suma cuando Soutex Hub esté publicado, para no mostrar un link que no abre.
+En el menú del usuario (abajo a la izquierda), arriba de todo: las empresas con su ícono. Son dos sitios: cada uno pide su ingreso y
+muestra su base. Lo ven quienes tienen la marca «Empresas» (`users.cambia_empresa`), que un administrador da en Configuración →
+Usuarios o con `usuario_cambia_empresa`. La marca no crea el usuario del otro Hub: hay que agregarlo allá.
+Sale de la variable `OTROS_HUBS` de cada configuración de wrangler (`soutex=https://…`). Cuando cambie la dirección de un Hub, se
+cambia en la configuración del otro.
 
 ## Publicar Soutex Hub
 
@@ -69,6 +71,16 @@ no salen campañas, secuencias ni avisos por mail.
 
 En local: `EMPRESA=soutex npm run build` y `npx wrangler dev -c wrangler.soutex.jsonc --env-file <archivo>`, con un archivo propio
 (si no, toma `.dev.vars`, que tiene las claves simuladas de Formas).
+
+## Prender los newsletters de Soutex
+
+Los mismos pasos de «Puesta en marcha» de docs/EMAIL-MARKETING.md, con lo propio de Soutex: subdominio `novedades.soutex.com.ar` y
+configuration set y tema de SNS aparte (`soutex-marketing`), para no mezclar sus rebotes y quejas con los de Formas. Las claves de SES
+van a mano como secretos del Worker `soutex-hub` en Cloudflare: publicar no las toca. No hace falta tocar el Google de Soutex: las
+campañas salen por SES, y las pruebas también cuando quien las pide entra con una casilla de Formas.
+
+Compartir la cuenta de AWS ahorra el trámite de salir del sandbox, pero la reputación es una sola: si AWS la pausa por rebotes o
+quejas de Soutex, frena también a Formas.
 
 ## Qué falta
 

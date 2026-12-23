@@ -432,6 +432,13 @@ grupo como siempre (`MenuLateral.tsx`, `src/worker/menu.ts`, tabla `menu_usuario
 - Hasta 30 letras, sin `< > { }`. Los apodos son datos de cada persona: se cargan desde el Hub o el conector, nunca en una migración.
 - **Claude**: `apodo_guardar` (sin `user_id`, el propio) y `list_users` trae `apodo`.
 
+### Cambiar de empresa (23/12/2026)
+
+- Pasar de Formas Hub a Soutex Hub y volver, desde el menú del usuario ([EMPRESAS.md](EMPRESAS.md)). Lo ven solo quienes tienen la
+  marca «Empresas», de cualquier perfil. Arrancan con ella Rodrigo Mateus y Eros Presa.
+- La da y la saca un administrador: Configuración → Usuarios (la columna sale a quien también la tiene) o `usuario_cambia_empresa`.
+- No da permisos: en el otro Hub cada uno entra con su usuario y su perfil de allá.
+
 ### Mail de ingreso (23/12/2026)
 
 - Con qué mail entra cada uno («Ingresar con Google»). El ingreso busca el mail exacto: `@formas.ar` y `@formaspublicitarias.com`

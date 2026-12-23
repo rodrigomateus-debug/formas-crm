@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
-    <title>Formas Hub</title>
+    <title>{{empresa.hub}}</title>
     <meta name="color-scheme" content="light dark" />
     <script>
       // Tema antes de dibujar (web/src/theme.ts): el elegido en este navegador o, en «Automático», el del sistema.
@@ -15,13 +15,13 @@
         document.documentElement.setAttribute('data-theme', t);
       })();
     </script>
-    <link rel="icon" href="/formas-favicon.svg" type="image/svg+xml" />
-    <link rel="icon" href="/hub-192.png" type="image/png" sizes="192x192" />
+    <link rel="icon" href="{{empresa.faviconHub}}" type="{{empresa.faviconHubTipo}}" />
+    <link rel="icon" href="{{empresa.iconos}}hub-192.png" type="image/png" sizes="192x192" />
     <!-- Para agregar el Hub a la pantalla de inicio del celular (versión celular, web/src/movil/). Con las credenciales:
          el manifiesto también pasa por el login. -->
-    <link rel="manifest" href="/hub.webmanifest" crossorigin="use-credentials" />
-    <link rel="apple-touch-icon" href="/hub-apple-touch.png" />
-    <meta name="theme-color" content="#000085" />
+    <link rel="manifest" href="{{empresa.iconos}}hub.webmanifest" crossorigin="use-credentials" />
+    <link rel="apple-touch-icon" href="{{empresa.iconos}}hub-apple-touch.png" />
+    <meta name="theme-color" content="{{empresa.color}}" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Hub" />

@@ -1,3 +1,4 @@
+import { tieneSeccion } from '../../../src/empresa';
 import { useState } from 'react';
 import { Cargando } from '../lib';
 import { Link } from 'react-router-dom';
@@ -34,10 +35,40 @@ interface Dash {
 
 export default function Home() {
   const { meta } = useMeta();
+  if (!tieneSeccion('deals')) return <InicioSimple />;
   // Dirección (Configuración → Usuarios): resultados de todo el equipo, sin tareas (InicioDireccion.tsx), y una pestaña con
   // el Inicio de Producción. Producción y Logística: su Inicio, con sus tareas (InicioProduccion.tsx).
   if (meta.me.direccion) return <InicioConPestanas />;
   return esOperaciones(meta.me) ? <InicioProduccion /> : <InicioEquipo />;
+}
+
+// Una empresa sin negocios ni pedidos (src/empresa.ts): las tareas y los accesos a lo que usa.
+function InicioSimple() {
+  const { meta } = useMeta();
+  const tasks = useAsync(() => http<{ results: Activity[] }>('GET', `/tasks${qs({ due: 'today', limit: 8 })}`), []);
+  const accesos = [
+    { a: '/contacts', nombre: 'Contactos', detalle: 'Las personas y su permiso de marketing', ve: !esOperaciones(meta.me) },
+    { a: '/companies', nombre: 'Empresas', detalle: 'Los clientes y quién los atiende', ve: true },
+    { a: '/marketing', nombre: 'Email marketing', detalle: 'Campañas, plantillas y segmentos', ve: meta.me.role === 'admin' || esMarketing(meta.me) },
+    { a: '/documentos', nombre: 'Documentos', detalle: 'Catálogos con seguimiento y secuencias', ve: !esOperaciones(meta.me) },
+  ].filter((x) => x.ve);
+  return (
+    <div className="content">
+      <div className="page-head"><h1>Hola, {saludoDe(meta.me)}</h1></div>
+      <div className="kpis">
+        {accesos.map((x) => <Link key={x.a} to={x.a} className="panel kpi"><div className="value" style={{ fontSize: 18 }}>{x.nombre}</div><div className="small muted">{x.detalle}</div></Link>)}
+      </div>
+      <div className="panel">
+        <div className="panel-head"><h2>Tareas para hoy y vencidas</h2><Link to="/tasks" className="small">Todas</Link></div>
+        {tasks.data?.results.length ? tasks.data.results.map((t) => (
+          <div key={t.id} className="assoc-item">
+            <div className="grow"><div className="ellipsis">{t.subject}</div><div className="small muted">{t.links.map((l) => l.name).join(' · ')}</div></div>
+            <span className={`small${t.due_at && Date.parse(t.due_at) < Date.now() ? ' overdue' : ' muted'}`}>{fmtDate(t.due_at, true)}</span>
+          </div>
+        )) : <div className="empty">{tasks.loading ? 'Cargando…' : 'No tenés tareas para hoy.'}</div>}
+      </div>
+    </div>
+  );
 }
 
 function InicioConPestanas() {

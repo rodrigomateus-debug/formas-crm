@@ -1,3 +1,4 @@
+import { tieneSeccion } from '../../../src/empresa';
 import { useEffect, useState } from 'react';
 import { esVentas, perfilesDe, tienePerfil, type User } from '../lib';
 
@@ -5,7 +6,7 @@ import { esVentas, perfilesDe, tienePerfil, type User } from '../lib';
 export type PerfilMovil = 'ventas' | 'logistica' | 'produccion';
 // Con varios perfiles, la del principal (o la del primero que tenga versión celular).
 export function perfilMovil(me: Pick<User, 'profile' | 'role'> & { perfiles?: string | null }): PerfilMovil | null {
-  if (me.role === 'admin') return null;
+  if (me.role === 'admin' || !tieneSeccion('celular')) return null;
   const principal = perfilesDe(me)[0];
   if (esVentas(me) || ['comercial', 'backoffice'].includes(principal)) return 'ventas';
   if (principal === 'logistica') return 'logistica';

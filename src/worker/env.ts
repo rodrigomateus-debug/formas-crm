@@ -36,6 +36,7 @@ export interface Env {
   // Email del primer administrador (se crea solo la primera vez que entra).
   ADMIN_EMAIL?: string;
   APP_URL?: string;
+  OTROS_HUBS?: string;   // los Hubs de las otras empresas del grupo: «soutex=https://…» (otrosHubs.ts)
   ARCA_FCE_URL?: string; // para las pruebas: la lista de empresas grandes de ARCA      // dirección pública del CRM, para los links de los mails
   // Cuenta de servicio de Google Workspace con delegación de dominio (gmail.readonly) para registrar mails.
   GOOGLE_SA_JSON?: string;

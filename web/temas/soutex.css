@@ -1,0 +1,21 @@
+/* Soutex sobre los tokens de web/src/styles.css: el azul grisáceo y el celeste de su manual de marca. El selector lleva :root de
+   más para ganarle a styles.css, venga antes o después. Solo cambian los colores de marca; los de estado son los mismos. */
+:root:root, :root[data-theme="light"] {
+  --formas-navy: #34485e; --formas-navy-ink: #26364a; --formas-green: #02a9f4; --formas-lime: #5cc8f8;
+  --ui-surface-navy: #34485e; --ui-surface-navy-2: #3f566f;
+  --viz-1: #016b9c; --viz-2: #02a9f4;
+  --accent: #016b9c; --accent-hover: #015680; --accent-ink: #01608c; --accent-soft: rgba(2, 169, 244, .1); --seleccion: rgba(2, 169, 244, .28);
+  --focus-ring: #016b9c; --ui-focus-ring: 0 0 0 3px rgba(2, 169, 244, .28); --row-sel: #e6f3fb;
+}
+:root[data-theme="dark"] {
+  --formas-navy: #34485e; --ui-surface-navy: #16202b; --ui-surface-navy-2: #22303f;
+  --viz-1: #5cc8f8; --viz-2: #02a9f4;
+  --accent: #02a9f4; --accent-hover: #5cc8f8; --on-accent: #0b1a26; --accent-ink: #7fd3fa; --accent-soft: rgba(92, 200, 248, .14); --seleccion: rgba(92, 200, 248, .4);
+  --focus-ring: #7fd3fa; --ui-focus-ring: 0 0 0 3px rgba(92, 200, 248, .28); --row-sel: #1b2c3d;
+}
+:root[data-theme="contrast"] {
+  --formas-navy: #1f2e3e; --ui-surface-navy: #1f2e3e; --ui-surface-navy-2: #26364a;
+  --viz-1: #014a6d; --viz-2: #016b9c;
+  --accent: #014a6d; --accent-hover: #01364f; --accent-ink: #014a6d; --accent-soft: rgba(1, 74, 109, .12); --seleccion: rgba(1, 74, 109, .3);
+  --row-sel: #dcebf4;
+}

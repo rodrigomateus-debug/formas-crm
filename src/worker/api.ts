@@ -110,6 +110,7 @@ import { numeroWhatsapp } from './documentos';
 import { agenda, buscarDestinos, crearEncargo, diasDelDestino, editarEncargo, encargoPorId, guardarDestino, guardarRecorridosConfig, importarHistorial, listarEncargos,
   numerarRemito, recorridosConfig, remitoEgreso, remitoEgresoHtml, remitoHtml, sugerencias as sugerenciasRecorrido } from './recorridos';
 import { guardarNp, npDelPedido, puedeCargarNp } from './npproveedor';
+import { otrosHubs } from './otrosHubs';
 import { grupoDe, guardarPrefMenu, leerPrefMenu, prefMenuDe, menuDe, validarPrefGrupo } from './menu';
 import { crearMuestra, editarMuestra, listarMuestras, moverMuestras, propuestaViaje, verMuestra } from './muestras';
 import { archivoDeRemito, cambiarTipoRemito, remitoPorId, asignarRenglon, calcularEntrega, finalizarEntrega, recalcularEntrega, guardarRemito, itemsDe, leerPendientes, leerRemito, puedeFinalizar, remitoPublico, remitosDelPedido, remitosParaRevisar, remitosRevisados, revisarRemito } from './remitos';
@@ -337,6 +338,8 @@ api.get('/meta', async (c) => {
     menu: prefMenuDe(prefs.menu),
     // Los pedidos vienen de Finnegans (pedidosAMano.ts): sin la llave nadie ve «Crear pedido».
     crea_pedidos: permiteCrearPedidos(modoPedidos(prefs.pedidos), c.get('ctx')),
+    // Los Hubs de las otras empresas del grupo, para pasar de uno a otro.
+    otros_hubs: otrosHubs(c.env, me),
   });
 });
 
@@ -3396,7 +3399,7 @@ async function cambiarMail(db: D1Database, id: number, antes: string, email: str
 
 api.patch('/users/:id', async (c) => {
   requireRole(c.get('ctx'), 'admin');
-  const b = await c.req.json<{ name?: string; email?: string; role?: string; profile?: string; team_id?: number | null; extra_teams?: number[]; teams?: number[]; active?: boolean; avisos_mail?: boolean; superadmin?: boolean; aprueba_facturas?: boolean; agente_facturacion?: boolean; aprueba_propias_campanas?: boolean; direccion?: boolean; whatsapp?: string | null; apodo?: string | null; gerencia_team?: number | null; pipelines?: string[] | null; ve?: string; ve_usuarios?: number[]; perfiles?: string[] }>();
+  const b = await c.req.json<{ name?: string; email?: string; role?: string; profile?: string; team_id?: number | null; extra_teams?: number[]; teams?: number[]; active?: boolean; avisos_mail?: boolean; superadmin?: boolean; aprueba_facturas?: boolean; agente_facturacion?: boolean; aprueba_propias_campanas?: boolean; direccion?: boolean; cambia_empresa?: boolean; whatsapp?: string | null; apodo?: string | null; gerencia_team?: number | null; pipelines?: string[] | null; ve?: string; ve_usuarios?: number[]; perfiles?: string[] }>();
   const cur = await c.env.DB.prepare('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL').bind(Number(c.req.param('id'))).first<Record<string, unknown>>();
   if (!cur) throw new HttpError(404, 'No existe el usuario.');
   // El mail se controla antes que nada: si no se puede, no se guarda a medias lo demás.
@@ -3432,6 +3435,8 @@ api.patch('/users/:id', async (c) => {
   if (b.apodo !== undefined) await c.env.DB.prepare('UPDATE users SET apodo = ? WHERE id = ?').bind(limpiarApodo(b.apodo), cur.id).run();
   // Dirección: Inicio con los resultados de todo el equipo (direccion.ts).
   if (b.direccion !== undefined) await c.env.DB.prepare('UPDATE users SET direccion = ? WHERE id = ?').bind(b.direccion ? 1 : 0, cur.id).run();
+  // Cambia de empresa: ve en su menú el pase al Hub de la otra empresa (otrosHubs.ts). No le da usuario allá.
+  if (b.cambia_empresa !== undefined) await c.env.DB.prepare('UPDATE users SET cambia_empresa = ? WHERE id = ?').bind(b.cambia_empresa ? 1 : 0, cur.id).run();
   // Gerencia (alcance.ts): el equipo que gerencia (ve y edita lo de ese equipo), o null.
   if (b.gerencia_team !== undefined) {
     const t = b.gerencia_team == null ? null : Number(b.gerencia_team);

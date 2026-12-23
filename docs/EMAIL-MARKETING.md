@@ -389,7 +389,8 @@ aprobado; «Traer de nuevo la plantilla» vuelve a copiarla), a un segmento o li
   habría llegado, a quién se salteó y por qué. En modo prueba el tope cuenta las otras simulaciones; el envío real va a
   contar solo lo enviado.
 - **Pruebas** (CAM-02): el mail tal cual, con «[Prueba]» en el asunto y los datos de un contacto real si se elige, solo a
-  casillas de Formas (hasta 10), desde la casilla de quien la pide (Gmail del Hub).
+  casillas de Formas (hasta 10), desde la casilla de quien la pide (Gmail del Hub). Si el Hub no puede usar esa casilla (no tiene
+  Gmail, o es de otra empresa del grupo, como en Soutex Hub), sale por SES desde la dirección de los newsletters.
 - **Remitente** (CAM-08): «Formas» o «Nombre de Formas». La dirección y la casilla de respuestas llegan con la parte 6.
 - **UTM** (CAM-09): todos los links salen con `utm_source=formas_hub`, `utm_medium=email`, `utm_campaign` (nombre de la
   campaña y su número) y `utm_content` (link-1, link-2…). Los que ya traen UTM quedan como están.

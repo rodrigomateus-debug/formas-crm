@@ -28,12 +28,13 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 | Traer datos de otro sistema | No pises lo que alguien ya cambió en el Hub | [8](#8-sincronizar-pisó-lo-que-se-cargó-en-el-hub) |
 | Agregar una tabla atada a una ficha | Esté en `src/worker/combinar.ts`, para que al combinar pase al que queda | [9](#9-combinar-registros-deja-cosas-atadas-al-archivado) |
 | Filtrar o cortar una lista | Lo que queda afuera se vea en algún lado y el orden sea estable | [10](#10-registros-que-desaparecen-de-una-lista) |
+| Apagar una tarea o una integración | Lo que colgaba de ella y sigue haciendo falta pase a otro lado | [17](#17-apagar-una-integración-apagó-otra-cosa) |
 | Agregar un campo de monto | Uses `InputNumero`, no `type="number"` | [11](#11-montos-el-punto-de-miles) |
 | Mostrar algo que llega del servidor | Una respuesta vieja no pise a la nueva y el error se pueda reintentar | [12](#12-la-pantalla-muestra-algo-viejo-o-pierde-lo-escrito) |
 | Agregar un calendario, menú o modal | Flote arriba de los modales y entre en el celular | [13](#13-flotantes-tapados-y-pantallas-corridas) |
 | Bajar una parte de la pantalla aparte (`lazy`) | Uses `importarConRecarga` | [14](#14-publicar-pantallas-abiertas-y-migraciones) |
 | Sumar una migración | Sea compatible con el código anterior y no repita número con otro PR abierto | [14](#14-publicar-pantallas-abiertas-y-migraciones) |
-| Contar lo que hace la gente desde afuera | Descartes a los programas por cómo actúan, no solo por cómo se presentan | [17](#17-un-robot-que-parece-una-persona) |
+| Contar lo que hace la gente desde afuera | Descartes a los programas por cómo actúan, no solo por cómo se presentan | [18](#18-un-robot-que-parece-una-persona) |
 | Escribir una prueba | Los números de PDV salgan de un rango que no use otra; las fechas «hace N horas» valgan a cualquier hora | [16](#16-pruebas-que-fallan-al-azar) |
 
 ## Base de datos (D1)
@@ -245,9 +246,23 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   prueba usa «hace N horas» y el Hub agrupa por día, tienen que caer en el mismo día de Buenos Aires a cualquier hora.
 - **Pruebas.** Falta una que detecte rangos repetidos y otra que corra las pruebas a distintas horas.
 
+### 17. Apagar una integración apagó otra cosa
+
+- **Qué pasó.** El proveedor que sale del SKU dejó de cargarse solo en Producción. Nadie se enteró hasta que lo avisaron,
+  dos semanas después.
+- **Por qué.** Lo completaba un paso de la sincronización con ClickUp, que además escribía primero allá. Al apagar la
+  réplica, `syncClickup` vuelve antes de llegar a ese paso, sin error.
+- **Cómo se arregló.** `completarProveedoresHub` (`src/worker/produccion.ts`) lo hace en el Hub: al armar el PDV, al sumarse un
+  producto y cada 10 minutos. Un chequeo de Salud del Hub (`sku_sin_proveedor`) cuenta los que queden vacíos.
+- **Qué cuidar.**
+  - Antes de apagar o cortar una tarea, listar todo lo que hace más abajo y decidir paso por paso.
+  - Un dato que completa el Hub no prueba que alguien haya trabajado: si otra regla lo usa como señal («con proveedor» =
+    ya arrancó), hay que distinguir quién lo puso.
+- **Pruebas.** `test/proveedor-sku-hub.test.mjs`, `test/cambios-razon-cantidad-finnegans.test.mjs`.
+
 ## Medir
 
-### 17. Un robot que parece una persona
+### 18. Un robot que parece una persona
 
 - **Qué pasó.** La primera campaña medida dio 64,5 % de personas con clic y 485 clics en 200 mails. Ninguno era de una persona.
 - **Por qué.** Los filtros de correo de las empresas abren el mail y prueban todos los links ni bien llega, con un navegador

@@ -1,3 +1,4 @@
+import { EMPRESA } from '../../src/empresa';
 import { lazy, Suspense } from 'react';
 import { useMeta, Cargando, esDeposito } from './lib';
 import { useModoMovil } from './movil/modo';
@@ -15,7 +16,7 @@ export default function Raiz() {
   const modo = useModoMovil(meta.me);
   const deposito = esDeposito(meta.me);
   return (
-    <Suspense fallback={<Cargando pantalla texto="Abriendo Formas Hub…" />}>
+    <Suspense fallback={<Cargando pantalla texto={`Abriendo ${EMPRESA.hub}…`} />}>
       {deposito ? <Deposito /> : modo.movil ? <Movil perfil={modo.movil} /> : <Escritorio puedeVolver={modo.puedeVolver} />}
     </Suspense>
   );

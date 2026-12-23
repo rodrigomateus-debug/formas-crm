@@ -33,6 +33,8 @@ import { borrarNota as borrarNotaLogistica, crearNota, horariosDePedido, notasDe
 import { textoPactada, type ModoHora } from '../../web/src/ruta';
 import { fotoVehiculo, guardarFotoVehiculo, guardarVehiculo, quitarFotoVehiculo, vehiculos } from './vehiculos';
 import { actualizarEntregaReal, pedidosDeTareas } from './entregaReal';
+import type { ItemsAntes } from './itemsEntrega';
+import { itemsAntesDe } from './itemsPedido';
 import { asignarChofer, esDia, colgarMovimiento, revisarColgados, guardarEnviado, guardarBultos, direccionesSemana, guardarHora, guardarExpreso, guardarInterior, guardarTransportista, quitarTransportista, soltarPunto, actualizarLugares, buscarLugares, guardarLugaresConfig, lugaresConfig, puedeEditarCronograma, borrarNota, cronogramaConfig, dividirEntrega, fijarPunto, guardarCronogramaConfig, guardarDireccion, guardarFeriado, guardarNota, guardarRutas, marcarHecho, moverMovimiento, resolverSugerencia, rutaDelDia, vistaCronograma, filtrarPorComercial } from './cronograma';
 import { cronogramaVentas, diasVentas, direccionesVentas } from './cronogramaVentas';
 import { resolverCantidad, resolverQuitado } from './cambiosFinnegans';
@@ -2457,16 +2459,18 @@ api.get('/produccion/traer-pedidos', async (c) => c.json(await estadoTraerPedido
 // Un producto con talles, todos sus talles a la vez (talles.ts): { tareas: [...], campo, valor }. Va antes que «/:task».
 api.patch('/produccion/grupo', async (c) => {
   const b = await c.req.json<{ tareas?: unknown; campo?: string; valor?: unknown }>();
+  const previos = await itemsAntes(c.env, b.campo, b.tareas);
   const r = await editarProduccionGrupo(c.env, c.get('ctx'), b.tareas, String(b.campo ?? ''), b.valor);
-  return c.json({ ...r, ...(await entregaRealDesdeProduccion(c.env, c.get('ctx'), b.campo, Array.isArray(b.tareas) ? b.tareas.map(String) : [])) });
+  return c.json({ ...r, ...(await entregaRealDesdeProduccion(c.env, c.get('ctx'), b.campo, Array.isArray(b.tareas) ? b.tareas.map(String) : [], previos)) });
 });
 // Editar en lote (la barra de selección de la tabla): { tareas: [artículos y/o PDV], campo, valor, modo?, con_articulos? }.
 // Devuelve cuántos se cambiaron, cuáles no y por qué, y cómo quedaron los PDV tocados. Va antes que «/:task».
 api.post('/produccion/lote', async (c) => {
   const ctx = c.get('ctx');
   const b = await c.req.json<{ tareas?: unknown; campo?: unknown; valor?: unknown; modo?: unknown; con_articulos?: unknown }>();
+  const previos = await itemsAntes(c.env, b.campo, b.tareas);
   const r = await editarProduccionLote(c.env, ctx, b);
-  return c.json({ ...r, ...(r.cambiados ? await entregaRealDesdeProduccion(c.env, ctx, b.campo, r.cambiadas) : {}) });
+  return c.json({ ...r, ...(r.cambiados ? await entregaRealDesdeProduccion(c.env, ctx, b.campo, r.cambiadas, previos) : {}) });
 });
 // Los proveedores e impresores de Producción con su empresa, su uso y los que parecen repetidos. Va antes que «/:task».
 api.get('/produccion/opciones', async (c) => c.json(await listaOpciones(c.env.DB)));
@@ -2523,14 +2527,18 @@ api.post('/produccion/:task/cantidad-finnegans', async (c) => {
 api.get('/produccion/:task/borrador-impresor', async (c) => c.json(await borradorImpresor(c.env.DB, c.get('ctx').user, c.req.param('task'))));
 api.patch('/produccion/:task', async (c) => {
   const b = await c.req.json<{ campo?: string; valor?: unknown }>();
+  const previos = await itemsAntes(c.env, b.campo, [c.req.param('task')]);
   const pdv = await editarProduccion(c.env, c.get('ctx'), c.req.param('task'), String(b.campo ?? ''), b.valor);
-  return c.json({ pdv, ...(await entregaRealDesdeProduccion(c.env, c.get('ctx'), b.campo, [c.req.param('task')])) });
+  return c.json({ pdv, ...(await entregaRealDesdeProduccion(c.env, c.get('ctx'), b.campo, [c.req.param('task')], previos)) });
 });
+// Cómo estaba cada artículo antes de cambiarle la entrega, para que el aviso diga cuál se movió (itemsEntrega.ts).
+const itemsAntes = async (env: Env, campo: unknown, tareas: unknown) => (campo === 'entrega_real' && Array.isArray(tareas)
+  ? itemsAntesDe(env.DB, await pedidosDeTareas(env.DB, tareas.map(String))) : undefined);
 // Producción le cambió la «Entrega real» a un PDV o a un artículo: la fecha real del pedido, su historial y el aviso al
 // comercial y su back office (entregaReal.ts), como cuando Logística la mueve en el Cronograma.
-async function entregaRealDesdeProduccion(env: Env, ctx: Ctx, campo: unknown, tareas: string[]) {
+async function entregaRealDesdeProduccion(env: Env, ctx: Ctx, campo: unknown, tareas: string[], previos?: ItemsAntes) {
   if (campo !== 'entrega_real') return {};
-  return { entrega_real: await actualizarEntregaReal(env, ctx, await pedidosDeTareas(env.DB, tareas), 'en Producción') };
+  return { entrega_real: await actualizarEntregaReal(env, ctx, await pedidosDeTareas(env.DB, tareas), 'en Producción', { previos }) };
 }
 // ---------- Notas de producto (notasproducto.ts): lo que pasó con un producto de importador, atado a su SKU ----------
 // Las ven todos (también Ventas, que vende el producto); las escriben Producción y los administradores.

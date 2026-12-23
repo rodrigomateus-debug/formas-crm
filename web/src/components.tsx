@@ -1124,15 +1124,17 @@ export function OcLinks({ ocs, vacio, max }: { ocs?: OcRef[] | null; vacio?: Rea
   return (
     <span className="oc-links">
       {(cortar ? ocs.slice(0, max) : ocs).map((o) => <OcLink key={o.nombre ?? o.numero} o={o} />)}
-      {cortar && <OcMas ocs={ocs} resto={ocs.length - max!} />}
+      {cortar && <MasGlobo resto={ocs.length - max!} label={`Ver las ${ocs.length} OC`} titulo={`${ocs.length} órdenes de compra`} alto={60 + ocs.length * 12}>
+        <div className="oc-globo-lista">{ocs.map((o) => <OcLink key={o.nombre ?? o.numero} o={o} />)}</div></MasGlobo>}
     </span>
   );
 }
 
-// El «+N» de las OC: al pasar el mouse muestra todas; con un clic (o un toque, en el celular) quedan abiertas hasta tocar
-// afuera. Se dibuja fuera de la tabla (portal, posición fija) para que ningún scroll la corte, y las OC del globo son
+// El «+N» de lo que no entra (las OC, los talles de Producción): al pasar el mouse muestra todo; con un clic (o un toque, en el celular) quedan abiertas hasta tocar
+// afuera. Se dibuja fuera de la tabla (portal, posición fija) para que ningún scroll lo corte, y las OC del globo son
 // links, así que el mouse puede entrar al globo sin que se cierre.
-function OcMas({ ocs, resto }: { ocs: OcRef[]; resto: number }) {
+// `alto`: el alto aproximado del globo, para abrirlo hacia arriba si abajo no entra.
+export function MasGlobo({ resto, label, titulo, alto: altoGlobo, children }: { resto: number; label: string; titulo: string; alto: number; children: ReactNode }) {
   const btn = useRef<HTMLButtonElement>(null);
   const globo = useRef<HTMLDivElement>(null);
   const timer = useRef<number>();
@@ -1142,7 +1144,7 @@ function OcMas({ ocs, resto }: { ocs: OcRef[]; resto: number }) {
     window.clearTimeout(timer.current);
     const r = btn.current?.getBoundingClientRect();
     if (!r) return;
-    const alto = Math.min(60 + ocs.length * 12, 260);
+    const alto = Math.min(altoGlobo, 260);
     const arriba = r.bottom + alto > window.innerHeight && r.top > alto;
     setPos({ x: Math.min(Math.max(r.left + r.width / 2, 130), window.innerWidth - 130), y: arriba ? r.top - 6 : r.bottom + 6, arriba });
   };
@@ -1161,15 +1163,15 @@ function OcMas({ ocs, resto }: { ocs: OcRef[]; resto: number }) {
   }, [pos]);
   return (
     <>
-      <button ref={btn} type="button" className={`oc-mas${pos ? ' on' : ''}`} aria-expanded={!!pos} aria-label={`Ver las ${ocs.length} OC`}
-        title={pos ? undefined : `Ver las ${ocs.length} OC`}
+      <button ref={btn} type="button" className={`oc-mas${pos ? ' on' : ''}`} aria-expanded={!!pos} aria-label={label}
+        title={pos ? undefined : label}
         onMouseEnter={() => { if (!fijo) abrir(); }} onMouseLeave={cerrarLuego}
         onClick={(e) => { e.stopPropagation(); if (fijo) cerrar(); else { setFijo(true); abrir(); } }}>+{resto}</button>
       {pos && createPortal(
-        <div ref={globo} role="dialog" aria-label={`Las ${ocs.length} OC`} className={`oc-globo${pos.arriba ? ' arriba' : ''}`} style={{ left: pos.x, top: pos.y }}
+        <div ref={globo} role="dialog" aria-label={titulo} className={`oc-globo${pos.arriba ? ' arriba' : ''}`} style={{ left: pos.x, top: pos.y }}
           onMouseEnter={() => window.clearTimeout(timer.current)} onMouseLeave={cerrarLuego} onClick={(e) => e.stopPropagation()}>
-          <div className="oc-globo-tit">{ocs.length} órdenes de compra</div>
-          <div className="oc-globo-lista">{ocs.map((o) => <OcLink key={o.nombre ?? o.numero} o={o} />)}</div>
+          <div className="oc-globo-tit">{titulo}</div>
+          {children}
         </div>, document.body)}
     </>
   );

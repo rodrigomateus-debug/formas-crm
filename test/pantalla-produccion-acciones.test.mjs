@@ -6,6 +6,7 @@
 // - la nota cargada se ve siempre; las ventanas se abren aunque el mouse salga de la fila;
 // - quien no edita Producción ve las mismas de antes (reportar un problema) y ninguna otra;
 // - la fila del PDV no repite la unidad con palabras (la dice el ícono) y subartículos y productos van más adentro que el PDV.
+// - ninguna fila pasa de dos renglones: en un producto con talles van el logo y después los talles, con «+N» si no entran.
 // Necesita `npm run build` y `npm run dev` corriendo, como el resto. Sin Chromium se saltea, salvo en CI.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -166,4 +167,75 @@ test('Producción: las acciones del artículo, a la derecha del nombre y solo al
   // 9) Quien no edita Producción: solo lo que ya podía hacer.
   const mira = await abrir({ extraHTTPHeaders: { 'x-dev-user': logi.email } });
   assert.deepEqual((await caja(mira, largo)).botones.map((x) => x.t.split(' ')[0]), ['Reportar', 'Abrir']);
+});
+
+// Rodrigo 22/12/2026: «que no haya más de 2 renglones, en este caso poné los talles después del valor del logo».
+test('Producción: ninguna fila pasa de dos renglones; el logo, después los talles y «+N» si no entran', opciones, async (t) => {
+  const antes = (await call('GET', '/produccion/config')).data;
+  t.after(() => call('PUT', '/produccion/config', { replica_clickup: antes.replica_clickup, unidades: antes.unidades }));
+  assert.equal((await call('PUT', '/produccion/config', { replica_clickup: false })).status, 200);
+  const npdv = String(60000 + Math.floor(Math.random() * 9000)), marca = `TL${RUN}`.toUpperCase();
+  const ped = (await call('POST', '/records/order', { props: { hs_order_name: `PDV ${npdv} · Talles ${marca}`, pdv_finnegans: npdv, unidad_de_negocio: 'CORPORATE',
+    cliente_clickup: `Cliente ${marca}`, hs_pipeline_stage: CONFIRMADO, fecha_de_entrega: '2027-01-15' } })).data;
+  const TALLES = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL'];
+  // [nombre, sku, talles, valor del logo]
+  const prods = [['Pantalon', 'PAN', TALLES, 1603.33], ['Chaleco', 'CHA', ['S', 'M'], 1500], ['Chomba', 'CHO', ['S', 'M', 'L'], null]];
+  let q = `UPDATE records SET props = json_set(props, '$.pedido_finnegans', 'PEDVTASTP - ${npdv}') WHERE id = ${ped.id};`, i = 0;
+  for (const [nombre, sku, talles, logo] of prods) for (const x of talles) {
+    const code = `ZZ_ST_RM_${sku}${marca}_M_NE_${x}`;
+    q += `INSERT INTO line_items (record_id, position, code, name, quantity) VALUES (${ped.id}, ${i}, '${code}', '${nombre} ${marca} Talle ${x}', 118);`;
+    if (logo) q += `INSERT INTO stp_costos_logo (pedido, pos, sku, nombre, cantidad, logo, setup, fuente) VALUES ('PEDVTASTP - ${npdv}', ${i}, '${code}', '${nombre}', 118, ${logo}, 0, 'costos');`;
+    i++;
+  }
+  sql(`${q} INSERT INTO line_item_sync (record_id, fetched_at, error, source, talles_v) VALUES (${ped.id}, '2999-01-01T00:00:00Z', NULL, 'finnegans', 999);`);
+  await call('POST', '/integrations/clickup/sync', {});
+
+  const abrir = async (extra) => {
+    const c = await navegador.newContext({ viewport: { width: 1366, height: 720 }, ...extra });
+    t.after(() => c.close());
+    const p = await c.newPage();
+    p.setDefaultTimeout(15000);
+    await p.goto(`${CRM}/produccion`);
+    await p.getByLabel('Buscar', { exact: true }).fill(marca);
+    await p.waitForFunction(() => document.querySelectorAll('tr.prod-pdv').length === 1 && document.querySelectorAll('tr.prod-art-grupo').length === 3);
+    return p;
+  };
+  // Lo que se ve de una fila: cuántos renglones hay abajo del nombre, en qué orden y si algo se corta contra el borde.
+  const ver = (p, n) => p.locator('tr.prod-art-grupo', { hasText: n }).evaluate((tr) => {
+    const r = (x) => x.getBoundingClientRect(), nom = r(tr.querySelector('.prod-art-txt > .ellipsis')), logo = tr.querySelector('.prod-costo-logo'), en = tr.querySelector('.prod-talles.en-linea');
+    const pills = [...en.querySelectorAll(':scope > .prod-talle')].filter((x) => getComputedStyle(x).visibility !== 'hidden'), mas = en.querySelector('.oc-mas');
+    const abajo = [...(logo ? [logo] : []), ...pills, ...(mas ? [mas] : []), ...(matchMedia('(hover: none) and (min-width: 701px)').matches ? tr.querySelectorAll('.prod-art-acc > *') : [])].map(r);
+    const medio = abajo.map((x) => x.top + x.height / 2);
+    return { alto: tr.offsetHeight, unRenglon: Math.max(...medio) - Math.min(...medio) < 6 && Math.min(...medio) > nom.bottom - 2,
+      enOrden: abajo.every((x, k) => !k || x.left >= abajo[k - 1].right - 1), entra: Math.max(...[...pills, ...(mas ? [mas] : [])].map((x) => r(x).right)) <= r(en).right + 1,
+      logo: !!logo, pills: pills.length, mas: mas?.textContent ?? null };
+  });
+
+  for (const [donde, extra] of [['compu', {}], ['tablet', { viewport: { width: 820, height: 1100 }, hasTouch: true, isMobile: true }], ['angosta', { viewport: { width: 600, height: 900 }, hasTouch: true, isMobile: true }]]) {
+    const p = await abrir(extra);
+    const muchos = await ver(p, 'Pantalon'), pocos = await ver(p, 'Chaleco'), sinLogo = await ver(p, 'Chomba');
+    for (const [n, x] of Object.entries({ muchos, pocos, sinLogo })) assert.ok(x.unRenglon && x.enOrden && x.entra && x.alto <= 48, `${donde}, ${n}: ${JSON.stringify(x)}`);
+    assert.ok(muchos.logo && (donde === 'angosta' || muchos.pills >= 1) && muchos.mas === `+${9 - muchos.pills}`, `${donde}: ${JSON.stringify(muchos)}`);
+    assert.deepEqual([sinLogo.logo, sinLogo.pills, sinLogo.mas], [false, 3, null], donde);
+    assert.deepEqual([pocos.logo, pocos.pills, pocos.mas], donde === 'angosta' ? [true, 0, '+2'] : [true, 2, null], donde);
+
+    // El «+N» abre todos los talles con su estado, sin abrir la vista previa del pedido ni la rama.
+    const mas = p.locator('tr.prod-art-grupo', { hasText: 'Pantalon' }).locator('.oc-mas');
+    await mas.click();
+    const globo = p.getByRole('dialog', { name: '9 talles' });
+    await globo.waitFor();
+    assert.deepEqual(await globo.locator('.prod-talle b').allInnerTexts(), TALLES);
+    assert.match(await globo.innerText(), /Ingreso de pedido/i);
+    assert.equal(await p.getByRole('dialog').count(), 1);
+    await p.keyboard.press('Escape');
+    await globo.waitFor({ state: 'detached' });
+  }
+
+  // Con la tabla corrida al costado, la acción aparece sobre el nombre y el «+N» se sigue pudiendo tocar.
+  const p = await abrir();
+  await p.locator('.prod-wrap').evaluate((w) => { w.scrollLeft = 260; });
+  await p.locator('.prod-wrap[data-corrida]').waitFor();
+  const mas = p.locator('tr.prod-art-grupo', { hasText: 'Pantalon' }).locator('.oc-mas');
+  await mas.hover();
+  assert.ok(await mas.evaluate((b) => { const r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }), 'nada tapa el «+N»');
 });

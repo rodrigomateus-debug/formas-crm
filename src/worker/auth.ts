@@ -144,7 +144,7 @@ export async function userByEmail(env: Env, email: string): Promise<User> {
   const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM users').first<{ n: number }>();
   const isAdmin = ((count?.n ?? 0) === 0 && esDeFormas(env, email)) || (env.ADMIN_EMAIL && env.ADMIN_EMAIL.toLowerCase() === email.toLowerCase());
   if (!isAdmin) throw sinUsuario();
-  return (await env.DB.prepare("INSERT INTO users (email, name, role, profile) VALUES (?, ?, 'admin', 'admin') RETURNING *")
+  return (await env.DB.prepare("INSERT INTO users (email, name, role, profile, cambia_empresa) VALUES (?, ?, 'admin', 'admin', 1) RETURNING *")
     .bind(email, nameFromEmail(email)).first<User>())!;
 }
 

@@ -16,7 +16,7 @@ const compilar = async (nombre, define) => {
   const salida = path.join(dir, `${nombre}.mjs`);
   await build({
     // index primero: es el orden en que carga el Worker (hay imports cruzados).
-    stdin: { contents: ["import './index';", ...['plantillas', 'inicios', 'envio', 'marketing', 'secuencias', 'secuenciasMail', 'menu', 'login', 'mcp', 'otrosHubs', 'seed']
+    stdin: { contents: ["import './index';", ...['plantillas', 'inicios', 'envio', 'marketing', 'secuencias', 'secuenciasMail', 'menu', 'login', 'mcp', 'otrosHubs', 'seed', 'campanas']
       .map((m) => `export * as ${m} from './${m}';`), "export { EMPRESA } from '../empresa';"].join('\n'), resolveDir: worker },
     bundle: true, format: 'esm', platform: 'node', outfile: salida, external: ['cloudflare:*'], logLevel: 'silent', define,
     banner: { js: `import { createRequire as __cr } from 'node:module'; const require = __cr(${JSON.stringify(import.meta.url)});` },
@@ -118,12 +118,25 @@ test('el ingreso de Soutex no nombra a Formas', async () => {
   assert.doesNotMatch(s, /Formas (Hub|Publicitarias)|de Formas\b|hero\.webp|¿Sos del depósito/);
 });
 
-test('el pase a otro Hub sale solo para administradores y solo con la variable', () => {
+test('el pase a otro Hub sale solo para quien tiene la marca y solo con la variable', () => {
   const { otrosHubs } = formas.otrosHubs;
-  assert.deepEqual(otrosHubs({}, ADMIN), []);
+  const con = { cambia_empresa: 1 };
+  assert.deepEqual(otrosHubs({}, con), []);
   const env = { OTROS_HUBS: 'soutex=https://hub.ejemplo, formas=https://uno-mismo, nadie=https://x, soutex=javascript:alert(1)' };
-  assert.deepEqual(otrosHubs(env, ADMIN), [{ clave: 'soutex', nombre: 'Soutex Hub', url: 'https://hub.ejemplo' }]);
+  assert.deepEqual(otrosHubs(env, con), [{ clave: 'soutex', empresa: 'Soutex', nombre: 'Soutex Hub', icono: '/soutex/favicon.png', url: 'https://hub.ejemplo' }]);
+  assert.deepEqual(otrosHubs(env, ADMIN), [], 'ser administrador no alcanza');
   assert.deepEqual(otrosHubs(env, COMERCIAL), []);
+});
+
+test('la prueba de una campaña sale por Gmail o, si no se puede, desde la dirección de los newsletters', () => {
+  const cfg = { desde: 'hola@novedades.ejemplo', responder_a: 'r@ejemplo' }, ses = { AWS_SES_ACCESS_KEY_ID: 'x', AWS_SES_SECRET_ACCESS_KEY: 'x' };
+  const f = formas.campanas.viaPrueba, s = soutex.campanas.viaPrueba;
+  assert.equal(f({ GOOGLE_SA_JSON: '{}', ...ses }, 'ana@formas.ar', cfg), 'gmail', 'Formas, como siempre');
+  assert.throws(() => f({}, 'ana@formas.ar', cfg), /Gmail no está conectado/);
+  assert.equal(s({ GOOGLE_SA_JSON: '{}', ...ses }, 'ana@formas.ar', cfg), 'ses', 'nunca manda por Soutex desde una casilla de Formas');
+  assert.equal(s(ses, 'ana@soutex.com.ar', cfg), 'ses');
+  assert.throws(() => s({}, 'ana@formas.ar', cfg), /Email marketing → Envío/);
+  assert.throws(() => s(ses, 'ana@formas.ar', { desde: '', responder_a: '' }), /Email marketing → Envío/);
 });
 
 test('una base nueva de Soutex no arranca con los equipos ni los pipelines de Formas', () => {

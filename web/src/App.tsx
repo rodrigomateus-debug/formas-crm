@@ -136,7 +136,6 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
       <nav className={`sidebar${menu ? ' open' : ''}`} aria-label="Menú principal">
         {/* El logo lleva a Inicio, como en cualquier sistema (pedido de Rodrigo del 01/12/2026); si ya está en Inicio, cierra el menú. */}
         <Link to="/" className="brand" aria-label={`${EMPRESA.hub}: ir a Inicio`} title="Ir a Inicio" onClick={() => setMenu(false)}><img src={EMPRESA.logoHub} alt="" /><span>Hub</span></Link>
-        <CambiarHub />
         {/* Solo esto se scrollea: el logo arriba y el nombre abajo quedan fijos (pedido de Rodrigo del 15/12/2026). */}
         <div className="sidebar-nav">
         <NavLink to="/" end className="nav-link"><Icon name="home" />Inicio</NavLink>
@@ -339,6 +338,7 @@ function UserMenu({ name, email, photo, admin, superadmin, mirando }: { name: st
       {instalarApp.ventana}
       {open && (
         <div className="popover me-menu" role="menu" aria-label="Tu usuario">
+          <CambiarHub />
           {/* Configuración: solo los administradores, como antes en el menú lateral (la ruta la cuida Settings.tsx). */}
           {admin && <div className="opt" role="menuitem" tabIndex={0} {...ir(() => navigate('/settings'))}><Icon name="settings" size={16} />Configuración</div>}
           {/* Apodo (Apodo.tsx): con qué lo saluda el Hub. */}

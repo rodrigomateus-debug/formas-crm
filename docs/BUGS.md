@@ -148,9 +148,12 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   cuando encuentra el mismo negocio de los dos lados, los combina y queda la etapa de HubSpot.
 - **Cómo se arregló.** La importación ya no toca nada de quien trabaja solo en el Hub (`src/worker/soloHub.ts`), y el
   negocio combinado queda con la etapa del Hub (#529). Los datos pisados se devolvieron con el historial (`changes`).
+- **También pasó con lo combinado.** HubSpot no sabe qué se combinó en el Hub y mandaba las asociaciones con el id viejo: el
+  negocio perdía la empresa que quedó y volvía a la archivada. Ahora todo id que llega pasa por `destinosDe`
+  (`src/worker/combinados.ts`), que sigue la cadena hasta el que quedó, y la migración 0217 corrigió lo que había.
 - **Qué cuidar.** No correr ni reactivar «Sincronizar desde HubSpot» sin el OK explícito del dueño del proyecto. Una importación nueva no
   puede pisar un campo que alguien cambió en el Hub, y tiene que dejar el valor anterior en `changes`.
-- **Pruebas.** `test/migrate-solo-hub.test.mjs`, `test/migrate.test.mjs`.
+- **Pruebas.** `test/migrate-solo-hub.test.mjs`, `test/migrate.test.mjs`, `test/asociaciones-combinados.test.mjs`.
 
 ### 9. Combinar registros deja cosas atadas al archivado
 

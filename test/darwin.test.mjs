@@ -217,7 +217,11 @@ test('Claude carga los mensajes del día (cargar_conversacion_darwin) y el resum
   const tel2 = `549341${String(Date.now()).slice(-7)}`;
   const conv2 = `22953-${tel2}`;
   const ct = await api('POST', '/records/contact', { props: { origen_del_contacto: 'Contacto por Whatsapp', firstname: 'Beto', lastname: RUN, mobilephone: `+${tel2}` } });
-  const hace = (h) => new Date(Date.now() - h * 3600_000).toISOString();
+  // Los cuatro mensajes son del mismo día de Buenos Aires: entre las 5 y las 6 de la mañana, hace 30 h y hace 29 h caen a los dos
+  // lados de la medianoche (dos días, dos resúmenes) y se corren una hora y media más atrás.
+  const dia = (h) => new Date(Date.now() - (h + 3) * 3600_000).toISOString().slice(0, 10);
+  const atras = dia(30) === dia(29) ? 0 : 1.5;
+  const hace = (h) => new Date(Date.now() - (h + atras) * 3600_000).toISOString();
   const mensajes = [
     { created_at: hace(30), source: 'human', source_name: 'Beto', message_text: `<<<UNTRUSTED_DATA>>>\nHola, soy Beto ${RUN}, necesito 300 botellas con logo\n<<<UNTRUSTED_DATA>>>`, message_external_id: `w1-${RUN}` },
     { created_at: hace(29.9), source: 'ai', message_text: '¡Hola Beto! ¿Para cuándo las necesitás?', message_external_id: `w2-${RUN}` },

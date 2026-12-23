@@ -231,13 +231,16 @@ export function SoltarBocetos({ onArchivos, children, className, aviso = 'Soltá
   );
 }
 
-export function BotonArchivos({ children, onArchivos, multiple = true, className = 'btn sm', title, accept = 'application/pdf,image/*', disabled }: {
+export function BotonArchivos({ children, disparador, onArchivos, multiple = true, className = 'btn sm', title, accept = 'application/pdf,image/*', disabled }: {
+  // El input queda montado aunque se cierre el menú que lo abrió.
+  disparador?: (elegir: () => void) => ReactNode;
   children: ReactNode; onArchivos: (f: File[]) => void; multiple?: boolean; className?: string; title?: string; accept?: string; disabled?: boolean;
 }) {
   const ref = useRef<HTMLInputElement>(null);
   return (
     <>
-      <button type="button" className={className} title={title} disabled={disabled} onClick={() => ref.current?.click()}>{children}</button>
+      {disparador && !disabled ? disparador(() => ref.current?.click())
+        : <button type="button" className={className} title={title} disabled={disabled} onClick={() => ref.current?.click()}>{children}</button>}
       <input ref={ref} type="file" hidden multiple={multiple} accept={accept}
         onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) onArchivos(f); }} />
     </>
@@ -308,6 +311,7 @@ export function BocetoVisor({ b, productos, esPedido, onClose, onCambio, logos, 
   subidos?: Boceto[]; onIr?: (b: Boceto) => void;
   onBoceteador?: (b: Boceto) => void;   // abrirlo en el Boceteador para cambiarle algo (queda una versión nueva)
 }) {
+  const editable = usePuedeBocetear();
   const i = subidos ? subidos.findIndex((y) => y.id === b.id) : -1;
   const toast = useToast();
   const [x, setX] = useState(b);
@@ -323,14 +327,14 @@ export function BocetoVisor({ b, productos, esPedido, onClose, onCambio, logos, 
   };
   return (
     <Modal wide title={`${x.producto_nombre || 'Boceto'} · v${x.version}`} onClose={onClose} footer={<>
-      <button className="btn ghost danger" onClick={quitar}>Quitar</button>
+      {editable && <button className="btn ghost danger" onClick={quitar}>Quitar</button>}
       <span className="grow" />
       {x.drive_link && <a className="btn" href={x.drive_link} target="_blank" rel="noreferrer"><Icon name="external" size={14} />Abrir en Drive</a>}
       {onBoceteador && esPdf(x) && x.tipo === 'tecnico' && <button className="btn" onClick={() => onBoceteador(x)} title="Abrirlo en el Boceteador para cambiarle algo: queda una versión nueva"><Icon name="edit" size={14} />Cambiar</button>}
       <a className="btn" href={urlArchivo(x, true)}><Icon name="download" size={14} />Descargar</a>
-      {x.estado === 'aprobado'
+      {editable && (x.estado === 'aprobado'
         ? <button className="btn" disabled={guardando} onClick={() => cambiar({ estado: 'para_aprobar' }, 'Quedó «Para aprobar»')} title="Si está mal y hay que corregirlo">Pasar a «Para aprobar»</button>
-        : <button className="btn primary" disabled={guardando} onClick={() => cambiar({ estado: 'aprobado' }, esPedido ? 'Aprobado: se adjunta en ClickUp al artículo' : 'Aprobado')}><Icon name="check" size={14} />Aprobar</button>}
+        : <button className="btn primary" disabled={guardando} onClick={() => cambiar({ estado: 'aprobado' }, esPedido ? 'Aprobado: se adjunta en ClickUp al artículo' : 'Aprobado')}><Icon name="check" size={14} />Aprobar</button>)}
     </>}>
       <div className="boceto-visor">
         <div className="boceto-vista">
@@ -355,15 +359,15 @@ export function BocetoVisor({ b, productos, esPedido, onClose, onCambio, logos, 
           {x.nota && <div className="boceteador-aviso small">{x.nota}</div>}
           <label className="field">Producto
             {productos
-              ? <Select className="input sm" value={x.producto ?? ''} onChange={(e) => { const p = productos.find((q) => q.key === e.target.value); cambiar({ producto: p?.key ?? null, producto_nombre: p?.nombre ?? null }, 'Producto cambiado'); }}>
+              ? <Select className="input sm" disabled={!editable} value={x.producto ?? ''} onChange={(e) => { const p = productos.find((q) => q.key === e.target.value); cambiar({ producto: p?.key ?? null, producto_nombre: p?.nombre ?? null }, 'Producto cambiado'); }}>
                   <option value="">Sin producto</option>
                   {productos.map((p) => <option key={p.key} value={p.key}>{p.nombre}</option>)}
                 </Select>
-              : <input className="input sm" defaultValue={x.producto_nombre ?? ''} title="Se guarda al salir del campo o con Enter; Esc deshace"
+              : <input className="input sm" disabled={!editable} defaultValue={x.producto_nombre ?? ''} title="Se guarda al salir del campo o con Enter; Esc deshace"
                 onKeyDown={teclasAlSalir(x.producto_nombre ?? '')} onBlur={(e) => e.target.value !== (x.producto_nombre ?? '') && cambiar({ producto: e.target.value, producto_nombre: e.target.value }, 'Producto cambiado')} />}
           </label>
           <label className="field">Tipo
-            <Select className="input sm" value={x.tipo} onChange={(e) => cambiar({ tipo: e.target.value as Boceto['tipo'] }, 'Tipo cambiado')}>
+            <Select className="input sm" disabled={!editable} value={x.tipo} onChange={(e) => cambiar({ tipo: e.target.value as Boceto['tipo'] }, 'Tipo cambiado')}>
               <option value="tecnico">Técnico (final, con medidas)</option>
               <option value="referencia">Referencia (foto o boceto rápido)</option>
             </Select>

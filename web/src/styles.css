@@ -715,11 +715,6 @@ th.numcol > .th-orden { justify-content: flex-end; }
 .assoc-card .panel-body { padding-inline: 16px; }
 .assoc-item { display: flex; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--ui-line); align-items: flex-start; }
 .assoc-item:last-child { border-bottom: 0; }
-.product-item { align-items: center; }
-/* Productos ya entregados (RecordPage.tsx): al final, plegados y en gris, con la marca «Entregado»; se despliegan con un toque. */
-.producto-entregado-cab { width: 100%; gap: 8px; align-items: center; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; color: var(--ui-ink-3); padding-top: 8px; padding-bottom: 8px; }
-.producto-entregado-cab:hover { background: var(--ui-line); color: var(--ui-ink-2); }
-.producto-entregado-cab:focus-visible { box-shadow: var(--ui-focus-ring); }
 .chip-entregado { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 11px; font-weight: 600; line-height: 18px; padding: 0 7px; border-radius: var(--r-pill); background: var(--ui-positive-soft); color: var(--ui-ink-2); }
 .chip-sin-renglon { background: var(--ui-warning-soft); color: var(--ui-ink-2); }
 /* Se sacó del pedido en Finnegans (cambiosFinnegans.ts): en el pedido y en Producción, con «Anular» y «Mantener» al lado. */
@@ -3733,15 +3728,11 @@ body.movil .chispin-zona .chispin-lugar { transform: scale(.8); transform-origin
 .que-ve-edita { border-top: 1px solid var(--ui-line); padding-top: 14px; }
 .usuarios-tabla td.acciones .btn.icon { width: 28px; min-width: 28px; height: 28px; padding: 0; flex: none; }
 
-/* Productos con talle en los productos del pedido (RecordPage.tsx, ProductoConTalles) y en la lista de Pedidos: el desglose
+/* Productos con talle en los productos del pedido (ProductosPedido.tsx) y en la lista de Pedidos: el desglose
    de talles abajo del nombre y, con «Ver talles», cada renglón. */
-.product-item .prod-talles, .ped-hijos .prod-talles { margin-top: 3px; }
+.ped-hijos .prod-talles { margin-top: 3px; }
 .ped-art-talles { padding-left: 68px; margin-top: 3px; }
 .ped-art-talles .prod-talles { flex-wrap: wrap; row-gap: 3px; }
-.product-talles-lista { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; padding: 6px 8px; border-radius: var(--r-control); background: var(--ui-surface-sunken); }
-.product-talle-fila { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.product-talle-fila .grow { min-width: 0; }
-.product-talle-fila .num { white-space: nowrap; flex: none; }
 
 /* Productos con talle en las tarjetas del cronograma (Cronograma.tsx): el producto con la suma y, abajo, cada talle con lo
    que va de ese talle; con permiso, un clic anota su demasía. */
@@ -4428,14 +4419,73 @@ span.np-chip { cursor: default; user-select: all; }
 button.np-chip:hover { border-color: var(--ui-warning); }
 .np-chip.general { background: var(--ui-surface-sunken); color: var(--ui-ink-2); }
 .np-chip-de { font-weight: 400; }
-/* Los botones de «Productos» del pedido (Ro, 22/12/2026): todos en el renglón del título si entran; en la tarjeta angosta, el
-   NP al lado del título y los dos de bocetos abajo, mitad y mitad. Nunca uno suelto en otro renglón. */
-.productos-cab { flex-wrap: wrap; container-type: inline-size; }
-.productos-cab h3 { flex: 1 1 0; min-width: 90px; }
-.productos-acciones { display: flex; gap: 8px; }
-@container (max-width: 520px) {
-  .productos-acciones { flex: 1 0 100%; }
-  .productos-acciones .btn { flex: 1 1 0; min-width: 0; }
+/* Productos del pedido. La ficha, la vista previa y la versión celular usan el mismo panel. */
+.productos-pedido { container: productos / inline-size; min-width: 0; max-width: 100%; }
+.productos-pedido .productos-cab { flex-wrap: wrap; padding-block: 10px; }
+.productos-cab h3 { flex: 1 1 110px; min-width: 0; font-size: 16px; }
+.productos-contador { display: inline-block; padding: 3px 7px; margin-left: 3px; border-radius: 7px; background: var(--ui-surface-sunken); color: var(--ui-ink-2); font-size: 12px; vertical-align: 1px; }
+.productos-cab .btn { min-height: 35px; font-size: 12.5px; }
+.productos-pedido .product-item { flex-direction: column; align-items: stretch; gap: 8px; padding-block: 14px; overflow-wrap: anywhere; }
+.producto-cabecera { display: flex; gap: 13px; align-items: flex-start; }
+.producto-cabecera .product-img { width: 78px; height: 86px; border-radius: 10px; }
+.product-img:not(.broken) img + svg { display: none; }
+.producto-info { flex: 1; min-width: 0; }
+.producto-titulo { display: flex; align-items: flex-start; gap: 4px; }
+.producto-titulo .product-name { min-width: 0; flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 4px; border: none; padding: 0;
+  font: inherit; font-weight: 600; font-size: 14.5px; letter-spacing: -.2px; line-height: 1.35; text-align: left; color: var(--ui-ink); background: none; }
+button.product-name { cursor: pointer; }
+button.product-name:hover, button.product-name:focus-visible { color: var(--accent-ink); }
+.producto-cantidad, .producto-asignados { font-size: 12.5px; color: var(--ui-ink-2); }
+.producto-cantidad { margin-top: 4px; }
+.producto-cantidad > span { font-weight: 500; color: var(--ui-ink); }
+.producto-subtotal { display: block; margin-top: 5px; font-size: 13px; }
+.product-item.plegado .product-img { width: 52px; height: 56px; }
+.product-item.plegado .product-name { font-size: 13px; }
+.product-item.plegado .producto-estado { margin-top: 0; }
+.product-item.producto-entregado.plegado { background: var(--ui-surface-sunken); }
+.producto-entregado.plegado .product-name { color: var(--ui-ink-2); }
+.producto-talles { display: flex; align-items: center; max-width: 100%; min-height: 32px; margin-top: 9px; padding: 4px 8px 4px 0; border: 1px solid var(--ui-line-strong);
+  border-radius: var(--r-control); background: var(--ui-surface); color: var(--accent-ink); cursor: pointer; font: inherit; }
+.producto-talles:hover, .producto-talles[aria-expanded="true"] { background: var(--accent-soft); border-color: var(--accent-ink); }
+.producto-talles[aria-expanded="true"] > svg { transform: rotate(180deg); }
+.producto-talles .prod-talles { gap: 6px 0; }
+.producto-talles .prod-talle { border: 0; border-radius: 0; background: none; padding: 0 10px; height: auto; gap: 6px; line-height: 15px; font-size: 12px; color: var(--ui-ink); font-weight: 600; }
+.producto-talles .prod-talle + .prod-talle { border-left: 1px solid var(--ui-line-strong); }
+.producto-talles .prod-talle b { color: var(--ui-ink-2); font-weight: 500; }
+.product-talles-lista { margin-top: 3px; border: 1px solid var(--ui-line); border-radius: var(--r-control); }
+.product-talle-fila { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 9px; padding: 8px 10px; }
+.product-talle-fila + .product-talle-fila { border-top: 1px solid var(--ui-line); }
+.product-talle-fila b.num { margin-left: auto; }
+.producto-talle-datos { display: flex; flex: 1 0 100%; gap: 6px; flex-wrap: wrap; justify-content: space-between; align-items: center; }
+.producto-estado, .producto-asignados, .producto-compra, .producto-ocs, .producto-acciones { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.producto-estado { margin-top: 5px; }
+.producto-asignados { margin-left: auto; gap: 6px 10px; }
+.producto-estado .user-inline { max-width: 100%; white-space: normal; }
+.product-item .st-pec { max-width: 100%; height: auto; min-height: 27px; padding-block: 3px; white-space: normal; }
+.producto-compra, .producto-acciones { justify-content: space-between; gap: 2px 5px; }
+.producto-compra { margin-block: -4px; }
+.productos-pedido .producto-compra .btn, .producto-acciones .btn.ghost, .producto-acciones .nota-prod-mas { padding: 0; min-height: 34px; height: auto; border: 0;
+  box-shadow: none; color: var(--accent-ink); font-weight: 500; font-size: 12.5px; }
+.producto-acciones .nota-prod-mas { color: var(--ui-ink-2); gap: 6px; }
+.producto-acciones .nota-prod-mas:hover { background: var(--ui-surface-sunken); }
+.producto-acciones:not(:empty) { border-top: 1px solid var(--ui-line); padding-block: 7px; margin-bottom: -14px; }
+.producto-acciones:empty { display: none; }
+.productos-pedido :is(.oc-boton, .np-chip, .np-boton) { max-width: 100%; height: auto; white-space: normal; overflow-wrap: anywhere; }
+.productos-pedido .product-total { align-items: center; flex-wrap: wrap; background: var(--ui-canvas); border-radius: 0 0 var(--r-panel) var(--r-panel); font-weight: 500; }
+.product-total .num { font-weight: 600; font-size: 17px; letter-spacing: -.4px; }
+@container productos (max-width: 345px) {
+  .productos-pedido .productos-cab, .productos-pedido .assoc-item { padding-inline: 12px; }
+  .producto-cabecera { gap: 10px; }
+  .producto-cabecera .product-img { width: 60px; height: 72px; }
+  .producto-titulo .product-name { font-size: 13.5px; }
+  .producto-talles .prod-talle { padding-inline: 7px; }
+  .producto-acciones .btn.ghost, .producto-acciones .nota-prod-mas { font-size: 12px; }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .productos-pedido :is(button, .oc-boton[href]), .productos-pedido .producto-compra .btn,
+  .productos-pedido .producto-acciones :is(button, .btn), .menu-mas-pop .opt { min-height: 44px; }
+  .producto-titulo .menu-mas-btn { width: 44px; }
+  .productos-pedido .product-item button.nota-prod-chip { min-height: 32px; padding-inline: 12px; }
 }
 .np-boton { font-variant-numeric: tabular-nums; }
 .np-form { display: flex; flex-direction: column; gap: 14px; }

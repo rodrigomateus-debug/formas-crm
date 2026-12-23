@@ -110,7 +110,10 @@
 .dep-det-datos > .dep-persona { gap: 6px 10px; flex-wrap: wrap; }
 .dep-persona .user-inline { display: inline-flex; align-items: center; color: var(--ui-ink); }
 .dep-persona .avatar.xs { width: 24px; height: 24px; font-size: 9px; margin-right: 6px; }
-.dep-det-datos .unidad { font-size: 13px; line-height: 24px; }
+/* El logo de la unidad (22/12/2026): solo, sin el pill ni su borde de color, y un poco más grande que en las listas. */
+.dep-det-datos > .unidad { height: 24px; padding: 0; border: 0; background: none; }
+.dep-det-datos .unidad-logo { height: 18px; }
+.dep-det-datos .unidad.u-noestres .unidad-logo { height: 16px; }
 
 .dep-aviso { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 12px 14px; border-radius: var(--r-panel); font-size: 15px; background: var(--ui-negative-soft); color: var(--ui-negative-ink); }
 .dep-aviso.amarillo { background: var(--ui-warning-soft); color: var(--ui-warning-ink); }

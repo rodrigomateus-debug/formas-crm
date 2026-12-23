@@ -32,6 +32,7 @@ import { TareaPanel } from '../TareaPanel';
 import { NotasDelProducto, useCambioNotas, type ResumenNotas } from '../notasProducto';
 import { siFestejaPedido, siGano } from '../Chispin';
 import { MailActividad } from '../MailActividad';
+import { CampanaActividad, conCampanas, type CampanaEnActividad } from '../CampanaActividad';
 
 type Assoc = Record<ObjectType, Array<CrmRecord & { label: string | null; primary: boolean }>>;
 interface Loaded { record: CrmRecord; associations: Assoc; redirect?: number; produccion?: { asignados: PersonaProduccion[]; listos: number; total: number };
@@ -489,7 +490,7 @@ function StageBar({ record, onChange }: { record: CrmRecord; onChange: () => voi
 
 // ---------- Línea de tiempo y registro de actividades ----------
 
-const FILTERS: Array<[string, string]> = [['', 'Actividad'], ['note', 'Notas'], ['email', 'Emails'], ['call', 'Llamadas'], ['task', 'Tareas'], ['meeting', 'Reuniones'], ['whatsapp', 'WhatsApp']];
+const FILTERS: Array<[string, string]> = [['', 'Actividad'], ['note', 'Notas'], ['email', 'Emails'], ['campana', 'Campañas'], ['call', 'Llamadas'], ['task', 'Tareas'], ['meeting', 'Reuniones'], ['whatsapp', 'WhatsApp']];
 // De dónde vino un cambio, como se lee en el historial.
 const SOURCE_LABEL: Record<string, string> = { clickup: 'ClickUp', finnegans: 'Finnegans', mcp: 'Claude', hubspot: 'HubSpot', api: 'API', chofer: 'app del chofer' };
 const CHANGE_LABEL: Record<string, string> = { dealstage: 'Etapa', pipeline: 'Pipeline', owner_id: 'Propietario', lifecyclestage: 'Ciclo de vida', amount: 'Monto', archived: 'Borrado', merged: 'Combinado con', hs_pipeline_stage: 'Estado del pedido', factura_numero: 'Factura' };
@@ -504,7 +505,7 @@ function Timeline({ type, record, associations, onChange }: { type: ObjectType; 
   const [search, setSearch] = useState('');
   const dsearch = useDebounced(search, 300);
   const [owner, setOwner] = useState('');
-  const tl = useAsync(() => http<{ activities: Activity[]; changes: Array<{ prop: string; old_value: string; new_value: string; changed_at: string; user_id: number | null; user_name: string; source: string }>; counts: Record<string, number> }>(
+  const tl = useAsync(() => http<{ activities: Activity[]; campanas?: CampanaEnActividad[]; changes: Array<{ prop: string; old_value: string; new_value: string; changed_at: string; user_id: number | null; user_name: string; source: string }>; counts: Record<string, number> }>(
     'GET', `/records/${type}/${record.id}/timeline${qs({ types: filter || undefined, rollup: rollup ? undefined : 0, limit, q: dsearch || undefined, owner: owner || undefined })}`), [record.id, filter, rollup, limit, dsearch, owner]);
   useEffect(() => {
     const h = (e: Event) => setCompose((e as CustomEvent).detail);
@@ -514,14 +515,16 @@ function Timeline({ type, record, associations, onChange }: { type: ObjectType; 
   const items = useMemo(() => {
     const acts = (tl.data?.activities ?? []).map((a) => ({ kind: 'a' as const, at: a.meta?.pinned ? 'ZZZZ' : a.type === 'task' && a.status !== 'COMPLETED' ? '9999' : (a.type === 'task' ? a.completed_at ?? a.due_at ?? a.occurred_at : a.occurred_at), a }));
     const chs = filter || dsearch || owner ? [] : (tl.data?.changes ?? []).map((c) => ({ kind: 'c' as const, at: c.changed_at, c }));
-    return [...acts, ...chs].sort((x, y) => String(y.at).localeCompare(String(x.at)));
+    const cps = (tl.data?.campanas ?? []).map((m) => ({ kind: 'm' as const, at: m.occurred_at, m }));
+    return [...acts, ...cps, ...chs].sort((x, y) => String(y.at).localeCompare(String(x.at)));
   }, [tl.data, filter, dsearch, owner]);
   const reload = () => { tl.reload(); onChange(); };
   let lastDay = '';
   return (
     <>
       <div className="tabs">
-        {FILTERS.map(([k, l]) => (
+        {/* «Campañas» aparece solo si recibió alguna. */}
+        {FILTERS.filter(([k]) => k !== 'campana' || filter === k || !!tl.data?.counts[k]).map(([k, l]) => (
           <button key={k} className={`tab ${filter === k ? 'on' : ''}`} onClick={() => setFilter(k)}>{l}{k && tl.data?.counts[k] ? <span className="count">{tl.data.counts[k]}</span> : null}</button>
         ))}
       </div>
@@ -550,6 +553,7 @@ function Timeline({ type, record, associations, onChange }: { type: ObjectType; 
         const day = it.at === 'ZZZZ' ? 'Fijadas' : it.at === '9999' ? 'Pendientes' : new Date(it.at).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
         const head = day !== lastDay ? <div className="tl-day">{day}</div> : null;
         lastDay = day;
+        if (it.kind === 'm') return <div key={`m${it.m.campana_id}`}>{head}<CampanaActividad c={it.m} currentId={record.id} /></div>;
         if (it.kind === 'c') {
           const c = it.c;
           const val = (v: string) => (c.prop === 'merged' ? v : formatValue(meta, type, c.prop, v) || '—');
@@ -1664,7 +1668,7 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
   const [ask, setAsk] = useState<{ stage: Stage; missing: string[] } | null>(null);
   const toast = useToast();
   const data = useAsync(() => http<Loaded>('GET', `/records/${type}/${id}`), [type, id]);
-  const tl = useAsync(() => http<{ activities: Activity[] }>('GET', `/records/${type}/${id}/timeline${qs({ limit: 5 })}`), [type, id]);
+  const tl = useAsync(() => http<{ activities: Activity[]; campanas?: CampanaEnActividad[] }>('GET', `/records/${type}/${id}/timeline${qs({ limit: 5 })}`), [type, id]);
   const [compose, setCompose] = useState<Activity['type'] | null>(composeIn ?? null);
   const [hist, setHist] = useState<string | null>(null);
   // La conversación del pedido (o negocio), a la izquierda de la vista previa. Queda abierta o cerrada como la dejó cada uno;
@@ -1804,7 +1808,9 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
         <div className="panel">
           <div className="panel-head"><h3>Última actividad</h3></div>
           <div className="panel-body stack">
-            {tl.data?.activities.length ? tl.data.activities.map((a) => <ActivityItem key={a.id} a={a} currentId={id} onChange={changed} />)
+            {tl.data && (tl.data.activities.length || tl.data.campanas?.length)
+              ? conCampanas(tl.data.activities, tl.data.campanas).slice(0, 5).map((x) => ('campana_id' in x ? <CampanaActividad key={`m${x.campana_id}`} c={x} currentId={id} />
+                : <ActivityItem key={x.id} a={x} currentId={id} onChange={changed} />))
               : <div className="muted small">{tl.loading ? <Cargando chico /> : 'Todavía no hay actividad registrada.'}</div>}
           </div>
         </div>

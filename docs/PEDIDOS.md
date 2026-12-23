@@ -52,6 +52,9 @@ de Finnegans. `src/worker/controlFin.ts`, solo administradores, por ahora sin pa
     tareas o avisos. Se ata a un negocio solo si el negocio tiene cargado ese número. Los de los últimos 30 días no se
     traen por acá, porque entran solos. Sus productos los lee después la corrida de cada hora.
 
+Los pedidos PEDVTAST (de Soutex, que factura Formas por un tema administrativo) no son del Hub de Formas: no entran solos y
+el control no los cuenta ni los muestra como faltantes (Rodrigo, 23/12/2026).
+
 Prueba: `test/control-finnegans.test.mjs`.
 
 ## De dónde sale cada cosa

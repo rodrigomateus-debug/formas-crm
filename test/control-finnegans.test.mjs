@@ -37,7 +37,9 @@ before(async () => {
       if (u.searchParams.get('PARAMWEBREPORT_Empresa') !== 'EMPRE01') return send([]);
       const d = u.searchParams.get('PARAMWEBREPORT_FechaDesde'), h = u.searchParams.get('PARAMWEBREPORT_FechaHasta');
       const fila = (k, fecha) => ({ DOCNROINT: `PEDVTASTP - ${String(n[k]).padStart(8, '0')}`, CLIENTE: `Cliente ${k} ${RUN}`, NRODEIDENTIFICACION: '', VENDEDOR: '', FECHA: fecha, ESTADO: 'Activa', IMPORTEMONPRINCIPAL: 500 });
-      return send([['A', VIEJO], ['B', VIEJO], ['C', VIEJO], ['D', VIEJO], ['E', dia(3)]].filter(([, f]) => f >= d && f <= h).flatMap(([k, f]) => [fila(k, f), fila(k, f)]));
+      return send([['A', VIEJO], ['B', VIEJO], ['C', VIEJO], ['D', VIEJO], ['E', dia(3)]].filter(([, f]) => f >= d && f <= h).flatMap(([k, f]) => [fila(k, f), fila(k, f)])
+        // Uno de Soutex (PEDVTAST): no es del Hub de Formas, el control no lo cuenta.
+        .concat(VIEJO >= d && VIEJO <= h ? [{ ...fila('A', VIEJO), DOCNROINT: `PEDVTAST - ${n.A + 7}` }] : []));
     }
     res.statusCode = 404; res.end('null');
   });
@@ -68,6 +70,7 @@ test('control 1 a 1: muestra, enlaza y trae solo lo elegido', async () => {
   assert.equal(r.data.enlazados, 1);
   assert.deepEqual(r.data.sin_enlace.map((x) => [x.id, x.pedido, x.total, x.total_hub, x.monto_distinto]), [[B, clave('B'), 1000, 700, true]]);
   assert.deepEqual(r.data.faltan.map((x) => x.pedido).sort(), [clave('C'), clave('D')]);
+  assert.ok(!JSON.stringify(r.data).includes('PEDVTAST -'), 'los de Soutex no figuran');
   assert.ok(r.data.sobran.some((x) => x.id === S));
   assert.equal((await ficha('order', B)).record.props.pedido_finnegans, undefined, 'mirar no cambia nada');
 

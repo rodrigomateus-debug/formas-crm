@@ -21,6 +21,7 @@ import { anularPedidos } from './anuladosFin';
 // completa (la sincronización de ClickUp busca por número de PDV y le suma el link del PDV y el estado de producción).
 
 // La unidad sale del tipo de documento. Mercado Libre, MarketShell y los objetivos de venta no son pedidos del CRM.
+// PEDVTAST tampoco: son pedidos que maneja Soutex y factura Formas (Rodrigo, 23/12/2026); van al Hub de Soutex.
 export const UNIDAD: Record<string, string> = { PEDVTASTP: 'FORMAS SHOP', PEDVTAFP: 'CORPORATE', PEDVTANE: 'NO ESTRÉS' };
 // FP DEMO (la empresa '7' de Finnegans) es donde se factura lo que no lleva IVA: es el mismo negocio que Formas
 // Publicitarias (Rodrigo, 20/11/2026: «fp demo y formas es lo mismo, solo cambia que en demo va lo que no lleva IVA»).

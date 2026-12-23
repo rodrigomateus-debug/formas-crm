@@ -11,7 +11,7 @@ async function api(metodo, ruta, datos, headers = {}) {
 }
 
 test('al reutilizar el catálogo siguen vigentes los permisos, el menú y la configuración de cada uno', async () => {
-  const { datos: u } = await api('POST', '/users', { email: 'prueba.' + run + '@example.test', name: 'Prueba ' + run, role: 'member', profile: 'comercial' });
+  const { datos: u } = await api('POST', '/users', { email: 'prueba.' + run + '@formas.ar', name: 'Prueba ' + run, role: 'member', profile: 'comercial' });
   const otro = { 'x-dev-user': u.email };
   const { datos: admin } = await api('GET', '/meta');
   assert.ok(admin.pipelines.length >= 2);

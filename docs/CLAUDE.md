@@ -22,6 +22,9 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   office, también lo de las personas que atiende, y se lo puede asignar a ellas ([PERFILES.md](PERFILES.md#back-office)). Combinar
   registros y el alta inteligente (`upsert_bundle`, que completa registros existentes sean de quien sean) quedan para los
   administradores. Todo queda en el historial a nombre de la persona, con origen «Claude».
+  Marketing (23/12/2026) crea leads (`create_record`: contacto, empresa, negocio) y tareas (`create_task`) a nombre de cualquier
+  comercial, y le asigna lo suyo o lo sin propietario; lo que ya es de una comercial no lo cambia
+  ([PERFILES.md](PERFILES.md#perfil-marketing-pedido-de-rodrigo-del-01122026)).
 - **Documentos** (`documentosMcp.ts`): ver la biblioteca, crear enlaces y preguntar quién leyó qué, con los mismos
   permisos que la pantalla ([DOCUMENTOS.md](DOCUMENTOS.md#desde-claude-y-mapa-de-calor-fase-3-documentosmcpts)).
 - **Email marketing** (`marketingMcp.ts`): todo el módulo (estado y supresión, importar con permiso, segmentos, plantillas,

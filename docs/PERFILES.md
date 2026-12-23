@@ -278,8 +278,8 @@ ni con operaciones:
 
 | Módulo | Ve | Puede hacer |
 |---|---|---|
-| Contactos y empresas | Todos | Crear e importar; editar los suyos y los sin propietario (leads). Los de una vendedora, «Solo para ver». Exportar no (desde el 03/12/2026, requisito PER-03 de Email marketing: solo Admin). |
-| Negocios | Todos, de todos los pipelines | Solo mirar (no crea, no edita, no los asocia) |
+| Contactos y empresas | Todos | Crear e importar, a su nombre o al de cualquier comercial; editar y asignar los suyos y los sin propietario (leads). Los de una vendedora, «Solo para ver». Exportar no (desde el 03/12/2026, requisito PER-03 de Email marketing: solo Admin). |
+| Negocios | Todos, de todos los pipelines | Crear, a su nombre o al de cualquier comercial que vea ese pipeline; editar, asignar, clonar y asociar los suyos y los sin propietario; borrar los que creó mientras no sean de otra persona. Los de una vendedora, «Solo para ver». No los importa ni les pone N° de PDV |
 | Pedidos | No (ni en la ficha de la empresa) | No |
 | Documentos | Toda la biblioteca y el tracking de todos los enlaces | Subir y crear enlaces |
 | Analíticas | Consultas por WhatsApp, todas | Mirar |
@@ -290,18 +290,25 @@ ni con operaciones:
 | Campañas de mail (menú Email marketing) | Todas, con su simulación e historial | Armarlas, mandar pruebas a casillas de Formas, pedir revisión, programar, pausar y cancelar; aprueba Admin u otra persona de Marketing (no quien la armó o la cambió, salvo quien tenga «Aprueba sus propias campañas», que da un administrador). Solo mira: las ve. Comercial, Back office y Operaciones: no |
 | Envío real por Amazon SES (Email marketing → Envío) | La configuración, lo mandado, rebotes y quejas, y cómo está la cuenta de SES | Nada: la configura y prende o apaga solo Admin. Programar una campaña con el envío real prendido pide confirmar que sale de verdad. Solo mira: lo ve. Comercial, Back office y Operaciones: no |
 | Producción, Cronograma, Recorridos, Entregas, Configuración | No | No |
-| Tareas, actividad y conversaciones | Las suyas y las de lo que ve | Lo de siempre |
+| Tareas, actividad y conversaciones | Las suyas y las de lo que ve | Lo de siempre; también desde Claude, tareas para cualquier comercial, aunque el contacto ya sea de ella |
 | Inicio | Los números de negocios de todo el equipo (o de una persona) y sus tareas; sin la estimación ni los pedidos | |
 
-Lo que crea queda a su nombre; como propietario se pone solo a sí mismo (o lo deja sin). Al importar, lo que ya existe y es
+**Leads (pedido de Rodrigo del 23/12/2026: «es el gerente de marketing, así que creación de leads y demás debería poder manejar
+sin problema»).** Carga el lead completo (contacto, empresa, negocio y tarea) y se lo asigna a cualquier comercial activo; sin
+elegir, queda a su nombre. No a administradores, Back office, Operaciones, «Solo mira» ni al usuario del agente de facturación.
+Desde que es de una comercial ya no lo cambia, reasigna ni borra. Si el contacto o la empresa ya existe, el aviso dice de quién
+es, y le puede dejar una tarea a esa persona. A la comercial le llega el aviso de siempre.
+
+Al importar, la empresa nueva de un contacto queda del mismo propietario; lo que ya existe y es
 de otra persona no lo completa: sale como error de esa fila. **Va solo**, como Admin: elegirlo en Configuración → Usuarios saca
 los demás perfiles. En la base, `perfiles = ["marketing"]` y `profile = 'comercial'` (el CHECK de `profile` no lo conoce).
 
 Implicancia: ve los datos de contacto y los montos de los negocios de todas las vendedoras, pero no los puede cambiar.
 
 Eros Presa pasó de Admin a Marketing con permiso «Edita» (migración `0111_marketing.sql`). Se controla en el servidor
-(`src/worker/alcance.ts`: `esMarketing`, `marketingPuedeCambiar`; las rutas cerradas en `api.ts`, `SIN_MARKETING`), así vale
-igual para la pantalla, la API y Claude (que tampoco crea ni cambia negocios o pedidos). Prueba: `test/marketing.test.mjs`.
+(`src/worker/alcance.ts`: `esMarketing`, `marketingPuedeCambiar`, `marketingPuedeAsignar`; las rutas cerradas en `api.ts`,
+`SIN_MARKETING` y `MARKETING_NEGOCIOS`), así vale igual para la pantalla, la API y Claude (`create_record`, `update_record`,
+`create_task`). Prueba: `test/marketing.test.mjs`.
 
 ## Facturar pedidos (pedido de Rodrigo del 02/12/2026)
 

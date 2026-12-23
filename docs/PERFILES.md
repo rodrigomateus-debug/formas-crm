@@ -27,6 +27,9 @@ cualquier cambio. La pantalla lo esconde en vez de dejarlo tocar:
 
 (`soloMira` en `web/src/lib.tsx`.)
 
+**Secuencias** (22/12/2026, [SECUENCIAS.md](SECUENCIAS.md#quién)): Comercial, Back office y Admin mandan desde su propia casilla a
+los contactos que pueden editar; Marketing las mira. Las prende y habilita a cada persona un administrador.
+
 ## Perfil Ventas (pedido de Rodrigo del 12/11/2026)
 
 Una vendedora (perfil Comercial que no es administradora) ve:
@@ -337,7 +340,7 @@ ve quien ve el pedido. Desde Claude, `boceto_preparar`, igual.
 ## NP del proveedor (pedido de Rodrigo del 16/12/2026)
 
 El número de pedido o de retiro que da el proveedor (`npproveedor.ts`, `NpProveedor.tsx`). Se carga en los productos del
-pedido con «+ NP proveedor» (al lado de «+ Bocetos»): uno para todo el pedido y, si hace falta, uno por producto, que le
+pedido con «NP proveedor» (al lado de «Subir bocetos»): uno para todo el pedido y, si hace falta, uno por producto, que le
 gana al general.
 
 - **Lo ve** quien ve el pedido, y además: Producción en la tabla y el tablero (cada producto y la fila del PDV),

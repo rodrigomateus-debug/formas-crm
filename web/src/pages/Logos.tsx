@@ -188,7 +188,7 @@ export function LogosCard({ companyId }: { companyId: number }) {
     <SoltarBocetos className="panel assoc-card soltar" onArchivos={(f) => puede && subir(f)} aviso="Soltá los logos acá">
       <div className="panel-head">
         <h3>Logos <span className="muted small">({lista.length})</span></h3>
-        {puede && res.data?.configurado && <BotonArchivos accept={ACEPTA_LOGOS} onArchivos={subir} disabled={subiendo} title="AI, EPS, CDR, SVG o PDF (en curvas); también podés soltarlos encima">{subiendo ? 'Subiendo…' : '+ Subir'}</BotonArchivos>}
+        {puede && res.data?.configurado && <BotonArchivos accept={ACEPTA_LOGOS} onArchivos={subir} disabled={subiendo} title="AI, EPS, CDR, SVG o PDF (en curvas); también podés soltarlos encima"><Icon name="upload" size={14} />{subiendo ? 'Subiendo…' : 'Subir'}</BotonArchivos>}
       </div>
       {res.data && !res.data.configurado && <div className="panel-body small muted">Para subir logos falta elegir la carpeta de Drive (Configuración → Integraciones).</div>}
       {lista.map((l) => (

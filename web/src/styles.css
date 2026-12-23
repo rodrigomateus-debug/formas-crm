@@ -4409,6 +4409,15 @@ span.np-chip { cursor: default; user-select: all; }
 button.np-chip:hover { border-color: var(--ui-warning); }
 .np-chip.general { background: var(--ui-surface-sunken); color: var(--ui-ink-2); }
 .np-chip-de { font-weight: 400; }
+/* Los botones de «Productos» del pedido (Ro, 22/12/2026): todos en el renglón del título si entran; en la tarjeta angosta, el
+   NP al lado del título y los dos de bocetos abajo, mitad y mitad. Nunca uno suelto en otro renglón. */
+.productos-cab { flex-wrap: wrap; container-type: inline-size; }
+.productos-cab h3 { flex: 1 1 0; min-width: 90px; }
+.productos-acciones { display: flex; gap: 8px; }
+@container (max-width: 520px) {
+  .productos-acciones { flex: 1 0 100%; }
+  .productos-acciones .btn { flex: 1 1 0; min-width: 0; }
+}
 .np-boton { font-variant-numeric: tabular-nums; }
 .np-form { display: flex; flex-direction: column; gap: 14px; }
 .np-productos { display: flex; flex-direction: column; gap: 8px; }

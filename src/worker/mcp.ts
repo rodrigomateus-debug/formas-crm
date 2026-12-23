@@ -19,6 +19,7 @@ import { cambiarEstadoIdea, listarIdeas } from './ideas';
 import { DOCUMENTOS_TOOLS } from './documentosMcp';
 import { NC_TOOLS } from './noConformidadesMcp';
 import { MARKETING_TOOLS } from './marketingMcp';
+import { SECUENCIAS_TOOLS } from './secuenciasMcp';
 import { NOTIFICACIONES_TOOLS } from './notificacionesMcp';
 import { PRODUCCION_TOOLS } from './produccionMcp';
 import { CRONOGRAMA_TOOLS } from './cronogramaMcp';
@@ -347,11 +348,9 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'merge_records',
-    description: 'Combina dos registros duplicados del mismo tipo: el secundario se archiva y sus asociaciones, actividades y datos vacíos pasan al principal.',
+    description: 'Combina dos registros duplicados del mismo tipo: el secundario se archiva y sus asociaciones, actividades, datos vacíos y todo lo que cuelga de él (producción, entregas, muestras, no conformidades, encargos…) pasan al principal. Dos pedidos con una facturación en curso cada uno no se combinan.',
     inputSchema: { type: 'object', properties: { primary_id: { type: 'integer' }, secondary_id: { type: 'integer' } }, required: ['primary_id', 'secondary_id'] },
-    // Por la misma ruta que la pantalla (mcpPuente.ts): al combinar empresas, sus proveedores e impresores de Producción,
-    // razones sociales y grupo pasan a la que queda (api.ts). Antes del 17/12/2026 iba directo a mergeRecords y eso no
-    // pasaba: las opciones de impresor quedaban atadas a la empresa archivada.
+    // Por la misma ruta que la pantalla (mcpPuente.ts). Qué pasa al que queda: combinar.ts.
     run: async (a, ctx, env, base, exec) => {
       const p = await getRow(env.DB, Number(a.primary_id));
       const rec = await llamarApi(env, ctx, exec, 'POST', `/records/${p.object_type}/${p.id}/merge`, { body: { other_id: Number(a.secondary_id) } });
@@ -662,6 +661,8 @@ const TOOLS: Tool[] = [
   ...DOCUMENTOS_TOOLS,
   ...NC_TOOLS,
   ...MARKETING_TOOLS,
+  // Secuencias (secuenciasMcp.ts): tandas de un mail desde la casilla de cada comercial.
+  ...SECUENCIAS_TOOLS,
   // Herramientas que pasan por las rutas de la pantalla (mcpPuente.ts): mismos permisos de perfil y validaciones.
   ...NOTIFICACIONES_TOOLS,
   ...TAREAS_AUTO_TOOLS,
@@ -984,6 +985,7 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
           + 'Vistas de las listas (pestañas, «Todos», «Míos»): vistas y vista_guardar. '
           + 'Menú lateral de cada uno (orden y secciones ocultas de CRM, Marketing, Operaciones, Recursos y Reportes): menu_lateral y menu_lateral_guardar. Apodo con el que el Hub saluda a cada uno: apodo_guardar (el propio; el de otros, administradores). '
           + 'Email marketing (perfil Marketing y administradores): herramientas marketing_*; empezá por marketing_opciones. '
+          + 'Secuencias (un mail con catálogo a muchos contactos propios, desde la casilla de cada comercial): herramientas secuencia*; antes de programar, mostrá siempre el mail y a cuántos sale. '
           + 'Salud del Hub (administradores): errores anotados del servidor, la pantalla, las tareas y el conector con salud_errores y salud_error_marcar; chequeos de datos con salud_chequeos (arreglar con salud_chequeo_arreglar, solo si el usuario lo pide); la prueba de humo con salud_humo; la solidez de la base (consultas pesadas, índices que faltan, tablas que crecen, tamaño, tareas que se pisan) con salud_base; todo junto y el riesgo de falla en 7 días con salud_resumen (empezar por ahí). '
           + 'Valen los mismos permisos de perfil que en la pantalla: si una herramienta contesta que algo no está en tu perfil, es así también en el Hub.',
       });

@@ -38,7 +38,7 @@ import { itemsAntesDe } from './itemsPedido';
 import { asignarChofer, esDia, colgarMovimiento, revisarColgados, guardarEnviado, guardarBultos, direccionesSemana, guardarHora, guardarExpreso, guardarInterior, guardarTransportista, quitarTransportista, soltarPunto, actualizarLugares, buscarLugares, guardarLugaresConfig, lugaresConfig, puedeEditarCronograma, borrarNota, cronogramaConfig, dividirEntrega, fijarPunto, guardarCronogramaConfig, guardarDireccion, guardarFeriado, guardarNota, guardarRutas, marcarHecho, moverMovimiento, resolverSugerencia, rutaDelDia, vistaCronograma, filtrarPorComercial } from './cronograma';
 import { cronogramaVentas, diasVentas, direccionesVentas } from './cronogramaVentas';
 import { resolverCantidad, resolverQuitado } from './cambiosFinnegans';
-import { agregarOpcion, combinarOpciones, guardarMailProduccion, buscarEmpresasParaOpcion, listaOpciones, agregarPieza, borrarPieza, fotoPieza, renombrarPieza, servirFotoPieza, editarProduccion, editarProduccionGrupo, editarProduccionLote, guardarProduccionConfig, opcionesAEmpresa, produccionConfig, produccionDeEmpresa, produccionDePedido, puedeEditarProduccion, replicaClickup, vistaProduccion } from './produccion';
+import { agregarOpcion, combinarOpciones, guardarMailProduccion, buscarEmpresasParaOpcion, listaOpciones, agregarPieza, borrarPieza, fotoPieza, renombrarPieza, servirFotoPieza, editarProduccion, editarProduccionGrupo, editarProduccionLote, guardarProduccionConfig, produccionConfig, produccionDeEmpresa, produccionDePedido, puedeEditarProduccion, replicaClickup, vistaProduccion } from './produccion';
 import { adjuntosSql, armarAdjuntos, armarFotos, extrasDePedidos, fotosSql, orderProducts, type Adjuntos } from './productos';
 import { cambiarTipo, pedirRelectura } from './servicios';
 import { numeroPdv, vincularNegocio } from './vinculos';
@@ -46,8 +46,8 @@ import { pedidosParaNegocio } from './pdvNegocio';
 import { pedidosDuplicados } from './pedidosfin';
 import { cargarReferido, listarReferidos, pipelineDe } from './referidos';
 import { PROP_ANTERIORES, detallePropietarios, drenarCola, encolarDondeOwner } from './propietarios';
-import { asignarRazon, razonesAEmpresa, razonSocialDe, resolverEmpresa } from './razones';
-import { cambiarModo, empresaDeGrupo, empresaDeRazon, grupoAEmpresa, grupoIdDe, grupoPorId, listaGrupos, quitarRelacion, registrosDelGrupo, renombrar, vistaGrupo, type Modo } from './grupos';
+import { asignarRazon, razonSocialDe, resolverEmpresa } from './razones';
+import { cambiarModo, empresaDeGrupo, empresaDeRazon, grupoIdDe, grupoPorId, listaGrupos, quitarRelacion, registrosDelGrupo, renombrar, vistaGrupo, type Modo } from './grupos';
 import { archivoDeJson, quitarAdjuntoEncargo, servirAdjuntoEncargo, subirAdjuntoEncargo } from './encargoAdjuntos';
 import { adjunto, bandeja, internos, borrarMensaje, conversacion, editarMensaje, escribir, marcarLeido, marcarNoLeido, quitarAdjunto, reaccionar, seguir, seVe, subirAdjunto } from './conversacion';
 import { marcarNotificaciones, notificaciones } from './notificaciones';
@@ -65,6 +65,11 @@ import { guardarEnvio, verEnvio } from './envio';
 import { guardarSeguimiento, mapaCampana, metricasCampana, queSalioCampana, quienesCampana, verSeguimiento } from './seguimiento';
 import { aprobar as aprobarCampana, borrarCampana, cambiarCampana, cancelar as cancelarCampana, comoPlantilla, correrCampanas, crearCampana, desprogramar as desprogramarCampana, devolver as devolverCampana, duplicarCampana, enviosDeCampana, guardarTope, leerTope, listarCampanas, mandarPrueba, pausar as pausarCampana, pedirRevision, programar as programarCampana, reanudar as reanudarCampana, verCampana, vistaPreviaCampana, type CuerpoCampana } from './campanas';
 import { idsDeSegmento, permisoEnLote, segmentosSugeridos, agregarALista, conteosSegmentos, borrarSegmento, contarSegmento, guardarSegmento, listarSegmentos, listasDeContacto, quitarDeLista, verSegmento, type CuerpoSegmento, type PedidoConteo } from './segmentos';
+import {
+  borrarSecuencia, cambiarSecuencia, cancelarSecuencia, correrSecuencias, crearSecuencia, desprogramarSecuencia, enviosDeSecuencia, guardarConfig as guardarConfigSecuencias, guardarFirma,
+  listarSecuencias, pausarSecuencia, probarSecuencia, programarSecuencia, reanudarSecuencia, sacarContactos, sumarContactos, verConfig as verConfigSecuencias, verFirma, verSecuencia,
+  vistaPreviaSecuencia, type CuerpoContactos, type CuerpoSecuencia,
+} from './secuencias';
 import { cambiarMarketing, cambiarPermisoPorDefecto, darDeBaja, permisoPorDefecto, verPermisoPorDefecto, importarSupresion, listaSupresion, marketingDe, revisarEmails, temasConfig, BASES, TEXTO_CONFIRMACION, type CambioMarketing } from './marketing';
 import { actualizarLogo, elegidosDe, elegirLogo, empresaDe, logoPorId, logosDe, quitarLogo, subirLogo } from './logos';
 import { usarDeAntes, verUsadosAntes } from './usadosAntes';
@@ -721,11 +726,6 @@ api.post('/records/:type/:id/merge', async (c) => {
   const { other_id } = await c.req.json<{ other_id: number }>();
   await registroVisible(c, Number(other_id));
   const row = await mergeRecords(c.env.DB, ctx, type, Number(c.req.param('id')), Number(other_id));
-  // Dos empresas proveedoras combinadas: las opciones de ClickUp de la que se va pasan a la que queda (produccion.ts).
-  if (type === 'company') await opcionesAEmpresa(c.env.DB, [Number(other_id)], row.id);
-  if (type === 'company') await razonesAEmpresa(c.env.DB, [Number(other_id)], row.id);
-  // Y su lugar en un grupo de empresas (grupos.ts).
-  if (type === 'company') await grupoAEmpresa(c.env.DB, ctx, Number(other_id), row.id);
   return c.json(rowToRecord(row));
 });
 
@@ -2321,6 +2321,35 @@ api.post('/marketing/campanas/:id/reanudar', async (c) => c.json(await reanudarC
 api.post('/marketing/campanas/:id/cancelar', async (c) => c.json(await cancelarCampana(c.env.DB, c.get('ctx'), idc(c))));
 api.get('/marketing/campanas/:id/envios', async (c) => c.json(await enviosDeCampana(c.env.DB, c.get('ctx'), idc(c),
   { estado: c.req.query('estado'), motivo: c.req.query('motivo'), limite: Number(c.req.query('limite')) || undefined, despues: Number(c.req.query('despues')) || undefined })));
+
+// ---------- Secuencias (secuencias.ts, docs/SECUENCIAS.md) ----------
+// Tandas de un mail desde la casilla de cada comercial. Los permisos están adentro de cada función.
+const cuerpoDe = async <T>(c: { req: { json: () => Promise<any> } }): Promise<T> => (await c.req.json().catch(() => ({}))) ?? {};
+api.get('/secuencias', async (c) => c.json(await listarSecuencias(c.env.DB, c.get('ctx'))));
+api.post('/secuencias', async (c) => c.json(await crearSecuencia(c.env.DB, c.get('ctx'), await cuerpoDe<CuerpoSecuencia>(c)), 201));
+api.get('/secuencias/config', async (c) => c.json(await verConfigSecuencias(c.env.DB, c.get('ctx'))));
+api.put('/secuencias/config', async (c) => c.json(await guardarConfigSecuencias(c.env.DB, c.get('ctx'), await cuerpoDe(c))));
+api.get('/secuencias/firma', async (c) => c.json(await verFirma(c.env.DB, c.get('ctx'))));
+api.put('/secuencias/firma', async (c) => c.json(await guardarFirma(c.env.DB, c.get('ctx'), await cuerpoDe(c))));
+// Lo mismo que hace el cron cada 5 minutos, para un administrador que no quiere esperar (respeta la llave, el horario y los topes).
+api.post('/secuencias/correr', async (c) => {
+  if (c.get('ctx').user.role !== 'admin') throw new HttpError(403, 'Solo un administrador.');
+  return c.json(await correrSecuencias(c.env, { hasta: Date.now() + 20_000 }));
+});
+api.get('/secuencias/:id', async (c) => c.json(await verSecuencia(c.env.DB, c.get('ctx'), idc(c))));
+api.put('/secuencias/:id', async (c) => c.json(await cambiarSecuencia(c.env.DB, c.get('ctx'), idc(c), await cuerpoDe<CuerpoSecuencia>(c))));
+api.delete('/secuencias/:id', async (c) => c.json(await borrarSecuencia(c.env.DB, c.get('ctx'), idc(c))));
+api.get('/secuencias/:id/envios', async (c) => c.json(await enviosDeSecuencia(c.env.DB, c.get('ctx'), idc(c),
+  { estado: c.req.query('estado'), limite: Number(c.req.query('limite')) || undefined, despues: Number(c.req.query('despues')) || undefined })));
+api.post('/secuencias/:id/contactos', async (c) => c.json(await sumarContactos(c.env.DB, c.get('ctx'), idc(c), await cuerpoDe<CuerpoContactos>(c))));
+api.post('/secuencias/:id/contactos/sacar', async (c) => c.json(await sacarContactos(c.env.DB, c.get('ctx'), idc(c), await cuerpoDe(c))));
+api.post('/secuencias/:id/vista-previa', async (c) => c.json(await vistaPreviaSecuencia(c.env, c.get('ctx'), idc(c), await cuerpoDe(c))));
+api.post('/secuencias/:id/prueba', async (c) => c.json(await probarSecuencia(c.env, c.get('ctx'), idc(c))));
+api.post('/secuencias/:id/programar', async (c) => c.json(await programarSecuencia(c.env, c.get('ctx'), idc(c), await cuerpoDe(c))));
+api.post('/secuencias/:id/desprogramar', async (c) => c.json(await desprogramarSecuencia(c.env.DB, c.get('ctx'), idc(c))));
+api.post('/secuencias/:id/pausar', async (c) => c.json(await pausarSecuencia(c.env.DB, c.get('ctx'), idc(c))));
+api.post('/secuencias/:id/reanudar', async (c) => c.json(await reanudarSecuencia(c.env.DB, c.get('ctx'), idc(c))));
+api.post('/secuencias/:id/cancelar', async (c) => c.json(await cancelarSecuencia(c.env.DB, c.get('ctx'), idc(c))));
 
 // ---------- Logos del cliente (logos.ts, drive.ts) ----------
 

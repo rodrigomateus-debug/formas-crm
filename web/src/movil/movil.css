@@ -345,6 +345,7 @@ body.movil .drawer-head { padding-top: calc(14px + env(safe-area-inset-top)); }
 .m-dato-val { flex: 1; min-width: 0; font-size: 15px; overflow-wrap: anywhere; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .m-dato-val.vacio { color: var(--accent-ink); font-size: 14px; }
 .m-dato-fijo { cursor: default; }
+.m-dato-nota { display: block; flex-basis: 100%; font-size: 12px; font-weight: 400; }
 .m-dato:disabled .m-dato-val.vacio { color: var(--text-3); }
 
 /* Llamar · WhatsApp · Mail · Cómo llegar sin dato: se lee por qué (en pantalla táctil no hay «title»). */

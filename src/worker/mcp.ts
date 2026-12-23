@@ -145,7 +145,7 @@ const TOOLS: Tool[] = [
       const hidden = visible ? (await meta.pipelines()).map((p) => p.id).filter((id) => !visible.includes(id)) : [];
       const assoc = await associationsOf(env.DB, row.id, hidden, ctx.user);
       const lim = a.activity_limit ?? 15;
-      const tl = lim ? await timeline(env.DB, row.id, { limit: lim, hiddenPipelines: hidden, user: ctx.user }) : null;
+      const tl = lim ? await timeline(env.DB, row, { limit: lim, hiddenPipelines: hidden, user: ctx.user }) : null;
       return {
         ...slim(base, rowToRecord(row)),
         archived: !!row.archived,
@@ -348,11 +348,9 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'merge_records',
-    description: 'Combina dos registros duplicados del mismo tipo: el secundario se archiva y sus asociaciones, actividades y datos vacíos pasan al principal.',
+    description: 'Combina dos registros duplicados del mismo tipo: el secundario se archiva y sus asociaciones, actividades, datos vacíos y todo lo que cuelga de él (producción, entregas, muestras, no conformidades, encargos…) pasan al principal. Dos pedidos con una facturación en curso cada uno no se combinan.',
     inputSchema: { type: 'object', properties: { primary_id: { type: 'integer' }, secondary_id: { type: 'integer' } }, required: ['primary_id', 'secondary_id'] },
-    // Por la misma ruta que la pantalla (mcpPuente.ts): al combinar empresas, sus proveedores e impresores de Producción,
-    // razones sociales y grupo pasan a la que queda (api.ts). Antes del 17/12/2026 iba directo a mergeRecords y eso no
-    // pasaba: las opciones de impresor quedaban atadas a la empresa archivada.
+    // Por la misma ruta que la pantalla (mcpPuente.ts). Qué pasa al que queda: combinar.ts.
     run: async (a, ctx, env, base, exec) => {
       const p = await getRow(env.DB, Number(a.primary_id));
       const rec = await llamarApi(env, ctx, exec, 'POST', `/records/${p.object_type}/${p.id}/merge`, { body: { other_id: Number(a.secondary_id) } });
@@ -531,7 +529,7 @@ const TOOLS: Tool[] = [
       const meta = new Meta(db);
       const first = await getRow(db, Number(a.id));
       await assertVisible(db, meta, ctx.user, first);
-      const companyId = first.object_type === 'company' ? first.id : await primaryCompanyId(db, first.id);
+      const companyId = first.object_type === 'company' ? null : await primaryCompanyId(db, first.id);
       const company = companyId ? await getRow(db, companyId) : null;
       const row = company && await puedeVer(db, ctx.user, company) ? company : first;
       const visible = await visiblePipelineIds(meta, ctx.user);
@@ -546,7 +544,7 @@ const TOOLS: Tool[] = [
         return { id: d.id, name: d.name, url: link(base, 'deal', d.id), etapa: await stageLabel(d.props.dealstage), abierto: !st?.is_closed, ganado: !!st?.is_won,
           monto: d.props.amount ?? null, cierre: d.props.closedate ?? null, ultimo_contacto: d.props.notes_last_contacted ?? null };
       }));
-      const tl = await timeline(db, row.id, { limit: 25, hiddenPipelines: hidden, user: ctx.user });
+      const tl = await timeline(db, row, { limit: 25, hiddenPipelines: hidden, user: ctx.user });
       const COMPRAS = ['estado_cliente', 'grupo', 'estado_propio', 'fecha_ultima_compra', 'fecha_primera_compra', 'cantidad_de_compras', 'compra_12m_usd', 'compra_historica_usd',
         'ticket_promedio_usd', 'cada_cuanto_compra', 'saldo_pendiente', 'saldo_vencido', 'vendedora_finnegans', 'unidad_finnegans'];
       return {

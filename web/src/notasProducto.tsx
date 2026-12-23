@@ -90,10 +90,10 @@ function FotosElegidas({ fotos, onQuitar }: { fotos: File[]; onQuitar: (i: numbe
 }
 
 // El aviso al lado del producto: cuántas notas tiene y la más grave, con la última en el título. Sin notas, quien puede
-// escribir ve «+ Nota» (en Producción, solo al pasar el mouse por el artículo).
-export function NotasDelProducto({ sku, resumen, nombre, foto, recordId, taskId, puedeAgregar, className = '' }: {
+// escribir ve «+ Nota» (en Producción, solo al pasar el mouse por el artículo; en la tabla, el ícono con las demás acciones).
+export function NotasDelProducto({ sku, resumen, nombre, foto, recordId, taskId, puedeAgregar, className = '', soloIcono }: {
   sku: string | null | undefined; resumen?: ResumenNotas | null; nombre?: string | null; foto?: string | null; recordId?: number | null; taskId?: string | null;
-  puedeAgregar?: boolean; className?: string;
+  puedeAgregar?: boolean; className?: string; soloIcono?: boolean;   // soloIcono: agregar, sin el texto (acciones de Producción)
 }) {
   const [abierto, setAbierto] = useState(false);
   if (!sku || (!resumen && !puedeAgregar)) return null;
@@ -108,6 +108,8 @@ export function NotasDelProducto({ sku, resumen, nombre, foto, recordId, taskId,
         ? <button type="button" className={`nota-prod-chip ${g.cls} ${className}`} onClick={abrir} title={titulo} aria-label={titulo}>
             <Icon name="alert" size={12} />{resumen.n === 1 ? (resumen.gravedad === 'info' ? 'Nota' : g.corto) : `${resumen.n} notas`}
           </button>
+        : soloIcono
+        ? <button type="button" className="btn ghost xs" onClick={abrir} title="Agregar una nota del producto, para la próxima vez que se venda" aria-label={`Agregar una nota de ${nombre ?? sku}`}><Icon name="note" size={14} /></button>
         : <button type="button" className={`nota-prod-mas ${className}`} onClick={abrir} title={titulo} aria-label={titulo}><Icon name="plus" size={12} />Nota</button>}
       {/* Fuera de la fila (en Producción la tabla tiene encabezados fijos que quedarían arriba) y sin que los clics lleguen
           a la fila, que abriría la vista previa del pedido. */}

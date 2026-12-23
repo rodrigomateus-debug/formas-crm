@@ -1,12 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Cargando } from '../lib';
-import { achicarImagen, cabecerasVerComo, esDeposito, http, Icon, tienePerfil, UNIDADES, unidadDeTexto, useMeta, useToast, verComo } from '../lib';
+import { achicarImagen, cabecerasVerComo, esDeposito, http, Icon, tienePerfil, unidadDeTexto, useMeta, useToast, verComo } from '../lib';
 import { useTema } from '../theme';
 import { useInstalar } from '../instalar';
 import { MEDIDAS, textoBultos, textoTotalPdv, totalBultos, type Bultos, type TotalBultosPdv } from '../bultos';
 import { BotonCerrar } from '../botones';
 import { VistaPdf } from '../pages/Bocetos';
-import { Avatar } from '../components';
+import { Avatar, UnidadBadge } from '../components';
 import './deposito.css';
 
 // «Hoy en el depósito» (perfil Depósito, pedido de Rodrigo del 15/12/2026; src/worker/deposito.ts, docs/DEPOSITO.md). La única
@@ -85,12 +85,6 @@ function estadoDe(t: Tarjeta, hoy?: string): Estado {
     return n > 0 ? { k: 'problema', icono: '○', texto: n === 1 ? 'No llegó · ayer' : `No llegó · hace ${n} días` } : { k: 'espera', icono: '○', texto: 'Por llegar' };
   }
   return t.productos.every((p) => p.listo) ? { k: 'listo', icono: '●', texto: 'Para preparar' } : { k: 'prod', icono: '◐', texto: 'En producción' };
-}
-
-function Unidad({ u }: { u: string | null }) {
-  const k = unidadDeTexto(u);
-  const un = UNIDADES.find((x) => x.key === k);
-  return un ? <span className={`unidad u-${un.key}`}><Icon name={un.icon} size={12} />{un.label}</span> : null;
 }
 
 // Pide el día y lo vuelve a pedir cada 2 minutos (la pantalla puede quedar abierta todo el día en la mesa) y al volver a la
@@ -411,6 +405,7 @@ function Detalle({ t, motivos, chatAparte, onVolver, onChat, onCambio }: { t: Ta
   const { hoy } = useContext(HoyCtx);
   const e = estadoDe(t, hoy);
   const faltan = t.productos.filter((p) => p.listo === false).length;
+  const unidad = unidadDeTexto(t.unidad);
   return (
     <div className="dep-det">
       <div className="dep-det-cab">
@@ -432,7 +427,8 @@ function Detalle({ t, motivos, chatAparte, onVolver, onChat, onCambio }: { t: Ta
           {t.responsables.length > 0 && <span className="dep-persona" title="Quién lo tiene en Producción">Producción:
             {(t.produccion?.length ? t.produccion : t.responsables.map((nombre) => ({ nombre, foto: null }))).map((p) =>
               <span key={p.nombre} className="user-inline"><Avatar name={p.nombre} photo={p.foto} size="xs" />{p.nombre}</span>)}</span>}
-          <Unidad u={t.unidad} />
+          {/* El logo de la unidad, el mismo del resto del Hub (22/12/2026), en vez de un ícono con el nombre. */}
+          {unidad && <UnidadBadge k={unidad} />}
         </div>
       </div>
 

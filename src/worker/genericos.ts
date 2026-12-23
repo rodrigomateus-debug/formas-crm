@@ -77,3 +77,15 @@ export async function cargarFichasGenericas(db: D1Database, codigos: Array<strin
 // todavía se llaman como el genérico).
 export const tipoDeArticulo = (codigo: string | null, nombre: string) =>
   tipoGenerico(codigo, (codigo && fichas?.m.get(codigo.trim().toUpperCase())) || nombre);
+
+// Un artículo que todavía se llama como la ficha genérica de Finnegans («PRODUCCION SIMPLE … GENERICO») toma el nombre real,
+// el del renglón del pedido.
+export async function nombrarGenericos(db: D1Database, movs: Array<{ record_id: number | null; task_id: string; articulo: string }>) {
+  const gen = movs.filter((m) => m.record_id && /\bGENERICO\b/i.test(m.articulo));
+  if (!gen.length) return;
+  const { results } = await db.prepare(`SELECT li.clickup_task AS task, ${NOMBRE_RENGLON_SQL()} AS nombre FROM line_items li LEFT JOIN products p ON p.code = li.code
+      WHERE li.record_id IN (SELECT value FROM json_each(?1)) AND li.clickup_task IN (SELECT value FROM json_each(?2))`)
+    .bind(JSON.stringify([...new Set(gen.map((m) => m.record_id))]), JSON.stringify([...new Set(gen.map((m) => m.task_id))])).all<{ task: string; nombre: string }>();
+  const de = new Map(results.map((r) => [r.task, r.nombre]));
+  for (const m of gen) m.articulo = de.get(m.task_id) ?? m.articulo;
+}

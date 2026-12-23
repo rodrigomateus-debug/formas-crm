@@ -400,6 +400,12 @@ test('conector: recorridos y choferes, con los permisos de la pantalla', async (
   assert.ok(d.id);
   await igual(await deVera('recorridos_guardar_destino', { id: d.id, email: 'no-es-mail' }), 'PATCH', `/recorridos/libreta/${d.id}`, { email: 'no-es-mail' }, vera);
   assert.ok(JSON.stringify(ok(await deVera('recorridos_destinos', { q: `Libreta ${RUN}` }))).includes(`Libreta ${RUN}`));
+  // A qué provincias y localidades lleva un expreso, del listado: lo mismo que la pantalla, también el error.
+  const malos = { id: d.id, tipo: 'expreso', destinos: [{ provincia: 'Mendoza', localidad: 'Pueblo Inventado' }] };
+  await igual(await deVera('recorridos_guardar_destino', malos), 'PATCH', `/recorridos/libreta/${d.id}`, malos, vera);
+  ok(await deVera('recorridos_guardar_destino', { id: d.id, tipo: 'expreso', destinos: [{ provincia: 'Mendoza' }, { provincia: 'San Juan', localidad: 'Caucete' }] }));
+  const libreta = (await call('GET', '/recorridos/libreta')).data.destinos.find((x) => x.id === d.id);
+  assert.deepEqual(libreta.destinos, [{ provincia: 'Mendoza', localidad: null }, { provincia: 'San Juan', localidad: 'Caucete' }]);
   // Camionetas: las carga Logística; una vendedora recibe el mismo error que en la pantalla.
   const cam = { nombre: `Chofer ${RUN}`, modelo: 'Kangoo', cap_c40: 20 };
   await igual(await deVera('chofer_camioneta', cam), 'PUT', '/choferes/vehiculo', cam, vera);

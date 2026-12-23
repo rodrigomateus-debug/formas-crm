@@ -414,8 +414,8 @@ export function BocetosNegocioCard({ dealId, empresas = '' }: { dealId: number; 
       <div className="panel-head">
         <h3>Bocetos <span className="muted small">({lista.length})</span></h3>
         <span className="row" style={{ gap: 6 }}>
-          {puedeBocetear && <button type="button" className="btn sm" onClick={() => setBoceteador({})} title="Hacer un boceto con el Boceteador, sin salir del Hub">Nuevo boceto</button>}
-          {res.data?.configurado && <BotonArchivos onArchivos={sub.elegir} disabled={sub.subiendo}>{sub.subiendo ? 'Subiendo…' : '+ Subir'}</BotonArchivos>}
+          {puedeBocetear && <button type="button" className="btn sm" onClick={() => setBoceteador({})} title="Hacer un boceto con el Boceteador, sin salir del Hub"><Icon name="boceto" size={14} />Nuevo boceto</button>}
+          {res.data?.configurado && <BotonArchivos onArchivos={sub.elegir} disabled={sub.subiendo} title="Subir bocetos (PDF o fotos); también podés soltarlos encima"><Icon name="upload" size={14} />{sub.subiendo ? 'Subiendo…' : 'Subir'}</BotonArchivos>}
         </span>
       </div>
       {sub.progreso && !sub.cuadro && <div className="panel-body" style={{ paddingTop: 0 }}><AvisoSubida p={sub.progreso} /></div>}

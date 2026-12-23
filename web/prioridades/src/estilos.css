@@ -143,12 +143,25 @@ button, input { font: inherit; color: inherit; }
 .item .detalle { margin: 2px 0 0; font-size: 13px; color: var(--ui-ink-2); }
 .item .deduccion { margin: 8px 0 0; font-size: 13px; color: var(--ui-ink); }
 .item .sugerencia { margin: 2px 0 0; font-size: 13px; color: var(--ui-ink-2); }
-.item .acciones { display: flex; gap: 8px; margin-top: 12px; }
-.item .acciones .btn { flex: 1 1 0; min-width: 0; }
-.item .acciones .btn.ghost { flex: 0 0 auto; }
-.item .acciones + .acciones { margin-top: 8px; }
-.item .livianas { display: flex; gap: 4px; margin: 4px -10px -6px; }
-.item .livianas .btn { height: 36px; font-size: 13px; padding: 0 10px; }
+/* Botones de la tarjeta (rediseño del 22/12/2026). Una línea los separa del texto; adentro, tres niveles en el mismo orden:
+   lo recomendado a todo el ancho, las otras acciones de a dos del mismo ancho y enlaces livianos en un renglón. Todos con la
+   misma letra (14 px) y el mismo alto (44 px); si el texto es largo, baja de renglón sin partir palabras. */
+.item .acciones { display: grid; gap: 8px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--ui-line); }
+.item .acciones .btn { width: 100%; min-width: 0; height: auto; min-height: 44px; padding: 10px 14px; white-space: normal; line-height: 1.3; text-wrap: balance; text-align: center; }
+.item .acciones .btn > span { min-width: 0; }
+.item .acciones .primary { font-weight: 600; }
+.item .opciones { display: grid; gap: 8px; }
+.item .opciones .btn { justify-content: flex-start; text-align: left; text-wrap: pretty; padding: 11px 14px; }
+.item .secundarias { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.item .secundarias .btn:only-child { grid-column: 1 / -1; }
+.item .secundarias.angosta { grid-template-columns: 1fr 2fr; }
+.item .secundarias .btn:last-child:nth-child(odd):not(:only-child) { grid-column: 1 / -1; }
+.item .terciarias { display: flex; align-items: center; gap: 0; flex-wrap: wrap; margin: -2px -6px -6px; }
+.item .terciarias .btn.enlace { width: auto; min-height: 40px; padding: 0 8px; font-size: 13px; font-weight: 500; white-space: nowrap; gap: 6px; }
+.item .terciarias .aparte { margin-left: auto; }
+.btn.enlace { border-color: transparent; background: transparent; color: var(--ui-ink-2); }
+.btn.enlace:hover { background: var(--ui-surface-sunken); color: var(--ui-ink); }
+.btn.enlace .icono { width: 16px; height: 16px; }
 
 .tag { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border-radius: var(--r-pill); font-size: 12px; font-weight: 500;
   line-height: 1; white-space: nowrap; background: var(--ui-surface-sunken); color: var(--ui-ink-2); }
@@ -233,14 +246,10 @@ button, input { font: inherit; color: inherit; }
    que está todo bien») no cortaba renglón y ensanchaba la página. Los botones de las tarjetas bajan de renglón y, si no entran
    de a dos, van uno abajo del otro; y por las dudas nada puede correr la página de costado. */
 html, body { overflow-x: clip; }
-.item .acciones { flex-wrap: wrap; }
-.item .acciones .btn { flex: 1 1 calc(50% - 4px); height: auto; min-height: 44px; padding: 10px 14px; white-space: normal; line-height: 1.25; text-align: center; overflow-wrap: anywhere; }
-.item .acciones .btn.ghost { flex: 0 0 auto; }
 .item h2, .item .detalle, .item .deduccion, .item .sugerencia { overflow-wrap: anywhere; }
 /* Íconos de los botones (iconos.tsx, pedido de Ro del 21/12/2026): el de Claude cuando lo hace Claude, y uno por lo que hace
    cada botón. No se achican al lado de un texto largo. */
 .btn .icono { flex-shrink: 0; }
-.item .livianas .btn .icono { width: 16px; height: 16px; }
 
 /* Lo que se le pasa a Claude (opción A elegida por Ro el 21/12/2026): la tarjeta queda como renglón en su lugar, con quién lo
    hace, cuándo y «Deshacer». Al tocar, el destello gira una vez y se asienta, un anillo se abre desde él y el renglón
@@ -275,9 +284,24 @@ html, body { overflow-x: clip; }
 .en-manos .tag { flex: none; margin-top: 2px; }
 
 /* «Otra cosa…»: escribir a mano lo que tiene que hacer Claude, dentro de la misma tarjeta. */
-.item .otra-cosa { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
-.item .otra-cosa label { font-size: 13px; font-weight: 600; }
+.item .otra-cosa { gap: 8px; }
+.item .otra-cosa label { font-size: 13px; font-weight: 600; color: var(--ui-ink); }
 .item .otra-cosa textarea { padding: 10px 12px; border-radius: var(--r-control); border: 0; background: var(--ui-surface-sunken); resize: vertical; font: inherit; font-size: 16px; line-height: 1.45; min-height: 64px; }
-.item .otra-cosa .acciones { margin-top: 4px; }
-.hoja .confirmar-detalle { margin: 0; font-size: 14px; color: var(--ui-ink-2); }
+.hoja .confirmar-detalle { margin: -6px 0 0; font-size: 14px; color: var(--ui-ink-2); }
+.hoja .confirmar-aviso { margin: 0; padding: 10px 12px; border-radius: var(--r-control); background: var(--ui-warning-soft); color: var(--ui-warning-ink); font-size: 13px; }
+.hoja .fila .btn { font-weight: 600; }
+.hoja .fila .btn.suave { font-weight: 500; }
 .hoja .confirmar-detalle + .confirmar-detalle { color: var(--ui-ink); }
+
+/* «Activar» (prioridadesHub.ts): la primera vez, qué hace el Hub por la persona; y la línea de abajo cuando está prendido. */
+.activar { padding: 18px 16px 16px; }
+.activar h2 { margin: 0 0 6px; font-size: 17px; font-weight: 600; }
+.activar p { margin: 0 0 12px; font-size: 14px; color: var(--ui-ink-2); }
+.activar ul { margin: 0 0 16px; padding: 0; list-style: none; display: grid; gap: 10px; }
+.activar li { display: grid; gap: 1px; font-size: 14px; }
+.activar li b { font-weight: 500; }
+.activar li span { color: var(--ui-ink-2); font-size: 13px; }
+.activar .btn { width: 100%; }
+.activar small { display: block; margin-top: 10px; font-size: 12px; color: var(--text-3); text-align: center; }
+.hub-activo { margin: 8px 4px 0; font-size: 12px; color: var(--text-3); text-align: center; }
+.hub-activo .btn.enlace { font-size: 12px; min-height: 0; height: auto; padding: 0; vertical-align: baseline; }

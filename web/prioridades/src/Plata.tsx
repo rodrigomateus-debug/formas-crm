@@ -147,6 +147,37 @@ export function PlataVista({ destino, lectura }: { destino: HTMLDivElement | nul
     </section>
   );
 
+  // El año a hoy con la misma forma que el mes (pedido de Ro del 22/12/2026): lo vendido desde el 1.° de enero contra el
+  // objetivo del año (la suma de los meses cargados en Finnegans), con la marca de dónde tendría que ir hoy.
+  const anioTxt = p.mes.slice(0, 4);
+  const anioCard = (a: { venta: number; pedidos: number; objetivo: number | null; exigible: number | null }, estado: 'verde' | 'amarillo' | 'rojo' | null, meses?: number) => (
+    <section className="panel item" aria-label={`Venta de ${anioTxt}`}>
+      <div className="fila">
+        <span className="rotulo">{anioTxt} a hoy</span>
+        {estado && a.exigible ? <span className={`tag ${ESTADO_TAG[estado]} sin-punto`}>{a.venta >= a.exigible ? '▲' : '▼'} {pct(a.venta, a.exigible)} % del ritmo</span> : null}
+      </div>
+      <div className="fila base">{N(a.venta, 'grande')}{a.objetivo ? <span className="detalle">de {abreviar($(a.objetivo), m)}</span> : null}</div>
+      {a.objetivo && a.exigible != null ? (
+        <>
+          {barra(a.venta, a.objetivo, a.exigible, null, true)}
+          <div className="fila detalle"><span>▏hoy deberías ir {abreviar($(a.exigible), m)}</span><span>{pct(a.venta, a.objetivo)} % del año</span></div>
+          {meses != null && meses < 12 && <p className="nota">Objetivo con {meses} {meses === 1 ? 'mes cargado' : 'meses cargados'} en Finnegans.</p>}
+        </>
+      ) : <p className="detalle">{p.de.startsWith('tod') ? 'Sin objetivo del año cargado en Finnegans.' : 'Sin objetivo del año cargado.'}</p>}
+      <p className="detalle">{pedidos(a.pedidos)}</p>
+    </section>
+  );
+  // Vendedoras de Corporate: en lugar de lo que falta cobrar, sus negocios abiertos (pedido de Ro del 22/12/2026).
+  const negociosTxt = (n: number) => (n === 1 ? '1 negocio' : `${n} negocios`);
+  const porCerrarCard = (pc: NonNullable<Plata['unidades'][number]['por_cerrar']>) => (
+    <section className={`panel item${pc.n ? ' tocable' : ''}`} aria-label="Por cerrar"
+      {...(pc.n ? { role: 'button', tabIndex: 0, 'aria-expanded': abierto, onClick: () => setAbierto((x) => !x), onKeyDown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setAbierto((x) => !x); } } } : {})}>
+      <span className="rotulo">Por cerrar</span>
+      {N(pc.total, 'mediano')}
+      <p className="detalle">{pc.n ? `${negociosTxt(pc.n)} abiertos` : 'Ningún negocio abierto'}</p>
+    </section>
+  );
+
   let cuerpo;
   if (elegida === 'total' && p.total) {
     const t = p.total;
@@ -166,6 +197,19 @@ export function PlataVista({ destino, lectura }: { destino: HTMLDivElement | nul
           <div className="fila total-fila"><span>Total</span>{N(t.mes.venta)}</div>
           {t.mes.ritmo != null && <p className="detalle">A este ritmo, el mes cierra en ≈ {N(t.mes.ritmo, 'chico')}.</p>}
         </section>
+        {t.anio && <section className="panel item" aria-label={`${anioTxt} por unidad`}>
+          <div className="fila"><span className="rotulo">{anioTxt} a hoy por unidad</span><span className="rotulo">▏ dónde tendría que ir hoy</span></div>
+          {p.unidades.map((u) => u.anio && (
+            <button key={u.unidad} type="button" className="unidad-fila" onClick={() => elegir(u.unidad)}>
+              <span className="fila"><span>{u.nombre}</span><span className="fila-der"><b className="num">{abreviar($(u.anio.venta), m)}</b>{u.anio.objetivo && u.anio.exigible != null ? <small>· {pct(u.anio.venta, u.anio.objetivo)} %</small> : null}</span></span>
+              {u.anio.objetivo && u.anio.exigible != null
+                ? barra(u.anio.venta, u.anio.objetivo, u.anio.exigible, null)
+                : <small className="detalle">sin objetivo del año cargado</small>}
+            </button>
+          ))}
+          <div className="fila total-fila"><span>Total</span>{N(t.anio.venta)}</div>
+          {t.anio.objetivo ? <p className="detalle">Objetivo del año {abreviar($(t.anio.objetivo), m)}{t.anio.sin_objetivo.length ? ` (sin ${t.anio.sin_objetivo.join(' ni ')})` : ''}.</p> : null}
+        </section>}
         {t.comparar && comparar(t.comparar)}
         <div className="grid2">
           {semanaCard(t.semana, t.semana_anterior)}
@@ -196,12 +240,23 @@ export function PlataVista({ destino, lectura }: { destino: HTMLDivElement | nul
           )}
           <p className="detalle">{pedidos(me.pedidos)}{me.ticket ? ` · ticket ${abreviar($(me.ticket), m)}` : ''}</p>
         </section>
+        {u.anio && anioCard(u.anio, u.anio.estado, u.anio.meses_con_objetivo)}
         {u.comparar && comparar(u.comparar)}
         <div className="grid2">
           {semanaCard(u.semana, u.semana_anterior)}
-          {cobrarCard(u.cobrar.total, u.facturar.total, u.cobrar.n + u.facturar.n > 0)}
+          {u.por_cerrar ? porCerrarCard(u.por_cerrar) : u.cobrar && cobrarCard(u.cobrar.total, u.facturar.total, u.cobrar.n + u.facturar.n > 0)}
         </div>
-        {abierto && <>{lista('Por cobrar', u.cobrar)}{lista('Por facturar', u.facturar)}</>}
+        {abierto && u.por_cerrar && (
+          <section className="panel item" aria-label="Negocios por cerrar">
+            <div className="fila"><span className="rotulo">Los más grandes por cerrar</span><span className="rotulo">{negociosTxt(u.por_cerrar.n)}</span></div>
+            <ul className="montos">
+              {u.por_cerrar.negocios.map((x) => (
+                <li key={x.id}><button type="button" className="fila-monto" onClick={() => abrir(x.link)}><span>{x.nombre}{x.etapa ? <small className="detalle"> · {x.etapa}</small> : null}</span><b>{abreviar($(x.monto), m)}</b></button></li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {abierto && u.cobrar && <>{lista('Por cobrar', u.cobrar)}{lista('Por facturar', u.facturar)}</>}
         {u.vendedoras && u.vendedoras.length > 0 && (
           <section className="panel item" aria-label={`Vendedoras en ${mesTxt}`}>
             <span className="rotulo">Vendedoras en {mesTxt}</span>

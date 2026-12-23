@@ -5,6 +5,9 @@ import { Budget, OutOfBudget } from './budget';
 import { textoPlano } from './conversacion';
 import { equipoInternoSql } from './alcance';
 import { enLista, entregasParaMail, faltaDe, fotosParaMail, textoCambio, type DatosEntrega, type LineaCambio } from './avisosEntrega';
+import { agruparItems, estadoItem, lineaItem, lineaMovido, pasoDe, resumirCambio, type ItemCambio } from './itemsEntrega';
+import { ponerItems } from './itemsPedido';
+import { fotosConPropias } from './produccion';
 
 // Avisos por mail del CRM, por Gmail con la cuenta de servicio (permiso gmail.send en la delegación de dominio):
 // - Resumen del día: a la mañana (días hábiles), las tareas que vencen hoy y las vencidas de cada persona.
@@ -30,7 +33,7 @@ const grupoMail = (kind: string) => (CAMBIOS_ENTREGA.includes(kind) ? 'cambio' :
 
 export interface AvisosConfig { enabled: boolean; resumen: boolean; asignaciones: boolean; hora: number; desde: string }
 export const DEFAULT_AVISOS = (): AvisosConfig => ({ enabled: true, resumen: true, asignaciones: true, hora: 8, desde: '' });
-const SEND_SCOPE = 'https://www.googleapis.com/auth/gmail.send';
+export const SEND_SCOPE = 'https://www.googleapis.com/auth/gmail.send';
 const APP_URL = (env: Env) => (env.APP_URL ?? 'https://formas-crm.rodrigo-mateus.workers.dev').replace(/\/$/, '');
 const ART = -3 * 3600_000;   // Buenos Aires
 const PATHS: Record<string, string> = { contact: 'contacts', company: 'companies', deal: 'deals', order: 'orders' };
@@ -75,11 +78,13 @@ function mimeB64(s: string) {
   return btoa(bin).replace(/.{76}/g, '$&\r\n');
 }
 
-export function armarMail(from: string, to: string, subject: string, text: string, html: string, fromName = 'Formas Hub', messageId?: string) {
+// `responde`: el Message-ID del mail que se contesta (va en In-Reply-To y References, así queda en el mismo hilo).
+export function armarMail(from: string, to: string, subject: string, text: string, html: string, fromName = 'Formas Hub', messageId?: string, responde?: string, encabezados: string[] = []) {
   const boundary = `fcrm${Date.now().toString(36)}`;
   const enc = (s: string) => `=?UTF-8?B?${mimeB64(s).replace(/\r\n/g, '')}?=`;
   return [
-    `From: ${enc(fromName)} <${from}>`, `To: <${to}>`, `Subject: ${enc(subject)}`, ...(messageId ? [`Message-ID: ${messageId}`] : []), 'MIME-Version: 1.0',
+    `From: ${enc(fromName)} <${from}>`, `To: <${to}>`, `Subject: ${enc(subject)}`, ...(messageId ? [`Message-ID: ${messageId}`] : []),
+    ...(responde ? [`In-Reply-To: ${responde}`, `References: ${responde}`] : []), ...encabezados, 'MIME-Version: 1.0',
     `Content-Type: multipart/alternative; boundary="${boundary}"`, '',
     `--${boundary}`, 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', mimeB64(text),
     `--${boundary}`, 'Content-Type: text/html; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', mimeB64(html),
@@ -95,12 +100,13 @@ async function enviar(env: Env, cfg: AvisosConfig, to: string, subject: string, 
 }
 
 // Un mail desde la casilla `from` (del dominio), con la cuenta de servicio. Lo usan los avisos y las pruebas de las campañas.
-export async function mandarPorGmail(env: Env, from: string, to: string, subject: string, text: string, html: string, fromName?: string, messageId?: string) {
+export async function mandarPorGmail(env: Env, from: string, to: string, subject: string, text: string, html: string, fromName?: string, messageId?: string,
+  hilo?: { id: string; message_id: string }) {
   const token = await serviceToken(env, from, SEND_SCOPE);
   const api = env.GMAIL_API_URL ?? 'https://gmail.googleapis.com';
   const res = await fetch(`${api}/gmail/v1/users/me/messages/send`, {
     method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ raw: b64url(armarMail(from, to, subject, text, html, fromName, messageId)) }),
+    body: JSON.stringify({ raw: b64url(armarMail(from, to, subject, text, html, fromName, messageId, hilo?.message_id)), ...(hilo ? { threadId: hilo.id } : {}) }),
   });
   if (!res.ok) throw new Error(`Gmail no mandó el mail a ${to}: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
 }
@@ -160,7 +166,7 @@ const MAX_PRODUCTOS = 6;   // por entrega: el resto se cuenta, así el mail no s
 const miles = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 // Los productos de la entrega: miniatura, nombre y cantidad. Al que no tiene foto le queda el lugar vacío, para que los nombres
 // sigan alineados; si ninguno tiene, van sin la columna de fotos.
-function productosMail(e: DatosEntrega, fotos: Map<string, string>) {
+function productosMail(e: Pick<DatosEntrega, 'productos'>, fotos: Map<string, string>) {
   const ps = e.productos ?? [], ver = ps.length > MAX_PRODUCTOS + 1 ? ps.slice(0, MAX_PRODUCTOS) : ps;
   if (!ps.length) return '';
   const url = (f: string | null) => (f ? fotos.get(f) : undefined);
@@ -169,12 +175,16 @@ function productosMail(e: DatosEntrega, fotos: Map<string, string>) {
     const u = url(p.foto);
     const img = u ? `<img src="${esc(u)}" width="52" alt="" style="display:block;width:52px;height:auto;border:0">` : '';
     return `<tr>${conFoto ? `<td class="${u ? '' : 'hueco'}" width="52" height="52" align="center" style="width:52px;height:52px;vertical-align:middle;background:${u ? '#ffffff' : '#f1f2f6'}">${img}</td><td width="14" style="width:14px"></td>` : ''}`
-      + `<td style="padding:${conFoto ? 0 : 3}px 0;vertical-align:middle">${esc(p.nombre)}${p.cantidad == null ? '' : `<br>${gris(`${miles(p.cantidad)} ${p.cantidad === 1 ? 'unidad' : 'unidades'}`)}`}</td></tr>`;
+      + `<td style="padding:${conFoto ? 0 : 3}px 0;vertical-align:middle">${esc(p.nombre)}${p.cantidad == null && !p.nota ? '' : `<br>${gris([p.cantidad == null ? '' : `${miles(p.cantidad)} ${p.cantidad === 1 ? 'unidad' : 'unidades'}`, p.nota].filter(Boolean).join(' · '))}`}</td></tr>`;
   });
   const resto = ps.length - ver.length;
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin-top:12px;font-size:14px;line-height:20px">${filas.join(conFoto ? '<tr><td height="10" style="height:10px;line-height:10px;font-size:0">&nbsp;</td></tr>' : '')}</table>`
     + (resto > 0 ? `<p style="margin:10px 0 0">${gris(`y ${resto} productos más`)}</p>` : '');
 }
+// Los productos de un cambio, con su nota (el día en que quedó cada uno).
+const itemsMail = (xs: ItemCambio[], nota: (x: ItemCambio) => string | undefined, fotos: Map<string, string>) =>
+  productosMail({ productos: xs.map((x) => ({ nombre: `${x.nombre}${x.sitio ? ` · ${x.sitio}` : ''}`, cantidad: x.cantidad, foto: x.foto ?? null, nota: nota(x) })) }, fotos);
+const subtituloMail = (t: string) => `<p style="margin:18px 0 0;font-weight:600">${esc(t)}</p>`;
 function datosEntrega(e: DatosEntrega, conQue: boolean, fotos: Map<string, string>): { text: string[]; html: string } {
   const filas: Array<[string, string, string]> = [];   // el renglón, el texto y su html
   const poner = (k: string, v: string | null, vacio: string, nota?: string | null) => filas.push(v ? [k, `${v}${nota ? ` (${nota})` : ''}`, `${esc(v)}${nota ? ` ${gris(`(${nota})`)}` : ''}`]
@@ -197,6 +207,7 @@ function datosEntrega(e: DatosEntrega, conQue: boolean, fotos: Map<string, strin
 // El mail de las 16: lo que se entrega dentro de dos días hábiles, un bloque por pedido. Un aviso sin datos (de antes de
 // este cambio) muestra su texto.
 interface DatosManana { fecha: string; npdv: string | null; cliente: string | null; faltaba?: boolean; de?: string | null; entregas: DatosEntrega[] }
+const fotosDeItems = (datos: string | null) => { try { const d = datos ? JSON.parse(datos) as { items?: ItemCambio[]; resto?: ItemCambio[] } : null; return [...(d?.items ?? []), ...(d?.resto ?? [])].map((x) => x.foto ?? null); } catch { return []; } };
 const entregasDelAviso = (datos: string | null) => { try { return (datos ? (JSON.parse(datos) as DatosManana).entregas : null) ?? []; } catch { return []; } };
 export function mailProximas(env: Env, nombre: string, rows: FilaEntrega[], fotos = new Map<string, string>()) {
   let conFaltas = 0;
@@ -240,9 +251,26 @@ export function mailEntregas(env: Env, nombre: string, rows: FilaEntrega[], entr
     const extra = [d?.npdv ? `PDV ${d.npdv}` : null, d?.cliente].filter((x): x is string => !!x && !pedido.toLowerCase().includes(String(x).toLowerCase())).join(' · ');
     const t: string[] = [pedido + (extra ? ` (${extra})` : '')];
     let h = '';
-    if (r.kind === 'entrega_fecha' && d) {
-      const titulo = d.antes && d.despues ? `La entrega pasó del ${diaMail(d.antes)} al ${diaMail(d.despues)}`
-        : d.despues ? `La entrega quedó para el ${diaMail(d.despues)}` : `La entrega quedó sin fecha (era el ${diaMail(d.antes)})`;
+    const res = r.kind === 'entrega_fecha' ? resumirCambio(d?.items) : null;
+    let conResto = false;   // el bloque ya muestra los productos, uno por uno
+    if (r.kind === 'entrega_fecha' && d && res && (res.parcial || !res.juntos)) {
+      // Cambió una parte del pedido (o cada producto a su día): cuál, de qué día a qué día, y cómo quedaron los demás.
+      conResto = true;
+      const [m] = res.movidos;
+      t.push(res.titulo.toUpperCase(), ...res.movidos.map((x) => `  ${lineaMovido(x)}`));
+      if (r.by_name || d.por) t.push(`  Lo cambió: ${[r.by_name, d.por].filter(Boolean).join(', ')}`);
+      if (d.pactada) t.push(`  Fecha pactada con el cliente: ${diaMail(d.pactada)}`);
+      if (res.resto.length) t.push(`  ${res.restoTitulo}:`, ...res.resto.map((x) => `    ${lineaItem(x)}`));
+      h = tituloMail(res.titulo) + itemsMail(res.movidos, res.juntos ? () => undefined : (x) => pasoDe(x.antes, x.ahora), fotos)
+        + tabla((res.juntos && m.antes ? renglon('Antes', antesMail(diaMail(m.antes))) : '') + (res.juntos ? renglon('Ahora', fuerte(m.ahora ? diaMail(m.ahora) : 'sin fecha')) : '')
+          + (r.by_name || d.por ? renglon('Lo cambió', esc([r.by_name, d.por].filter(Boolean).join(', '))) : '')
+          + (d.pactada ? renglon('Pactada con el cliente', esc(diaMail(d.pactada))) : ''))
+        + (res.resto.length ? subtituloMail(res.restoTitulo) + itemsMail(res.resto, estadoItem, fotos) : '');
+    } else if (r.kind === 'entrega_fecha' && d) {
+      const titulo = res?.titulo ?? (d.antes && d.despues ? `La entrega pasó del ${diaMail(d.antes)} al ${diaMail(d.despues)}`
+        : d.despues ? `La entrega quedó para el ${diaMail(d.despues)}` : `La entrega quedó sin fecha (era el ${diaMail(d.antes)})`);
+      // Con los artículos a la vista, el día es el de ellos.
+      if (res) { d.antes = res.movidos[0].antes; d.despues = res.movidos[0].ahora; }
       t.push(titulo.toUpperCase());
       if (d.antes) t.push(`  Antes: ${diaMail(d.antes)}`);
       t.push(`  Ahora: ${d.despues ? diaMail(d.despues) : 'sin fecha'}`);
@@ -280,37 +308,54 @@ export function mailEntregas(env: Env, nombre: string, rows: FilaEntrega[], entr
     } else if ((r.kind === 'entrega_colgada' || r.kind === 'entrega_colgada_sigue') && d) {
       // La entrega quedó colgada (sin día) o sigue así: qué día tenía, por qué, desde cuándo y quién la colgó.
       const sigue = r.kind === 'entrega_colgada_sigue';
-      const titulo = sigue ? `La entrega sigue colgada, sin día, hace ${d.dias === 1 ? '1 día' : `${d.dias} días`} (${d.habiles} hábiles)`
-        : `La entrega del ${diaMail(d.fecha)} quedó colgada: no tiene día en el Cronograma`;
+      const todos = (d.items ?? []) as ItemCambio[], colg = agruparItems(todos.filter((x) => x.colgado && !x.entregado)), resto = agruparItems(todos.filter((x) => !x.colgado || x.entregado));
+      // Quedó colgada una parte: cuál, y los demás con su día.
+      const parte = colg.length > 0 && resto.some((x) => !x.entregado);
+      const cual = !parte ? 'La entrega' : colg.length === 1 ? `La entrega de ${colg[0].nombre.split(' - ')[0]}` : `La entrega de ${colg.length} productos`;
+      const titulo = sigue ? `${cual} sigue colgada, sin día, hace ${d.dias === 1 ? '1 día' : `${d.dias} días`} (${d.habiles} hábiles)`
+        : `${parte ? `${cual}, del ${diaMail(d.fecha)},` : `La entrega del ${diaMail(d.fecha)}`} quedó colgada: no tiene día en el Cronograma`;
       t.push(titulo.toUpperCase(), `  Tenía día: ${diaMail(d.fecha)}`, `  Motivo: ${d.motivo ?? '—'}`);
       if (r.by_name) t.push(`  La colgó: ${r.by_name}`);
       if (d.pactada) t.push(`  Fecha pactada con el cliente: ${diaMail(d.pactada)}`);
       if (d.listo) t.push('  Ya se destrabó: Logística la puede reprogramar.');
-      h = tituloMail(titulo) + tabla(renglon('Tenía día', antesMail(diaMail(d.fecha)))
+      if (parte) t.push(...colg.map((x) => `  Colgado: ${lineaItem(x)}`), '  El resto del pedido sigue igual:', ...resto.map((x) => `    ${lineaItem(x)}`));
+      h = tituloMail(titulo) + (parte ? itemsMail(colg, () => undefined, fotos) : '') + tabla(renglon('Tenía día', antesMail(diaMail(d.fecha)))
         + renglon('Ahora', fuerte('sin día (colgada)'))
         + renglon('Motivo', esc(d.motivo ?? '—'))
         + (r.by_name ? renglon('La colgó', esc(r.by_name)) : '')
         + (d.pactada ? renglon('Pactada con el cliente', esc(diaMail(d.pactada))) : '')
-        + (d.listo ? renglon('Estado', 'ya se destrabó: Logística la puede reprogramar') : ''));
+        + (d.listo ? renglon('Estado', 'ya se destrabó: Logística la puede reprogramar') : ''))
+        + (parte ? subtituloMail('El resto del pedido sigue igual') + itemsMail(resto, estadoItem, fotos) : '');
     } else {
       t.push(`  ${r.detalle ?? ''}${r.by_name ? ` · ${r.by_name}` : ''}`);
       h = `<p style="margin:0">${esc(r.detalle ?? '')}${r.by_name ? ` ${gris(`· ${r.by_name}`)}` : ''}</p>`;
     }
     // Si la entrega queda en un día que ya se avisó, a dónde va y quién recibe: nadie más se lo va a recordar.
-    for (const e of entregas[i] ?? []) {
+    for (const e0 of entregas[i] ?? []) {
+      if (conResto && e0.soloProductos) continue;
+      const e = conResto ? { ...e0, productos: [] } : e0;
       const x = datosEntrega(e, false, fotos);
       if (!x.html) continue;
       const que = e.soloProductos ? `Qué va el ${diaMail(e.fecha)}` : `Cómo queda la entrega del ${diaMail(e.fecha)}`;
       t.push(`  ${que}:`, ...x.text.map((l) => `  ${l}`));
       h += `<p style="margin:16px 0 0;font-weight:600">${esc(que)}</p>${x.html}`;
     }
+    // Un cambio después de las 16 que mueve productos: los que no se movieron, con su día.
+    const quietos = agruparItems((r.kind === 'entrega_cambio' ? d?.resto ?? [] : []) as ItemCambio[]);
+    if (quietos.some((x) => !x.entregado)) {
+      t.push('  El resto del pedido sigue igual:', ...quietos.map((x) => `    ${lineaItem(x)}`));
+      h += subtituloMail('El resto del pedido sigue igual') + itemsMail(quietos, estadoItem, fotos);
+    }
     t.push(`  Ver el pedido: ${url(r)}`);
     return { text: t, html: seccion(pedidoMail(pedido, extra, true) + h + linkMail(url(r), 'Ver el pedido')) };
   });
   const r0 = rows[0], d0 = leer(r0);
+  const res0 = rows.length === 1 && r0.kind === 'entrega_fecha' ? resumirCambio(d0?.items) : null;
+  const unos = res0?.parcial ? (res0.productos === 1 ? 'un producto' : `${res0.productos} productos`) : null;
   const subject = rows.length > 1 ? `Cambios en la entrega de ${new Set(rows.map((r) => r.record_id)).size > 1 ? `${new Set(rows.map((r) => r.record_id)).size} pedidos` : (r0.rec_name ?? 'un pedido')}`
     : r0.kind === 'entrega_cambio' && d0 ? `${(d0.cambios as LineaCambio[] ?? []).every((c) => c.que === 'suma') ? 'Se sumó una entrega' : 'Cambió la entrega'} de ${r0.rec_name ?? 'un pedido'}`
       + `${[d0.cambios?.[0]?.a ?? d0.cambios?.[0]?.fecha].filter(Boolean).map((f) => `: ${diaMailCorto(f)}`).join('')}`
+    : unos && res0 ? `Cambió la fecha de entrega de ${unos} de ${r0.rec_name ?? 'un pedido'}${res0.juntos ? `: ${res0.movidos[0].antes && res0.movidos[0].ahora ? `del ${diaMailCorto(res0.movidos[0].antes)} al ${diaMailCorto(res0.movidos[0].ahora)}` : res0.movidos[0].ahora ? `ahora el ${diaMailCorto(res0.movidos[0].ahora)}` : 'quedó sin fecha'}` : ''}`
     : r0.kind === 'entrega_fecha' && d0 ? (d0.antes && d0.despues ? `Cambió la fecha de entrega de ${r0.rec_name ?? 'un pedido'}: del ${diaMailCorto(d0.antes)} al ${diaMailCorto(d0.despues)}`
       : `Cambió la fecha de entrega de ${r0.rec_name ?? 'un pedido'}: ${d0.despues ? `ahora el ${diaMailCorto(d0.despues)}` : 'quedó sin fecha'}`)
     : r0.kind === 'entrega_parte' && d0?.tipo === 'dividida' ? `Se dividió la entrega de ${r0.rec_name ?? 'un pedido'}: el resto va el ${diaMailCorto(d0.partes?.[1]?.fecha)}`
@@ -320,6 +365,7 @@ export function mailEntregas(env: Env, nombre: string, rows: FilaEntrega[], entr
     : r0.kind === 'entrega_fecha' ? `Cambió la fecha de entrega: ${r0.rec_name ?? 'un pedido'}` : `Entrega en partes: ${r0.rec_name ?? 'un pedido'}`;
   const soloSigue = rows.every((r) => r.kind === 'entrega_colgada_sigue');
   const intro = soloSigue ? `Hola ${nombre}, ${rows.length === 1 ? 'la entrega de un pedido tuyo sigue colgada' : 'hay entregas de pedidos tuyos que siguen colgadas'}, sin día en el Cronograma. Fijate con Logística y, si hace falta, avisale al cliente.`
+    : unos ? `Hola ${nombre}, cambió la entrega de ${unos} de un pedido tuyo. Si hace falta, avisale al cliente.`
     : `Hola ${nombre}, ${rows.length === 1 ? 'cambió la entrega de un pedido tuyo' : 'cambió la entrega de pedidos tuyos'}. Si hace falta, avisale al cliente.`;
   const text = [intro, '', ...bloques.flatMap((b) => [...b.text, '']), 'Aviso automático de Formas Hub.'].join('\n');
   const html = documentoMail(intro, bloques.map((b) => b.html).join(''));
@@ -410,8 +456,15 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
     // Los de entregas al comercial (ENTREGAS_SIEMPRE), también.
     const fuera = todas.filter((r) => !r.avisos_mail && r.kind !== 'nc' && !ENTREGAS_SIEMPRE.includes(r.kind) && !resueltas.includes(r.id)).map((r) => r.id);
     if (fuera.length) await marcar(fuera, 'sin avisos por mail');
-    const rows = todas.filter((r) => !resueltas.includes(r.id) && !fuera.includes(r.id));
+    let rows = todas.filter((r) => !resueltas.includes(r.id) && !fuera.includes(r.id));
     if (!rows.length) continue;
+    // Los cambios de entrega dicen qué producto cambió y cómo quedaron los demás (itemsEntrega.ts). Si falla, salen sin eso.
+    if (rows.every((r) => CAMBIOS_ENTREGA.includes(r.kind))) {
+      const x = await ponerItems(db, rows, fotosConPropias).catch((e) => { console.error('avisos: items', (e as Error).message); return { rows, callar: [] as number[] }; });
+      if (x.callar.length) await marcar(x.callar, 'lo cuenta otro aviso del pedido, o volvió a como estaba');
+      rows = x.rows;
+      if (!rows.length) continue;
+    }
     const ids = rows.map((r) => r.id);
     const u = rows[0];
     // Lo que no pudo salir en 3 días no se manda más (por ejemplo, si falta el permiso de Google).
@@ -536,7 +589,7 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
     const hola = saludoDe({ name: u.user_name, apodo: u.user_apodo });
     const cambios = partes.length + fechas.length === rows.length ? await entregasParaMail(env, rows, entregasDia) : null;
     const proximas = !cambios && manana.length === rows.length;
-    const fotos = await fotosParaMail(env, (cambios?.flat() ?? (proximas ? rows.flatMap((r) => entregasDelAviso(r.datos)) : [])).flatMap((e) => (e.productos ?? []).map((p) => p.foto)))
+    const fotos = await fotosParaMail(env, (cambios?.flat() ?? (proximas ? rows.flatMap((r) => entregasDelAviso(r.datos)) : [])).flatMap((e) => (e.productos ?? []).map((p) => p.foto)).concat(cambios ? rows.flatMap((r) => fotosDeItems(r.datos)) : []))
       .catch((e) => { console.error('avisos: fotos', (e as Error).message); return new Map<string, string>(); });   // sin fotos sale igual
     const claro = cambios ? mailEntregas(env, hola, rows, cambios, fotos) : proximas ? mailProximas(env, hola, rows, fotos) : null;
     const { text, html } = claro ?? cuerpo(env, partes.length === rows.length ? `Hola ${saludoDe({ name: u.user_name, apodo: u.user_apodo })}, novedades de ${rows.length === 1 ? 'un pedido que sale' : 'pedidos que salen'} en partes:`

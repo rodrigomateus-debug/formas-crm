@@ -396,8 +396,8 @@ que marcó el chofer. Lo que se pasa a un día después de armar sus recorridos 
   Lo ven y lo cambian quienes editan el cronograma (Logística, Producción, administradores); Ventas no tiene la Ruta del
   día. Conector: `cronograma_ruta` (paradas con `interior`, `expresos_libreta`), `cronograma_accion` `interior` y `expreso`.
 - **Agenda de expresos y expreso propuesto** (21/12/2026, parte 2). En la libreta de direcciones, un destino de tipo
-  expreso tiene **A qué ciudades y provincias lleva** (columna `lugares.destinos`, migración `0196_expresos_destinos.sql`,
-  separadas por coma) y su horario se llama **Horario de recepción**. En «Van por expreso», cada entrega trae el expreso
+  expreso tiene **A qué ciudades y provincias lleva** (columna `lugares.destinos`, migración `0196_expresos_destinos.sql`;
+  desde el 22/12 se eligen del listado, ver abajo) y su horario se llama **Horario de recepción**. En «Van por expreso», cada entrega trae el expreso
   que conviene (`expreso_propuesto` {nombre, motivo, horario}): primero el último con el que se le mandó a esa empresa
   (otro pedido suyo en `entrega_expresos`), si no el de la agenda cuyo destino aparece en la dirección (palabra entera; el
   más largo gana, «Río Cuarto» antes que «Córdoba»). Dice por qué y cuándo recibe, y **Mandar por …** lo elige con un
@@ -413,6 +413,18 @@ que marcó el chofer. Lo que se pasa a un día después de armar sus recorridos 
   todo** se habilita con la guía (o la foto) de cada envío y marca cada entrega (`marcarParada` con `v:` marca una por
   una). Una sola entrega al expreso también muestra su envío. Logística ve y corrige la guía en el Cronograma («⋯» →
   «Mandar por expreso», o `cronograma_accion expreso` con `guia` en el conector).
+- **Destinos del expreso por provincia y localidad** (22/12/2026: «a qué ciudades va cada uno… deberían poder elegirlo,
+  por provincia y localidad»). En la ficha del expreso, **A qué provincias y localidades lleva** se elige con un buscador
+  del listado oficial de Georef (`web/src/localidades.json`): una provincia entera o localidades sueltas (con su provincia
+  al lado, porque hay nombres repetidos), en chips que se sacan con la ×. Se guarda en `lugares.destinos` como JSON
+  `[{provincia, localidad}]` (`web/src/destinosExpreso.ts`, el mismo código en la pantalla y en el servidor); el servidor
+  rechaza lo que no está en el listado. Lo escrito a mano antes (texto con comas) se lee igual y se pasa al listado: una
+  localidad repetida se busca primero en las provincias nombradas en el mismo texto; lo que no está queda marcado en la
+  ficha y se saca al guardar. Para proponer: una localidad nombrada en la dirección gana a una provincia entera (y si la
+  dirección dice otra provincia, no cuenta). Conector: `recorridos_guardar_destino` `destinos` como lista de
+  {provincia, localidad}. Diseño (pedido de Ro): «Van por expreso» es un panel blanco como el de los números, con las
+  entregas separadas por una línea; en el chofer, cada envío dice su estado con un círculo (con tilde cuando está lista
+  la guía), sin tarjetas con borde de color.
 - **Termina en** (pedido de Rodrigo del 13/11/2026): un recorrido no siempre vuelve a donde salió. Al lado de «Sale de»:
   **Donde sale** (como hasta ahora), uno de los depósitos de Formas, **La última parada** (no vuelve a ningún lado) u
   **Otro lugar**, que se busca en la libreta o se escribe la dirección, como en «Sale de». El último tramo, la hora a la
@@ -512,7 +524,8 @@ vuelve, como siempre.
 ## Cambio de día de una entrega: fecha real del pedido y aviso
 
 Pedido de Rodrigo del 09/12/2026 (`src/worker/entregaReal.ts`). Cuando Logística pasa una entrega a otro día (o le saca el
-día), y también cuando Producción cambia la «Entrega real» de un PDV o de un artículo:
+día), y también cuando Producción cambia la «Entrega real» de un artículo (la del PDV sale de sus artículos, ver
+[PRODUCCION.md](PRODUCCION.md)):
 
 - El pedido queda con la **Fecha real de entrega** (`fecha_entrega_real`, solo lectura): el día más lejano de lo que falta
   entregar (cada artículo abierto con su fecha o la de su PDV, y cada lugar de entrega con día propio que no se hizo). Si
@@ -537,6 +550,12 @@ otras novedades). Un bloque por pedido, con el link:
 - **Cambió la fecha**: asunto «Cambió la fecha de entrega de PDV 123 · Cliente: del mié 16/12 al vie 18/12»; adentro
   «La entrega pasó del miércoles 16/12 al viernes 18/12», Antes (tachado) / Ahora, quién lo cambió y dónde (Cronograma o
   Producción) y la fecha pactada con el cliente.
+  Eso es cuando se mueve la entrega entera. **Si cambió una parte del pedido** (22/12/2026, `itemsEntrega.ts`), el título
+  nombra al producto («Mochila Stadt pasó del miércoles 23/12 al martes 5/1») o dice cuántos («2 de los 5 productos…»), y
+  abajo va «El resto del pedido sigue igual», con cada producto y su día. Lo mismo en la campanita y en el asunto. Los talles
+  de una prenda cuentan como un producto. Varios cambios de un pedido antes de que salga el mail (cada 10 minutos) van en un
+  solo bloque, con cómo quedó cada uno al salir; si volvió a como estaba, el mail no sale.
+- **Quedó colgada** (o sigue): si es una parte del pedido, cuál, y los demás con su día.
 - **Se dividió**: qué va el día de la tarjeta, qué va el otro día («el resto»), el motivo y quién la dividió.
 - **Salió una parte**: qué se entregó, qué falta y para qué día está.
 

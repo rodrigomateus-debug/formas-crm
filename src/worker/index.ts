@@ -12,6 +12,7 @@ import { hooks } from './hooks';
 import { handleMcp } from './mcp';
 import { migrate } from './migrate';
 import { syncAll } from './gmail';
+import { pasadasDelHub } from './prioridadesHub';
 import { syncCalendars } from './calendar';
 import { correrAvisos } from './avisos';
 import { Budget } from './budget';
@@ -54,6 +55,7 @@ import { medirApi } from './medirApi';
 import { contarSobrecarga, origenDePedido } from './sobrecargaCuenta';
 import { servirImagen, servirTapa } from './plantillas';
 import { correrCampanas } from './campanas';
+import { bajaDeSecuencia, correrSecuencias, paginaBajaSecuencia } from './secuencias';
 import { permisoPorDefecto } from './marketing';
 import { bajaDesdeMail, enlaceCatalogo, guardarPreferencias, idDeToken, paginaPreferencias, preferencias, recibirSes } from './envio';
 
@@ -200,6 +202,16 @@ app.on(['GET', 'HEAD'], '/d/mk/l/:t/:n/:f', async (c) => {
   aparte(c, registrarClic(c.env, d.id, n, d.url, visita(c)));
   return new Response(null, { status: 302, headers: { location: d.url, 'cache-control': 'no-store, private', 'referrer-policy': 'no-referrer' } });
 });
+// La baja desde el mail de una secuencia (secuencias.ts): el link abre una página con el botón (un antivirus que prueba el
+// link no da de baja a nadie) y el POST la hace, también el de un clic de Gmail (RFC 8058).
+app.get('/d/sec/baja/:t', async (c) => {
+  const p = await bajaDeSecuencia(c.env, c.req.param('t'), false);
+  return c.html(paginaBajaSecuencia(p), p ? 200 : 404);
+});
+app.post('/d/sec/baja/:t', async (c) => {
+  const p = await bajaDeSecuencia(c.env, c.req.param('t'), true);
+  return c.html(paginaBajaSecuencia(p), p ? 200 : 404);
+});
 app.route('/d', visor);
 
 app.get('/health', (c) => c.json({ ok: true }));
@@ -258,6 +270,8 @@ export default {
       // minutos por corrida, a la tasa de la configuración, así que va sola y no le quita tiempo ni consultas al resto.
       if (event.cron === CRON_CAMPANAS) {
         await safe(() => correrCampanas(env));
+        // Las secuencias de cada comercial (secuencias.ts), desde su casilla: unos pocos mails por corrida, en días hábiles.
+        if (!medida.ocupada) await safe(() => correrSecuencias(env));
         // Marketing retoma el permiso automático después de los envíos, si la base respondió bien.
         if (!medida.ocupada) await safe(() => permisoPorDefecto(env.DB, { programada: event.scheduledTime }));
         return;
@@ -286,6 +300,8 @@ export default {
         // No conformidades (ncPlazos.ts): lo que vence hoy o venció, a cada responsable, y lo atrasado escalado (una vez por día).
         await safe(() => recordatoriosNc(env));
         await safe(() => correrAvisos(env, b));
+        // Prioridades «Activar» (prioridadesHub.ts): la pasada del Hub de quien la prendió, hasta 2 por corrida, en horario.
+        await safe(() => pasadasDelHub(env, b, new Date(event.scheduledTime)));
         await safe(() => procesarSalidaClickup(env, b));   // lo que quedó pendiente para ClickUp (pedidos a «pdv»)
         await safe(() => actualizarFotos(env, b));          // fotos de Google de los usuarios: unas pocas, una vez por semana
         await safe(() => leerPendientes(env, b, 2));        // remitos sin leer (los del chofer se leen al llegar; acá los reintentos y ClickUp)

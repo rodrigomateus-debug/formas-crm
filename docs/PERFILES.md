@@ -27,6 +27,9 @@ cualquier cambio. La pantalla lo esconde en vez de dejarlo tocar:
 
 (`soloMira` en `web/src/lib.tsx`.)
 
+**Secuencias** (22/12/2026, [SECUENCIAS.md](SECUENCIAS.md#quién)): Comercial, Back office y Admin mandan desde su propia casilla a
+los contactos que pueden editar; Marketing las mira. Las prende y habilita a cada persona un administrador.
+
 ## Perfil Ventas (pedido de Rodrigo del 12/11/2026)
 
 Una vendedora (perfil Comercial que no es administradora) ve:
@@ -337,7 +340,7 @@ ve quien ve el pedido. Desde Claude, `boceto_preparar`, igual.
 ## NP del proveedor (pedido de Rodrigo del 16/12/2026)
 
 El número de pedido o de retiro que da el proveedor (`npproveedor.ts`, `NpProveedor.tsx`). Se carga en los productos del
-pedido con «+ NP proveedor» (al lado de «+ Bocetos»): uno para todo el pedido y, si hace falta, uno por producto, que le
+pedido con «NP proveedor» (al lado de «Subir bocetos»): uno para todo el pedido y, si hace falta, uno por producto, que le
 gana al general.
 
 - **Lo ve** quien ve el pedido, y además: Producción en la tabla y el tablero (cada producto y la fila del PDV),
@@ -464,7 +467,8 @@ y los que parecen repetidos.
 ## Subartículos de Producción (pedido de Rodrigo del 17/12/2026)
 
 Lo que Producción crea desde otro artículo («+ Agregar pieza», por ejemplo las piezas de un kit) se ve siempre debajo de
-ese artículo, un escalón más adentro y plegable. Debajo de su nombre tiene «Editar»: foto, nombre y, al final, borrar.
+ese artículo, un escalón más adentro y plegable. A la derecha de su nombre, al pasar el mouse,
+tiene «Editar»: foto, nombre y, al final, borrar.
 - Lo ven todos los que ven Producción (administradores, Producción, Logística y Depósito con Producción).
 - Renombrar, poner o sacar la foto y borrar: solo Producción y administradores, y en las unidades que se editan desde el
   Hub. Los artículos que vienen del pedido de Finnegans no se cambian así.

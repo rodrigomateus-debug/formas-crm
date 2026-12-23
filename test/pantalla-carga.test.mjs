@@ -165,13 +165,20 @@ test('Salud muestra dónde falló una lectura y qué consulta coincidió con el 
       sobrecargas: { medido: true, total24: 35, motivos: [{ motivo: 'Cola saturada', n: 35 }],
         donde: [{ origen: 'pantalla', donde: 'GET /api/me', n: 35 }],
         minutos: [{ minuto: '2026-12-21T13:20', n: 30, principal: 'SELECT id FROM records WHERE id = ?', principalVeces: 20, principalMs: 19000 }] } };
-    await p.route('**/api/salud/base', r => r.fulfill({ json: { informe, semaforo: 'amarillo', alertas: [], tablas: [], corridas: [] } }));
+    const corridas = [
+      { cron: '*/10 * * * *', corridas: 10, msMax: 200, msProm: 100, pasos: [] },
+      { cron: '4-59/10 * * * *', corridas: 10, postergadas: 3, msMax: 300, msProm: 200, pasos: [] },
+    ];
+    await p.route('**/api/salud/base', r => r.fulfill({ json: { informe, semaforo: 'amarillo', alertas: [], tablas: [], corridas } }));
     await p.goto(CRM + '/settings');
     await p.getByRole('button', { name: 'Salud del Hub' }).click();
     const solidez = p.locator('.panel').filter({ has: p.getByRole('heading', { name: 'Solidez del Hub' }) });
     await solidez.getByText('Mostrar detalle').click();
     await solidez.getByText('Cola saturada (35)').waitFor();
     await solidez.getByText('GET /api/me').waitFor();
+    await solidez.getByText('ClickUp y Finnegans (cada 10 min)').waitFor();
+    await solidez.getByText('Mantenimiento (cada 10 min)').waitFor();
+    await solidez.getByText('Se postergó 3 veces').waitFor();
     await solidez.getByText(/Minutos con más avisos/).click();
     assert.match(await solidez.locator('details li').innerText(), /10:20.*30 avisos/);
     await solidez.getByText('SELECT id FROM records WHERE id = ?').waitFor();

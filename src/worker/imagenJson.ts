@@ -1,3 +1,4 @@
+import { bajarUrl } from './bajar';
 import { HttpError } from './env';
 
 // Una imagen que llega como JSON (desde Claude, que no sube archivos): { base64, tipo } (acepta «data:image/png;base64,…»)
@@ -14,8 +15,8 @@ export async function imagenDeJson(a: Record<string, unknown>, max = 5 * 1024 * 
   }
   const url = String(a.url ?? '').trim();
   if (!/^https:\/\//i.test(url)) throw new HttpError(400, 'Mandá url (https) o base64 con tipo.');
-  const res = await fetch(url, { redirect: 'follow' }).catch(() => null);
-  if (!res?.ok) throw new HttpError(400, `No pude bajar la imagen (${res ? res.status : 'sin respuesta'}).`);
+  const res = await bajarUrl(url);
+  if (!res.ok) throw new HttpError(400, `No pude bajar la imagen (${res.status}).`);
   if (Number(res.headers.get('content-length') ?? 0) > max) throw new HttpError(400, `La imagen pesa más de ${Math.round(max / 1024 / 1024)} MB: achicala.`);
   const buf = await res.arrayBuffer();
   return new File([buf], url.split('/').pop() || nombre, { type: (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase() });

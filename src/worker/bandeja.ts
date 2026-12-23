@@ -7,11 +7,12 @@ import { pendientesDeRespuesta } from './darwin';
 import { assertActividadVisible } from './alcance';
 import { feriados, habilesEntre, hoyBA, esHabil, sumarHabiles } from './ncPlazos';
 import { destinatariosDeBandeja } from './bandejaMail';
-import { borradorMail, mandarMail, paraDeTarea, type Tarea } from './bandejaMail';
-import { textoAMano, anotarPasada, avisosDe, cargarAvisos, cerrarAviso, decididosDe, delegados, delegarAviso, delegarRegistro, deshacerDelegado, elegirAviso, enManosDe, esAviso, pasadaDe, posponerAviso, QUE_LO_HAGA, tareaDelAviso } from './bandejaAvisos';
-import { negociosFrenados, plata } from './bandejaPlata';
+import { borradorMail, mandarDesdeSuCasilla, mandarMail, paraDeTarea, type Tarea } from './bandejaMail';
+import { conClaude, SIN_CLAUDE, textoAMano, anotarPasada, avisosDe, cargarAvisos, cerrarAviso, decididosDe, delegados, delegarAviso, delegarRegistro, deshacerDelegado, elegirAviso, enManosDe, esAviso, pasadaDe, posponerAviso, QUE_LO_HAGA, tareaDelAviso, responderDelAviso } from './bandejaAvisos';
+import { negociosFrenados, plata, veoPlata } from './bandejaPlata';
 import { llamarApi } from './mcpPuente';
 import { borradorWhatsApp, conversacionPendiente, fueraDeVentana, mandarWhatsAppPendiente, resumenesDarwin } from './bandejaWhatsapp';
+import { activarHub, borradorRespuesta, estadoHub, pasadaHub } from './prioridadesHub';
 
 // Prioridades: lo que le toca a cada uno, para la app /prioridades y el conector (docs/PRIORIDADES.md). No guarda nada:
 // arma los ítems desde las tareas y Darwin, y los botones usan updateActivity como Tareas.
@@ -145,8 +146,25 @@ export async function armarBandeja(db: D1Database, ctx: Ctx) {
   }
   // Cuando la mira su Claude (por el conector), queda anotada la pasada: la app dice a qué hora vuelve.
   if (ctx.source === 'mcp') await anotarPasada(db, ctx);
+  const pasada = await pasadaDe(db, ctx);
+  const claude = conClaude(pasada);
+  if (!claude) for (const it of items) sinClaude(it);
   return { items: items.map(({ orden: _, ...it }) => it), semaforo: cuenta, hoy, decididos: await decididosDe(db, ctx),
-    en_manos: await enManosDe(db, ctx), pasada: await pasadaDe(db, ctx) };
+    en_manos: await enManosDe(db, ctx), pasada,
+    // Lo que la app muestra según el perfil y si su Claude pasa (pedido de Ro del 22/12/2026).
+    puede: { plata: veoPlata(ctx.user), claude } };
+}
+
+// Sin su Claude pasando, sale todo lo que quedaría para la próxima pasada («Que lo haga Claude», las opciones que hace su
+// Claude) y la recomendada pasa a ser la siguiente que sirve. Lo que escribe el Hub en el momento (mail, WhatsApp) queda.
+const ORDEN_SIN_CLAUDE: AccionClave[] = ['mail', 'whatsapp', 'seguimiento', 'cierre', 'hecho', 'abrir'];
+function sinClaude(it: ItemBandeja) {
+  it.acciones = it.acciones.filter((a) => a.clave !== 'claude' && !(a.clave === 'elegir' && a.hace === 'claude'));
+  if (it.acciones.some((a) => a.clave === it.recomendada && it.recomendada !== 'elegir')) return;
+  // Un aviso (los carga su Claude, así que es raro sin él) se queda sin opciones que hacer: lo que queda es abrir o «Ya está».
+  const sig = ORDEN_SIN_CLAUDE.find((k) => it.acciones.some((a) => a.clave === k));
+  it.recomendada = sig ?? 'abrir';
+  it.recomendacion = it.tipo === 'whatsapp' ? 'Pasaron más de 24 horas: WhatsApp solo deja mandar una plantilla desde Darwin' : '';
 }
 
 // Posponer: «manana» (el próximo día hábil), «lunes» (el próximo lunes hábil) o una fecha YYYY-MM-DD futura. A las 9 de
@@ -221,7 +239,18 @@ export async function resolver(db: D1Database, ctx: Ctx, clave: unknown, resulta
 
 export const bandejaApi = new Hono<App>();
 
-bandejaApi.get('/bandeja', async (c) => c.json(await armarBandeja(c.env.DB, c.get('ctx'))));
+bandejaApi.get('/bandeja', async (c) => c.json({ ...await armarBandeja(c.env.DB, c.get('ctx')), hub: await estadoHub(c.env, c.get('ctx')) }));
+
+// «Activar» (prioridadesHub.ts): el Hub hace las pasadas por la persona. Solo para sí misma; al prenderlo, la primera sale ya.
+bandejaApi.get('/bandeja/hub', async (c) => c.json(await estadoHub(c.env, c.get('ctx'))));
+bandejaApi.post('/bandeja/hub', async (c) => {
+  const body = await c.req.json<{ activo?: unknown }>().catch(() => ({} as { activo?: unknown }));
+  const ctx = c.get('ctx');
+  canWrite(ctx);
+  const estado = await activarHub(c.env, ctx, body.activo);
+  if (estado.activo) c.executionCtx.waitUntil(pasadaHub(c.env, ctx.user).catch((e) => console.error('prioridades hub', (e as Error).message)));
+  return c.json(estado);
+});
 
 bandejaApi.post('/bandeja/posponer', async (c) => {
   const body = await c.req.json<{ clave?: string; hasta?: string }>().catch(() => ({} as { clave?: string; hasta?: string }));
@@ -231,6 +260,10 @@ bandejaApi.post('/bandeja/posponer', async (c) => {
 // Claude escribe el mail de la tarea (no manda nada).
 bandejaApi.post('/bandeja/borrador', async (c) => {
   const body = await c.req.json<{ clave?: string }>().catch(() => ({} as { clave?: string }));
+  if (esAviso(body.clave)) {
+    const r = await responderDelAviso(c.env.DB, c.get('ctx'), body.clave);
+    return c.json({ para: { nombre: r.nombre, email: r.email }, ...(await borradorRespuesta(c.env, c.get('ctx'), r)) });
+  }
   const { t, para } = await tareaConPara(c.env.DB, c.get('ctx'), body.clave);
   return c.json({ para: { nombre: para.nombre, email: para.email }, ...(await borradorMail(c.env, c.get('ctx'), t, para)) });
 });
@@ -238,6 +271,15 @@ bandejaApi.post('/bandeja/borrador', async (c) => {
 bandejaApi.post('/bandeja/mandar', async (c) => {
   const body = await c.req.json<{ clave?: string; asunto?: string; texto?: string }>().catch(() => ({} as { clave?: string; asunto?: string; texto?: string }));
   canWrite(c.get('ctx'));
+  if (esAviso(body.clave)) {
+    // La respuesta a un mail: desde su casilla, en el mismo hilo; el aviso queda hecho.
+    const ctx = c.get('ctx');
+    const r = await responderDelAviso(c.env.DB, ctx, body.clave);
+    await mandarDesdeSuCasilla(c.env, ctx, { email: r.email, asunto: body.asunto, texto: body.texto, links: [], origen: 'prioridades', clave: body.clave.replace(':', '-'),
+      hilo: { id: r.hilo, message_id: r.message_id } });
+    await cerrarAviso(c.env.DB, ctx, body.clave, 'hecho', `Le contestaste a ${r.nombre}`);
+    return c.json({ ok: true, para: { nombre: r.nombre, email: r.email } });
+  }
   const { t, para } = await tareaConPara(c.env.DB, c.get('ctx'), body.clave);
   return c.json(await mandarMail(c.env, c.get('ctx'), t, para, body.asunto, body.texto));
 });
@@ -245,15 +287,21 @@ bandejaApi.post('/bandeja/mandar', async (c) => {
 // Avisos que carga el Claude de cada uno (bandejaAvisos.ts): solo para sí mismo.
 bandejaApi.post('/bandeja/cargar', async (c) => {
   const body = await c.req.json<{ items?: unknown }>().catch(() => ({} as { items?: unknown }));
+  // Cargar avisos también es su Claude pasando.
+  if (c.get('ctx').source === 'mcp') await anotarPasada(c.env.DB, c.get('ctx'));
   return c.json(await cargarAvisos(c.env.DB, c.get('ctx'), body.items));
 });
+
+// Su Claude pasa por Prioridades (o es su Claude el que llama): si no, nada queda para «la próxima pasada».
+const tieneClaude = async (db: D1Database, ctx: Ctx) => ctx.source === 'mcp' || conClaude(await pasadaDe(db, ctx));
 
 bandejaApi.post('/bandeja/elegir', async (c) => {
   const body = await c.req.json<{ clave?: string; opcion?: number }>().catch(() => ({} as { clave?: string; opcion?: number }));
   if (!esAviso(body.clave)) throw new HttpError(400, 'Solo los avisos tienen opciones (clave «aviso:123»).');
   const ctx = c.get('ctx');
   return c.json(await elegirAviso(c.env.DB, ctx, body.clave, body.opcion,
-    (negocio, etapa) => llamarApi(c.env, ctx, c.executionCtx, 'PATCH', `/records/deal/${negocio}`, { body: { props: { dealstage: etapa } } })));
+    (negocio, etapa) => llamarApi(c.env, ctx, c.executionCtx, 'PATCH', `/records/deal/${negocio}`, { body: { props: { dealstage: etapa } } }),
+    await tieneClaude(c.env.DB, ctx)));
 });
 
 // «Que lo haga Claude»: un aviso o una tarea queda para que la haga el Claude de la persona en su próxima pasada (`decididos`).
@@ -261,8 +309,11 @@ bandejaApi.post('/bandeja/elegir', async (c) => {
 bandejaApi.post('/bandeja/delegar', async (c) => {
   const body = await c.req.json<{ clave?: string; texto?: unknown }>().catch(() => ({} as { clave?: string; texto?: unknown }));
   const ctx = c.get('ctx');
+  // Primero si es suyo (404/403), después si su Claude pasa (409).
+  const claude = await tieneClaude(c.env.DB, ctx);
+  const exigir = () => { if (!claude) throw new HttpError(409, SIN_CLAUDE); };
   const texto = textoAMano(body.texto);
-  if (esAviso(body.clave)) return c.json(await delegarAviso(c.env.DB, ctx, body.clave, texto));
+  if (esAviso(body.clave)) return c.json(await delegarAviso(c.env.DB, ctx, body.clave, texto, exigir));
   canWrite(ctx);
   const wa = typeof body.clave === 'string' ? /^whatsapp:(.+)$/.exec(body.clave) : null;
   if (wa) {
@@ -270,6 +321,7 @@ bandejaApi.post('/bandeja/delegar', async (c) => {
     const p = ((await pendientesDeRespuesta(c.env.DB, ctx.user, 1, ctx.user.id)).pendientes as Array<Record<string, any>>)
       .find((x) => String(x.conversation_id) === wa[1]);
     if (!p) throw new HttpError(404, 'Esa charla no está entre las tuyas que esperan respuesta.');
+    exigir();
     return c.json(await delegarRegistro(c.env.DB, ctx, 'whatsapp', body.clave!, `Contestarle a ${p.contacto || p.titulo || 'un cliente'} por WhatsApp`, String(p.link ?? ''), texto));
   }
   const neg = typeof body.clave === 'string' ? /^negocio:(\d+)$/.exec(body.clave) : null;
@@ -277,10 +329,12 @@ bandejaApi.post('/bandeja/delegar', async (c) => {
     // Con los permisos de la pantalla: si no lo puede ver, no lo puede delegar.
     const deal = await llamarApi(c.env, ctx, c.executionCtx, 'GET', `/records/deal/${neg[1]}`);
     const nombre = String(deal?.record?.name ?? deal?.record?.props?.dealname ?? 'Negocio');
+    exigir();
     return c.json(await delegarRegistro(c.env.DB, ctx, 'frenado', body.clave!, nombre, `/deals/${neg[1]}`, texto));
   }
   const id = tareaDe(body.clave);
   const t = await tareaPropia(c.env.DB, ctx, id);
+  exigir();
   return c.json(await delegarRegistro(c.env.DB, ctx, 'tarea', `tarea:${id}`, (t as { subject?: string | null } | null)?.subject ?? 'Tarea sin título', `/tasks?tarea=${id}`, texto));
 });
 

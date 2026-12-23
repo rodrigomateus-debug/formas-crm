@@ -12,6 +12,7 @@ import { hooks } from './hooks';
 import { handleMcp } from './mcp';
 import { migrate } from './migrate';
 import { syncAll } from './gmail';
+import { pasadasDelHub } from './prioridadesHub';
 import { syncCalendars } from './calendar';
 import { correrAvisos } from './avisos';
 import { Budget } from './budget';
@@ -21,13 +22,15 @@ import { recordatoriosProduccion } from './produccionhub';
 import { avisarPedidosNuevos, recordarSinAvanzar } from './produccionAvisos';
 import { asignarAlListo } from './produccionAsignar';
 import { revisarRemitos, syncFacturas } from './finnegans';
-import { avisarEntregasManana, revisarColgados } from './cronograma';
+import { dispararPdfPendientes } from './facturaPdf';
+import { revisarColgados } from './cronograma';
+import { avisarEntregasManana, revisarCambiosEntregas } from './avisosEntrega';
 import { recordatoriosNc } from './ncPlazos';
 import { sincronizarOrdenesCompra } from './ordenescompra';
 import { revisarTareasAutomaticas } from './tareasAuto';
 import { avisarVueltas, sincronizarMuestras } from './muestras';
 import { reatarPendientes } from './productos';
-import { correrTandas, reservarTurno } from './turnosMantenimiento';
+import { correrTandas, reservarTurno, CRON_SINCRO, CRON_CAMPANAS, CRON_MANTENIMIENTO } from './turnosMantenimiento';
 import { completarTalles } from './tallesdb';
 import { completarBusqueda, completarTelefonos } from './records';
 import { drenarCola } from './propietarios';
@@ -47,7 +50,7 @@ import { despertarAgente } from './facturacionDisparo';
 import { anotarFalla, limpiarErrores, rutaLimpia } from './errores';
 import { limpiarCambios } from './cambiosUnicos';
 import { correrChequeos } from './chequeos';
-import { CRON_CAMPANAS, limpiarCorridas, medirCorrida, nombrePaso } from './saludBase';
+import { limpiarCorridas, medirCorrida, nombrePaso } from './saludBase';
 import { medirApi } from './medirApi';
 import { contarSobrecarga, origenDePedido } from './sobrecargaCuenta';
 import { servirImagen, servirTapa } from './plantillas';
@@ -57,7 +60,6 @@ import { bajaDesdeMail, enlaceCatalogo, guardarPreferencias, idDeToken, paginaPr
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 const GMAIL_CRON = '5-59/10 * * * *';   // el mismo que en wrangler.jsonc
-const MARKETING_CRON = CRON_CAMPANAS;   // '2-59/5 * * * *': campañas de marketing (campanas.ts), en su propia corrida
 const app = new Hono<App>();
 
 app.onError((err, c) => {
@@ -120,7 +122,7 @@ app.use('/hooks/migrate/*', async (c, next) => {
   await next();
 });
 app.route('/hooks/migrate', migrate);
-// Los avisos de Amazon SES por SNS (envio.ts): entregas, rebotes y quejas. La clave de la dirección la da Marketing → Envío.
+// Los avisos de Amazon SES por SNS (envio.ts): entregas, rebotes y quejas. La clave de la dirección la da Email marketing → Envío.
 app.post('/hooks/ses/:clave', async (c) => c.json(await recibirSes(c.env, c.req.param('clave'), await c.req.text())));
 app.route('/hooks', hooks);
 
@@ -225,7 +227,7 @@ export default {
   async scheduled(event, env, ctx) {
     // Lo que falla en una tarea programada también queda en Salud del Hub (errores.ts), con la corrida en que pasó.
     // Salud del Hub, parte 5 (saludBase.ts): cuánto tarda cada paso y la corrida entera, para ver las que se pisan o tardan de más.
-    const medida = medirCorrida(event.cron);
+    const medida = medirCorrida(event.cron, event.scheduledTime);
     const safe = (fn: () => Promise<unknown>) => medida.paso(fn).catch(async (e) => {
       console.error((e as Error).message);
       if (e instanceof Sobrecarga || esSobrecargaD1(e)) contarSobrecarga(env, 'tarea', nombrePaso(fn), null, e);
@@ -238,10 +240,24 @@ export default {
       try { await correr(); } finally { await medida.terminar(env.DB); }
     })());
     async function correr() {
-      await ensureSeeded(env.DB);
+      if (event.cron === CRON_MANTENIMIENTO) {
+        const reservado = await safe(() => reservarTurno(env.DB, event.scheduledTime));
+        medida.mantenimiento(!reservado);
+        if (!reservado) return;
+        await correrTandas(event.scheduledTime, [
+          { tanda: 50, maximo: 1000, ejecutar: async (n) => await safe(() => completarTelefonos(env.DB, n)) === n },
+          { tanda: 50, maximo: 1000, ejecutar: async (n) => await safe(() => completarBusqueda(env.DB, n)) === n },
+          { tanda: 30, maximo: 300, ejecutar: async (n) => await safe(() => drenarCola(env.DB, n)) === n },
+          { tanda: 15, maximo: 150, ejecutar: async (n) => await safe(() => completarTalles(env.DB, n)
+            .then((r) => r.pdvs === n || r.pedidos === n)) === true },
+          { tanda: 2, maximo: 10, ejecutar: async (n) => await safe(() => reatarPendientes(env.DB, n).then((r) => r.mas)) === true },
+        ], () => medida.ocupada);
+        return;
+      }
+      await medida.paso(() => ensureSeeded(env.DB));
       // Campañas de marketing: las programadas y las que se están mandando. Con el envío real (parte 6) manda hasta 4
       // minutos por corrida, a la tasa de la configuración, así que va sola y no le quita tiempo ni consultas al resto.
-      if (event.cron === MARKETING_CRON) {
+      if (event.cron === CRON_CAMPANAS) {
         await safe(() => correrCampanas(env));
         // Marketing retoma el permiso automático después de los envíos, si la base respondió bien.
         if (!medida.ocupada) await safe(() => permisoPorDefecto(env.DB, { programada: event.scheduledTime }));
@@ -254,6 +270,8 @@ export default {
         if (turno === 2) await safe(() => revisarColgados(env));
         // Lo que se entrega en dos días hábiles, a cada comercial y su back office (a las 16, una vez por día): sale en los avisos de abajo.
         await safe(() => avisarEntregasManana(env));
+        // Y lo que cambió en las entregas que ya se avisaron, solo a quien le toca.
+        await safe(() => revisarCambiosEntregas(env));
         // Charla semanal con la IA (charlas.ts): el día y la hora configurados se arma la de cada participante (sale en los avisos
         // de abajo), y las que terminaron y ElevenLabs todavía estaba procesando pasan a propuestas.
         await safe(() => crearCharlasDeLaSemana(env, event.scheduledTime));
@@ -269,6 +287,8 @@ export default {
         // No conformidades (ncPlazos.ts): lo que vence hoy o venció, a cada responsable, y lo atrasado escalado (una vez por día).
         await safe(() => recordatoriosNc(env));
         await safe(() => correrAvisos(env, b));
+        // Prioridades «Activar» (prioridadesHub.ts): la pasada del Hub de quien la prendió, hasta 2 por corrida, en horario.
+        await safe(() => pasadasDelHub(env, b, new Date(event.scheduledTime)));
         await safe(() => procesarSalidaClickup(env, b));   // lo que quedó pendiente para ClickUp (pedidos a «pdv»)
         await safe(() => actualizarFotos(env, b));          // fotos de Google de los usuarios: unas pocas, una vez por semana
         await safe(() => leerPendientes(env, b, 2));        // remitos sin leer (los del chofer se leen al llegar; acá los reintentos y ClickUp)
@@ -287,7 +307,7 @@ export default {
           await safe(paso);
         }
       }
-      else {
+      else if (event.cron === CRON_SINCRO) {
         // Facturas: siempre las que avisó el informe de cada hora; el barrido de todos los pedidos, solo de 3 a 4 de la mañana
         // (Finnegans cobra por cantidad de consultas).
         const hora = new Date(event.scheduledTime).getUTCHours();
@@ -298,8 +318,6 @@ export default {
           // viernes de 9 a 20, cuando se cargan) con los últimos 7 días, y de noche (3:30) los últimos 60.
           const dia = new Date(event.scheduledTime).getUTCDay();
           const b = Budget.of(env);
-          // Antes, los productos de los pedidos que quedaron sin su artículo de ClickUp (solo la base de datos, productos.ts).
-          await safe(() => reatarPendientes(env.DB));
           if (dia >= 1 && dia <= 5 && hora >= 12 && hora <= 23) await safe(() => sincronizarOrdenesCompra(env, { budget: b }));
           else if (barrido) await safe(() => sincronizarOrdenesCompra(env, { dias: 60, budget: b }));
           // Las muestras (muestras.ts): una consulta más al mismo informe, de las dos empresas, sin el corte por pedido.
@@ -312,6 +330,9 @@ export default {
           if (dia >= 1 && dia <= 5 && hora >= 12 && hora <= 23) await safe(() => revisarRemitos(env, { budget: b }));
         }
         else await safe(() => (turno === 0 ? syncFacturas(env, { barrido }) : syncClickup(env)));
+        // Las facturas que ya tienen todo para bajar su PDF: se llama a la tarea que los baja (facturaPdf.ts), a los :00 y :30, después
+        // de leer las facturas nuevas.
+        if (turno === 0 || turno === 3) await safe(() => dispararPdfPendientes(env));
         if (turno === 1) await safe(() => refrescarFce(env));   // la lista de empresas grandes de ARCA, una vez por día
         // Salud del Hub: los errores resueltos hace más de 60 días y los que no pasan hace 90 (errores.ts), a las 4:10 de Buenos Aires.
         if (turno === 1 && hora === 7) await safe(() => limpiarErrores(env.DB));
@@ -334,17 +355,6 @@ export default {
         // Facturación desde el Hub: si quedó algo para el agente sin tomar (un aviso que falló o una corrida que se cortó), lo
         // vuelve a despertar (facturacionDisparo.ts; como mucho cada 10 minutos).
         await safe(() => despertarAgente(env, 'cron'));
-
-        // Dejar las cuatro colas de mantenimiento para el final. Las sincronizaciones,
-        // los avisos y los cambios que pidió alguien tienen prioridad.
-        if (medida.ocupada || !await safe(() => reservarTurno(env.DB, event.scheduledTime))) return;
-        await correrTandas(event.scheduledTime, [
-          { tanda: 50, maximo: 1000, ejecutar: async (n) => await safe(() => completarTelefonos(env.DB, n)) === n },
-          { tanda: 50, maximo: 1000, ejecutar: async (n) => await safe(() => completarBusqueda(env.DB, n)) === n },
-          { tanda: 30, maximo: 300, ejecutar: async (n) => await safe(() => drenarCola(env.DB, n)) === n },
-          { tanda: 15, maximo: 150, ejecutar: async (n) => await safe(() => completarTalles(env.DB, n)
-            .then((r) => r.pdvs === n || r.pedidos === n)) === true },
-        ], () => medida.ocupada);
       }
     }
   },

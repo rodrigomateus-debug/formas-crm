@@ -19,7 +19,7 @@ registro antes que el propietario de hoy, para saber a quién preguntar por cual
 - Al cambiar el propietario desde el Hub (pantalla, celular, conector, editar en lote): en el momento (`updateRecord`).
 - Al combinar dos registros: se recalcula con el historial del que queda (no se copia la del duplicado).
 - Al eliminar un usuario y pasar sus registros a otro, y cuando la carga de HubSpot cambia un propietario: el registro va a
-  la cola `propietarios_cola` y el cron lo calcula de a 300 por vuelta (`drenarCola`).
+  la cola `propietarios_cola` y el [mantenimiento](SALUD.md#trabajo-que-se-puede-postergar) procesa hasta 300 por turno (`drenarCola`).
 - Los registros que ya tenían cambios de propietario antes de esto los anotó la migración `0168` en la misma cola.
 
 ## Datos viejos (HubSpot)

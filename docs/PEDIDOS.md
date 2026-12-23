@@ -44,7 +44,7 @@ Prueba: `test/pedidos-sin-crear.test.mjs` (y `test/produccion-traer.test.mjs` tr
 | El pedido y su estado | ClickUp, lista **PEC** (`901326159292`): una tarea por PDV y una subtarea por artículo | Cada 10 minutos, salvo a las :00 y las :30 (cron del Worker) | `src/worker/clickup.ts` |
 | La empresa del pedido | Finnegans: `pedidoVenta/<pedido>` → `cliente/<código>` → CUIT, y se busca la empresa por CUIT; si no, por razón social | Al crear el pedido | `clickup.ts` (`companyFor`) |
 | La factura | Finnegans: `reports/ApiGetDocumentosDestinoByIdentificacionExternaDeals` (facturas del pedido, también las que pasan por un remito, como en Corporate) y `facturaVenta/<id>` (número y CAE) | A las :00 y a las :30 | `src/worker/finnegans.ts` |
-| El PDF de la factura | Finnegans GO (`/BSA/Sr2`, el mismo PDF que «Previsualizar»), con sesión iniciada. Formas, con «FACTURA DE VENTA FP»; FP DEMO, siempre con «FP DEMO Proforma». Si no llega, el pedido dice «El PDF no llegó» con «Volver a buscar» (`facturaPdf.ts`, conector `factura_pdf`) | Al emitir desde el Hub y cada media hora, de 8 a 19, de lunes a viernes (GitHub) | `scripts/facturas-pdf.mjs`, workflow «Facturas de pedidos (PDF)» |
+| El PDF de la factura | Finnegans GO (`/BSA/Sr2`, el mismo PDF que «Previsualizar»), con sesión iniciada. Formas, con «FACTURA DE VENTA FP»; FP DEMO, siempre con «FP DEMO Proforma». Si no llega, el pedido dice «El PDF no llegó» con «Volver a buscar» (`facturaPdf.ts`, conector `factura_pdf`) | Al emitir desde el Hub y, si queda alguna para bajar, a los :00 y :30 (el Hub llama a la tarea, `dispararPdfPendientes`). De respaldo, el cron de GitHub, que saltea muchas corridas | `scripts/facturas-pdf.mjs`, workflow «Facturas de pedidos (PDF)» |
 | Los productos | Finnegans: los renglones de `pedidoVenta/<pedido>` (cantidad, precio, descuentos) y `producto/<código>` (nombre, descripción y foto) | Al abrir el pedido; se guardan y se vuelven a leer cada 6 horas (la ficha del producto, cada 30 días) | `src/worker/productos.ts`, tabla `line_items` y `products` |
 | El remito | ClickUp: la foto del remito firmado que suben al entregar («PDV 31167.jpeg»), en la tarea del PDV o (lo más común) en la del artículo | Con el estado (si está en el PDV) o al abrir el pedido entregado (si está en el artículo) | `clickup.ts`; se abre por `GET /api/files/<id>` |
 
@@ -266,8 +266,12 @@ cantidad, por ejemplo, no se atan por la cantidad).
 
 Los renglones que quedaron sin atar no esperan la relectura de Finnegans (cada 6 horas): se vuelven a atar con lo que ya
 está guardado, los artículos que guardó Producción (tabla `produccion`) y las fichas, sin consultar Finnegans ni ClickUp
-(`reatarRenglones`; aviso de Rodrigo del 17/11/2026, «siguen con problema»). Pasa al abrir el pedido y, a los :30 de cada
-hora, con una tanda de pedidos que tengan renglones sin atar y artículos sin renglón (`reatarPendientes`, en el cron).
+(`reatarRenglones`; aviso de Rodrigo del 17/11/2026, «siguen con problema»). Pasa al abrir el pedido y en el [mantenimiento](SALUD.md#trabajo-que-se-puede-postergar).
+Cada tanda de `reatarPendientes` examina hasta 100 pedidos con renglones sin atar, en orden de ID, e intenta vincular
+hasta dos que tengan artículos de Producción disponibles. El máximo es de diez candidatos por turno de diez minutos.
+La posición se guarda en `settings.reatar_cursor`. Al terminar la vuelta se vuelve al principio para detectar artículos
+que llegaron más tarde. Los casos ambiguos quedan pendientes y dejan avanzar al resto. Si D1 se satura, la tanda se
+retoma desde la última posición guardada, respetando los vínculos ya hechos.
 
 ### La OC de cada producto
 
@@ -358,6 +362,28 @@ Cada boceto es de un producto del pedido. En una primera etapa producción sigue
   usuario elegido; necesita el permiso `https://www.googleapis.com/auth/drive` en la delegación de todo el dominio. En el CRM
   se ven aunque no se tenga acceso a la unidad (el CRM los trae de Drive). Quitar un boceto lo saca del CRM; el archivo queda
   en Drive.
+
+### El Boceteador adentro del Hub (Ro, 21/12/2026)
+
+- **«Nuevo boceto»** (en «Productos» del pedido y en «Bocetos» del negocio) abre el Boceteador con el PDV, el cliente, el
+  ejecutivo, el producto y la cantidad ya puestos. Al guardar, el PDF queda en el pedido, para aprobar.
+- **«Repetir con cambios»** (en «Usados antes» de la conversación, al elegir un boceto en PDF): el logo, la medida y el boceto
+  quedan igual. El PDV sale del pedido y se cambian la cantidad y las observaciones del producto y del logo, viendo la ficha al
+  lado. Si cambió otra cosa, «abrir el Boceteador» sigue ahí con lo ya escrito.
+- **«Cambiar»**, en el visor de un boceto técnico, lo abre entero en el Boceteador. Queda una versión nueva.
+- **La nota**: el repetido dice de cuál sale y qué cambió («Repite el de PDV 90210. Cambia: cantidad 100 → 250…»), para quien lo
+  aprueba. Siempre queda para aprobar.
+- **Bocetos de antes**: los que se hicieron acá guardan sus datos en un `.json` al lado del PDF en Drive (`bocetos.datos_drive_id`,
+  migración 0204). Los subidos se leen de su PDF; uno en curvas, con dos medidas en una hoja, con lista de nombres o con otro
+  diseño no se puede leer: lo dice y se usa tal cual o se hace una vez con «Nuevo boceto». Las imágenes no se repiten.
+- **Cómo está hecho**: el Boceteador es otra página (repo `boceteador-de-logos`, se publica sola) dentro de un iframe, y se
+  hablan con mensajes (`web/src/pages/Boceteador.tsx`; el protocolo está comentado en `generador-bocetos.html`). El PDF se arma en
+  el navegador. `src/worker/boceteador.ts` da los datos con que se abre.
+- **Desde Claude**: `boceto_preparar` devuelve el link que abre esta pantalla cargada (`/orders/12?boceteador=1&repetir=boceto:34`).
+  No lo guarda: el PDF lo dibuja el navegador y alguien lo tiene que mirar.
+
+API: `GET /records/:type/:id/boceteador`, `GET /bocetos/:id/datos`, `POST /records/:type/:id/bocetos` con `datos`, `nota` y `repite`.
+Pruebas: `test/boceteador.test.mjs` y `test/pantalla-boceteador.test.mjs`.
 
 ## Migración desde HubSpot
 

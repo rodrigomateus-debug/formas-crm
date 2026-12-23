@@ -1,7 +1,7 @@
 import type { Ctx, Env } from './env';
 import { HttpError } from './env';
 import { Budget } from './budget';
-import { API, adjuntarFacturas, buscarRemito, finnegansPedidoVenta, finnegansToken } from './finnegans';
+import { API, adjuntarFacturas, buscarRemito, finnegansPedidoVenta, finnegansToken, SACAR_DE_LA_COLA } from './finnegans';
 import { getRow, ORDER_ANULADO } from './records';
 import { anularPedidos, desanuladoPorAdmin, documentoVacio } from './anuladosFin';
 import { aplicarSaldos, aplicarTotales } from './totales';
@@ -160,8 +160,7 @@ export async function sincronizarPedido(env: Env, ctx: Ctx, id: number): Promise
     // Las facturas con CAE que falten adjuntar y el remito, si todavía no lo tiene. Lo que se escribe va con origen Finnegans.
     const ctxFin: Ctx = { ...ctx, source: 'finnegans', sourceDetail: 'Sincronizar ahora' };
     const nuevas = await adjuntarFacturas(env, token, ctxFin, id, pedido, b);
-    await db.prepare(`DELETE FROM facturas_pendientes WHERE record_id = ?1 AND EXISTS (SELECT 1 FROM files f WHERE f.record_id = ?1 AND f.source = 'finnegans'
-      AND UPPER(TRIM(f.source_ref)) = UPPER(TRIM(facturas_pendientes.ie)))`).bind(id).run();
+    await db.prepare(SACAR_DE_LA_COLA).bind(id).run();
     const remito = props.remito_finnegans ? String(props.remito_finnegans) : await buscarRemito(env, token, ctxFin, id, pedido, b);
 
     const p2 = JSON.parse((await getRow(db, id)).props) as Record<string, any>;

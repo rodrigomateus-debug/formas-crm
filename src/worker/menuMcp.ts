@@ -11,7 +11,7 @@ interface Tool {
   run: (args: Record<string, any>, ctx: Ctx, env: Env, base: string, exec?: Exec) => Promise<unknown>;
 }
 type Grupo = { clave: string; nombre: string; personalizado: boolean; secciones: Array<{ clave: string; nombre: string; ruta: string; oculta: boolean }> };
-const GRUPO = { type: 'string', enum: ['crm', 'operaciones', 'recursos', 'reportes'], description: 'El grupo del menú: crm, operaciones, recursos o reportes.' };
+const GRUPO = { type: 'string', enum: ['crm', 'marketing', 'operaciones', 'recursos', 'reportes'], description: 'El grupo del menú: crm, marketing (Email marketing y Documentos), operaciones, recursos o reportes.' };
 const SECCIONES = { type: 'array', items: { type: 'string' } };
 
 const leer = async (env: Env, ctx: Ctx, exec: Exec | undefined, base: string) => {
@@ -22,7 +22,7 @@ const leer = async (env: Env, ctx: Ctx, exec: Exec | undefined, base: string) =>
 export const MENU_TOOLS: Tool[] = [
   {
     name: 'menu_lateral',
-    description: 'El menú lateral del Hub como lo ve el usuario: cada grupo (CRM, Operaciones, Recursos, Reportes) con sus secciones en el orden '
+    description: 'El menú lateral del Hub como lo ve el usuario: cada grupo (CRM, Marketing, Operaciones, Recursos, Reportes) con sus secciones en el orden '
       + 'que eligió y cuáles ocultó. Solo trae las secciones que su perfil permite. Usala antes de menu_lateral_guardar.',
     readOnly: true,
     inputSchema: { type: 'object', properties: {} },
@@ -48,7 +48,7 @@ export const MENU_TOOLS: Tool[] = [
         await llamarApi(env, ctx, exec, 'DELETE', a.grupo ? `/menu/${encodeURIComponent(a.grupo)}` : '/menu');
         return { ok: true, mensaje: a.grupo ? `«${a.grupo}» vuelve a verse como viene.` : 'El menú vuelve a verse como viene.', grupos: await leer(env, ctx, exec, base) };
       }
-      if (!a.grupo) throw new HttpError(400, 'Falta `grupo`: crm, operaciones, recursos o reportes.');
+      if (!a.grupo) throw new HttpError(400, 'Falta `grupo`: crm, marketing, operaciones, recursos o reportes.');
       if (a.orden == null && a.ocultos == null) throw new HttpError(400, 'No hay nada para guardar: mandá `orden`, `ocultos` o `volver_a_como_viene`.');
       const actual = (await leer(env, ctx, exec, base)).find((g) => g.clave === a.grupo);
       const body = {

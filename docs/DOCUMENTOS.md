@@ -6,7 +6,7 @@ está en el doc «Formas Hub — Módulo de Documentos con tracking». Esta es l
 
 ## Para el equipo
 
-Menú **CRM → Documentos**:
+Menú **Marketing → Documentos**:
 
 1. **Subir PDF**: nombre y tipo (catálogo, propuesta, otro).
 2. Abrir el documento → **Crear enlace**: uno por persona. Con el mail de un contacto del Hub, la visita queda atada a ese

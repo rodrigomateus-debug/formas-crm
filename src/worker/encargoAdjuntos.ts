@@ -1,3 +1,4 @@
+import { bajarUrl } from './bajar';
 import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { atiende, esVentas } from './alcance';
@@ -151,8 +152,8 @@ export async function archivoDeJson(b: { base64?: unknown; url?: unknown; nombre
   }
   const url = String(b.url ?? '').trim();
   if (!/^https:\/\//i.test(url)) throw new HttpError(400, 'Mandá el archivo: base64 (con nombre, por ejemplo foto.jpg o planilla.xlsx) o una url https pública.');
-  const res = await fetch(url, { redirect: 'follow' }).catch(() => null);
-  if (!res?.ok) throw new HttpError(400, `No pude bajar el archivo (${res ? res.status : 'sin respuesta'}).`);
+  const res = await bajarUrl(url);
+  if (!res.ok) throw new HttpError(400, `No pude bajar el archivo (${res.status}).`);
   if (Number(res.headers.get('content-length') ?? 0) > MAX_BAJAR) throw new HttpError(413, 'El archivo es muy pesado (más de 20 MB).');
   const buf = await res.arrayBuffer();
   return new File([buf], nombre || decodeURIComponent(new URL(url).pathname.split('/').pop() || 'archivo'), { type: (res.headers.get('content-type') ?? '').split(';')[0] });

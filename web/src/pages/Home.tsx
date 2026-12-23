@@ -65,7 +65,7 @@ function InicioSimple() {
             <div className="grow"><div className="ellipsis">{t.subject}</div><div className="small muted">{t.links.map((l) => l.name).join(' · ')}</div></div>
             <span className={`small${t.due_at && Date.parse(t.due_at) < Date.now() ? ' overdue' : ' muted'}`}>{fmtDate(t.due_at, true)}</span>
           </div>
-        )) : <div className="empty">{tasks.loading ? 'Cargando…' : 'No tenés tareas para hoy.'}</div>}
+        )) : tasks.loading ? <Cargando texto="Buscando tus tareas…" /> : <div className="empty">No tenés tareas para hoy.</div>}
       </div>
     </div>
   );

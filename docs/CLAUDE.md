@@ -83,6 +83,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   `salud_chequeo_arreglar` (solo los de arreglo seguro y solo si el usuario lo pide), `salud_humo` (la última prueba de
   humo) y `salud_base` (solidez de la base: semáforo, consultas pesadas o sin índice, tablas que crecen, tamaño y tareas
   programadas que se pisan). Solo administradores.
+- **Beta** (`betaMcp.ts`, [BETA.md](BETA.md)): `funciones_beta` (qué está en prueba; a los administradores, qué le falta a cada una) y
+  `beta_cambiar` (sacarla o volver a ponerla: superadmins y solo si el usuario lo pide).
 - **Configuración** (`configuracionMcp.ts`): `configuracion`, solo para mirar y solo administradores (integraciones,
   Gmail, calendario, agente de facturación, remitos de Recorridos, usuarios y cuánto tiene cada uno). Cambiarla, los
   tokens, los avisos a otros sistemas (tienen secretos) e importar o exportar quedan en pantalla.

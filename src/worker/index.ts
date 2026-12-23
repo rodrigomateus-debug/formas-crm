@@ -52,6 +52,7 @@ import { despertarAgente } from './facturacionDisparo';
 import { anotarFalla, limpiarErrores, rutaLimpia } from './errores';
 import { limpiarCambios } from './cambiosUnicos';
 import { correrChequeos } from './chequeos';
+import { revisarBeta } from './beta';
 import { limpiarCorridas, medirCorrida, nombrePaso } from './saludBase';
 import { medirApi } from './medirApi';
 import { contarSobrecarga, origenDePedido } from './sobrecargaCuenta';
@@ -380,6 +381,8 @@ export default {
         if (turno === 1 && hora === 7) await safe(() => limpiarCambios(env.DB));
         // Salud del Hub, parte 2: los chequeos de datos (chequeos.ts), a las 4:20 de Buenos Aires, cuando nadie usa el Hub.
         if (turno === 2 && hora === 7) await safe(() => correrChequeos(env.DB));
+        // Lo que está en beta: avisa cuando una función ya cumplió todo para sacarle la etiqueta (beta.ts).
+        if (turno === 2 && hora === 7) await safe(() => revisarBeta(env));
         // A los :20, de lunes a viernes de 9 a 20 de Buenos Aires: el workflow de GitHub que carga las fotos y el costo del logo
         // de los productos, si su cron no corrió en la última hora (sincrostp.ts).
         const ahora = new Date(event.scheduledTime);

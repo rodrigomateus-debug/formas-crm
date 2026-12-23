@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Cargando, http, useAsync, useMeta, useToast, Icon, cabecerasVerComo, type ObjectType } from '../lib';
+import { Beta } from '../beta';
 import { Modal } from '../components';
 import { Select } from '../Select';
 import { subir, type Boceto } from './Bocetos';
@@ -194,7 +195,7 @@ function Cuadro({ type, recordId, repetir, corta, producto: prod0, cantidad: can
     </div>
   );
   return createPortal(
-    <Modal wide title={corta ? 'Repetir con cambios' : r ? 'Cambiar en el Boceteador' : 'Nuevo boceto'} onClose={cerrar} footer={falla ? <>
+    <Modal wide title={corta ? 'Repetir con cambios' : r ? 'Cambiar en el Boceteador' : 'Nuevo boceto'} tag={<Beta de="boceteador" />} onClose={cerrar} footer={falla ? <>
       {falla.ilegible && <span className="grow" />}
       <button className="btn" onClick={onClose}>Cerrar</button>
     </> : <>

@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { http, Icon, Cargando, useAsync, useMeta, useToast, recordUrl, OBJECTS, type Filter } from '../lib';
 import { filaClic, BotonIcono, MostrarOcultar } from '../botones';
 import { Modal, RecordPicker } from '../components';
+import { Beta } from '../beta';
 import { Select } from '../Select';
 import { ThCol, useOrden, filtrarPorTexto, totalTexto } from '../tablas';
 import { BarraPie } from '../vistas';
@@ -89,7 +90,7 @@ export default function SecuenciasPage() {
   return (
     <div className="content">
       <div className="page-head">
-        <h1>Secuencias</h1>
+        <h1>Secuencias<Beta de="secuencias" /></h1>
         {cfg.data?.puede_cambiar && !meta.real_user && <button className="btn ghost" onClick={() => setModal('config')}><Icon name="settings" size={16} />Configurar envíos</button>}
         {armaSecuencias(meta.me) && !meta.real_user && <button className="btn primary" onClick={() => setModal('nueva')}><Icon name="plus" size={16} />Nueva secuencia</button>}
       </div>

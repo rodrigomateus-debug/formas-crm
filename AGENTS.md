@@ -8,5 +8,7 @@ Instrucciones para Codex y cualquier otro agente. Las reglas del proyecto son un
 1. [CLAUDE.md](CLAUDE.md): las reglas del proyecto. Valen igual para vos.
 2. [docs/BUGS.md](docs/BUGS.md): los bugs que ya pasaron, su causa y qué cuidar para que no vuelvan.
 
+Si publicás una función nueva sin terminar, lleva la etiqueta «Beta» ([docs/BETA.md](docs/BETA.md)).
+
 Si arreglás un bug, el mismo PR suma o completa su entrada en `docs/BUGS.md`. El repositorio es público: sin datos de
 clientes ni fallas de seguridad sin arreglar.

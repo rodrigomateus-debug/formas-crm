@@ -3,7 +3,7 @@ import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { updateRecord, ORDER_READY } from './records';
 import { anulacionPorSalir, readPdv, STAGE, type CuTask } from './clickup';
-import { CAMPOS, enlazarPedido, puedeEditarProduccion, type FilaDb, estadoDeKit, estadosPec, guardarTareas, mailDeEmpresaSql, msDe, produccionConfig, UNIDADES_PEC } from './produccion';
+import { CAMPOS, completarProveedoresHub, enlazarPedido, puedeEditarProduccion, type FilaDb, estadoDeKit, estadosPec, guardarTareas, mailDeEmpresaSql, msDe, produccionConfig, UNIDADES_PEC } from './produccion';
 import { articulosServicio, TIPO_SQL } from './servicios';
 import { orderProducts } from './productos';
 import { anuladoComoPedido } from './anuladosFin';
@@ -177,6 +177,8 @@ export async function crearPdvsDelHub(env: Env, limite = 10, budget?: Budget, id
     await armarPdv(db, r.id, props, renglones);
     creados++;
   }
+  // El proveedor de cada artículo, por su SKU.
+  if (creados) await completarProveedoresHub(db).catch((e) => console.error('produccion hub: proveedores', (e as Error).message));
   // Los PDV nuevos quedan asignados a la responsable de Producción de su unidad (produccionAsignar.ts).
   if (creados) await asignarAlListo(env).catch((e) => console.error('produccion hub: asignar', (e as Error).message));
   return { creados, sin_productos: sinProductos, revisados: results.length, quedan: cortado || results.length === limite };
@@ -228,6 +230,7 @@ export async function sumarArticulos(db: D1Database, pdvTask: string, recordId: 
   await guardarTareas(db, arts.map((a) => ({ ...a.t, top_level_parent: pdvTask })));
   await enlazarPedido(db, pdvTask, recordId);
   await db.batch(arts.map((a) => db.prepare('UPDATE line_items SET clickup_task = ?, status = ? WHERE id = ?').bind(a.t.id, d.estado, a.li.id)));
+  await completarProveedoresHub(db).catch((e) => console.error('produccion hub: proveedores', (e as Error).message));
   return arts.map((a) => ({ task_id: a.t.id, nombre: a.li.nombre }));
 }
 

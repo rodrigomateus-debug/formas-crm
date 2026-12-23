@@ -488,7 +488,8 @@ Amazon y no separa a los antivirus). En SES siguen apagados Opens y Clicks.
 - **Qué cuenta** (`mk_interacciones`, y lo primero en `mk_envios.abierto_at`/`clic_at`): de cada apertura o clic se guarda
   si fue una «persona», «apple» (Apple Mail baja las imágenes de todos los mails solo: la apertura es estimada) o
   «escaner» (antivirus, vistas previas y programas: no cuentan). Es escáner: HEAD, programas conocidos por el navegador,
-  un clic en los primeros 10 segundos después de salir o tres links distintos del mismo mail en 5 segundos. Un clic
+  todo lo de los primeros 2 minutos desde la entrega o dos links distintos del mismo mail con menos de 10 segundos (los dos
+  clics, también el primero: `revisarAutomaticos`; [BUGS.md](BUGS.md#17-un-robot-que-parece-una-persona)). También se guarda de qué red vino (`asn`, migración 0222), para afinar. Un clic
   cuenta también como apertura. Una apertura por minuto y por mail.
 - **La llave** «Medir aperturas y clics» (Email marketing → Envío): prendida de entrada; la cambia Admin (`mk_config_cambios`).
   Prendida, el pie del mail dice «Para mejorar lo que te mandamos, registramos si abrís este mail y qué links tocás.»

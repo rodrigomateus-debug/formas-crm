@@ -1,6 +1,6 @@
 // Email marketing, parte 7 (src/worker/seguimiento.ts; Rodrigo eligió el seguimiento propio del Hub el 21/12/2026):
 // aperturas y clics. Cada mail real lleva un píxel y sus links pasan por /d/mk/l/… con firma; la baja y las preferencias
-// no. Los antivirus (programas, clics en los primeros segundos, HEAD) no cuentan. Métricas y «quiénes» para Marketing y
+// no. Los antivirus (programas, HEAD, lo de los primeros 2 minutos, dos links en segundos) no cuentan. Métricas y «quiénes» para Marketing y
 // Admin, también por el conector. La llave la cambia Admin y el pie del mail avisa que se mide.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -122,8 +122,17 @@ test('campañas: aperturas y clics propios del Hub, sin antivirus, con métricas
       const r = await fetch(`${CRM}${l}`, { redirect: 'manual', headers: { 'user-agent': 'python-requests/2.31' } });
       assert.equal(r.status, 302);
     }
+    // El filtro de correo de una empresa: con un navegador común, abre el mail y toca los dos links ni bien llega. Tampoco cuenta
+    // (23/12/2026: 485 clics así en 200 mails).
+    await fetch(`${CRM}${pixel}`, { headers: { 'user-agent': NAVEGADOR } });
+    for (const l of [presupuesto, catalogo]) assert.equal((await sinSeguir(l)).status, 302);
+    await new Promise((ok) => setTimeout(ok, 1500));
+    const m0 = (await call('GET', `/marketing/campanas/${id}/metricas`, undefined, E)).data;
+    assert.deepEqual([m0.abrieron, m0.clickearon, m0.clics], [0, 0, 0], 'lo de los primeros 2 minutos no cuenta');
+
     // Más tarde, Ana abre el mail y toca «Pedir presupuesto» dos veces.
     sql(`UPDATE mk_envios SET enviado_at = '${new Date(Date.now() - 3600_000).toISOString()}' WHERE campana_id = ${id}`);
+    sql(`UPDATE mk_interacciones SET created_at = strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '-1 hour') WHERE campana_id = ${id}`);
     const img = await fetch(`${CRM}${pixel}`, { headers: { 'user-agent': NAVEGADOR } });
     assert.equal(img.status, 200);
     assert.equal(img.headers.get('content-type'), 'image/gif');
@@ -134,6 +143,11 @@ test('campañas: aperturas y clics propios del Hub, sin antivirus, con métricas
     assert.equal(destino.origin + destino.pathname, 'https://formas.shop/presupuesto');
     assert.equal(destino.searchParams.get('utm_medium'), 'email');
     await sinSeguir(presupuesto);
+    // Y otro filtro, más lento, prueba los dos links del mail de Beto en segundos: el segundo delata también al primero.
+    const deBeto = mios.find((x) => x.Destination.ToAddresses[0].startsWith('beto.')).Content.Simple.Body.Html.Data.replace(/&amp;/g, '&');
+    const linksBeto = [...deBeto.matchAll(/href="https?:\/\/[^"/]+(\/d\/mk\/l\/[^"]+)"/g)].map((x) => x[1]);
+    assert.equal(linksBeto.length, 2);
+    for (const l of linksBeto) await sinSeguir(l);
     await new Promise((ok) => setTimeout(ok, 1500));   // la anotación va aparte
 
     // Las métricas (solo Marketing y Admin).

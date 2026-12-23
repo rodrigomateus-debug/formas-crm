@@ -12,8 +12,9 @@ import { vistaPrevia, type Plantilla } from './plantillas';
 //   /d/mk/l/<token>/<n>/<firma>?u=<destino>, que anota el clic y manda a destino. La firma (HMAC con MK_SECRET) ata el
 //   destino al mail: nadie puede usar el Hub para redirigir a otro lado. El link de baja y el de preferencias no se tocan.
 // - De dónde vino cada apertura o clic: «persona»; «apple» (Apple Mail baja las imágenes de todos los mails solo, con lo que
-//   la apertura es estimada); «escaner» (antivirus, vistas previas y programas que abren y prueban todos los links en
-//   segundos: no cuentan). La redirección nunca falla aunque la base esté ocupada: anotar va aparte.
+//   la apertura es estimada); «escaner» (antivirus, vistas previas y programas que abren y prueban todos los links solos: no
+//   cuentan). Los filtros de correo usan un navegador común, así que se reconocen por cómo actúan: ver revisarAutomaticos.
+//   La redirección nunca falla aunque la base esté ocupada: anotar va aparte.
 // - La llave «Medir aperturas y clics» (prendida de entrada) la cambia un administrador; apagada, los mails salen sin píxel ni
 //   links del Hub. Si está prendida, el pie del mail lo dice (ley 25.326: la persona sabe qué se registra).
 //
@@ -94,21 +95,42 @@ export interface Visita { metodo: string; ua: string; asn?: number }
 
 // Antivirus, filtros de correo y programas: abren y prueban los links solos. Lista corta y conservadora.
 const ESCANER = /bot\b|crawler|spider|python|curl|wget|java\/|go-http|okhttp|headless|phantom|barracuda|mimecast|proofpoint|symantec|trend ?micro|forcepoint|zscaler|cisco|ironport|fortinet|sophos|safelinks|scanner|linkpreview|preview|slackbot|whatsapp|facebookexternalhit|microsoft office|ms-office|outlook-ios-linkpreview/i;
+// Un filtro de correo abre el mail y toca sus links ni bien llega, con un navegador común: en la primera campaña medida
+// (23/12/2026, 200 mails) hubo 485 clics, todos antes de los 105 segundos, y la primera apertura de una persona fue a los 3
+// minutos. Lo de los primeros 2 minutos no cuenta; si después la persona vuelve a abrir o toca un link, eso sí.
+const SEG_FILTRO = 120;
+// Dos links distintos del mismo mail con menos de esto entre uno y otro: un programa que los prueba todos.
+const SEG_ENTRE_LINKS = 10;
 const ASN_APPLE = new Set([714, 6185]);
 
 export function clasificar(tipo: 'apertura' | 'clic', v: Visita, segundosDesdeEnvio: number | null): 'persona' | 'apple' | 'escaner' {
   if (v.metodo === 'HEAD') return 'escaner';
   const ua = v.ua.trim();
   if (!ua || ESCANER.test(ua)) return 'escaner';
-  if (tipo === 'clic' && segundosDesdeEnvio != null && segundosDesdeEnvio < 10) return 'escaner';
+  if (segundosDesdeEnvio != null && segundosDesdeEnvio < SEG_FILTRO) return 'escaner';
   if (tipo === 'apertura' && (ASN_APPLE.has(v.asn ?? 0) || ua === 'Mozilla/5.0')) return 'apple';
   return 'persona';
 }
 
-interface FilaEnvio { id: number; campana_id: number; enviado_at: string | null }
+interface FilaEnvio { id: number; campana_id: number; enviado_at: string | null; entregado_at: string | null }
 const envio = (db: D1Database, id: number) =>
-  db.prepare("SELECT id, campana_id, enviado_at FROM mk_envios WHERE id = ? AND estado IN ('enviado', 'dudoso')").bind(id).first<FilaEnvio>();
+  db.prepare("SELECT id, campana_id, enviado_at, entregado_at FROM mk_envios WHERE id = ? AND estado IN ('enviado', 'dudoso')").bind(id).first<FilaEnvio>();
 const segundos = (desde: string | null) => (desde ? (Date.now() - Date.parse(desde)) / 1000 : null);
+
+// Lo que recién se sabe después: el segundo link tocado delata también al primero, y el aviso de entrega de SES puede llegar
+// más tarde que la visita del filtro. Vuelve a mirar todo lo de un mail y deja en mk_envios la primera apertura y el primer
+// clic de verdad. Va después de anotar (acá) y al llegar la entrega (envio.ts). La misma regla corrió sobre lo viejo en la
+// migración 0222.
+export const revisarAutomaticos = (db: D1Database, envioId: number) => [
+  db.prepare(`UPDATE mk_interacciones SET origen = 'escaner' WHERE envio_id = ?1 AND origen <> 'escaner' AND (
+      julianday(created_at) < (SELECT julianday(COALESCE(v.entregado_at, v.enviado_at)) FROM mk_envios v WHERE v.id = ?1) + ${SEG_FILTRO} / 86400.0
+      OR (tipo = 'clic' AND EXISTS (SELECT 1 FROM mk_interacciones o WHERE o.envio_id = ?1 AND o.tipo = 'clic' AND o.n <> mk_interacciones.n
+        AND ABS(julianday(o.created_at) - julianday(mk_interacciones.created_at)) < ${SEG_ENTRE_LINKS} / 86400.0)))`).bind(envioId),
+  db.prepare(`UPDATE mk_envios SET
+      abierto_at = (SELECT MIN(created_at) FROM mk_interacciones WHERE envio_id = ?1 AND origen <> 'escaner'),
+      clic_at = (SELECT MIN(created_at) FROM mk_interacciones WHERE envio_id = ?1 AND tipo = 'clic' AND origen = 'persona')
+    WHERE id = ?1`).bind(envioId),
+];
 
 // El píxel. Una apertura por minuto y por mail alcanza (los lectores piden la imagen varias veces).
 export async function registrarApertura(env: Env, token: string, v: Visita) {
@@ -117,13 +139,14 @@ export async function registrarApertura(env: Env, token: string, v: Visita) {
   const db = env.DB;
   const e = await envio(db, id);
   if (!e) return;
-  const origen = clasificar('apertura', v, segundos(e.enviado_at));
+  const origen = clasificar('apertura', v, segundos(e.entregado_at ?? e.enviado_at));
   const ts = new Date().toISOString();
-  const stmts = [db.prepare(`INSERT INTO mk_interacciones (envio_id, campana_id, tipo, origen, ua, created_at)
-    SELECT ?1, ?2, 'apertura', ?3, ?4, ?5 WHERE NOT EXISTS (SELECT 1 FROM mk_interacciones WHERE envio_id = ?1 AND tipo = 'apertura' AND created_at > ?6)`)
-    .bind(e.id, e.campana_id, origen, v.ua.slice(0, 200), ts, new Date(Date.now() - 60_000).toISOString())];
-  if (origen !== 'escaner') stmts.push(db.prepare('UPDATE mk_envios SET abierto_at = COALESCE(abierto_at, ?) WHERE id = ?').bind(ts, e.id));
-  await db.batch(stmts);
+  // La apertura de un filtro no tapa la de la persona que abre enseguida: el minuto se cuenta aparte.
+  await db.batch([db.prepare(`INSERT INTO mk_interacciones (envio_id, campana_id, tipo, origen, ua, asn, created_at)
+    SELECT ?1, ?2, 'apertura', ?3, ?4, ?7, ?5 WHERE NOT EXISTS (SELECT 1 FROM mk_interacciones WHERE envio_id = ?1 AND tipo = 'apertura' AND created_at > ?6
+      AND (origen = 'escaner') = (?3 = 'escaner'))`)
+    .bind(e.id, e.campana_id, origen, v.ua.slice(0, 200), ts, new Date(Date.now() - 60_000).toISOString(), v.asn ?? null),
+  ...(origen === 'escaner' ? [] : revisarAutomaticos(db, e.id))]);
 }
 
 // El clic: devuelve a dónde ir (o null si el link no es válido). La firma se controla antes de tocar la base; anotar va
@@ -139,18 +162,10 @@ export async function registrarClic(env: Env, id: number, n: number, url: string
   const db = env.DB;
   const e = await envio(db, id);
   if (!e) return;
-  let origen = clasificar('clic', v, segundos(e.enviado_at));
-  // Muchos links distintos del mismo mail en pocos segundos: es un programa probándolos.
-  if (origen === 'persona') {
-    const r = await db.prepare("SELECT COUNT(DISTINCT n) AS c FROM mk_interacciones WHERE envio_id = ? AND tipo = 'clic' AND n <> ? AND created_at > ?")
-      .bind(e.id, n, new Date(Date.now() - 5_000).toISOString()).first<{ c: number }>();
-    if ((r?.c ?? 0) >= 2) origen = 'escaner';
-  }
+  const origen = clasificar('clic', v, segundos(e.entregado_at ?? e.enviado_at));
   const ts = new Date().toISOString();
-  const stmts = [db.prepare("INSERT INTO mk_interacciones (envio_id, campana_id, tipo, n, url, origen, ua, created_at) VALUES (?, ?, 'clic', ?, ?, ?, ?, ?)")
-    .bind(e.id, e.campana_id, n, url.slice(0, 2000), origen, v.ua.slice(0, 200), ts)];
-  if (origen === 'persona') stmts.push(db.prepare('UPDATE mk_envios SET clic_at = COALESCE(clic_at, ?), abierto_at = COALESCE(abierto_at, ?) WHERE id = ?').bind(ts, ts, e.id));
-  await db.batch(stmts);
+  await db.batch([db.prepare("INSERT INTO mk_interacciones (envio_id, campana_id, tipo, n, url, origen, ua, asn, created_at) VALUES (?, ?, 'clic', ?, ?, ?, ?, ?, ?)")
+    .bind(e.id, e.campana_id, n, url.slice(0, 2000), origen, v.ua.slice(0, 200), v.asn ?? null, ts), ...revisarAutomaticos(db, e.id)]);
 }
 
 // GIF transparente de 1×1.

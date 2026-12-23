@@ -4,9 +4,6 @@
 -- asociaciones no se veían en el que quedó. Pasan al que quedó (el último, si hubo combinaciones encadenadas) y se sacan las
 -- viejas. Es el mismo arreglo de «Asociaciones a registros combinados» de Salud del Hub (src/worker/combinados.ts;
 -- test/asociaciones-combinados.test.mjs controla que sean iguales).
--- Primero, un índice de los combinados (parcial, son pocos): lo usan esta corrección, los chequeos y la carga.
-CREATE INDEX IF NOT EXISTS records_combinados ON records(merged_into) WHERE merged_into IS NOT NULL;
-
 WITH RECURSIVE camino(id, ult) AS (
     SELECT id, merged_into FROM records WHERE merged_into IS NOT NULL
     UNION SELECT c.id, r.merged_into FROM camino c JOIN records r ON r.id = c.ult WHERE r.merged_into IS NOT NULL

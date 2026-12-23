@@ -4,6 +4,7 @@ import { Cargando, esOperaciones, fmtFechaCorta, fmtMoneyExact, fmtNumber, http,
 import { CreateRecord, Modal, RecordPicker, userOption } from '../components';
 import { MostrarOcultar } from '../botones';
 import { MenuMas, type AccionMas } from '../MenuMas';
+import { Beta } from '../beta';
 import { Select } from '../Select';
 import { StageProps } from './Board';
 
@@ -21,7 +22,6 @@ interface Cot extends Rango {
   versiones: Array<Rango & { version: number; link: string; recibida_at: string; pdf: Pdf | null }>;
 }
 
-export const Beta = () => <span className="tag" title="Recién sale: puede tener detalles por ajustar.">Beta</span>;
 const cuenta = (n: number, uno: string, varios = `${uno}s`) => `${fmtNumber(n)} ${n === 1 ? uno : varios}`;
 // Las opciones no se suman: se dice entre cuánto va cada una.
 const rango = (r: Rango, moneda: string) => (r.desde === r.hasta ? fmtMoneyExact(r.desde, moneda) : `${fmtMoneyExact(r.desde, moneda)} a ${fmtMoneyExact(r.hasta, moneda)}`);
@@ -94,7 +94,7 @@ export function CotizacionesCard({ record, onChange, movil = false }: { record: 
   };
   return (
     <div className={movil ? 'm-sec cot-movil' : 'panel assoc-card'}>
-      <div className="panel-head"><h3>Cotizaciones <span className="muted small">({lista.length})</span></h3><Beta /></div>
+      <div className="panel-head"><h3>Cotizaciones <span className="muted small">({lista.length})</span></h3><Beta de="cotizaciones" /></div>
       {lista.map((c) => {
         const abierto = abierta === c.id;
         const mas: AccionMas[] = [
@@ -209,7 +209,7 @@ export function StpIntegracion() {
   };
   const personas = meta.users.filter((u) => u.active);
   return (
-    <div className="panel"><div className="panel-head"><h2>Cotizaciones de formas.shop</h2><Beta />
+    <div className="panel"><div className="panel-head"><h2>Cotizaciones de formas.shop</h2><Beta de="cotizaciones" />
       {d && (viva ? <span className="tag ok">Prendida</span> : <span className="tag warn">Sin clave activa</span>)}</div>
       <div className="panel-body stack small">
         <p style={{ margin: 0 }}>La tienda le pide al Hub los negocios abiertos de cada comercial (número, nombre y cliente) y manda cada cotización con su link y su PDF. Usa una clave propia, que no abre nada más del Hub.</p>

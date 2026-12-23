@@ -34,6 +34,10 @@ const CHARLAS_HECHAS = `charlas c JOIN users u ON u.id = c.user_id WHERE u.role 
 // Los bocetos que se hicieron con el Boceteador del Hub, sin los de los administradores.
 const BOCETOS_HECHOS = `bocetos b JOIN users u ON u.id = b.user_id WHERE u.role <> 'admin' AND b.datos_drive_id IS NOT NULL`;
 
+// Los mails de las secuencias, sin los de los administradores.
+const MAILS_SECUENCIAS = `sec_tandas t JOIN users u ON u.id = t.user_id AND u.role <> 'admin' CROSS JOIN sec_envios e ON e.tanda_id = t.id AND e.estado = 'enviado'`;
+
+// Los mails al impresor, sin los de los administradores.
 const MAILS_IMPRESOR = `produccion_mails m JOIN users u ON u.id = m.user_id WHERE u.role <> 'admin'`;
 
 export const BETA: FuncionBeta[] = [
@@ -59,10 +63,10 @@ export const BETA: FuncionBeta[] = [
       { texto: 'Los envíos, prendidos', sql: "SELECT COUNT(*) AS n FROM settings WHERE key = 'secuencias' AND json_extract(value, '$.activo') = 1", meta: 1 },
       { texto: 'Comerciales que terminaron de mandar una',
         sql: "SELECT COUNT(DISTINCT t.user_id) AS n FROM sec_tandas t JOIN users u ON u.id = t.user_id WHERE t.estado = 'enviada' AND u.role <> 'admin'", meta: 3 },
-      { texto: 'Mails enviados', sql: "SELECT COUNT(*) AS n FROM sec_tandas t CROSS JOIN sec_envios e ON e.tanda_id = t.id AND e.estado = 'enviado'", meta: 500 },
+      { texto: 'Mails enviados', sql: `SELECT COUNT(*) AS n FROM ${MAILS_SECUENCIAS}`, meta: 500 },
       { texto: 'Mails que rebotaron', pct: true, maximo: true, meta: 3,
         sql: `SELECT CASE WHEN COUNT(*) >= 100 THEN round(100.0 * SUM(e.rebote_at IS NOT NULL) / COUNT(*), 1) END AS n
-          FROM sec_tandas t CROSS JOIN sec_envios e ON e.tanda_id = t.id AND e.estado = 'enviado'` },
+          FROM ${MAILS_SECUENCIAS}` },
       { texto: 'La parte de interesados (la tarea para seguir a quien miró el catálogo)', hecho: false },
       dias('2026-12-23', 14),
       sinErrores('secuencia'),
@@ -86,9 +90,22 @@ export const BETA: FuncionBeta[] = [
     criterios: [
       { texto: 'Personas de Producción que mandaron uno', sql: `SELECT COUNT(DISTINCT m.user_id) AS n FROM ${MAILS_IMPRESOR} AND m.estado = 'enviado'`, meta: 2 },
       { texto: 'Mails enviados', sql: `SELECT COUNT(*) AS n FROM ${MAILS_IMPRESOR} AND m.estado = 'enviado'`, meta: 10 },
-      { texto: 'Mails que Gmail no confirmó', sql: `SELECT COUNT(*) AS n FROM ${MAILS_IMPRESOR} AND m.estado <> 'enviado'`, meta: 0, maximo: true },
+      // Uno que se cortó queda así para siempre: cuentan los de las últimas dos semanas.
+      { texto: `Mails que Gmail no confirmó en los últimos ${DIAS_SIN_ERRORES} días`,
+        sql: `SELECT COUNT(*) AS n FROM ${MAILS_IMPRESOR} AND m.estado <> 'enviado' AND m.at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-${DIAS_SIN_ERRORES} days')`, meta: 0, maximo: true },
       dias('2026-12-23', 14),
-      sinErrores('mail-impresor'),
+      sinErrores('-impresor'),   // las rutas: borrador-impresor y mail-impresor
+    ],
+  },
+  {
+    // Las cotizaciones de formas.shop (docs/STP-API.md): la tienda todavía no tiene su parte.
+    clave: 'cotizaciones', nombre: 'Cotizaciones de formas.shop', desde: '2026-12-23',
+    criterios: [
+      { texto: 'Comerciales con cotizaciones en sus negocios', sql: 'SELECT COUNT(DISTINCT owner_id) AS n FROM cotizaciones WHERE deal_id IS NOT NULL', meta: 3 },
+      { texto: 'Cotizaciones que entraron solas', sql: 'SELECT COUNT(*) AS n FROM cotizaciones', meta: 20 },
+      { texto: 'Montos elegidos desde una cotización', sql: 'SELECT COUNT(*) AS n FROM cotizaciones WHERE elegido IS NOT NULL', meta: 5 },
+      dias('2026-12-23', 14),
+      sinErrores('cotizacion'),
     ],
   },
 ];

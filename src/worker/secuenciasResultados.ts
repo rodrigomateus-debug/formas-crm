@@ -61,7 +61,7 @@ const CABECERAS = ['From', 'Subject', 'Auto-Submitted', 'X-Autoreply', 'X-Autore
 export async function leerRespuestas(env: Env, b: Budget, hasta: number, ya = false) {
   const db = env.DB;
   const { results: casillas } = await db.prepare(`SELECT u.id, u.email, c.respuestas_at, c.respuestas_hasta,
-      (SELECT MIN(v.enviado_at) FROM sec_envios v JOIN sec_tandas x ON x.id = v.tanda_id WHERE x.user_id = u.id AND v.enviado_at >= ?1) AS desde
+      (SELECT MIN(v.enviado_at) FROM sec_envios v JOIN sec_tandas x ON x.id = v.tanda_id WHERE x.user_id = u.id AND x.avance_at >= ?1 AND v.enviado_at >= ?1) AS desde
     FROM users u LEFT JOIN sec_casillas c ON c.user_id = u.id
     WHERE u.active = 1 AND u.deleted_at IS NULL AND u.id IN (SELECT user_id FROM sec_tandas WHERE avance_at >= ?1) ORDER BY COALESCE(c.respuestas_at, '')`)
     .bind(hace(DIAS_RESPUESTAS * 86_400_000)).all<{ id: number; email: string; respuestas_at: string | null; respuestas_hasta: string | null; desde: string | null }>();
@@ -100,7 +100,7 @@ async function leerTramo(env: Env, b: Budget, c: Pick<User, 'id' | 'email'>, ini
     pagina = r.nextPageToken ?? '';
   } while (pagina);
   if (!mensajes.length) return true;
-  const { results: hilos } = await db.prepare(`SELECT v.id, v.thread_id, v.gmail_id FROM sec_envios v JOIN sec_tandas t ON t.id = v.tanda_id
+  const { results: hilos } = await db.prepare(`SELECT v.id, v.thread_id, v.gmail_id FROM sec_envios v CROSS JOIN sec_tandas t ON t.id = v.tanda_id
     WHERE t.user_id = ? AND v.thread_id IN (SELECT value FROM json_each(?))`).bind(c.id, JSON.stringify([...new Set(mensajes.map((m) => m.threadId))])).all<{ id: number; thread_id: string; gmail_id: string | null }>();
   if (!hilos.length) return true;
   const envioDe = new Map(hilos.map((h) => [h.thread_id, h]));

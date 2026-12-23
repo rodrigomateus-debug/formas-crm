@@ -26,7 +26,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 | Leer algo de Finnegans | No supongas: «no vino» no es «se anuló», la hora no es real y hay más de una empresa | [6](#6-finnegans-lo-que-parece-y-no-es) |
 | Copiar datos de un lado a otro | Haya una sola fuente y la copia se entere de los cambios | [7](#7-la-copia-que-quedó-vieja) |
 | Traer datos de otro sistema | No pises lo que alguien ya cambió en el Hub | [8](#8-sincronizar-pisó-lo-que-se-cargó-en-el-hub) |
-| Agregar una tabla atada a una ficha | `mergeRecords` la pase al registro que queda | [9](#9-combinar-registros-deja-cosas-atadas-al-archivado) |
+| Agregar una tabla atada a una ficha | Esté en `src/worker/combinar.ts`, para que al combinar pase al que queda | [9](#9-combinar-registros-deja-cosas-atadas-al-archivado) |
 | Filtrar o cortar una lista | Lo que queda afuera se vea en algún lado y el orden sea estable | [10](#10-registros-que-desaparecen-de-una-lista) |
 | Agregar un campo de monto | Uses `InputNumero`, no `type="number"` | [11](#11-montos-el-punto-de-miles) |
 | Mostrar algo que llega del servidor | Una respuesta vieja no pise a la nueva y el error se pueda reintentar | [12](#12-la-pantalla-muestra-algo-viejo-o-pierde-lo-escrito) |
@@ -156,15 +156,16 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 
 - **Qué pasó.** Al combinar se «perdieron», una por vez, la conversación, el PDV en Producción, los datos de Finnegans y
   los logos.
-- **Por qué.** `mergeRecords` (`src/worker/records.ts`) pasa tabla por tabla. La que no está en la lista queda apuntando al
-  registro archivado, sin ningún error.
-- **Cómo se arregló.** Cada una se sumó a la lista, más una corrección de lo ya combinado (#115, #119, #121, #491).
+- **Por qué.** `mergeRecords` (`src/worker/records.ts`) pasaba tabla por tabla. La que no estaba en la lista quedaba
+  apuntando al registro archivado, sin ningún error.
+- **Cómo se arregló.** Primero se sumaron de a una (#115, #119, #121, #491). Ahora hay una sola lista,
+  `src/worker/combinar.ts`, con lo que pasa y lo que no (con el motivo), y una prueba que falla si falta una tabla (#525).
 - **Qué cuidar.**
-  - Una tabla nueva con `record_id`, `company_id`, `contact_id` o similar se suma a `mergeRecords` en el mismo PR.
-  - **Todavía no pasan**, entre otras: muestras, no conformidades, consultas, encargos, destinos, referidos, notas de
-    logística y visitas de documentos. Las razones sociales, las opciones de proveedor y los grupos pasan desde la pantalla,
-    pero no desde la importación.
-- **Pruebas.** `test/logos.test.mjs`, `test/conversacion.test.mjs`, `test/totales.test.mjs`, `test/salud-chequeos.test.mjs`.
+  - Una tabla nueva con `record_id`, `company_id`, `contact_id` o similar se suma a `PASA` en `combinar.ts` en el mismo PR.
+  - La prueba mira las columnas que terminan en `_id`. Si el número del registro va adentro de un texto, como la parada
+    `e:<empresa>` de la Ruta del día, hay que sumarlo a mano.
+  - Lo que quedó suelto de combinaciones anteriores lo cuenta Salud del Hub (`datos_de_combinados`); no se corrige solo.
+- **Pruebas.** `test/combinar-todo.test.mjs`, `test/combinar-registros.test.mjs`, `test/logos.test.mjs`, `test/conversacion.test.mjs`, `test/totales.test.mjs`, `test/salud-chequeos.test.mjs`.
 
 ### 10. Registros que desaparecen de una lista
 

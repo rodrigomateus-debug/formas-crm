@@ -81,7 +81,7 @@ function Falta({ m, editar, cerrar, seguir }: { m: Mail; editar?: Fechas; cerrar
       {otras.length > 0 && <><p>Para armar el mail falta cargar esto en Producción:</p><ul className="mi-faltan">{otras.map((f) => <li key={f}>{f}</li>)}</ul></>}
       {editar && filas.length > 0 && <>
         <p>Para armar el mail {filas.length === 1 ? 'falta esta fecha' : 'faltan estas fechas'}. {filas.length === 1 ? 'Queda guardada' : 'Quedan guardadas'} en Producción.</p>
-        <ul className="mi-prods">{filas.map((f) => <li key={f.k} aria-label={f.nombre}><div className="mi-prod"><div>{f.nombre}</div>
+        <ul className="mi-prods">{filas.map((f) => <li key={f.k} aria-label={f.nombre}><div className="mi-prod"><div className="mi-nombre"><strong>{f.nombre}</strong></div>
           <div className="mi-fechas">{campo(f, 'egreso', 'Se lo enviamos (egreso)')}{campo(f, 'retiro', 'Lo retiramos')}</div></div></li>)}</ul>
         {mal && <div className="aviso warn">{mal.nombre}: el retiro no puede ser antes del egreso.</div>}
       </>}
@@ -176,10 +176,14 @@ function Revisar({ task, inicial, cerrar }: { task: string; inicial: Mail; cerra
   const total = [...adjuntos.values()].reduce((n, { x }) => n + (x.size ?? 0), 0), pasado = total > m.max_archivos;
   const pesado = [...adjuntos.values()].sort((a, b) => (b.x.size ?? 0) - (a.x.size ?? 0))[0];
   const ocupado = cargando || enviando;
-  const falta = incompletos.length > 1 ? `A ${incompletos.length} productos les falta el boceto o el logo.`
-    : incompletos.length ? `Falta el ${faltanDe(incompletos[0]).join(' y el ')} de ${incompletos[0].nombre}.`
-      : pasado ? `Los archivos pesan ${peso(total)} y Gmail acepta ${peso(m.max_archivos)}. El más pesado es de ${pesado.de[0].nombre}.`
-        : !t.para.trim() ? 'Poné el mail del impresor.' : '';
+  // El pie: qué falta (o que está listo) y, abajo, el detalle.
+  const falta = incompletos.length > 1 ? 'Falta completar productos' : incompletos.length ? `Falta el ${faltanDe(incompletos[0]).join(' y el ')}`
+    : pasado ? 'Los archivos pesan demasiado' : !t.para.trim() ? 'Falta el mail del impresor' : '';
+  const sinAprobar = m.productos.filter((p) => valor(p, 'boceto')?.sin_aprobar).length;
+  const resumen = `${adjuntos.size ? `${adjuntos.size} ${adjuntos.size === 1 ? 'archivo adjunto' : 'archivos adjuntos'}, ${peso(total)}` : 'Sin archivos adjuntos'}.`;
+  const detalle = incompletos.length > 1 ? `A ${incompletos.length} les falta el boceto o el logo.` : incompletos.length ? incompletos[0].nombre
+    : pasado ? `${peso(total)} y Gmail acepta ${peso(m.max_archivos)}. El más pesado es de ${pesado.de[0].nombre}.`
+      : falta ? 'Completalo arriba, en «Para».' : `${resumen}${sinAprobar ? ` ${sinAprobar === 1 ? 'Hay un boceto' : `Hay ${sinAprobar} bocetos`} sin aprobar: se puede mandar igual.` : ''}`;
   const salir = () => {
     if (ocupado) return;
     if (cambio.current) window.dispatchEvent(new CustomEvent(EVENTO_MAIL_IMPRESOR));
@@ -199,12 +203,11 @@ function Revisar({ task, inicial, cerrar }: { task: string; inicial: Mail; cerra
   const ultimo = m.enviados[0];
   // A dónde lleva «Ir»: el primero al que le falta algo o, si no, el del archivo más pesado.
   const destino = incompletos[0] ?? (pasado ? pesado.de[0] : undefined);
-  const sinAprobar = m.productos.filter((p) => valor(p, 'boceto')?.sin_aprobar).length;
   const irAlPrimero = () => [...(lista.current?.children ?? [])].find((_, i) => m.productos[i] === destino)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   return <Modal title={`Mail al impresor${m.impresor ? `: ${m.impresor}` : ''}`} onClose={salir} footer={<>
     <div className={`mi-pie${error ? ' mal' : ''}`} role={error ? 'alert' : 'status'}>
-      {error || falta || `${adjuntos.size ? `${adjuntos.size} ${adjuntos.size === 1 ? 'archivo adjunto' : 'archivos adjuntos'}, ${peso(total)}` : 'Sin archivos adjuntos'}.${sinAprobar ? ` ${sinAprobar === 1 ? 'Hay un boceto' : `Hay ${sinAprobar} bocetos`} sin aprobar en el Hub: se puede mandar igual.` : ''}`}
-      {!error && destino && m.productos.length > 1 && <> <button type="button" className="btn ghost sm" onClick={irAlPrimero}>Ir</button></>}
+      <div><strong>{error ? 'No se pudo' : falta || 'Listo para enviar'}</strong><span>{error || detalle}</span></div>
+      {!error && destino && m.productos.length > 1 && <button type="button" className="btn ghost sm" onClick={irAlPrimero}>Ir al producto</button>}
     </div>
     <button className="btn" onClick={salir} disabled={ocupado}>Cancelar</button>
     <button className="btn primary" onClick={enviar} disabled={ocupado || !!falta} aria-busy={enviando}>{enviando ? 'Enviando…' : ultimo ? 'Enviar de nuevo' : 'Enviar mail'}</button>
@@ -213,53 +216,56 @@ function Revisar({ task, inicial, cerrar }: { task: string; inicial: Mail; cerra
       {ultimo && <div className="aviso warn">{ultimo.confirmado ? `Ya se mandó el ${fmtDate(ultimo.at, true)} a ${ultimo.para}${ultimo.quien ? ` (${ultimo.quien})` : ''}.`
         : `El ${fmtDate(ultimo.at, true)} se intentó mandar a ${ultimo.para} y Gmail no confirmó si salió. Fijate en los Enviados${ultimo.quien ? ` de ${ultimo.quien}` : ''}.`}</div>}
       {m.avisos.length > 0 && <div className="aviso warn">{m.avisos.map((x) => <div key={x}>{x}</div>)}</div>}
-      {pasado && <div className="aviso warn">Los archivos pesan {peso(total)} y Gmail acepta hasta {peso(m.max_archivos)}. El más pesado es «{pesado.x.nombre}» ({peso(pesado.x.size)}), de {pesado.de.map((p) => p.nombre).join(', ')}: cambialo por uno más liviano o tocá «No mandar» y pasáselo por otro lado.</div>}
+      {pasado && <div className="aviso warn"><strong>Los archivos pesan {peso(total)} y Gmail acepta hasta {peso(m.max_archivos)}.</strong><br />El más pesado es «{pesado.x.nombre}» ({peso(pesado.x.size)}), de {pesado.de.map((p) => p.nombre).join(', ')}: cambialo por uno más liviano o tocá «No mandar» y pasáselo por otro lado.</div>}
       {previo && <div className="mi-nuevo"><span>Quedó el texto que habías cambiado antes de cerrar.</span>
         <button type="button" className="btn sm" onClick={() => { borrador.guardar(task, null); setPrevio(null); setT({ ...original, cuerpo: conFrase(original.cuerpo, elegidos, m.productos) }); }}>Volver al original</button></div>}
       <div className="mi-datos">
-        <label className="field">Para<input className="input" type="email" value={t.para} onChange={(e) => escribir({ para: e.target.value })} placeholder="mail del impresor" /></label>
-        <label className="field">Asunto<input className="input" value={t.asunto} onChange={(e) => escribir({ asunto: e.target.value })} /></label>
+        <label><span>Para</span><input className="input" type="email" value={t.para} onChange={(e) => escribir({ para: e.target.value })} placeholder="mail del impresor" /></label>
+        <label><span>Asunto</span><input className="input" value={t.asunto} onChange={(e) => escribir({ asunto: e.target.value })} /></label>
       </div>
-      <div className="mi-bloque"><h3>Productos, con su boceto y su logo</h3>
-        {incompletos.length > 1 && <div className="mi-todos"><span>A {incompletos.length} productos les falta el boceto o el logo.</span>
-          <button type="button" className="btn sm" disabled={ocupado} onClick={() => { marcar(incompletos.flatMap((p) => faltanDe(p).map((s) => ({ p, s }))), null); setAbierto(null); }}>Mandar todos sin lo que falta</button></div>}
+      <section className="mi-bloque"><header><div><h3>{m.productos.length === 1 ? 'Producto' : 'Productos'}</h3>
+        <p>{m.productos.length === 1 ? 'Va con su boceto y su logo adjuntos.' : `${m.productos.length} productos, cada uno con su boceto y su logo.`}</p></div>
+        {incompletos.length > 1 && <button type="button" className="btn sm" disabled={ocupado} onClick={() => { marcar(incompletos.flatMap((p) => faltanDe(p).map((s) => ({ p, s }))), null); setAbierto(null); }}>Mandar todos sin lo que falta</button>}</header>
         <ul className="mi-prods" ref={lista}>{m.productos.map((p) => {
           const faltan = faltanDe(p), preguntar = faltan.length > 0 && !con.includes(p.tarea);
           const que = faltan.length === 2 ? ['boceto y logo', 'boceto ni logo'] : [faltan[0], faltan[0]];
           return <li key={p.tarea} aria-label={p.nombre}>
             {p.foto ? <img src={p.foto} alt="" /> : <span className="mi-sin">Sin foto</span>}
             <div className="mi-prod">
-              <div>{p.nombre}<br /><span className="muted">{p.cantidad?.toLocaleString('es-AR')} {p.cantidad === 1 ? 'unidad' : 'unidades'}{p.talles ? ` · ${p.talles}` : ''}</span></div>
+              <div className="mi-nombre"><strong>{p.nombre}</strong><span>{p.cantidad?.toLocaleString('es-AR')} {p.cantidad === 1 ? 'unidad' : 'unidades'}{p.talles ? ` · ${p.talles}` : ''}</span></div>
               {SLOTS.filter((s) => !(preguntar && faltan.includes(s))).map((s) => {
                 const x = valor(p, s), ver = abierto?.tarea === p.tarea && abierto.slot === s, nom = s === 'boceto' ? 'Boceto' : 'Logo';
                 const nuevo = s === 'boceto' && x && p.mas_nuevo && p.mas_nuevo.id !== x.id ? p.mas_nuevo : null;
                 return <div key={s} className="mi-slot" role="group" aria-label={`${nom} de ${p.nombre}`}>
-                  <div className="mi-linea"><span className="muted mi-que">{nom}</span>
-                    {x ? <span className="mi-archivo"><a href={x.url} target="_blank" rel="noreferrer" title="Ver el archivo">{x.nombre}</a><span className="muted small mi-peso"> {peso(x.size)}</span>{x.sin_aprobar && <span className="mi-marca" title="Nadie lo marcó como aprobado en el pedido. Se puede mandar igual.">Sin aprobar</span>}</span>
-                      : <span className="mi-archivo muted">{x === null ? 'No se manda' : 'Falta elegirlo'}</span>}
+                  <div className="mi-linea"><span className="mi-que">{nom}</span>
+                    {x ? <span className="mi-archivo"><a href={x.url} target="_blank" rel="noreferrer" title="Ver el archivo">{x.nombre}</a>
+                      <span className="mi-meta">{peso(x.size)}{x.sin_aprobar && <span className="mi-marca" title="Nadie lo marcó como aprobado en el pedido. Se puede mandar igual.">Sin aprobar</span>}</span></span>
+                      : <span className={`mi-archivo ${x === null ? 'mi-sin-mandar' : 'mi-pendiente'}`}>{x === null ? 'No se manda' : 'Falta elegirlo'}</span>}
                     <button type="button" className="btn ghost sm" disabled={ocupado} aria-expanded={ver} onClick={() => setAbierto(ver ? null : { tarea: p.tarea, slot: s })}>{ver ? 'Cerrar' : x ? 'Cambiar' : 'Elegir o subir'}</button>
                     {x !== null ? <button type="button" className="btn ghost sm" disabled={ocupado} onClick={() => { marcar([{ p, s }], null); if (ver) setAbierto(null); }}>No mandar</button>
                       : p[s] ? <button type="button" className="btn ghost sm" disabled={ocupado} onClick={() => marcar([{ p, s }], undefined)}>Mandar</button> : null}
                   </div>
-                  {nuevo && !ver && <div className="mi-nuevo"><span>Hay uno más nuevo: <a href={nuevo.url} target="_blank" rel="noreferrer">{nuevo.nombre}</a>{nuevo.size ? ` (${peso(nuevo.size)})` : ''}{nuevo.sin_aprobar ? ', sin aprobar' : ''}.</span>
+                  {nuevo && !ver && <div className="mi-nuevo mi-sangria"><span className="mi-archivo"><span className="mi-meta">Hay uno más nuevo{nuevo.size ? `, de ${peso(nuevo.size)}` : ''}{nuevo.sin_aprobar ? ', sin aprobar' : ''}</span><a href={nuevo.url} target="_blank" rel="noreferrer">{nuevo.nombre}</a></span>
                     <button type="button" className="btn sm" disabled={ocupado} onClick={() => cargar('boceto', [p.tarea], nuevo.id)}>Usar ese</button></div>}
                   {ver && <Elegir slot={s} opciones={ordenar(p, s, m, valor)} actual={x?.id} otros={m.productos.filter((o) => o !== p && valor(o, s) === undefined)} cargando={cargando} elegir={(o, tambien) => cargar(s, [p.tarea, ...tambien], o)} />}
                 </div>;
               })}
               {preguntar && <div className="mi-pregunta" role="group" aria-label={`Cómo va ${p.nombre}`}>
-                <span>No tiene {que[1]} cargado. ¿Cómo lo mandás?</span>
+                <span>No tiene {que[1]} cargado. <strong>¿Cómo lo mandás?</strong></span>
                 <span className="mi-botones"><button type="button" className="btn sm" disabled={ocupado} onClick={() => { setCon((c) => [...c, p.tarea]); setAbierto({ tarea: p.tarea, slot: faltan[0] }); }}>Con {que[0]}</button>
                   <button type="button" className="btn sm" disabled={ocupado} onClick={() => marcar(faltan.map((s) => ({ p, s })), null)}>Sin {que[1]}</button></span>
               </div>}
             </div>
           </li>;
         })}</ul>
-      </div>
+      </section>
       {/* Para controlar de un vistazo antes de enviar: cada archivo, una vez, y de qué productos es. */}
-      {m.productos.length > 1 && adjuntos.size > 0 && <div className="mi-bloque"><h3>Se adjunta</h3>
-        <ul className="mi-adj">{[...adjuntos.values()].map(({ x, de }) => <li key={x.id}><span>{x.nombre}</span><span className="muted">{de.length === m.productos.length ? 'Todos los productos' : de.map((p) => p.nombre).join(', ')}</span></li>)}</ul></div>}
-      <label className="field">Texto<textarea className="input" rows={Math.min(14, t.cuerpo.split('\n').length + 2)} value={t.cuerpo} onChange={(e) => escribir({ cuerpo: e.target.value })} /></label>
-      <p className="small muted">Abajo del texto va la lista de productos con su foto{m.productos.length > 1 ? ' y, si no son los mismos para todos, qué boceto y qué logo lleva cada uno' : ''}. Sale desde {m.desde} y queda en tus Enviados.{m.gmail_url && <> También podés <a href={m.gmail_url} target="_blank" rel="noreferrer">abrirlo en Gmail</a>, sin fotos ni adjuntos.</>}</p>
+      {m.productos.length > 1 && adjuntos.size > 0 && <section className="mi-bloque"><header><div><h3>Se adjunta</h3><p>{resumen.replace(/ adjuntos?/, '')} Qué archivo va con cada producto.</p></div></header>
+        <ul className="mi-adj">{[...adjuntos.values()].map(({ x, de }) => <li key={x.id}><span>{x.nombre}</span><span>{de.length === m.productos.length ? 'Todos los productos' : de.map((p) => p.nombre).join(', ')}</span></li>)}</ul></section>}
+      <section className="mi-bloque"><header><div><h3>Texto del mail</h3>
+        <p>Abajo va la lista de productos con su foto{m.productos.length > 1 ? ' y, si no llevan todos lo mismo, el boceto y el logo de cada uno' : ''}.</p></div></header>
+        <textarea className="input" aria-label="Texto" rows={Math.min(14, t.cuerpo.split('\n').length + 1)} value={t.cuerpo} onChange={(e) => escribir({ cuerpo: e.target.value })} />
+        <p className="mi-meta">Sale desde {m.desde} y queda en tus Enviados.{m.gmail_url && <> También podés <a href={m.gmail_url} target="_blank" rel="noreferrer">abrirlo en Gmail</a>, sin fotos ni adjuntos.</>}</p></section>
     </div>
   </Modal>;
 }
@@ -293,7 +299,7 @@ function Elegir({ slot, opciones, actual, otros, cargando, elegir }: { slot: Slo
   const lista = opciones.filter((x) => x.id !== actual), ver = todos ? lista : lista.slice(0, TOPE);
   const marcados = otros.filter((o) => tambien.includes(o.tarea)).map((o) => o.tarea);
   const ir = (o: string | File) => elegir(o, marcados);
-  const casillas = otros.length > 0 && <div className="mi-tambien" role="group" aria-label={`Usar el mismo ${slot} también en`}>{otros.length <= 3 && <span className="muted small">Usar el mismo {slot} también en:</span>}
+  const casillas = otros.length > 0 && <div className="mi-tambien" role="group" aria-label={`Usar el mismo ${slot} también en`}>{otros.length <= 3 && <span className="mi-meta">Usar el mismo {slot} también en:</span>}
     {otros.map((o) => <label key={o.tarea}><input type="checkbox" checked={tambien.includes(o.tarea)} disabled={cargando} onChange={(e) => setTambien((x) => (e.target.checked ? [...x, o.tarea] : x.filter((y) => y !== o.tarea)))} />{o.nombre}</label>)}
     {otros.length > 2 && <button type="button" className="btn ghost sm" disabled={cargando} onClick={() => setTambien(marcados.length === otros.length ? [] : otros.map((o) => o.tarea))}>{marcados.length === otros.length ? 'Ninguno' : 'Marcar todos'}</button>}
   </div>;
@@ -303,13 +309,13 @@ function Elegir({ slot, opciones, actual, otros, cargando, elegir }: { slot: Slo
       <input ref={input} type="file" hidden accept={slot === 'boceto' ? '.pdf,image/jpeg,image/png,image/webp' : '.ai,.eps,.cdr,.svg,.pdf,.psd,.png,.jpg,.jpeg,.webp,.tif,.tiff'} aria-label={`Subir el ${slot}`}
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) ir(f); }} />
       <button type="button" className="btn sm" disabled={cargando} onClick={() => input.current?.click()}><Icon name="upload" size={14} />{cargando ? 'Cargando…' : `Subir ${slot}`}</button>
-      <span className="muted small">{lista.length ? 'o elegí uno del pedido:' : `No hay ${opciones.length ? 'otros ' : ''}archivos en el pedido que puedan ser el ${slot}.`}</span>
+      <span className="mi-meta">{lista.length ? 'o elegí uno del pedido:' : `No hay ${opciones.length ? 'otros ' : ''}archivos en el pedido que puedan ser el ${slot}.`}</span>
     </div>
     {ver.length > 0 && <ul>{ver.map((x) => <li key={x.id}>
-      <button type="button" className="mi-op" disabled={cargando} onClick={() => ir(x.id)}><span>{x.nombre}</span><span className="muted small">{x.detalle}{x.size ? ` · ${peso(x.size)}` : ''}</span></button>
-      <a href={x.url} target="_blank" rel="noreferrer" className="small" aria-label={`Ver ${x.nombre}`}>Ver</a>
+      <button type="button" className="mi-op" disabled={cargando} onClick={() => ir(x.id)}><span>{x.nombre}</span><span className="mi-meta">{x.detalle}{x.size ? ` · ${peso(x.size)}` : ''}</span></button>
+      <a href={x.url} target="_blank" rel="noreferrer" className="mi-ver" aria-label={`Ver ${x.nombre}`}>Ver</a>
     </li>)}</ul>}
     {lista.length > TOPE && <div><button type="button" className="btn ghost sm" onClick={() => setTodos(!todos)}>{todos ? 'Ver menos' : `Ver los ${lista.length}`}</button></div>}
-    <p className="muted small">Al elegirlo queda cargado en el producto{slot === 'logo' ? ' y en los logos de la empresa' : ''}.</p>
+    <p className="mi-meta">Al elegirlo queda cargado en el producto{slot === 'logo' ? ' y en los logos de la empresa' : ''}.</p>
   </div>;
 }

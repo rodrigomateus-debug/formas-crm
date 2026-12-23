@@ -24,11 +24,12 @@ interface Cot extends Rango {
 export const Beta = () => <span className="tag" title="Recién sale: puede tener detalles por ajustar.">Beta</span>;
 const cuenta = (n: number, uno: string, varios = `${uno}s`) => `${fmtNumber(n)} ${n === 1 ? uno : varios}`;
 // Las opciones no se suman: se dice entre cuánto va cada una.
-const rango = (r: Rango, moneda: string) => (r.opciones === 1 ? `${fmtMoneyExact(r.desde, moneda)} + IVA`
-  : `${cuenta(r.opciones, 'opción', 'opciones')}, de ${fmtMoneyExact(r.desde, moneda)} a ${fmtMoneyExact(r.hasta, moneda)} + IVA`);
+const rango = (r: Rango, moneda: string) => (r.desde === r.hasta ? fmtMoneyExact(r.desde, moneda) : `${fmtMoneyExact(r.desde, moneda)} a ${fmtMoneyExact(r.hasta, moneda)}`);
+const cuantas = (r: Rango) => cuenta(r.opciones, 'opción', 'opciones');
 const plano = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
-// Los productos con sus cantidades. Si se puede elegir, cada cantidad es un botón: una por producto, y la suma va al monto.
+// Los productos con sus cantidades, una por renglón y los importes en columna. Si se puede elegir, se marca una cantidad por
+// producto y la suma va al monto.
 function Productos({ c, onUsar }: { c: Cot; onUsar?: (e: Elegido[]) => Promise<void> }) {
   const [marcado, setMarcado] = useState<Record<number, number>>(() => (c.elegido ? Object.fromEntries(c.elegido.map((e) => [e.producto, e.cantidad]))
     : c.opciones === 1 ? { 0: c.productos[0].opciones[0].cantidad } : {}));
@@ -38,24 +39,29 @@ function Productos({ c, onUsar }: { c: Cot; onUsar?: (e: Elegido[]) => Promise<v
   const igual = !!c.elegido && c.elegido.length === elegido.length && c.elegido.every((e) => marcado[e.producto] === e.cantidad);
   const tocar = (p: number, cantidad: number) => setMarcado((m) => { const { [p]: antes, ...resto } = m; return antes === cantidad ? resto : { ...resto, [p]: cantidad }; });
   return (
-    <>
-      {onUsar && c.opciones > 1 && <div className="small muted">Marcá lo que creés que va a comprar.</div>}
-      <ul className="cot-productos">
-        {c.productos.map((p, i) => (
-          <li key={i}><span>{p.nombre}</span>
-            {onUsar ? <span className="cot-opciones" role="group" aria-label={p.nombre}>
-              {p.opciones.map((o) => <button key={o.cantidad} type="button" className="cot-opcion" aria-pressed={marcado[i] === o.cantidad} onClick={() => tocar(i, o.cantidad)}>
-                <b>{fmtNumber(o.cantidad)} u.</b> {fmtMoneyExact(o.cantidad * o.precio_unitario, c.moneda)}</button>)}
-            </span> : <span className="muted">{p.opciones.map((o) => `${fmtNumber(o.cantidad)} u. a ${fmtMoneyExact(o.precio_unitario, c.moneda)}`).join(' · ')}</span>}</li>
-        ))}
-      </ul>
-      {onUsar && !!elegido.length && !igual && <button className="btn sm primary" disabled={busy} onClick={async () => { setBusy(true); await onUsar(elegido); setBusy(false); }}>Usar {fmtMoneyExact(suma, c.moneda)} como monto</button>}
-    </>
+    <div className="cot-detalle">
+      <p className="cot-ayuda">{onUsar ? 'Marcá lo que es más probable que compre. ' : ''}Valores sin IVA.</p>
+      {c.productos.map((p, i) => (
+        <div key={i} className="cot-producto" role="group" aria-label={p.nombre}>
+          <div className="cot-nombre">{p.nombre}</div>
+          {p.opciones.map((o) => {
+            const datos = <><span>{fmtNumber(o.cantidad)} u. <span className="muted">a {fmtMoneyExact(o.precio_unitario, c.moneda)}</span></span><span className="cot-importe">{fmtMoneyExact(o.cantidad * o.precio_unitario, c.moneda)}</span></>;
+            return onUsar ? <label key={o.cantidad} className="cot-linea elegible"><input type="checkbox" checked={marcado[i] === o.cantidad} onChange={() => tocar(i, o.cantidad)} />{datos}</label>
+              : <div key={o.cantidad} className="cot-linea">{datos}</div>;
+          })}
+        </div>
+      ))}
+      {onUsar && !igual && !!elegido.length && <div className="cot-suma">
+        <div className="cot-linea"><span>Suma de lo marcado</span><b className="cot-importe">{fmtMoneyExact(suma, c.moneda)}</b></div>
+        <button className="btn sm primary" disabled={busy} aria-busy={busy} onClick={async () => { setBusy(true); await onUsar(elegido); setBusy(false); }}>{busy ? 'Guardando…' : 'Usar como monto'}</button>
+      </div>}
+    </div>
   );
 }
 
-// En la ficha del negocio. Sin cotizaciones no aparece.
-export function CotizacionesCard({ record, onChange }: { record: CrmRecord; onChange: () => void }) {
+// En la ficha del negocio, en la compu y en el celular (`movil`: la etapa se cambia arriba, con su botón). Sin cotizaciones no
+// aparece.
+export function CotizacionesCard({ record, onChange, movil = false }: { record: CrmRecord; onChange: () => void; movil?: boolean }) {
   const { meta } = useMeta();
   const toast = useToast();
   const nada = esOperaciones(meta.me);
@@ -70,7 +76,7 @@ export function CotizacionesCard({ record, onChange }: { record: CrmRecord; onCh
   const donde = pipe?.stages.findIndex((s) => s.id === record.props.dealstage) ?? -1;
   // La etapa de este pipeline que es «Envío de cotización»: se ofrece solo si el negocio todavía no llegó.
   const envio = pipe?.stages.findIndex((s) => /envio.*cotizacion|cotizacion.*enviada/.test(plano(s.label))) ?? -1;
-  const etapa = puede && donde >= 0 && envio > donde && !pipe!.stages[donde].is_closed && lista.some((c) => c.estado === 'vigente') ? pipe!.stages[envio] : null;
+  const etapa = !movil && puede && donde >= 0 && envio > donde && !pipe!.stages[donde].is_closed && lista.some((c) => c.estado === 'vigente') ? pipe!.stages[envio] : null;
 
   const guardar = async (props: Record<string, unknown>, ok: string) => {
     try { await http('PATCH', `/records/deal/${record.id}`, { props }); toast(ok); onChange(); } catch (e) { toast((e as Error).message, true); }
@@ -87,8 +93,8 @@ export function CotizacionesCard({ record, onChange }: { record: CrmRecord; onCh
     try { await http('PATCH', `/cotizaciones/${c.id}`, { negocio: null }); toast('La sacaste de este negocio: queda en «Cotizaciones sin negocio»'); res.reload(); onChange(); } catch (e) { toast((e as Error).message, true); }
   };
   return (
-    <div className="panel assoc-card">
-      <div className="panel-head"><h3>Cotizaciones de formas.shop <span className="muted small">({lista.length})</span></h3><Beta /></div>
+    <div className={movil ? 'm-sec cot-movil' : 'panel assoc-card'}>
+      <div className="panel-head"><h3>Cotizaciones <span className="muted small">({lista.length})</span></h3><Beta /></div>
       {lista.map((c) => {
         const abierto = abierta === c.id;
         const mas: AccionMas[] = [
@@ -98,19 +104,23 @@ export function CotizacionesCard({ record, onChange }: { record: CrmRecord; onCh
         return (
           <div key={c.id} className="cot-item">
             <div className="cot-cab">
-              <a href={safeUrl(c.link)} target="_blank" rel="noreferrer" title="Abrir la cotización en formas.shop"><b>N° {c.numero}</b></a>
+              <div className="grow">
+                <a href={safeUrl(c.link)} target="_blank" rel="noreferrer" title="Abrir la cotización en formas.shop">N° {c.numero}</a>
+                <div className="small muted">{fmtFechaCorta(c.actualizada_at)}{c.version > 1 ? ` · versión ${c.version}` : ''}</div>
+              </div>
               {c.estado === 'anulada' && <span className="tag bad">Anulada</span>}
-              <span className="muted small grow">{fmtFechaCorta(c.actualizada_at)}{c.version > 1 ? ` · versión ${c.version}` : ''}</span>
               {c.pdf && <a className="btn sm" href={c.pdf.url} target="_blank" rel="noreferrer">PDF</a>}
               <MenuMas items={mas} label={`Más de la cotización ${c.numero}`} />
             </div>
-            <div className="small">{rango(c, c.moneda)}</div>
-            {c.monto_elegido != null && <div className="small"><b>Elegido como monto: {fmtMoneyExact(c.monto_elegido, c.moneda)}</b></div>}
-            <MostrarOcultar abierto={abierto} onClick={() => setAbierta(abierto ? null : c.id)}>{c.productos.length === 1 ? '1 producto' : `${c.productos.length} productos`}</MostrarOcultar>
-            {abierto && <>
-              <Productos key={`${c.version}-${JSON.stringify(c.elegido)}`} c={c} onUsar={puede && c.estado === 'vigente' ? (e) => usar(c, e) : undefined} />
-              {c.versiones.map((v) => <div key={v.version} className="small muted">Versión {v.version} · {fmtFechaCorta(v.recibida_at)} · {rango(v, c.moneda)}{v.pdf && <> · <a href={v.pdf.url} target="_blank" rel="noreferrer">PDF</a></>}</div>)}
-            </>}
+            {c.monto_elegido != null ? <div className="cot-linea"><span>Monto elegido</span><b className="cot-importe">{fmtMoneyExact(c.monto_elegido, c.moneda)}</b></div>
+              : <div className="cot-linea"><span className="muted">{cuantas(c)}</span><span className="cot-importe">{rango(c, c.moneda)}</span></div>}
+            <MostrarOcultar className="cot-abrir" abierto={abierto} onClick={() => setAbierta(abierto ? null : c.id)}>{abierto ? 'Ocultar' : 'Mostrar'} {c.opciones === 1 ? 'producto' : 'opciones'}</MostrarOcultar>
+            {abierto && <Productos key={`${c.version}-${JSON.stringify(c.elegido)}`} c={c} onUsar={puede && c.estado === 'vigente' ? (e) => usar(c, e) : undefined} />}
+            {abierto && !!c.versiones.length && <div className="cot-versiones">
+              <div className="cot-nombre">Versiones anteriores</div>
+              {c.versiones.map((v) => <div key={v.version} className="cot-linea"><span className="muted">Versión {v.version} · {fmtFechaCorta(v.recibida_at)}</span>
+                {v.pdf && <a className="cot-importe" href={v.pdf.url} target="_blank" rel="noreferrer">PDF</a>}</div>)}
+            </div>}
           </div>
         );
       })}
@@ -152,15 +162,16 @@ export function CotizacionesSinNegocio({ onChange }: { onChange: () => void }) {
             {lista.map((c) => (
               <div key={c.id} className="cot-sin">
                 <div className="cot-cab">
-                  <a href={safeUrl(c.link)} target="_blank" rel="noreferrer"><b>N° {c.numero}</b></a>
-                  <span className="grow ellipsis">{c.cliente ?? 'Sin cliente'}</span>
+                  <div className="grow">
+                    <a href={safeUrl(c.link)} target="_blank" rel="noreferrer" title="Abrir la cotización en formas.shop">N° {c.numero}</a> · {c.cliente ?? 'Sin cliente'}
+                    <div className="small muted">{c.productos[0]?.nombre}{c.productos.length > 1 ? ` y ${c.productos.length - 1} más` : ''}<br />{rango(c, c.moneda)} · {fmtFechaCorta(c.actualizada_at)}
+                      {todas && ` · ${meta.users.find((u) => u.id === c.owner_id)?.name ?? 'sin persona'}`}</div>
+                  </div>
+                  {c.owner_id != null && elige !== c.id && <><button className="btn sm" onClick={() => setElige(c.id)}>Elegir negocio</button><button className="btn sm" onClick={() => setCrea(c)}>Crear negocio</button></>}
                   <MenuMas items={[{ label: 'No corresponde a un negocio', icon: 'x', onClick: () => void cambiar(c, { descartada: true }, 'Listo: no se vuelve a mostrar') }]} label={`Más de la cotización ${c.numero}`} />
                 </div>
-                <div className="small muted">{rango(c, c.moneda)} · {c.productos[0]?.nombre}{c.productos.length > 1 ? ` y ${c.productos.length - 1} más` : ''} · {fmtFechaCorta(c.actualizada_at)}
-                  {todas && ` · ${meta.users.find((u) => u.id === c.owner_id)?.name ?? 'sin persona'}`}</div>
                 {c.owner_id == null ? <div className="small muted">Falta elegir de quién es, en Configuración → Integraciones.</div>
-                  : elige === c.id ? <RecordPicker type="deal" placeholder="Buscar negocio…" onPick={(r) => void cambiar(c, { negocio: r.id }, `Quedó en «${r.name}»`)} />
-                    : <div className="row"><button className="btn sm primary" onClick={() => setElige(c.id)}>Elegir negocio</button><button className="btn sm" onClick={() => setCrea(c)}>Crear negocio</button></div>}
+                  : elige === c.id && <RecordPicker type="deal" placeholder="Buscar negocio…" onPick={(r) => void cambiar(c, { negocio: r.id }, `Quedó en «${r.name}»`)} />}
               </div>
             ))}
           </div>

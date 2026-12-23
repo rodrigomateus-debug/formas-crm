@@ -15,3 +15,6 @@ CREATE TABLE produccion_mails (
   at TEXT NOT NULL
 );
 CREATE INDEX produccion_mails_pdv ON produccion_mails(pdv_task, impresor, at);
+
+-- El boceto elegido para el mail: es el que va la próxima vez, aunque haya otro aprobado antes.
+ALTER TABLE bocetos ADD COLUMN elegido_at TEXT;

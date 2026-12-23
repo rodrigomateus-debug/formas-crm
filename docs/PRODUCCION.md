@@ -553,16 +553,21 @@ lleva fotos ni adjuntos.
   no se reconoce va con su nombre corto. Abajo, la lista con foto, nombre completo (sin el proveedor), cantidad y talles.
 - **Fechas**: DD/MM/AAAA. Egreso = «Egreso imp.»; retiro = «Retiro imp.» o, si lo trae el impresor, «Ingreso imp.». Sin egreso no
   dice cuándo se lo enviamos. Con fechas distintas va un renglón por fecha. Sin retiro, con el retiro antes del egreso, sin
-  cantidad o con el nombre genérico de Finnegans **no se arma**: dice qué falta.
-- **Boceto y logo de cada producto** (Ro, 23/12/2026): los que tiene cargados van adjuntos solos. El boceto, el último aprobado o, si
-  no hay, el último (avisa que está sin aprobar). Si le falta alguno, la ventana pregunta si va **con o sin**, y sin contestar no
+  cantidad o con el nombre genérico de Finnegans **no se arma**: dice qué falta. Las fechas se cargan ahí mismo y quedan en Producción.
+- **Boceto y logo de cada producto** (Ro, 23/12/2026): los que tiene cargados van adjuntos solos. El boceto, el último que se aprobó o
+  se eligió para el mail (`bocetos.elegido_at`) o, si no hay, el último; dice si está sin aprobar y, si se cargó otro después, lo ofrece. Si le falta alguno, la ventana pregunta si va **con o sin**, y sin contestar no
   se puede enviar. «Con» deja subirlo o elegirlo entre los bocetos del pedido, los logos de la empresa y los archivos de su
   conversación. Lo elegido **queda cargado en el producto en el momento** (el boceto, para aprobar; el logo, en la empresa y elegido),
-  aunque el mail no salga. Se puede usar el mismo en todos los que les falta, «Cambiar» el que ya tiene o «No mandar» uno.
+  aunque el mail no salga. Se puede usar el mismo en los otros que se marquen, «Cambiar» el que ya tiene o «No mandar» uno.
 - **Tope**: 17 MB en total (Gmail acepta 25 ya codificados). El mismo archivo en varios productos se adjunta una vez.
 - **El texto** nombra solo lo que se adjunta: sin ningún logo, «Comparto bocetos para…»; sin nada, «Les encargamos la aplicación en…».
 - **Genéricos**: si el pedido tiene dos productos con el mismo SKU genérico, el boceto y el logo se atan por el nombre. La ficha del
   pedido sigue buscando por el SKU, así que ahí ese logo no se ve elegido.
+- **Qué lleva cada uno**: si los bocetos o los logos no son los mismos para todos, la lista del mail dice cuál es de cada producto.
+- **La ventana** se ordenó probándola con pedidos inventados de 1, 3 y 9 productos (23/12/2026): productos antes que el texto, lo que falta al
+  lado de «Enviar» con «Ir», «Se adjunta» para controlar y, al elegir, primero lo más probable y al final lo del chat interno. Lo
+  escrito a mano queda si se cierra sin enviar (en esa pestaña del navegador).
+- **En la tabla**, el artículo que ya salió dice «Enviado» y el día. Si cambia de impresor, se va.
 - **Una sola vez**: cada mail se anota antes de salir (`produccion_mails`, migración 0219) y la ventana avisa si ya se mandó. Si
   Gmail no confirma, no se repite solo: hay que mirar Enviados.
 

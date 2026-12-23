@@ -62,6 +62,7 @@ test('mail al impresor: el texto pedido, las fechas, los adjuntos y el envío', 
   let m = await mail();
   assert.deepEqual([m.asunto, m.cuerpo, m.gmail_url], [null, null, null]);
   assert.deepEqual(m.faltan, ['Falta la fecha de retiro del impresor de Lapicera Nando - Azul.']);
+  assert.deepEqual(m.fechas, [{ tareas: [lapicera], nombre: 'Lapicera Nando - Azul', egreso: null, retiro: null }], 'la ventana deja cargarla');
   assert.equal((await call('POST', `/produccion/${gorro}/mail-impresor`, { para: 'a@ejemplo.com' })).status, 400);
   // El egreso después del retiro: tampoco.
   await poner(lapicera, 'retiro_impresor', '2099-01-15');
@@ -98,7 +99,7 @@ test('mail al impresor: el texto pedido, las fechas, los adjuntos y el envío', 
   const suyo = (m, i) => [m.productos[i].boceto?.id ?? null, m.productos[i].logo?.id ?? null];
   m = await mail();
   assert.deepEqual([suyo(m, 0), suyo(m, 1)], [[`boceto:${b1.id}`, null], [`boceto:${b2.id}`, null]]);
-  assert.deepEqual(m.avisos, ['El boceto de Lapicera Nando - Azul está sin aprobar.']);
+  assert.deepEqual([m.avisos, m.productos.map((p) => !!p.boceto.sin_aprobar)], [[], [false, true]], 'sin aprobar: el aviso va en su producto');
 
   // Permisos: Ventas no lo ve ni lo manda.
   como = vende.email;
@@ -128,13 +129,19 @@ test('mail al impresor: el texto pedido, las fechas, los adjuntos y el envío', 
   assert.match(crudo, /\r\nTo: <imprenta@ejemplo\.com>\r\n/);
   assert.equal(deB64(crudo.match(/Subject: =\?UTF-8\?B\?([^?]+)\?=/)[1]).toString(), `PDV - ${npdv}- 5 Gorros, 10 Lapiceras`);
   const ps = partes(crudo);
-  assert.equal(ps.find((p) => p.tipo === 'text/plain').datos.toString(), `${m.cuerpo.replace('logo y bocetos', 'bocetos')}\n\n- Gorro Mesh Negro - Algodon: 5 unidades\n- Lapicera Nando - Azul: 10 unidades`);
+  assert.equal(ps.find((p) => p.tipo === 'text/plain').datos.toString(), `${m.cuerpo.replace('logo y bocetos', 'bocetos')}\n\n- Gorro Mesh Negro - Algodon: 5 unidades\n  Boceto: Boceto Gorro ñandú.pdf · Logo: no lleva\n- Lapicera Nando - Azul: 10 unidades\n  Boceto: no lleva · Logo: no lleva`);
   assert.match(ps.find((p) => p.tipo === 'text/html').datos.toString(), /Comparto bocetos para.*Gorro Mesh Negro/s);
   const adj = ps.filter((p) => p.nombre);
   assert.deepEqual(adj.map((p) => p.nombre), ['Boceto Gorro ñandú.pdf']);
   assert.equal(Buffer.compare(adj[0].datos, PDF), 0, 'el adjunto llega entero');
   m = await mail();
   assert.deepEqual(m.enviados.map((e) => [e.para, e.quien, e.confirmado]), [['imprenta@ejemplo.com', prod.name, true]]);
+  // La tabla marca los artículos que ya salieron (el que se manda a otro impresor, no) y deja de marcarlo si cambia de impresor.
+  const marcas = async () => Object.fromEntries((await call('GET', '/produccion?unidades=CORPORATE')).data.pdvs.find((x) => x.npdv === npdv).articulos.map((a) => [a.task_id, a.mail_impresor?.para ?? null]));
+  assert.deepEqual(await marcas(), { [gorro]: 'imprenta@ejemplo.com', [lapicera]: 'imprenta@ejemplo.com', [taza]: null });
+  await poner(lapicera, 'impresor', `imp-mi2-${RUN}`);
+  assert.equal((await marcas())[lapicera], null);
+  await poner(lapicera, 'impresor', `imp-mi-${RUN}`);
 
   // Cargar lo que falta desde el mail: el logo que se mandó por la conversación, para los dos productos de una vez. Queda en
   // los logos de la empresa y elegido en cada producto, y sale adjunto una sola vez.
@@ -166,7 +173,15 @@ test('mail al impresor: el texto pedido, las fechas, los adjuntos y el envío', 
   assert.equal(r.status, 200, JSON.stringify(r.data));
   const b3 = r.data.elegidos[gorro];
   assert.deepEqual(r.data.mail.productos[0].bocetos.map((x) => x.id), [b3, `boceto:${b1.id}`]);
-  assert.match(r.data.mail.avisos.join(' '), /Gorro Mesh Negro - Algodon tiene un boceto más nuevo sin aprobar: «Boceto nuevo\.pdf»/);
+  // El elegido es el que va la próxima vez, aunque el otro esté aprobado; si después se carga uno más nuevo, lo ofrece.
+  m = await mail();
+  assert.deepEqual([m.productos[0].boceto.id, m.productos[0].mas_nuevo], [b3, null]);
+  const b5 = await subir(`GOR${RUN}`, 'Boceto Gorro corregido.pdf');
+  m = await mail();
+  assert.deepEqual([m.productos[0].boceto.id, m.productos[0].mas_nuevo?.id], [b3, `boceto:${b5.id}`]);
+  assert.equal((await call('PATCH', `/bocetos/${b5.id}`, { estado: 'aprobado' })).status, 200);
+  assert.equal((await mail()).productos[0].boceto.id, `boceto:${b5.id}`, 'aprobado después de elegir el otro: va ese');
+  assert.equal((await cargar({ como: 'boceto', tareas: [gorro], id: b3 })).data.mail.productos[0].boceto.id, b3);
   // El mismo boceto para la lapicera: el mismo archivo, sin duplicarlo al adjuntar; pedirlo de nuevo no suma otro.
   r = await cargar({ como: 'boceto', tareas: [gorro, lapicera], id: b3 });
   assert.equal(r.data.elegidos[gorro], b3);
@@ -177,7 +192,7 @@ test('mail al impresor: el texto pedido, las fechas, los adjuntos y el envío', 
   g.gmail.falla = 403;
   assert.match((await mandar({ clave: `clave-${RUN}-2`, adjuntos })).data.error, /no salió/);
   g.gmail.falla = null;
-  assert.equal((await mail()).productos[0].bocetos[0].id, b3, 'lo cargado queda');
+  assert.equal((await mail()).productos[0].boceto.id, b3, 'lo cargado queda');
   assert.equal((await mandar({ clave: `clave-${RUN}-2`, adjuntos })).status, 200);
   const ps2 = partes(g.gmail.mails[1].crudo);
   assert.deepEqual(ps2.filter((p) => p.nombre).map((p) => p.nombre).sort(), ['Boceto nuevo.pdf', 'Marca final.svg']);

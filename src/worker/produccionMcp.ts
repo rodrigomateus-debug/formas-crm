@@ -265,8 +265,8 @@ export const PRODUCCION_TOOLS: Tool[] = [
     name: 'produccion_mail_impresor',
     description: 'Arma el mail al impresor de un artículo (`tarea`: su task_id), como la ventana «Mail al impresor»: los artículos abiertos del mismo PDV que van a ese impresor '
       + '(sin los que ya volvieron). Un subartículo (pieza de un kit) tiene su propio mail, solo con él; el de un artículo no incluye los subartículos. Devuelve `para` (el «Mail para Producción» '
-      + 'del impresor o el de su contacto), `asunto`, `cuerpo`, `productos` (la lista con foto que va abajo; `boceto` y `logo` de cada uno van adjuntos, null = no tiene), `opciones` (bocetos del pedido, logos de la empresa y archivos de la conversación para cargar con produccion_mail_impresor_archivo), `avisos`, `enviados` (si ya se mandó) y '
-      + '`faltan`: si hay algo ahí (la fecha de retiro, una cantidad), `asunto` y `cuerpo` vienen vacíos y no se puede mandar hasta cargarlo. No manda nada: para mandarlo, produccion_mail_impresor_mandar. '
+      + 'del impresor o el de su contacto), `asunto`, `cuerpo`, `productos` (la lista con foto que va abajo; `boceto` y `logo` de cada uno van adjuntos, null = no tiene; `sin_aprobar` en el boceto: avisale al usuario; `mas_nuevo`: un boceto cargado después del que va, preguntale cuál), `opciones` (bocetos del pedido, logos de la empresa y archivos de la conversación, `interno` = del chat interno: no lo uses sin preguntar; para cargar con produccion_mail_impresor_archivo), `avisos`, `enviados` (si ya se mandó) y '
+      + '`faltan`: si hay algo ahí (la fecha de retiro, una cantidad; las fechas, en `fechas`, se cargan con produccion_editar en `retiro_impresor`), `asunto` y `cuerpo` vienen vacíos y no se puede mandar hasta cargarlo. No manda nada: para mandarlo, produccion_mail_impresor_mandar. '
       + '`gmail_url` abre el mail en Gmail, sin fotos ni adjuntos. Solo Producción y administradores.',
     readOnly: true,
     inputSchema: { type: 'object', properties: { tarea: { type: 'string' } }, required: ['tarea'] },
@@ -275,7 +275,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
   {
     name: 'produccion_mail_impresor_archivo',
     description: 'Carga en uno o más productos del mail al impresor el boceto o el logo que les falta (o lo cambia), como «Con boceto y logo» de la ventana. `tarea`: la del mail; `como`: boceto o logo; `id`: uno de `opciones` de '
-      + 'produccion_mail_impresor; `tareas`: la `tarea` de cada producto de `productos`. Queda cargado en el producto (el boceto, para aprobar; el logo, guardado en la empresa y elegido) aunque el mail no se mande. '
+      + 'produccion_mail_impresor; `tareas`: la `tarea` de cada producto de `productos`. Queda cargado en el producto (el boceto, para aprobar, y es el que va la próxima vez; el logo, guardado en la empresa y elegido) aunque el mail no se mande. '
       + 'Devuelve `elegidos` (lo que quedó en cada uno, para `adjuntos` al mandar) y el mail armado de nuevo. No manda nada. Subir un archivo de la computadora, desde la pantalla. Solo Producción y administradores.',
     inputSchema: { type: 'object', properties: { tarea: { type: 'string' }, como: { type: 'string', enum: ['boceto', 'logo'] }, id: { type: 'string' }, tareas: { type: 'array', items: { type: 'string' } } }, required: ['tarea', 'como', 'id', 'tareas'] },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', `/produccion/${encodeURIComponent(String(a.tarea))}/mail-impresor/archivo`, { body: { como: a.como, id: a.id, tareas: a.tareas } }),

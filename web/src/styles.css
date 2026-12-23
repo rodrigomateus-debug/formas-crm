@@ -1195,6 +1195,8 @@ table.grid tr:hover td.name .peek { background: var(--ui-surface); box-shadow: -
   font-weight: 500; line-height: 16px; background: var(--ui-warning-soft); color: var(--ui-warning-ink); white-space: nowrap; }
 .prod-np { display: inline-flex; align-items: center; flex: none; margin-left: 6px; padding: 1px 6px; border-radius: var(--r-pill); font-size: 11px; font-weight: 600;
   background: var(--ui-warning-soft); color: var(--ui-warning-ink); font-variant-numeric: tabular-nums; white-space: nowrap; user-select: all; }
+.prod-mail { display: inline-flex; align-items: center; gap: 3px; flex: none; margin-left: 6px; font-size: 11px; line-height: 18px; color: var(--ui-ink-2); }
+.prod-mail.duda { color: var(--ui-negative-ink); }
 .prod-logo-aviso.mal { background: var(--ui-negative-soft); color: var(--ui-negative-ink); }
 /* Lo que se tomó para el logo en la cotización (CostoLogoChip en Produccion.tsx); en $0, apagado. */
 .prod-costo-logo { display: inline-flex; align-items: center; flex: none; margin-left: 6px; padding: 1px 6px; border-radius: var(--r-pill); font-size: 11px;
@@ -4664,7 +4666,22 @@ body:has(.barra-vista) .aviso-guardando { bottom: 72px; }
 .mi-todos { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 .mi-elegir { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 4px; padding: 12px; border-radius: var(--r-control); background: var(--ui-surface-sunken); }
 .mi-elegir li { display: flex; align-items: center; gap: 10px; }
-.mi-tambien { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.mi-tambien { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.mi-tambien > span { flex-basis: 100%; }
+.mi-tambien label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.mi-varios summary { cursor: pointer; }
+.mi-varios[open] summary { margin-bottom: 8px; }
+.mi-elegir .mi-botones { align-items: center; }
+.mi-peso { white-space: nowrap; }
+.mi-datos { display: grid; grid-template-columns: 2fr 3fr; gap: 12px; }
+.mi-pie { flex: 1; min-width: 0; align-self: center; margin-right: auto; font-size: 13px; color: var(--ui-ink-2); }
+.mi-pie.mal { color: var(--ui-negative-ink); }
+.mi-marca { margin-left: 8px; padding: 1px 6px; border-radius: var(--r-pill); font-size: 11px; white-space: nowrap; background: var(--ui-warning-soft); color: var(--ui-warning-ink); }
+.mi-nuevo { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border-radius: var(--r-control); background: var(--ui-surface-sunken); overflow-wrap: anywhere; }
+.mi-nuevo .btn { flex: none; }
+.mi-adj li { display: grid; grid-template-columns: 2fr 3fr; gap: 12px; padding: 4px 0; overflow-wrap: anywhere; }
+.mi-fechas { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.mi-fecha { width: 100%; text-align: left; }
 .mi-op { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 7px 8px; border: 0; border-radius: var(--r-control); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 .mi-op:hover:not(:disabled) { background: var(--ui-surface); }
-@media (max-width: 560px) { .mi-linea { flex-wrap: wrap; } .mi-archivo { flex-basis: calc(100% - 60px); } }
+@media (max-width: 560px) { .mi-datos, .mi-fechas { grid-template-columns: 1fr; } .mi-linea { flex-wrap: wrap; } .mi-archivo { flex-basis: calc(100% - 60px); } }

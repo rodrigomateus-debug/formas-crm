@@ -788,6 +788,7 @@ export async function leerEstados(env: Env, b: Budget) {
 
 export type FilaDb = Fila & { record_id: number | null; proveedor_auto?: string | null;
   talle?: string | null; grupo_talle?: string | null; talles_v?: number };   // talles.ts (migración 0105)
+export interface MailMandado { at: string; para: string; confirmado: boolean }
 export interface ArticuloVista {
   task_id: string; nombre: string; estado: string; cantidad: number | null; cantidad_controlada: number | null; cliente: string | null;
   proveedor: string | null; impresor: string | null; entrega_real: string | null; ingreso_proveedor: string | null; retiro_proveedor: string | null;
@@ -810,6 +811,7 @@ export interface ArticuloVista {
   np?: string | null;   // el NP del proveedor: el del producto o el general del pedido (npproveedor.ts)
   // Se sacó del pedido en Finnegans (cambiosFinnegans.ts): desde cuándo. Producción lo anula con un clic o lo mantiene.
   quitado_fin?: string | null;
+  mail_impresor?: MailMandado;   // el último mail que salió a su impresor con este artículo (mailImpresor.ts)
   // Cambió la cantidad en Finnegans con el artículo ya arrancado (cambiosFinnegans.ts): la nueva. Producción la usa o mantiene.
   cantidad_fin?: number | null;
   estado_desde?: string | null;   // desde cuándo está en su estado, si se pidió (fechasDeEstado)
@@ -1083,10 +1085,10 @@ export async function vistaProduccion(db: D1Database, user: User, q: { unidades?
   // Todo lo que cuelga de los PDV y sus artículos, a la par (los costos esperan solo a las notas, que traen los SKU).
   const notasP = notasDeArticulos(db, arts);
   await cargarFichasGenericas(db, arts.map((a) => a.codigo));   // el tipo corto de los genéricos (genericos.ts)
-  const [fotos, logos, servicios, notas, costos, ocs, nps, totales, fotosReales, charlas, [cfg, estados, refs]] = await Promise.all([
+  const [fotos, logos, servicios, notas, costos, ocs, nps, totales, fotosReales, charlas, mails, [cfg, estados, refs]] = await Promise.all([
     fotosConPropias(db, conPedido), logosDeArticulos(db, conPedido), tareasServicio(db, pedidos), notasP,
     notasP.then((n) => costosDe(db, conPedido, n)), ocsDePedidos(db, pedidos), npsDe(db, conPedido), bultosDePdvs(db, tareas),
-    fotosRealesDePdvs(db, tareas), mensajesDePedidos(db, user, pedidos), fijos]);
+    fotosRealesDePdvs(db, tareas), mensajesDePedidos(db, user, pedidos), mailsDe(db, arts), fijos]);
   // Un PDV al que solo le queda abierto un servicio (o que es todo servicios) no tiene nada para producir: no se ve.
   const conTrabajo = (p: FilaDb) => {
     const suyos = dePdv.get(p.task_id) ?? [];
@@ -1095,7 +1097,7 @@ export async function vistaProduccion(db: D1Database, user: User, q: { unidades?
   };
   const orden = estados.map((e) => e.status);
   const desdeCuando = q.fechas_estado ? await fechasDeEstado(db, pdvs, arts) : null;
-  const out = pdvs.filter(conTrabajo).map((p) => ({ ...conNp(armarPdv(p, dePdv.get(p.task_id) ?? [], cfg.unidades, !!q.cerrados, fotos, logos, servicios, notas, costos, ocs, orden), nps), bultos: totales.get(p.task_id) ?? null, fotos_reales: fotosReales.get(p.task_id) ?? [],
+  const out = pdvs.filter(conTrabajo).map((p) => ({ ...conMails(conNp(armarPdv(p, dePdv.get(p.task_id) ?? [], cfg.unidades, !!q.cerrados, fotos, logos, servicios, notas, costos, ocs, orden), nps), mails), bultos: totales.get(p.task_id) ?? null, fotos_reales: fotosReales.get(p.task_id) ?? [],
     mensajes: (p.record_id && charlas.get(p.record_id)) || null }))
     .map((p) => (desdeCuando ? desdeCuando(p) : p))
     .sort((a, b) => (a.entrega_real ?? a.entrega_prometida ?? '9999').localeCompare(b.entrega_real ?? b.entrega_prometida ?? '9999') || Number(a.npdv) - Number(b.npdv));
@@ -1134,13 +1136,26 @@ export async function pdvVista(db: D1Database, pdvTask: string) {
   const conPedido = arts.map((a) => ({ ...a, record_id: a.record_id ?? p.record_id }));
   const [fotos, logos, servicios, notas] = await Promise.all([fotosConPropias(db, conPedido), logosDeArticulos(db, conPedido), tareasServicio(db, [p.record_id]),
     notasDeArticulos(db, arts), cargarFichasGenericas(db, arts.map((a) => a.codigo))]);
-  return conNp(armarPdv(p, arts, cfg.unidades, false, fotos, logos, servicios, notas, await costosDe(db, conPedido, notas), await ocsDePedidos(db, [p.record_id]),
-    (await estadosPec(db)).map((e) => e.status)), await npsDe(db, conPedido));
+  return conMails(conNp(armarPdv(p, arts, cfg.unidades, false, fotos, logos, servicios, notas, await costosDe(db, conPedido, notas), await ocsDePedidos(db, [p.record_id]),
+    (await estadosPec(db)).map((e) => e.status)), await npsDe(db, conPedido)), await mailsDe(db, arts));
 }
 
 // El NP del proveedor de cada artículo (npproveedor.ts); en el PDV, los distintos de sus artículos.
 const npsDe = (db: D1Database, arts: Array<FilaDb & { record_id: number | null }>) =>
   npDeArticulos(db, arts).catch((e) => { console.error('produccion: np', (e as Error).message); return new Map<string, string>(); });
+// Si ya salió el mail al impresor que tiene ahora: cada artículo con el último que lo incluyó. Con otro impresor, no cuenta.
+async function mailsDeArticulos(db: D1Database, arts: FilaDb[]) {
+  const out = new Map<string, MailMandado>();
+  const pdvs = [...new Set(arts.filter((a) => a.impresor).map((a) => a.pdv_task))];
+  if (!pdvs.length) return out;
+  const { results } = await db.prepare('SELECT impresor, tareas, para, estado, at FROM produccion_mails WHERE pdv_task IN (SELECT value FROM json_each(?)) ORDER BY at')
+    .bind(JSON.stringify(pdvs)).all<{ impresor: string; tareas: string; para: string; estado: string; at: string }>();
+  const impresor = new Map(arts.map((a) => [a.task_id, a.impresor]));
+  for (const m of results) for (const t of JSON.parse(m.tareas) as string[]) if (impresor.get(t) === m.impresor) out.set(t, { at: m.at, para: m.para, confirmado: m.estado === 'enviado' });
+  return out;
+}
+const mailsDe = (db: D1Database, arts: FilaDb[]) => mailsDeArticulos(db, arts).catch((e) => { console.error('produccion: mails', (e as Error).message); return new Map<string, MailMandado>(); });
+const conMails = (p: PdvVista, mails: Map<string, MailMandado>): PdvVista => (mails.size ? { ...p, articulos: p.articulos.map((a) => (mails.has(a.task_id) ? { ...a, mail_impresor: mails.get(a.task_id) } : a)) } : p);
 function conNp(p: PdvVista, nps: Map<string, string>): PdvVista {
   const articulos = p.articulos.map((a) => ({ ...a, np: nps.get(a.task_id) ?? null }));
   return { ...p, articulos, nps: npsDistintos(articulos.map((a) => a.np)) };

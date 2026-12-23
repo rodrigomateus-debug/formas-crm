@@ -12,6 +12,8 @@
 //   STPO_TOKEN=… CRM_URL=https://formas-crm.rodrigo-mateus.workers.dev CRM_TOKEN=fcrm_… node scripts/stp-costos-logo.mjs
 //
 // EL REPO ES PÚBLICO: solo imprime cantidades (nunca la dirección del export, que lleva el token, ni datos de clientes).
+import { fetchCrm } from './crm-reintentos.mjs';
+
 const base = (process.env.CRM_URL ?? '').replace(/\/$/, '');
 if (!base || !process.env.CRM_TOKEN) { console.error('Faltan CRM_URL y CRM_TOKEN.'); process.exit(1); }
 if (!process.env.STPO_TOKEN) { console.log('Falta el secreto STPO_TOKEN: no se cargan los costos del logo.'); process.exit(0); }
@@ -117,9 +119,9 @@ for (const r of P.datos) {
 async function enviar(filas) {
   let res;
   for (let k = 0; ; k++) {
-    res = await fetch(`${base}/hooks/productos/costos-logo`, { method: 'POST', redirect: 'manual',
+    res = await fetchCrm(`${base}/hooks/productos/costos-logo`, { method: 'POST', redirect: 'manual',
       headers: { authorization: `Bearer ${process.env.CRM_TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify({ filas }) });
-    if (res.ok || k >= 2) break;
+    if (res.ok || res.status === 429 || k >= 2) break;   // 429: fetchCrm ya esperó
     await new Promise((r) => setTimeout(r, 5000));
   }
   if (!res.ok) { console.error(`CRM /hooks/productos/costos-logo: HTTP ${res.status}`); process.exit(1); }

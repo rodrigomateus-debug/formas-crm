@@ -7,6 +7,7 @@ import { crearPdvsDelHub } from './produccionhub';
 import { quedaronSinProveedor } from './produccion';
 import { PDF_NO_LLEGO_SQL } from './facturaPdf';
 import { contarSueltas, pasarSql, registrosConSueltas } from './combinar';
+import { asociacionesAlQueQuedoSql } from './combinados';
 import { ETAPA_PRODUCCION_SQL, PDV_EN_OTRO_PEDIDO_SQL, SIN_PDV_SQL } from './pedidosSinPdv';
 
 // Salud del Hub, parte 2: chequeos de datos (pedido de Rodrigo del 17/12/2026; docs/SALUD.md). Una vez por día, de
@@ -154,15 +155,7 @@ export const CHEQUEOS: Chequeo[] = [
       WHERE f.merged_into IS NOT NULL OR t.merged_into IS NOT NULL LIMIT 10`,
     arreglo: {
       texto: 'Pasarlas al registro que quedó (como cuando se combina) y sacar las viejas.',
-      sql: [
-        `INSERT OR IGNORE INTO associations (from_type, from_id, to_type, to_id, label, is_primary, created_at)
-          SELECT a.from_type, r.merged_into, a.to_type, a.to_id, a.label, 0, a.created_at FROM associations a JOIN records r ON r.id = a.from_id
-          WHERE r.merged_into IS NOT NULL AND r.merged_into != a.to_id`,
-        `INSERT OR IGNORE INTO associations (from_type, from_id, to_type, to_id, label, is_primary, created_at)
-          SELECT a.from_type, a.from_id, a.to_type, r.merged_into, a.label, 0, a.created_at FROM associations a JOIN records r ON r.id = a.to_id
-          WHERE r.merged_into IS NOT NULL AND r.merged_into != a.from_id`,
-        `DELETE FROM associations WHERE from_id IN (${COMBINADOS}) OR to_id IN (${COMBINADOS})`,
-      ],
+      sql: asociacionesAlQueQuedoSql(),
     },
   },
   {

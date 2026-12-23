@@ -171,9 +171,13 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   El 23/12/2026 se vio, antes de que pasara, que la carga también revivía un pedido borrado en el Hub y que el pedido que
   quedó de una combinación se iba a combinar con el archivado y desaparecer de la lista: ahora saltea lo que se borró o se
   combinó en el Hub (`src/worker/migrate.ts`). Lo que archivó HubSpot sí puede volver.
+- **También pasó con lo combinado.** HubSpot no sabe qué se combinó en el Hub y mandaba las asociaciones con el id viejo: el
+  negocio perdía la empresa que quedó y volvía a la archivada. Ahora todo id que llega pasa por `destinosDe`
+  (`src/worker/combinados.ts`), que sigue la cadena hasta el que quedó, y la migración 0224 corrigió lo que había.
 - **Qué cuidar.** No correr ni reactivar «Sincronizar desde HubSpot» sin el OK explícito del dueño del proyecto. Una importación nueva no
   puede pisar un campo que alguien cambió en el Hub, y tiene que dejar el valor anterior en `changes`.
-- **Pruebas.** `test/migrate-solo-hub.test.mjs`, `test/migrate.test.mjs`, `test/control-finnegans.test.mjs`.
+- **Pruebas.** `test/migrate-solo-hub.test.mjs`, `test/migrate.test.mjs`, `test/control-finnegans.test.mjs`,
+  `test/asociaciones-combinados.test.mjs`.
 
 ### 9. Combinar registros deja cosas atadas al archivado
 

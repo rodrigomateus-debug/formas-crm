@@ -634,11 +634,11 @@ function IndexFor({ type }: { type: ObjectType }) {
           </div>
         )}
         {/* Perfil Ventas: no importa ni exporta listas (cuida la base de clientes). Exportar está en la barra de abajo. */}
-        {/* Perfil Marketing: importa y crea contactos y empresas; los negocios los mira (src/worker/alcance.ts). */}
+        {/* Perfil Marketing: importa contactos y empresas; crea también negocios (src/worker/alcance.ts). */}
         {/* Producción y Logística: en Empresas solo miran los proveedores e impresores; los nuevos se agregan desde Producción (17/12/2026). */}
         {/* Pedidos (18/12/2026): vienen de Finnegans; sin la llave de Configuración nadie los crea ni los importa (pedidosAMano.ts). */}
         {!esVentas(meta.me) && !(esMarketing(meta.me) && type !== 'contact' && type !== 'company') && !(soloMiraEmpresas && type === 'company') && !sinCrearPedidos && <button className="btn" onClick={() => setShow('import')}><Icon name="upload" size={16} />Importar</button>}
-        {!(esMarketing(meta.me) && type !== 'contact' && type !== 'company') && !(soloMiraEmpresas && type === 'company') && !sinCrearPedidos && <button className="btn primary" onClick={() => setShow('create')}><Icon name="plus" size={16} />{OBJECTS[type].create}</button>}
+        {!(esMarketing(meta.me) && type === 'order') && !(soloMiraEmpresas && type === 'company') && !sinCrearPedidos && <button className="btn primary" onClick={() => setShow('create')}><Icon name="plus" size={16} />{OBJECTS[type].create}</button>}
         {sinCrearPedidos && <span className="muted small sin-crear-pedidos" title={SIN_CREAR_PEDIDOS}><Icon name="order" size={14} /> Los pedidos vienen de Finnegans</span>}
       </div>
 

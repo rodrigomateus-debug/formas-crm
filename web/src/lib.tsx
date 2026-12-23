@@ -23,7 +23,7 @@ export interface Pipeline { id: string; label: string; display_order: number; te
 // photo_url: la foto de su cuenta de Google (la trae el CRM, src/worker/fotos.ts); sin foto, se ven sus iniciales.
 // perfiles: todos sus perfiles (JSON), el primero el principal; profile, por compatibilidad. ve / ve_usuarios / gerencia_team: Qué ve y
 // la gerencia (src/worker/alcance.ts); vienen en el usuario de la sesión (meta.me) y en Configuración → Usuarios.
-export interface User { id: number; email: string; name: string; role: string; profile: string; perfiles?: string | null; team_id: number | null; extra_teams?: string; pipelines?: string | null; active: number; photo_url?: string | null; deleted_at?: string | null; superadmin?: number; direccion?: number;
+export interface User { id: number; email: string; name: string; role: string; profile: string; perfiles?: string | null; team_id: number | null; extra_teams?: string; pipelines?: string | null; active: number; photo_url?: string | null; deleted_at?: string | null; superadmin?: number; direccion?: number; agente_facturacion?: number;
   ve?: string; ve_usuarios?: string; gerencia_team?: number | null; apodo?: string | null }
 // Con qué se saluda a la persona («Hola, …»; pedido de Rodrigo del 17/12/2026): su apodo o, si no tiene, su primer nombre
 // (src/worker/apodo.ts). Solo en los saludos: en fichas, listas e historial cada uno sigue con su nombre.
@@ -63,6 +63,8 @@ export const esVentas = (u: ConPerfil) => ladoComercial(u) && !ladoOperaciones(u
 // atiende como back office y, si es gerenta, las de su equipo. null: a cualquiera.
 export function propietariosPosibles(meta: Pick<Meta, 'me' | 'users'>): Set<number> | null {
   const me = meta.me;
+  // Marketing reparte leads (23/12/2026): a sí mismo o a un comercial activo (alcance.ts, marketingPuedeAsignar).
+  if (esMarketing(me)) return new Set([me.id, ...meta.users.filter((u) => u.active && !u.deleted_at && u.role !== 'admin' && u.role !== 'viewer' && !u.agente_facturacion && tienePerfil(u, 'comercial')).map((u) => u.id)]);
   if (!ladoComercial(me)) return null;
   const ids = new Set([me.id, ...atiende(me)]);
   if (me.gerencia_team) for (const u of meta.users) if (teamsOf(u).includes(Number(me.gerencia_team))) ids.add(u.id);
@@ -77,7 +79,7 @@ export const esOperaciones = (u: ConPerfil) => ladoOperaciones(u) && !ladoComerc
 // Solo Logística (pedido de Rodrigo del 10/12/2026: «no necesitan ver pedidos si ya ven producción»): sin la pantalla Pedidos.
 // Los pedidos los abre desde Producción, Cronograma, Entregas y Recorridos. Lo controla el servidor (alcance.ts, soloLogistica).
 export const soloLogistica = (u: ConPerfil) => !ladoComercial(u) && u.role !== 'admin' && tienePerfil(u, 'logistica') && !tienePerfil(u, 'produccion');
-// Marketing (pedido de Rodrigo del 01/12/2026): contactos, empresas y negocios de todos (los negocios, para mirar), Documentos y
+// Marketing (pedido de Rodrigo del 01/12/2026): contactos, empresas y negocios de todos (crea leads y los asigna; lo de una comercial, para mirar), Documentos y
 // las consultas por WhatsApp; sin pedidos ni operaciones. Va solo. Lo controla el servidor (src/worker/alcance.ts, esMarketing).
 export const esMarketing = (u: ConPerfil) => u.role !== 'admin' && tienePerfil(u, 'marketing');
 // Depósito (pedido de Rodrigo del 15/12/2026): la mesa de producción y depósito. Ve solo «Hoy en el depósito» (web/src/deposito),

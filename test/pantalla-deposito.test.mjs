@@ -45,10 +45,10 @@ const sql = (command) => {
 };
 
 // Un PDV con sus productos; `entra`: llega del proveedor ese día; si no, se entrega ese día.
-async function pdv(cliente, npdv, productos, entra) {
+async function pdv(cliente, npdv, productos, entra, unidad) {
   const pedido = await api('POST', '/records/order', { props: { hs_order_name: `PDV ${npdv} · ${cliente}` } });
   const P = `pd${RUN}${npdv}`;
-  sql(`INSERT INTO produccion (task_id, record_id, pdv_task, es_pdv, nombre, npdv, cliente, estado) VALUES ('${P}', ${pedido.id}, '${P}', 1, 'PDV', '${npdv}', '${cliente}', 'en produccion')`);
+  sql(`INSERT INTO produccion (task_id, record_id, pdv_task, es_pdv, nombre, npdv, cliente, unidad, estado) VALUES ('${P}', ${pedido.id}, '${P}', 1, 'PDV', '${npdv}', '${cliente}', '${unidad}', 'en produccion')`);
   sql(`INSERT INTO produccion (task_id, record_id, pdv_task, es_pdv, nombre, cantidad, estado, ingreso_proveedor, entrega_real) VALUES ` +
     productos.map(([nombre, cant], i) => `('${P}${i}', ${pedido.id}, '${P}', 0, '${nombre}', ${cant}, '${entra ? 'pedido al proveedor' : 'listo para entregar'}', ${entra ? `'${DIA}'` : 'NULL'}, ${entra ? 'NULL' : `'${DIA}'`})`).join(', '));
   return pedido.id;
@@ -102,9 +102,9 @@ test('Depósito: la tarjeta abierta no se monta ni se sale, en el celular y en l
   const D = { 'x-dev-user': dep.email };
   const n = (k) => String(8000000 + ((Date.now() + k) % 999999));
   const [uno, varios, sale] = [n(1), n(2), n(3)];
-  const pUno = await pdv(`Uno ${RUN}`, uno, [['Set de asado de madera', 400]], true);
-  const pVarios = await pdv(`Varios ${RUN}`, varios, [['Gorra bordada', 100], ['Botella térmica', 60], ['Mochila', 40], ['Cuaderno A5', 80]], true);
-  const pSale = await pdv(`Sale ${RUN}`, sale, [['Taza blanca', 120], ['Lapicera', 300]], false);
+  const pUno = await pdv(`Uno ${RUN}`, uno, [['Set de asado de madera', 400]], true, 'NO ESTRÉS');
+  const pVarios = await pdv(`Varios ${RUN}`, varios, [['Gorra bordada', 100], ['Botella térmica', 60], ['Mochila', 40], ['Cuaderno A5', 80]], true, 'FORMAS SHOP');
+  const pSale = await pdv(`Sale ${RUN}`, sale, [['Taza blanca', 120], ['Lapicera', 300]], false, 'CORPORATE');
   // Bocetos (17/12/2026): uno en el producto, uno en un producto de la grilla y uno general (PDF).
   boceto(pUno, 'Set de asado de madera');
   boceto(pVarios, 'Mochila');
@@ -144,6 +144,14 @@ test('Depósito: la tarjeta abierta no se monta ni se sale, en el celular y en l
       await p.locator('.dep-fila', { hasText: cliente }).first().click();
       await p.locator('.dep-producto').first().waitFor();
       const donde = `${nombre}, ${cliente}`;
+      // La unidad de negocio, con su logo (22/12/2026) y sin el nombre escrito: el del tema claro, cargado.
+      const [clave, nombreUnidad] = cliente.startsWith('Uno') ? ['noestres', 'NoEstres'] : cliente.startsWith('Varios') ? ['shop', 'Formas Shop'] : ['corporate', 'Corporate'];
+      const unidad = p.locator('.dep-det-datos').getByRole('img', { name: nombreUnidad, exact: true });
+      assert.equal(await unidad.count(), 1, `${donde}: el logo de ${nombreUnidad}`);
+      assert.equal((await unidad.innerText()).trim(), '', `${donde}: la unidad, solo con el logo`);
+      const logo = unidad.locator('img:visible');
+      assert.equal(await logo.getAttribute('src'), `/unidades/${clave}-claro.png`, `${donde}: el logo de su unidad`);
+      assert.ok(await logo.evaluate((i) => i.decode().then(() => i.naturalWidth > 0, () => false)), `${donde}: el logo carga`);
       // Los bocetos: en su producto, o arriba como «Bocetos del PDV».
       if (cliente.startsWith('Sale')) {
         assert.equal(await p.locator('.dep-bocetos-gral .dep-boceto').count(), 1, `${donde}: el boceto general`);

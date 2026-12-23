@@ -75,8 +75,10 @@ function describir(n: Notificacion, quien: string): { titulo: ReactNode; detalle
     // Una entrega de sus pedidos quedó colgada (sin día en el Cronograma) o sigue así (cada 3 días hábiles): cronograma.ts.
     case 'entrega_colgada': return { titulo: <>{n.by_user ? <><b>{quien}</b> colgó la entrega de {reg}</> : <>Quedó colgada la entrega de {reg}</>}</>, detalle: n.texto, icono: 'alert', destino: aReg };
     case 'entrega_colgada_sigue': return { titulo: <>Sigue colgada la entrega de {reg}</>, detalle: n.texto, icono: 'alert', destino: aReg };
-    // Lo que se entrega en dos días hábiles de sus pedidos (cronograma.ts, avisarEntregasManana): el texto trae el día y qué va.
+    // Lo que se entrega en dos días hábiles de sus pedidos (cronograma.ts, avisosEntrega.ts): el texto trae el día y qué va.
     case 'entrega_manana': return { titulo: <>Se entrega {reg}</>, detalle: n.texto, icono: 'truck', destino: aReg };
+    // Cambió algo de una entrega que ya se había avisado a las 16 (avisosEntrega.ts): el texto dice qué.
+    case 'entrega_cambio': return { titulo: <>Cambió la entrega de {reg}</>, detalle: n.texto, icono: 'truck', destino: aReg };
     // Cambió el día de entrega (entregaReal.ts): Logística la movió en el Cronograma o Producción cambió la «Entrega real».
     case 'entrega_fecha': return { titulo: <>{n.by_user ? <><b>{quien}</b> cambió la entrega de {reg}</> : <>Cambió la entrega de {reg}</>}</>, detalle: n.texto, icono: 'calendar', destino: aReg };
     // Un pedido que sale en partes (cronograma.ts): Logística dividió la entrega, o salió una parte y falta otra.

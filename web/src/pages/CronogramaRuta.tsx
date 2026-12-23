@@ -57,7 +57,7 @@ export interface Datos { fecha: string; paradas: Parada[]; llegan: Mov[]; retira
   choferes: string[]; con_link?: string[]; expresos?: Array<{ id: number; nombre: string; direccion: string | null }>; bases: BaseGeo[]; buscando: number; puede_editar: boolean;
   vehiculos?: Vehiculo[];   // la camioneta de cada chofer (pantalla Choferes): para avisar si la carga no entra
   interior_km?: number;     // desde cuántos km del depósito una entrega es al interior (0: apagado)
-  expresos_libreta?: Array<{ id: number; nombre: string; direccion: string | null; horario?: string | null; destinos?: string | null }>;   // los expresos de la libreta, para elegir
+  expresos_libreta?: Array<{ id: number; nombre: string; direccion: string | null; horario?: string | null; destinos?: Array<{ provincia: string | null; localidad: string | null }> }>;   // los expresos de la libreta, para elegir
 }
 type Expreso = { id: number; nombre: string; direccion: string | null };
 // Los expresos para elegir: los de la lista de choferes y expresos y los de la libreta de direcciones, sin repetir.
@@ -804,7 +804,7 @@ function VanPorExpreso({ datos, puede, onAbrir, onListo }: { datos: Datos; puede
   };
   return (
     <section className="cr-interior" aria-labelledby="cr-interior-t">
-      <h3 id="cr-interior-t"><Icon name="truck" size={15} />Van por expreso <span className="num">{lista.length}</span></h3>
+      <h3 id="cr-interior-t"><Icon name="truck" size={15} />Van por expreso <span className="num">· {lista.length}</span></h3>
       <p className="muted small">Quedan a más de {datos.interior_km ?? 70} km del depósito: no entran en el recorrido. Elegí el expreso y pasan a ser una parada en su terminal.</p>
       <ul>
         {lista.map((p) => {
@@ -821,8 +821,8 @@ function VanPorExpreso({ datos, puede, onAbrir, onListo }: { datos: Datos; puede
                     <span className="muted"> · {lineasMovs(p.movimientos).map((l) => l.texto).filter(Boolean).join(' · ')}</span></span>
                   {p.expreso_propuesto && (
                     <span className="cr-interior-propuesto small">
-                      <Icon name="star" size={12} />Conviene <b>{lindo(p.expreso_propuesto.nombre)}</b>
-                      <span className="muted"> · {p.expreso_propuesto.motivo}{p.expreso_propuesto.horario ? ` Recibe ${p.expreso_propuesto.horario}.` : ''}</span>
+                      Conviene <b>{lindo(p.expreso_propuesto.nombre)}</b>.{' '}
+                      <span className="muted">{p.expreso_propuesto.motivo}{p.expreso_propuesto.horario ? ` Recibe ${p.expreso_propuesto.horario}.` : ''}</span>
                     </span>
                   )}
                 </div>
@@ -832,7 +832,7 @@ function VanPorExpreso({ datos, puede, onAbrir, onListo }: { datos: Datos; puede
                       <button type="button" className="btn sm primary" disabled={ocupado === p.clave} onClick={() => usar(p, p.expreso_propuesto!.nombre)}>
                         <Icon name="check" size={13} />Mandar por {lindo(p.expreso_propuesto.nombre)}</button>
                     )}
-                    <button type="button" className={`btn sm${p.expreso_propuesto ? '' : ' primary'}${eligiendo === p.clave ? ' on' : ''}`} aria-expanded={eligiendo === p.clave} onClick={() => setEligiendo(eligiendo === p.clave ? null : p.clave)}>
+                    <button type="button" className={`btn sm${p.expreso_propuesto || eligiendo === p.clave ? '' : ' primary'}${eligiendo === p.clave ? ' on' : ''}`} aria-expanded={eligiendo === p.clave} onClick={() => setEligiendo(eligiendo === p.clave ? null : p.clave)}>
                       <Icon name="truck" size={13} />{p.expreso_propuesto ? 'Otro expreso' : 'Elegir expreso'}</button>
                     <button type="button" className="btn sm ghost" disabled={ocupado === p.clave} title="Es al interior, pero la lleva el chofer: entra en el recorrido" onClick={() => directo(p)}>Lo lleva el chofer</button>
                   </div>

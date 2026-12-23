@@ -729,20 +729,45 @@ async function groupsSql(meta: Meta, ctx: Ctx, type: ObjectType, groups: Filter[
   return ors.length ? `(${ors.join(' OR ')})` : null;
 }
 
-// Etiquetas que le tocan a cada registro de una lista: una consulta por etiqueta, todas en un solo viaje.
-export async function tagsFor(db: D1Database, ctx: Ctx, type: ObjectType, ids: number[]) {
-  const meta = new Meta(db);
-  const tags = await meta.tags(type);
+// Evaluar varias etiquetas al recorrer una vez los ids de la página. Cada bit de «marcas»
+// corresponde a una regla del grupo, en el orden de presentación. Los valores van por bind.
+export async function tagsFor(db: D1Database, ctx: Ctx, type: ObjectType, ids: number[], meta = new Meta(db)) {
   const out = new Map<number, number[]>();
-  if (!tags.length || !ids.length) return out;
+  if (!ids.length) return out;
+  const grupos: number[][] = [];
   const stmts: D1PreparedStatement[] = [];
-  for (const t of tags) {
-    const binds: unknown[] = [JSON.stringify(ids)];
-    const cond = await tagSql(meta, ctx, t, binds);
-    stmts.push(db.prepare(`SELECT r.id FROM records r WHERE r.id IN (SELECT value FROM json_each(?)) AND ${cond}`).bind(...binds));
+  const lista = JSON.stringify(ids);
+  let etiquetas: number[] = [], binds: unknown[] = [], reglas: string[] = [];
+  let longitud = 0;
+  function cerrarGrupo() {
+    if (!reglas.length) return;
+    stmts.push(db.prepare(`SELECT r.id, ${reglas.join(' | ')} AS marcas
+      FROM records r WHERE r.id IN (SELECT value FROM json_each(?))`).bind(...binds, lista));
+    grupos.push(etiquetas);
+    etiquetas = []; binds = []; reglas = []; longitud = 0;
   }
-  const res = await db.batch(stmts);
-  res.forEach((r, i) => { for (const row of r.results as Array<{ id: number }>) out.set(row.id, [...(out.get(row.id) ?? []), tags[i].id]); });
+  for (const t of await meta.tags(type)) {
+    const args: unknown[] = [];
+    const cond = await tagSql(meta, ctx, t, args);
+    if (cond === '0') continue;
+    // D1 admite 100 parámetros (uno para la lista) y 100 KB por sentencia. Dejar margen para UTF-8.
+    if (reglas.length >= 16 || binds.length + args.length > 99 || longitud + cond.length > 24_000) cerrarGrupo();
+    reglas.push(`CASE WHEN ${cond} THEN ${1 << reglas.length} ELSE 0 END`);
+    longitud += cond.length;
+    etiquetas.push(t.id);
+    binds.push(...args);
+  }
+  cerrarGrupo();
+  if (!stmts.length) return out;
+  const res = await db.batch<{ id: number; marcas: number }>(stmts);
+  res.forEach(({ results }, i) => {
+    for (const { id, marcas } of results) {
+      if (!marcas) continue;
+      const tags = out.get(id) ?? [];
+      grupos[i].forEach((tag, bit) => { if (marcas & (1 << bit)) tags.push(tag); });
+      out.set(id, tags);
+    }
+  });
   return out;
 }
 
@@ -1004,10 +1029,9 @@ export async function buildWhere(meta: Meta, ctx: Ctx, type: ObjectType, params:
   return { whereSql: where.join(' AND '), binds };
 }
 
-export async function searchRecords(db: D1Database, ctx: Ctx, type: ObjectType, params: SearchParams & { noCount?: boolean }) {
+export async function searchRecords(db: D1Database, ctx: Ctx, type: ObjectType, params: SearchParams & { noCount?: boolean }, meta = new Meta(db)) {
   // Solo Logística: buscar un pedido puntual sí, la lista no (alcance.ts, soloLogistica). Vale para la API y para Claude.
   if (type === 'order') assertBuscarPedidos(ctx.user, params);
-  const meta = new Meta(db);
   const { whereSql, binds } = await buildWhere(meta, ctx, type, params);
   const sortProp = params.sort || 'hs_lastmodifieddate';
   const { expr: sortExpr } = await sqlFor(meta, type, sortProp);

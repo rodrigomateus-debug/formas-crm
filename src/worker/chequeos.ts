@@ -33,6 +33,14 @@ interface Chequeo {
 const COMBINADOS = 'SELECT id FROM records WHERE merged_into IS NOT NULL';
 const CUIT = "replace(replace(replace(json_extract(props, '$.cuit'), '-', ''), ' ', ''), '.', '')";
 
+// Un artículo abierto con el nombre de la ficha genérica, en un pedido que tiene un renglón de ese SKU con descripción útil
+// (la misma regla que NOMBRE_RENGLON_SQL, genericos.ts).
+const GENERICO_SIN_NOMBRE_SQL = `a.es_pdv = 0 AND a.kit_task IS NULL AND a.record_id IS NOT NULL AND instr(UPPER(a.nombre), 'GENERIC') > 0
+  AND a.estado NOT IN ('entregados', 'anulado', 'anulada', 'cancelado')
+  AND EXISTS (SELECT 1 FROM line_items li WHERE li.record_id = a.record_id AND (li.clickup_task = a.task_id OR (li.clickup_task IS NULL AND UPPER(TRIM(li.code)) = UPPER(TRIM(a.codigo))))
+    AND (instr(UPPER(li.code), '_GE_') > 0 OR substr(UPPER(TRIM(li.code)), -3) = '_GE')
+    AND length(TRIM(COALESCE(li.description, ''))) >= 4 AND instr(UPPER(li.description), 'GENERIC') = 0)`;
+
 export const CHEQUEOS: Chequeo[] = [
   {
     clave: 'opciones_empresa_combinada',
@@ -108,6 +116,14 @@ export const CHEQUEOS: Chequeo[] = [
       texto: 'Armarles el PDV con los productos del pedido de Finnegans (como los pedidos nuevos). Los que no tienen N° de PDV, unidad o productos, o cuyo PDV está en otro pedido, quedan para revisar a mano.',
       fn: armarPdvsFaltantes,
     },
+  },
+  {
+    clave: 'generico_sin_nombre',
+    titulo: 'Artículos de Producción con nombre genérico aunque el pedido dice qué producto es',
+    explicacion: 'El artículo se ve como «PRODUCCION SIMPLE … GENERICO» y el renglón de Finnegans ya tiene la descripción (pasó con dos productos del mismo código, 22/12). El Hub los corrige solo al releer el pedido, una vez por día; si alguno queda acá, no pudo saber qué renglón es de qué artículo: se le pone el nombre con el lápiz en Producción.',
+    contar: `SELECT COUNT(*) AS n FROM produccion a WHERE ${GENERICO_SIN_NOMBRE_SQL}`,
+    ejemplos: `SELECT 'PDV ' || COALESCE(a.npdv, '?') || ' · ' || a.nombre AS texto, '/orders/' || a.record_id AS link
+      FROM produccion a WHERE ${GENERICO_SIN_NOMBRE_SQL} LIMIT 10`,
   },
   {
     clave: 'cuit_repetido',

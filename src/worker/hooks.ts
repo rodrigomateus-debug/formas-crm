@@ -20,6 +20,7 @@ import { FP_DEMO, finnegansState } from './finnegans';
 import { anotarErrorPdf, completarId, NO_ESTA } from './facturaPdf';
 import { gmailConfig, syncAll } from './gmail';
 import { avisosConfig, correrAvisos } from './avisos';
+import { servirFotoFirmada } from './avisosEntrega';
 import { aplicarCompras, empresasParaCruce, guardarHistorico, historico } from './clientes';
 import { refrescarFce } from './facturar';
 import { aplicarSaldos, aplicarTotales } from './totales';
@@ -708,6 +709,8 @@ hooks.get('/clickup/salida', async (c) => {
 });
 
 // Avisos por mail: configuración, estado y envío a pedido (`?resumen=1` manda el resumen de tareas aunque no sea la hora).
+// La foto propia de un producto en los mails de entregas: el link firmado muestra solo esa foto (avisosEntrega.ts).
+hooks.get('/foto-producto/:firma', async (c) => servirFotoFirmada(c.env, c.req.param('firma')));
 hooks.get('/avisos', async (c) => {
   await adminToken(c.env, c.req.raw);
   const db = c.env.DB;

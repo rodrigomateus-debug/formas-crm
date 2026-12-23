@@ -416,7 +416,7 @@ const api = (env: Env) => env.GMAIL_API_URL ?? 'https://gmail.googleapis.com';
 
 // Un mail por Gmail. Distingue lo que seguro no salió (Gmail lo rechazó) de lo que no se sabe (corte o error de Google).
 async function mandar(env: Env, token: string, m: { de: User; para: string; asunto: string; texto: string; html: string; messageId: string; bajaUrl: string }) {
-  const raw = b64url(armarMail(m.de.email, m.para, m.asunto, m.texto, m.html, m.de.name, m.messageId, [
+  const raw = b64url(armarMail(m.de.email, m.para, m.asunto, m.texto, m.html, m.de.name, m.messageId, undefined, [
     `${CABECERA_ENVIO}: ${m.messageId}`, `List-Unsubscribe: <${m.bajaUrl}>`, 'List-Unsubscribe-Post: List-Unsubscribe=One-Click',
   ]));
   let res: Response;

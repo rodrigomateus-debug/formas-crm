@@ -135,6 +135,34 @@ export function ventasPorDia(filasPorEmpresa) {
   }
   return out;
 }
+// La venta de cada vendedora por mes, por unidad (pedido de Ro del 22/12/2026, «Plata»: el año a hoy de cada vendedora sale de
+// Finnegans, porque el Hub tiene los pedidos recién desde marzo de 2026): {shop: {"Ana Pérez": {"2026-03": {monto, pedidos}}}}.
+// Misma cuenta que ventasPorDia (talonario, fecha del renglón más viejo, sin anulados); la vendedora es el VENDEDOR del pedido.
+export function ventasPorVendedora(filasPorEmpresa) {
+  const pedidos = new Map();
+  for (const filas of filasPorEmpresa) {
+    for (const r of filas) {
+      const k = clavePedido(r.DOCNROINT);
+      const unidad = k && UNIDAD_TALONARIO[k.split(' - ')[0]];
+      if (!unidad) continue;
+      const o = pedidos.get(k) ?? { unidad, fecha: null, monto: 0, anulado: false, quien: '' };
+      if (/anulad/i.test(r.ESTADO ?? '')) o.anulado = true;
+      const f = aIso(r.FECHA);
+      if (f && (!o.fecha || f < o.fecha)) o.fecha = f;
+      if (!o.quien) o.quien = String(r.VENDEDOR ?? '').trim().slice(0, 80);
+      o.monto += Number(r.IMPORTEMONPRINCIPAL ?? r.IMPORTE ?? 0);
+      pedidos.set(k, o);
+    }
+  }
+  const out = {};
+  for (const o of pedidos.values()) {
+    if (o.anulado || !o.fecha || !o.quien) continue;
+    const d = (((out[o.unidad] ??= {})[o.quien] ??= {})[o.fecha.slice(0, 7)] ??= { monto: 0, pedidos: 0 });
+    d.monto = Math.round((d.monto + o.monto) * 100) / 100;
+    d.pedidos++;
+  }
+  return out;
+}
 // Finnegans cobra por cantidad de consultas: se cuentan y se informan al final de cada corrida.
 export const consultas = { n: 0 };
 // Los pedidos de venta recientes de una empresa (Formas Publicitarias o FP DEMO), para darlos de alta en el CRM sin esperar a ClickUp
@@ -609,13 +637,13 @@ async function main() {
       // Los objetivos de venta de cada unidad (para «Plata» en Prioridades).
       objetivos: objetivosPorMes(filas),
       // La venta de cada unidad por día desde `desde` (la corrida diaria trae desde 2023): para comparar con el año anterior.
-      ventas: { desde, hasta: hoy, dias: ventasPorDia(filas) } }) });
+      ventas: { desde, hasta: hoy, dias: ventasPorDia(filas), vendedoras: ventasPorVendedora(filas) } }) });
   if (!res.ok) throw new Error(`CRM /hooks/pedidos/totales: HTTP ${res.status}`);
   const r = await res.json();
   console.log(`CRM: ${r.pedidos} pedidos con pedido de Finnegans, ${r.cruzados} cruzan, ${r.actualizados} actualizados, ${r.propietarios ?? 0} con propietario nuevo (vendedor de Finnegans), ${r.fechas ?? 0} con fecha del pedido nueva.`);
   if (r.control_anulados) console.log(`Control de anulados: ${r.control_anulados.faltan} pedidos del Hub que no están en el informe, ${r.control_anulados.consultados} consultados, ${r.control_anulados.anulados} pasados a anulado.`);
   if (r.objetivos) console.log(`Objetivos de venta: ${r.objetivos.meses} meses por unidad, ${r.objetivos.vendedoras ?? 0} vendedoras.`);
-  if (r.ventas) console.log(`Venta por día: ${r.ventas.dias} días por unidad guardados.`);
+  if (r.ventas) console.log(`Venta por día: ${r.ventas.dias} días por unidad guardados; ${r.ventas.vendedoras ?? 0} meses por vendedora.`);
   if (r.razones) console.log(`Razón social: ${r.razones.recibidos} pedidos, ${r.razones.nuevos} vistos por primera vez, ${r.razones.cambiados} cambiados en Finnegans.`);
   if (r.entregas) console.log(`Direcciones de entrega: ${r.entregas.con_direccion} de ${r.entregas.pedidos} pedidos del Hub con dirección en Finnegans, ${r.entregas.cambiadas} nuevas o cambiadas.`);
   if (r.nuevos) console.log(`Pedidos nuevos de Finnegans: ${r.nuevos.recibidos} recientes, ${r.nuevos.creados} dados de alta, ${r.nuevos.completados} completados, ${r.nuevos.con_negocio} asociados a su negocio, ${r.nuevos.anulados ?? 0} pasados a anulado; ${r.nuevos.duplicados} números de PDV repetidos.`);

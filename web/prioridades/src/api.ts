@@ -8,7 +8,12 @@ export interface Item {
 }
 // «En manos de Claude»: lo que la persona le pasó a su Claude (en curso) y lo que terminó hoy (listo, con qué hizo).
 export interface EnManos { clave: string; titulo: string; link: string | null; estado: 'en_curso' | 'listo'; eleccion?: string; resultado?: string; delegado_at: string; hecho_at?: string }
-export interface Bandeja { items: Item[]; hoy: string; en_manos?: EnManos[]; pasada?: { ultima: string | null; proxima: string | null } }
+export interface Bandeja { items: Item[]; hoy: string; en_manos?: EnManos[]; pasada?: { ultima: string | null; proxima: string | null };
+  // Según el perfil y si su Claude pasa por Prioridades.
+  puede?: { plata: boolean; claude: boolean };
+  // «Activar»: el Hub hace las pasadas por la persona (mails nuevos y reuniones), cada hora.
+  hub?: Hub }
+export interface Hub { disponible: boolean; activo: boolean; pasada_at: string | null; proxima: string | null; error: string | null }
 export interface PedidoPlata { id: number; nombre: string; monto: number; fecha: string | null; link: string }
 export interface Montos { total: number; n: number; pedidos: PedidoPlata[] }
 export interface BloquePlata {
@@ -16,7 +21,9 @@ export interface BloquePlata {
   hoy: { monto: number; n: number }; semana_pasada_dia: { monto: number; n: number };
   mes: { venta: number; pedidos: number; ticket: number | null; objetivo: number | null; exigible: number | null; estado: 'verde' | 'amarillo' | 'rojo' | null; ritmo: number | null };
   semana: { n: number; monto: number }; semana_anterior: { n: number; monto: number }; estimacion: number;
-  cobrar: Montos; facturar: Montos;
+  anio?: { venta: number; pedidos: number; objetivo: number | null; exigible: number | null; estado: 'verde' | 'amarillo' | 'rojo' | null; meses_con_objetivo: number };
+  cobrar?: Montos; facturar: Montos;
+  por_cerrar?: { total: number; n: number; negocios: Array<{ id: number; nombre: string; monto: number; etapa: string | null; link: string }> };
   vendedoras?: Array<{ id: number | null; nombre: string; venta: number; pedidos: number; objetivo?: number | null; exigible?: number | null; estado?: 'verde' | 'amarillo' | 'rojo' | null }>;
   comparar?: Comparar;
 }
@@ -31,6 +38,7 @@ export interface Plata {
     hoy: { monto: number; n: number }; semana_pasada_dia: { monto: number; n: number };
     mes: { venta: number; pedidos: number; objetivo: number | null; exigible: number | null; venta_con_objetivo: number; sin_objetivo: string[]; ritmo: number | null };
     semana: { n: number; monto: number }; semana_anterior: { n: number; monto: number }; estimacion: number;
+    anio?: { venta: number; pedidos: number; objetivo: number | null; exigible: number | null; venta_con_objetivo: number; sin_objetivo: string[] };
     cobrar: { total: number; n: number }; facturar: { total: number; n: number };
     comparar?: Comparar;
   };
@@ -59,6 +67,6 @@ export async function http<T>(metodo: 'GET' | 'POST', ruta: string, cuerpo?: unk
   if (res.status === 429 && data?.reintentar) {
     throw new BaseOcupada(data.error ?? 'La base está ocupada.', Number(res.headers.get('retry-after')));
   }
-  if (!res.ok) throw new Error(data?.error || 'No se pudo cargar.');
+  if (!res.ok) throw Object.assign(new Error(data?.error || 'No se pudo cargar.'), { status: res.status });
   return data as T;
 }

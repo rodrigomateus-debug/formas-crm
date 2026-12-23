@@ -15,7 +15,8 @@ ve). Se eligen en Configuración → Usuarios.
 
 Permisos (para los que no son Admin): **Edita** crea y edita, y borra los negocios y pedidos que creó él mismo
 ([ver abajo](#borrar-lo-que-uno-creó-pedido-de-rodrigo-del-18122026)); **Edita y borra** además borra y restaura cualquier
-registro; **Solo mira** no cambia nada.
+registro; **Solo mira** no cambia nada. Un mail de afuera de Formas (un invitado) solo puede tener **Solo mira**
+([LOGIN.md](LOGIN.md#quién-entra)).
 
 **Solo para mirar en la pantalla:** con el permiso «Solo mira», o cuando un superadmin usa «Ver como», el servidor rechaza
 cualquier cambio. La pantalla lo esconde en vez de dejarlo tocar:

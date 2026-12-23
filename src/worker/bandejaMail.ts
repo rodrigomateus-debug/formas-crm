@@ -78,7 +78,8 @@ export async function borradorMail(env: Env, ctx: Ctx, t: Tarea, para: Para & { 
 const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]!));
 
 // Manda un mail desde la casilla de quien lo pide y lo deja en las fichas (`links`). Lo usan Prioridades y la charla semanal.
-export async function mandarDesdeSuCasilla(env: Env, ctx: Ctx, m: { email: string; asunto: unknown; texto: unknown; links: number[]; origen: string; clave: string }) {
+export async function mandarDesdeSuCasilla(env: Env, ctx: Ctx, m: { email: string; asunto: unknown; texto: unknown; links: number[]; origen: string; clave: string;
+  hilo?: { id: string; message_id: string } }) {
   canWrite(ctx);
   const { asunto, texto } = m;
   const a = typeof asunto === 'string' ? asunto.trim() : '';
@@ -87,7 +88,7 @@ export async function mandarDesdeSuCasilla(env: Env, ctx: Ctx, m: { email: strin
   if (a.length > 200 || x.length > 10_000) throw new HttpError(400, 'El mail es demasiado largo.');
   const messageId = `<${m.origen}.${m.clave}.${Date.now().toString(36)}@formas.ar>`;
   const html = `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5">${esc(x).replace(/\n/g, '<br>')}</div>`;
-  await mandarPorGmail(env, ctx.user.email, m.email, a, x, html, ctx.user.name, messageId);
+  await mandarPorGmail(env, ctx.user.email, m.email, a, x, html, ctx.user.name, messageId, m.hilo);
   // Mismo Message-ID que va a traer la sincronización de Gmail: así no queda dos veces.
   // El mail ya salió: si la ficha no se puede escribir ahora, no es un error de envío (la sincronización lo trae igual).
   try {

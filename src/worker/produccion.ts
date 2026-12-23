@@ -3,7 +3,7 @@ import { logosDeArticulos } from './logos';
 import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { Budget, OutOfBudget } from './budget';
-import { createRecord, updateRecord, ORDER_ANTICIPO, ORDER_ANULADO, ORDER_READY } from './records';
+import { createRecord, updateRecord, ORDER_ANULADO, ORDER_READY } from './records';
 import { anuladoComoPedido } from './anuladosFin';
 import { API, cu, generalStage, leerArticulo, LIST, norm, STAGE, upsertPdv, usuarioPorNombre, type CuTask } from './clickup';
 import { fotosDeArticulos } from './productos';
@@ -14,6 +14,7 @@ import { ocsDeCodigo, ocsDePedidos, sinCodigos, type OcRef } from './ordenescomp
 import { conPerfilSql, equipoInterno, tienePerfil, visibleSql } from './alcance';
 import { recalcularTallesPdvs } from './tallesdb';
 import { etapaDesdeProduccion, tareaDelHub, type TareaNueva } from './produccionhub';
+import { ESPERAN_VENTAS, esperaVentas, estadosVisibles, estadoVisible, LISTO_PRODUCCION as VENTAS_LISTO, SIN_ARRANCAR } from './estadoVentas';
 import { cargarFichasGenericas, tipoDeArticulo, type TipoGenerico } from './genericos';
 import { compararTalles, costoLogoDeGrupo, esGenerico, nombreSinTalle, raizTalle, talleCanonico, TALLES_VERSION, type CostoLogoTalles } from './talles';
 import { relacionesDe } from './relacion';
@@ -79,19 +80,8 @@ export const ESTADOS_PEC: Array<{ status: string; color: string; type: string }>
   { status: 'anulado', color: '#8d8d8d', type: 'done' },
   { status: 'entregados', color: '#008844', type: 'closed' },
 ];
-// «Pendiente de anticipo» (pedido de Rodrigo del 19/11/2026): un estado que no existe en ClickUp. Lo tienen, en la vista
-// de Producción, el PDV y los artículos que todavía no arrancaron («ingreso de pedido» o «pdv») de un pedido que está en
-// «$ Pendiente de Anticipo»: lo que está por entrar pero todavía no se pagó. Sale de la etapa del pedido, no se elige:
-// cuando la vendedora lo pasa a «Listo para producción» (o producción mueve el artículo), vuelve el estado de ClickUp.
-export const PENDIENTE_ANTICIPO = 'pendiente de anticipo';
-const SIN_ARRANCAR = ['ingreso de pedido', 'pdv'];
-// La lista de estados con ese, antes de «en espera de confirmación».
-export function conAnticipo<T extends { status: string }>(estados: T[]): Array<T | { status: string; color: string; type: string }> {
-  if (estados.some((e) => e.status === PENDIENTE_ANTICIPO)) return estados;
-  const i = estados.findIndex((e) => e.status.startsWith('en espera de confirmaci'));
-  const en = i >= 0 ? i : Math.max(0, estados.findIndex((e) => !SIN_ARRANCAR.includes(e.status)));
-  return [...estados.slice(0, en), { status: PENDIENTE_ANTICIPO, color: '#12a594', type: 'custom' }, ...estados.slice(en)];
-}
+// En las pantallas y el conector, lo que Producción todavía no movió («ingreso de pedido» o «pdv») se ve con el estado del
+// pedido en ventas (estadoVentas.ts).
 export const CERRADOS = ['entregados', 'anulado', 'anulada', 'cancelado'];
 const LISTOS = ['listo para entergar', 'listo para entregar', 'entregados'];
 
@@ -946,9 +936,8 @@ function armarPdv(p: FilaPdv, arts: FilaDb[], editables: string[], verCerrados: 
   const vivos = arts.filter((a) => !CERRADOS.slice(1).includes(a.estado));
   const { etapa, auto } = etapaPdv(p.estado, arts.map((a) => a.estado), p.etapa_pedido);
   const visibles = verCerrados ? arts : arts.filter((a) => !CERRADOS.includes(a.estado));
-  // El pedido espera el anticipo y la producción no arrancó: lo que sigue sin arrancar se ve «pendiente de anticipo».
-  const anticipo = !auto && p.etapa_pedido === ORDER_ANTICIPO;
-  const ver = (e: string) => (anticipo && SIN_ARRANCAR.includes(e) ? PENDIENTE_ANTICIPO : e);
+  // Lo que Producción no movió se ve con el estado del pedido en ventas (estadoVentas.ts).
+  const ver = (e: string) => estadoVisible(e, etapa, p.unidad);
   const todos = new Set<number>(lista(p.asignados).map(Number));
   for (const a of vivos) for (const x of lista(a.asignados)) todos.add(Number(x));
   const { listos, total } = contarProductos(vivos.filter((a) => !piezas.has(a.task_id)));
@@ -1083,7 +1072,7 @@ async function fechasDeEstado(db: D1Database, pdvs: FilaPdv[], arts: FilaDb[]) {
   ]);
   const at = new Map((cambios.results as Array<{ task_id: string; despues: string; at: string }>).map((c) => [`${c.task_id}|${c.despues}`, c.at]));
   const dia = new Map((entregas.results as Array<{ id: number; dia: string | null }>).map((r) => [r.id, r.dia]));
-  // Con el estado guardado, no con el que se muestra («pendiente de anticipo» o el de un kit salen de otro lado).
+  // Con el estado guardado, no con el que se muestra (el de ventas o el de un kit salen de otro lado).
   const guardado = new Map(arts.map((a) => [a.task_id, a.estado]));
   return (p: PdvVista): PdvVista => ({ ...p, entregado_el: (p.record_id != null && dia.get(p.record_id)) || null,
     articulos: p.articulos.map((a) => ({ ...a, estado_desde: at.get(`${a.task_id}|${guardado.get(a.task_id)}`) ?? null })) });
@@ -1179,7 +1168,7 @@ export async function referencias(db: D1Database) {
     db.prepare(`SELECT o.campo, o.option_id, o.nombre, o.color, o.orden, o.company_id, r.name AS empresa
       FROM produccion_opciones o LEFT JOIN records r ON r.id = o.company_id AND r.archived = 0 WHERE o.combinada_en IS NULL ORDER BY o.campo, o.orden`),
   ]);
-  return { personas: personas.results, opciones: opciones.results, estados: conAnticipo(await estadosPec(db)) };
+  return { personas: personas.results, opciones: opciones.results, estados: estadosVisibles(await estadosPec(db)) };
 }
 
 export async function pdvVista(db: D1Database, pdvTask: string) {
@@ -1283,8 +1272,15 @@ export async function editarProduccion(env: Env, ctx: Ctx, taskId: string, campo
     }
   }
   if (c === 'estado') {
-    const v = String(valor ?? '').toLowerCase().trim();
-    if (v === PENDIENTE_ANTICIPO) throw new HttpError(400, '«Pendiente de anticipo» no se elige: sale del pedido, mientras está en «$ Pendiente de Anticipo».');
+    let v = String(valor ?? '').toLowerCase().trim();
+    if (ESPERAN_VENTAS.includes(v)) throw new HttpError(400, 'Ese estado no se elige en Producción: es el del pedido y lo cambia ventas.');
+    // «Listo para producción» es «pdv»: así Producción vuelve atrás lo que movió. Si ventas todavía no lo pasó, no se elige.
+    if (v === VENTAS_LISTO) {
+      const etapa = SIN_ARRANCAR.includes(fila.estado) && pdv?.record_id
+        ? await db.prepare("SELECT json_extract(props, '$.hs_pipeline_stage') AS e FROM records WHERE id = ?").bind(pdv.record_id).first<{ e: string | null }>() : null;
+      if (esperaVentas(etapa?.e)) throw new HttpError(409, `${fila.nombre} todavía espera a ventas: a «Listo para producción» lo pasa ventas, en el pedido.`);
+      v = 'pdv';
+    }
     const estados = await estadosPec(db);
     if (!estados.some((e) => e.status === v)) throw new HttpError(400, `«${valor}» no es un estado de la lista de producción.`);
     await escribir(env, 'PUT', path, { status: v });
@@ -1655,14 +1651,16 @@ export async function produccionDeEmpresa(db: D1Database, companyId: number) {
   // Con el talle y la clave del producto (talles.ts): la ficha muestra una prenda en varios talles en un renglón.
   const { results } = await db.prepare(`SELECT a.task_id, a.nombre, a.estado, a.cantidad, a.proveedor, a.impresor, a.ingreso_proveedor, a.retiro_proveedor,
       a.talle, CASE WHEN a.grupo_talle IS NOT NULL THEN a.pdv_task || '|' || a.grupo_talle END AS grupo,
-      a.egreso_impresor, a.retiro_impresor, a.ingreso_impresor, a.url, p.npdv, COALESCE(a.cliente, p.cliente) AS cliente, p.record_id, p.entrega_real,
+      a.egreso_impresor, a.retiro_impresor, a.ingreso_impresor, a.url, p.npdv, COALESCE(a.cliente, p.cliente) AS cliente, p.record_id, p.entrega_real, p.unidad AS pdv_unidad,
+      (SELECT json_extract(r.props, '$.hs_pipeline_stage') FROM records r WHERE r.id = p.record_id) AS pdv_etapa,
       CASE WHEN op.company_id = ?1 THEN 'proveedor' ELSE 'impresor' END AS rol
     FROM produccion a JOIN produccion p ON p.task_id = a.pdv_task
       LEFT JOIN produccion_opciones op ON op.campo = 'proveedor' AND op.option_id = a.proveedor
       LEFT JOIN produccion_opciones oi ON oi.campo = 'impresor' AND oi.option_id = a.impresor
     WHERE a.es_pdv = 0 AND a.estado NOT IN ('entregados', 'anulado') AND (op.company_id = ?1 OR oi.company_id = ?1)
-    ORDER BY COALESCE(p.entrega_real, '9999'), p.npdv LIMIT 200`).bind(companyId).all<{ nombre: string; grupo: string | null }>();
-  return { articulos: results.map((a) => ({ ...a, producto: a.grupo ? nombreSinTalle(a.nombre) : null })), estados: await estadosPec(db) };
+    ORDER BY COALESCE(p.entrega_real, '9999'), p.npdv LIMIT 200`).bind(companyId).all<{ nombre: string; estado: string; grupo: string | null; pdv_unidad: string | null; pdv_etapa: string | null }>();
+  return { articulos: results.map(({ pdv_unidad, pdv_etapa, ...a }) => ({ ...a, estado: estadoVisible(a.estado, pdv_etapa, pdv_unidad), producto: a.grupo ? nombreSinTalle(a.nombre) : null })),
+    estados: estadosVisibles(await estadosPec(db)) };
 }
 
 // Quién tiene asignado cada artículo del pedido y el PDV entero (los productos del pedido, en su ficha).

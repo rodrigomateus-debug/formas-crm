@@ -61,7 +61,7 @@ test('réplica a ClickUp apagada: el Hub arma el PDV, se edita solo acá y mueve
   assert.match(pdv.task_id, /^hub-/);
   assert.equal(pdv.record_id, p.id);
   assert.equal(pdv.articulos.length, 2, 'un artículo por producto, sin el envío');
-  assert.ok(pdv.articulos.every((a) => a.estado === 'ingreso de pedido' && /^hub-/.test(a.task_id)));
+  assert.ok(pdv.articulos.every((a) => a.estado === 'pedido confirmado' && /^hub-/.test(a.task_id)));
   // Todavía no está listo para producción: no está «listo para avanzar».
   assert.equal(pdv.para_avanzar, false);
   // No se arma dos veces.
@@ -70,8 +70,8 @@ test('réplica a ClickUp apagada: el Hub arma el PDV, se edita solo acá y mueve
 
   // La vendedora lo pasa a «Listo para producción»: los artículos pasan a «pdv» (lo que antes hacía ClickUp).
   await call('PATCH', `/records/order/${p.id}`, { props: { hs_pipeline_stage: STAGE.listo } });
-  pdv = await hasta(async () => { const x = await pdvDe(NPDV); return x.articulos.every((a) => a.estado === 'pdv') && x; });
-  assert.ok(pdv, 'los artículos pasaron a pdv');
+  pdv = await hasta(async () => { const x = await pdvDe(NPDV); return x.articulos.every((a) => a.estado === 'listo para producción') && x; });
+  assert.ok(pdv, 'los artículos se ven «Listo para producción»');
   // Listo para avanzar (16/12/2026): listo para producción y ningún producto movido, con desde cuándo espera.
   assert.equal(pdv.para_avanzar, true);
   assert.ok(pdv.listo_desde && Date.now() - Date.parse(pdv.listo_desde) < 10 * 60_000, pdv.listo_desde);
@@ -123,7 +123,7 @@ test('réplica a ClickUp apagada: anular el pedido anula sus artículos en el Hu
   await call('PATCH', `/records/order/${p.id}`, { props: { hs_pipeline_stage: STAGE.produccion } });
   const vuelto = await hasta(async () => { const x = await pdvDe(n); return x.articulos.every((a) => a.estado !== 'anulado') && x; });
   assert.ok(vuelto, 'desanulados');
-  assert.deepEqual(vuelto.articulos.map((a) => a.estado).sort(), ['en el impresor', 'ingreso de pedido']);
+  assert.deepEqual(vuelto.articulos.map((a) => a.estado).sort(), ['en el impresor', 'listo para producción']);
   // El mail al impresor: con los artículos del PDV que van a ese impresor, para abrir en Gmail (no se manda nada).
   await sql(`INSERT OR IGNORE INTO produccion_opciones (campo, option_id, nombre, orden) VALUES ('impresor', 'imp-${RUN}', 'Imprenta ${RUN}', 99)`);
   const conImp = vuelto.articulos.find((a) => a.estado === 'en el impresor');
@@ -137,7 +137,7 @@ test('réplica a ClickUp apagada: anular el pedido anula sus artículos en el Hu
   assert.match(mail.cuerpo, /Gorra|Taza/);
   assert.ok(mail.gmail_url.startsWith('https://mail.google.com/mail/?view=cm'));
   // Un kit desglosado: la pieza nace en el Hub.
-  const kit = vuelto.articulos.find((a) => a.estado === 'ingreso de pedido');
+  const kit = vuelto.articulos.find((a) => a.estado === 'listo para producción');
   const r = await call('POST', `/produccion/${kit.task_id}/piezas`, { nombre: `Visera ${RUN}` });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   const conPieza = await pdvDe(n);
@@ -175,7 +175,7 @@ test('pedidos sin PDV: los del día del corte y los listos de antes se arman; lo
   assert.ok(await pdvDe(n1), 'el del día del corte tiene PDV');
   const listo = await pdvDe(n2);
   assert.ok(listo, 'el listo de antes del corte tiene PDV');
-  assert.ok(listo.articulos.every((a) => a.estado === 'pdv'), 'y arranca en pdv');
+  assert.ok(listo.articulos.every((a) => a.estado === 'listo para producción'), 'y arranca en «Listo para producción»');
   assert.equal(await pdvDe(n3), undefined);
 
   const ch = (await call('POST', '/salud/chequeos/correr')).data.chequeos.find((c) => c.clave === 'pedido_sin_pdv');

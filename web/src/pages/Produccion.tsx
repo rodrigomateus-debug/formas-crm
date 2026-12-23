@@ -10,11 +10,11 @@ import { ChipNc } from '../ncAlertas';
 import { PestanasVistas, esFija, useDefectoFijas, useOrdenPestanas, type VistaGuardada } from '../vistas';
 import { UnidadFilter } from './QuickFilters';
 import { textoTotalPdv, type TotalBultosPdv } from '../bultos';
-import { Avatar, ChipEvento, ChipAvanzar, Modal, UnidadBadge, UserAvatar, EtapaPedido, EstadoClickup, estiloEstado, etapaPedidoSlug, OcLinks, MasGlobo, type OcRef } from '../components';
+import { Avatar, ChipEvento, ChipAvanzar, Modal, UnidadBadge, UserAvatar, EtapaPedido, EstadoClickup, estiloEstado, etapaPedidoSlug, LISTO_VENTAS, nombreEstado, seElige, OcLinks, MasGlobo, type OcRef } from '../components';
 import { CargarNc, DetalleNc } from './NoConformidades';
 import { Select, type Sugerencia } from '../Select';
 import { SelectorFecha } from '../Fecha';
-import { creadoDe, cumple, cumpleCreado, cumpleEntrega, DE_LISTA, FiltroCreado, FiltroEntrega, FiltroEncabezado, FiltrosActivos, hayFiltros, limitesCreado, limpiar, type ColFiltro, type Ctx as CtxFiltros, type FiltrosCol, type Rango } from './ProduccionFiltros';
+import { alDia, creadoDe, cumple, cumpleCreado, cumpleEntrega, DE_LISTA, FiltroCreado, FiltroEntrega, FiltroEncabezado, FiltrosActivos, hayFiltros, limitesCreado, limpiar, type ColFiltro, type Ctx as CtxFiltros, type FiltrosCol, type Rango } from './ProduccionFiltros';
 import { NombreProveedor, sugerirEmpresas } from '../proveedores';
 import { RecordPreview } from './RecordPage';
 import { BotonVacias, useColapso } from './Board';
@@ -102,7 +102,7 @@ const comun = <T,>(xs: T[]): T | undefined => (xs.length && xs.every((x) => x ==
 const VARIOS = '__varios';
 interface Persona { clickup_id: number; nombre: string; user_id: number | null; foto: string | null; produccion?: number }
 interface Opcion { campo: 'proveedor' | 'impresor'; option_id: string; nombre: string; color: string | null; orden: number; company_id: number | null; empresa: string | null }
-interface Estado { status: string; color: string; type: string }
+interface Estado { status: string; color: string; type: string; de_ventas?: true }   // de_ventas: espera a ventas, no se elige (estadoVentas.ts)
 interface Vista { pdvs: Pdv[]; personas: Persona[]; opciones: Opcion[]; estados: Estado[]; config: ConfigProduccion; unidades: string[]; puede_editar: boolean }
 // `replica_clickup` apagada: el Hub es la fuente de Producción y no se escribe ni se lee ClickUp (produccionhub.ts).
 interface ConfigProduccion { unidades: string[]; replica_clickup?: boolean; hub_desde?: string | null }
@@ -571,7 +571,7 @@ export default function ProduccionPage() {
     const c = vista?.config ?? (esFija(k) ? defectos.leer(k) : undefined);
     if (c) {
       setUnidades(c.unidades?.length ? c.unidades : base); setPersona(c.persona ?? ''); setVendedor(c.vendedor ?? ''); setCliente(c.cliente ?? '');
-      setCerrados(!!c.cerrados); setEventos(!!c.eventos); setAvanzar(!!c.avanzar); setConMensajes(!!c.mensajes); setBuscar(c.q ?? ''); setColumnas(c.columnas ?? {}); setOrden(c.orden ?? ORDEN_BASE); setAgrupar(c.agrupar ?? '');
+      setCerrados(!!c.cerrados); setEventos(!!c.eventos); setAvanzar(!!c.avanzar); setConMensajes(!!c.mensajes); setBuscar(c.q ?? ''); setColumnas(alDia(c.columnas ?? {})); setOrden(c.orden ?? ORDEN_BASE); setAgrupar(c.agrupar ?? '');
       setOcultas(c.ocultas ?? ocultasNavegador);
       if (c.modo) setModo(c.modo);
       setVacias(!!c.vacias);
@@ -845,22 +845,25 @@ function EstadoPec({ estado, estados }: { estado: string; estados: Estado[] }) {
 }
 
 function EstadoCelda({ a, v, editable, onChange }: { a: Articulo; v: Vista; editable: boolean; onChange: (s: string) => void }) {
-  const lista = useOpcionesEstado(v.estados);
+  const actual = v.estados.find((x) => x.status === a.estado);
+  const lista = opcionesEstado(v.estados, !!actual?.de_ventas);
   if (!editable) return <EstadoPec estado={a.estado} estados={v.estados} />;
-  // Un estado que no está en la lista (la sacaron o se sumó en ClickUp después de leerla) se ve igual, no el primero.
-  const conocido = v.estados.some((x) => x.status === a.estado);
-  const opciones = conocido ? lista : <>{lista}<option value={a.estado}><EstadoClickup estado={a.estado} color={null} /></option></>;
+  // El de ventas («Pedido confirmado»…) se ve, pero no se vuelve a elegir. Un estado que no está en la lista (la sacaron o
+  // se sumó en ClickUp después de leerla) se ve igual, no el primero.
+  const opciones = actual && !actual.de_ventas ? lista
+    : <><option value={a.estado} disabled={!!actual}><EstadoClickup estado={a.estado} color={actual?.color} /></option>{lista}</>;
   // El desplegable también va pintado del color del estado, como en ClickUp.
-  return <Select value={a.estado} onChange={(e) => onChange(e.target.value)} className="input sm st-select" style={estiloEstado(v.estados.find((x) => x.status === a.estado)?.color)}
+  return <Select value={a.estado} onChange={(e) => onChange(e.target.value)} className="input sm st-select" style={estiloEstado(actual?.color)}
     aria-label={`Estado de ${a.nombre}`}>{opciones}</Select>;
 }
-const cacheEstados = new WeakMap<Estado[], ReactNode>();
-function useOpcionesEstado(estados: Estado[]) {
-  if (!cacheEstados.has(estados)) {
-    cacheEstados.set(estados, // «Pendiente de anticipo» sale de la etapa del pedido: se ve en la lista, pero no se elige.
-      estados.map((e) => <option key={e.status} value={e.status} disabled={e.status === 'pendiente de anticipo'}><EstadoClickup estado={e.status} color={e.color} /></option>));
-  }
-  return cacheEstados.get(estados);
+// Los estados que elige Producción: sin los de ventas (los cambia ventas, en el pedido). Al producto que todavía espera a
+// ventas tampoco se le ofrece «Listo para producción».
+const cacheEstados = new WeakMap<Estado[], Map<boolean, ReactNode>>();
+function opcionesEstado(estados: Estado[], espera = false) {
+  const m = cacheEstados.get(estados) ?? new Map<boolean, ReactNode>();
+  cacheEstados.set(estados, m);
+  if (!m.has(espera)) m.set(espera, estados.filter((e) => seElige(e, espera)).map((e) => <option key={e.status} value={e.status}><EstadoClickup estado={e.status} color={e.color} /></option>));
+  return m.get(espera);
 }
 
 // La fecha se ve como texto («mié 18/11»); con permiso, un clic abre el calendario y se guarda al elegir. Vacía se borra.
@@ -1040,7 +1043,7 @@ function CambioLote({ campo, v, texto, enviando, onCerrar, onAplicar }: {
   campo: CampoLote; v: Vista; texto: string; enviando: boolean; onCerrar: () => void; onAplicar: (campo: Campo, valor: unknown, nombre: string, modo?: string) => void;
 }) {
   const crear = useContext(CrearOpcion);
-  const estados = useOpcionesEstado(v.estados);
+  const estados = opcionesEstado(v.estados);
   const [valor, setValor] = useState<string | null>(null);
   const [fecha, setFecha] = useState<Campo>('entrega_real');
   const [modo, setModo] = useState<'sumar' | 'sacar' | 'reemplazar'>('sumar');
@@ -1616,12 +1619,11 @@ function TallesEnLinea({ ts, v, nombre }: { ts: Articulo[]; v: Vista; nombre: st
     </span>
   );
 }
-const nombreEstado = (e: string) => capital(e.replace('entergar', 'entregar'));
 
 // El estado de un producto con talles: el de todos, si es el mismo; si no, «Varios estados» (cuáles, al pasar el mouse).
 // Elegir uno lo pone en todos los talles.
 function EstadoTalles({ ts, v, editable, onChange, nombre }: { ts: Articulo[]; v: Vista; editable: boolean; onChange: (s: string) => void; nombre: string }) {
-  const lista = useOpcionesEstado(v.estados);
+  const lista = opcionesEstado(v.estados);
   const e = comun(ts.map((a) => a.estado));
   if (e !== undefined) return <EstadoCelda a={{ ...ts[0], estado: e, nombre }} v={v} editable={editable} onChange={onChange} />;
   const cuantos = [...ts.reduce((m, a) => m.set(a.estado, (m.get(a.estado) ?? 0) + 1), new Map<string, number>())].map(([x, n]) => `${n} ${nombreEstado(x).toLowerCase()}`).join(' · ');
@@ -1857,7 +1859,6 @@ export function juntarPor(estado: string): 'proveedor' | 'impresor' | null {
 }
 type SubEstado = { k: string; label: string | null; campo: 'proveedor' | 'impresor' | null; pdvs: Pdv[]; n: number };
 type ColEstado = { estado: string; subgrupos: SubEstado[]; n: number };
-const ANTICIPO_PEC = 'pendiente de anticipo';
 // Los PDV que llegan (ya filtrados y ordenados) se parten: en cada estado y empresa, el PDV solo con esos productos.
 function agruparPorEstado(v: Vista, pdvs: Pdv[]): ColEstado[] {
   const cols = new Map<string, Map<string, { label: string | null; campo: 'proveedor' | 'impresor' | null; arts: Map<Pdv, Articulo[]> }>>();
@@ -1914,9 +1915,13 @@ function TableroPorEstado({ pdvs, v, editar, editarGrupo, onAbrir, vacias }: {
   // Arrastrar una tarjeta a otra columna le cambia el estado (como elegirlo en su desplegable).
   const arrastre = useRef<{ p: Pdv; tareas: string[] } | null>(null);
   const [sobre, setSobre] = useState<string | null>(null);
+  const deVentas = useMemo(() => new Set(v.estados.filter((e) => e.de_ventas).map((e) => e.status)), [v.estados]);
+  // A las columnas de ventas no se arrastra; ni a «Listo para producción» lo que todavía espera a ventas.
+  const recibe = (estado: string, d: { p: Pdv; tareas: string[] }) => !deVentas.has(estado)
+    && (estado !== LISTO_VENTAS || !d.p.articulos.some((a) => d.tareas.includes(a.task_id) && deVentas.has(a.estado)));
   const soltar = (estado: string) => {
     const d = arrastre.current; arrastre.current = null; setSobre(null);
-    if (!d || estado === ANTICIPO_PEC) return;
+    if (!d || !recibe(estado, d)) return;
     const tareas = d.tareas.filter((t) => d.p.articulos.find((a) => a.task_id === t)?.estado !== estado);
     if (tareas.length === 1) editar(d.p, tareas[0], 'estado', estado);
     else if (tareas.length) editarGrupo(d.p, tareas, 'estado', estado);
@@ -1933,13 +1938,13 @@ function TableroPorEstado({ pdvs, v, editar, editarGrupo, onAbrir, vacias }: {
       {cols.map((c) => {
         const color = v.estados.find((e) => e.status === c.estado)?.color;
         const dnd = {
-          onDragOver: (e: React.DragEvent) => { if (arrastre.current && c.estado !== ANTICIPO_PEC) { e.preventDefault(); if (sobre !== c.estado) setSobre(c.estado); } },
+          onDragOver: (e: React.DragEvent) => { if (arrastre.current && recibe(c.estado, arrastre.current)) { e.preventDefault(); if (sobre !== c.estado) setSobre(c.estado); } },
           onDragLeave: (e: React.DragEvent) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setSobre((s) => (s === c.estado ? null : s)); },
           onDrop: (e: React.DragEvent) => { e.preventDefault(); soltar(c.estado); },
         };
         if (colapso.cerrada(c.estado, c.n)) return (
           <div key={c.estado} className={`col collapsed${color ? ' etapa-col' : ''}${sobre === c.estado ? ' over' : ''}`} style={color ? ({ '--e': color } as React.CSSProperties) : undefined} onClick={() => colapso.alternar(c.estado, c.n)} {...dnd}
-            title={`${c.estado}: ${c.n}. Clic para mostrar.`} role="button" aria-label={`Mostrar la columna ${c.estado}`}>
+            title={`${nombreEstado(c.estado)}: ${c.n}. Clic para mostrar.`} role="button" aria-label={`Mostrar la columna ${nombreEstado(c.estado)}`}>
             <Icon name="chevron" size={14} /><span className="n num">{c.n}</span><span className="vlabel"><EstadoPec estado={c.estado} estados={v.estados} /></span>
           </div>
         );
@@ -1947,7 +1952,7 @@ function TableroPorEstado({ pdvs, v, editar, editarGrupo, onAbrir, vacias }: {
           <div key={c.estado} className={`col${sobre === c.estado ? ' over' : ''}`} {...dnd}>
             <div className={`col-head${color ? ' etapa-col' : ''}`} style={color ? ({ '--e': color } as React.CSSProperties) : undefined}>
               <div className="t"><EstadoPec estado={c.estado} estados={v.estados} /><span className="n">{c.n}</span>
-                <button className="col-fold" title="Achicar la columna" aria-label={`Achicar la columna ${c.estado}`} onClick={() => colapso.alternar(c.estado, c.n)}><Icon name="chevron" size={14} /></button></div>
+                <button className="col-fold" title="Achicar la columna" aria-label={`Achicar la columna ${nombreEstado(c.estado)}`} onClick={() => colapso.alternar(c.estado, c.n)}><Icon name="chevron" size={14} /></button></div>
             </div>
             <div className="col-body">
               {c.subgrupos.map((g) => (
@@ -2003,7 +2008,7 @@ const TarjetaProducto = memo(function TarjetaProducto({ x, p, v, editar, editarG
   const ed = v.puede_editar && p.editable;
   const arts = x.k === 'art' ? [x.a] : x.talles;
   // Un kit con piezas no se mueve (su estado sale de las piezas), ni lo que espera el anticipo.
-  const mueve = ed && arts.every((a) => !a.piezas && a.estado !== ANTICIPO_PEC);
+  const mueve = ed && arts.every((a) => !a.piezas && a.estado !== 'pendiente de anticipo');
   return (
     <div className="card prod-prod-card abre" data-pdv={p.task_id} data-estado={arts[0]?.estado}
       draggable={mueve} onDragStart={(e) => { if ((e.target as HTMLElement).closest('select, input')) { e.preventDefault(); return; } e.dataTransfer.effectAllowed = 'move'; onDrag({ p, tareas: arts.map((a) => a.task_id) }); }}

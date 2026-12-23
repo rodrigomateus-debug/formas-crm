@@ -258,7 +258,7 @@ test('Producción: ninguna fila pasa de dos renglones; el logo, después los tal
     const globo = p.getByRole('dialog', { name: '9 talles' });
     await globo.waitFor();
     assert.deepEqual(await globo.locator('.prod-talle b').allInnerTexts(), TALLES);
-    assert.match(await globo.innerText(), /Ingreso de pedido/i);
+    assert.match(await globo.innerText(), /Pedido confirmado/i);
     assert.equal(await p.getByRole('dialog').count(), 1);
     await p.keyboard.press('Escape');
     await globo.waitFor({ state: 'detached' });

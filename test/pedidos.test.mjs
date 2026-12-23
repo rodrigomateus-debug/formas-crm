@@ -354,7 +354,7 @@ test('productos: el pedido de los PDV viejos y, si Finnegans no tiene renglones,
   const prods = (await api('GET', `/records/order/${b.id}/products`)).data;
   assert.equal(prods.source, 'clickup');
   assert.equal(prods.items.length, 1);
-  assert.deepEqual([prods.items[0].name, prods.items[0].quantity, prods.items[0].code, prods.items[0].status, prods.items[0].unit_price], ['Taza 0', 150, 'TAZA_0', 'pdv', null]);
+  assert.deepEqual([prods.items[0].name, prods.items[0].quantity, prods.items[0].code, prods.items[0].status, prods.items[0].unit_price], ['Taza 0', 150, 'TAZA_0', 'pedido confirmado', null]);
 });
 
 test('total sin IVA de Finnegans en los pedidos y el pie de las columnas del tablero', async () => {
@@ -519,7 +519,7 @@ test('bocetos: el aprobado se adjunta en ClickUp a la subtarea de su artículo, 
     await api('PUT', '/integrations/bocetos', { carpeta: '0ARaizDeBocetos123', usuario: 'rodrigo.mateus@formaspublicitarias.com' });
     // Cada producto con su estado y su subtarea de ClickUp (el PDV junta productos en estados distintos).
     const prods = (await api('GET', `/records/order/${b.id}/products?refresh=1`)).data;
-    assert.deepEqual([prods.items[0].code, prods.items[0].status, prods.items[0].clickup_task], ['TAZA_0', 'pdv', 'cuB-0']);
+    assert.deepEqual([prods.items[0].code, prods.items[0].status, prods.items[0].clickup_task], ['TAZA_0', 'pedido confirmado', 'cuB-0']);
     const fd = new FormData();
     fd.append('archivo', new File([Buffer.from(`%PDF-1.4 boceto taza ${RUN}`)], `Boceto taza ${RUN}.pdf`, { type: 'application/pdf' }));
     fd.append('producto', 'TAZA_0');

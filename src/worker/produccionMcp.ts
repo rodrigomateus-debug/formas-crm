@@ -16,7 +16,9 @@ export const PRODUCCION_TOOLS: Tool[] = [
   {
     name: 'produccion',
     description: 'El tablero de Producción: los PDV abiertos con sus artículos (estado, quién los tiene, cantidad, proveedor, impresor y fechas), las personas, '
-      + 'las opciones de proveedor e impresor y los estados posibles. Filtros: `buscar` (texto en el PDV, el cliente o el artículo), `pedido` (id del pedido), '
+      + 'las opciones de proveedor e impresor y los estados posibles. Un producto que Producción todavía no movió trae el estado del pedido en ventas: «pedido confirmado», '
+      + '«pendiente de anticipo», «pendiente boceto digital» (en Corporate, «pendiente de boceto u oc») o «listo para producción», que es el que Producción tiene que tomar; al moverlo, el de Producción. '
+      + 'En `estados`, los que tienen `de_ventas` no se eligen: los cambia ventas en el pedido. Filtros: `buscar` (texto en el PDV, el cliente o el artículo), `pedido` (id del pedido), '
       + '`unidades` (FORMAS SHOP, CORPORATE, NO ESTRÉS, MERCADO LIBRE; sin elegir, Formas Shop, Corporate y NoEstres, como al entrar a la pantalla), `creado_desde` y `creado_hasta` (AAAA-MM-DD: solo los PDV creados en ese rango, con la fecha de creación de la pantalla; sin rango, todas las fechas, como la pantalla por defecto), `entrega_desde` y `entrega_hasta` (AAAA-MM-DD: los PDV que se entregan en ese rango, por sus entregas reales, del PDV o de sus productos sin entregar, o si no tiene ninguna la pactada; como el botón «Entrega»), `cerrados` (también los entregados y anulados, todos los creados en ese rango; sin rango, todos), `eventos` (solo los PDV de pedidos que son evento), `para_avanzar` (solo los nuevos sin tomar, como el botón «Nuevos sin tomar»), `con_mensajes` (solo los PDV cuyo pedido tiene mensajes, los de más discusión primero, como el botón «Con mensajes»), `limite` de PDV (default 30). '
       + '`comercial` (id de usuario: los PDV de los pedidos de esa persona; es el dueño del pedido, `owner_id`, el «Comercial» de la pantalla y el «Propietario» de Pedidos), '
       + '`asignado` (id de usuario: los PDV con algo asignado a esa persona de Producción, `asignados_todos`, que son ids de `personas`). '
@@ -26,7 +28,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
       + 'Uno con `cantidad_fin` (número) es uno cuya cantidad cambió en Finnegans cuando ya había arrancado: `cantidad` sigue siendo la de antes; se resuelve con produccion_cantidad_finnegans. '
       + '`proveedor_sku` es el SKU por el que el Hub completó solo el proveedor (ZEC Zecat, IMP Promoproductos, CDO Stocksur, ZOM Irion, NFM Nuevas Formas, XTR X-Trade, MYA Maya); null si lo eligió una persona. '
       + 'Cada PDV trae `evento` (true si el pedido es un evento: el dato clave que Producción ve marcado con «★ Evento»), '
-      + '`para_avanzar` (true si el comercial lo pasó a «Listo para producción» y Producción todavía no movió ningún producto de «pdv»: la etiqueta «Para avanzar» de la pantalla; '
+      + '`para_avanzar` (true si el comercial lo pasó a «Listo para producción» y Producción todavía no movió ningún producto: la etiqueta «Para avanzar» de la pantalla; '
       + 'deja de serlo cuando un producto pasa a otro estado, asignarse no alcanza), `listo_desde` (desde cuándo espera) y `mensajes` (el «💬 N» de la pantalla: `total`, `conversacion`, `interno` y `ultimo`, la fecha del último; '
       + 'el chat interno solo se cuenta para Producción, Logística, Depósito y admin; sin mensajes, null). Los listos para avanzar vienen primero. '
       + 'Con `agrupar: "estado_producto"` devuelve en cambio `grupos`: los productos por su estado (como el tablero «Agrupar por: Estado del producto»), '
@@ -93,7 +95,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
   {
     name: 'produccion_editar',
     description: 'Cambia un artículo (o el PDV) en Producción, como en el tablero; el cambio sale a ClickUp. Cambiar entrega_real actualiza la «Fecha real de entrega» del pedido, la deja en su historial y le avisa al comercial y su back office (vuelve en entrega_real). `tarea`: el task_id del artículo (de la herramienta produccion). '
-      + 'campo: estado (uno de los estados del tablero), asignados (lista de ids de personas del tablero), proveedor o impresor (option_id; uno nuevo se agrega antes con produccion_agregar_opcion), cantidad_controlada, '
+      + 'campo: estado (uno de los estados del tablero, salvo los que tienen `de_ventas`; «listo para producción» sirve para volver atrás un producto que se movió), asignados (lista de ids de personas del tablero), proveedor o impresor (option_id; uno nuevo se agrega antes con produccion_agregar_opcion), cantidad_controlada, '
       + 'o una fecha (ingreso_proveedor, retiro_proveedor, egreso_impresor, retiro_impresor, ingreso_impresor o entrega_real; AAAA-MM-DD o null). La entrega_real del PDV se calcula sola: es la más alta de sus artículos sin entregar. Se cambia en cada artículo; en el PDV solo si tiene un único producto (`entrega_editable` en la herramienta produccion), y va a ese producto. '
       + 'Con `tareas` (lista) cambia todos los talles de un producto a la vez. Solo Producción y administradores.',
     inputSchema: {
@@ -173,7 +175,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
     name: 'produccion_cantidad_finnegans',
     description: 'Resuelve un artículo cuya cantidad cambió en Finnegans cuando ya había arrancado (en la herramienta produccion viene con `cantidad_fin`, la nueva; '
       + '`cantidad` sigue siendo la de antes). `accion` "usar" pasa la cantidad a la nueva y "mantener" deja la de antes; en los dos casos se va la marca. '
-      + 'Si el artículo no había arrancado (sin proveedor, impresor, OC ni NP y en «ingreso de pedido» o «pdv»), el Hub ya tomó la cantidad nueva solo. '
+      + 'Si el artículo no había arrancado (sin proveedor, impresor, OC ni NP y sin que Producción lo moviera), el Hub ya tomó la cantidad nueva solo. '
       + 'Antes de cambiar la cantidad de algo con proveedor u OC, confirmalo con quien pidió. `tarea`: task_id del artículo. Solo Producción y administradores. Devuelve cómo quedó el PDV.',
     inputSchema: { type: 'object', properties: { tarea: { type: 'string' }, accion: { type: 'string', enum: ['usar', 'mantener'] } }, required: ['tarea', 'accion'] },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', `/produccion/${encodeURIComponent(String(a.tarea))}/cantidad-finnegans`, { body: { accion: a.accion } }),

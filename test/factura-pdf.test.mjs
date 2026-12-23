@@ -17,12 +17,15 @@ const api = async (method, path, body, headers = {}) => {
 };
 const sql = (q) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', q], { stdio: 'pipe' });
 let fin, conFactura = true;
+const documentos = new Map();   // origen exacto en Finnegans → sus documentos (pedidos de No Estrés)
 before(async () => {
   fin = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
     res.setHeader('content-type', 'application/json');
     if (u.pathname.endsWith('oauth/token')) return res.end('tok');
-    const n = u.searchParams.get('PARAMWEBREPORT_IdentificacionExternaOrigen')?.match(/\d+$/)?.[0];
+    const origen = u.searchParams.get('PARAMWEBREPORT_IdentificacionExternaOrigen') ?? '';
+    const n = origen.match(/\d+$/)?.[0];
+    if (origen.startsWith('PEDVTANE')) return res.end(JSON.stringify(documentos.get(origen) ?? []));
     if (u.pathname.endsWith('ApiGetDocumentosDestinoByIdentificacionExternaDeals')) {
       return res.end(JSON.stringify(conFactura ? [{ CATEGORIATIPODOCUMENTO: -8, OBTUVOCAE: 'NO', TIPODOCUMENTO: 'FCVTAELECT', DESTINOIDENTIFICACIONEXTERNA: `FC PDF-${Number(n)} 1`, DESTINONOMBRE: 'FCVTAELECT - 1', DESTINOTRANSACCIONID: 777, DESTINOIMPORTETOTAL: 1000, DESTINOFECHA: '16-12-2026' }] : []));
     }
@@ -90,4 +93,29 @@ test('PDF de la factura: FP DEMO sale siempre con «FP DEMO Proforma»', () => {
   const s = readFileSync(new URL('../scripts/facturas-pdf.mjs', import.meta.url), 'utf8');
   assert.match(s, /7: \{ empresaId: 90, archivo: 'ProformaFPDemo\.jrxml', formato: 'FP DEMO Proforma' \}/);
   assert.match(s, /EMPRE01: \{ empresaId: 16, archivo: 'FacturaSF\.jrxml', formato: 'FACTURA DE VENTA FP' \}/);
+});
+
+// 22/12/2026: los pedidos de No Estrés pasaron a la numeración general y Finnegans los guarda con ceros. Se buscaban sin ellos:
+// su factura salía de la cola sin el número interno y el PDF no llegaba nunca.
+test('PDF de la factura: No Estrés con numeración vieja o nueva, y no sale de la cola sin su número interno', async () => {
+  const doc = (ie, id, cae) => [{ CATEGORIATIPODOCUMENTO: -8, OBTUVOCAE: cae, TIPODOCUMENTO: 'FCVTAELECT', DESTINOIDENTIFICACIONEXTERNA: ie, DESTINONOMBRE: 'FCVTAELECT - 1', DESTINOTRANSACCIONID: id, DESTINOIMPORTETOTAL: 1000, DESTINOFECHA: '22-12-2026' }];
+  const armar = async (num) => {
+    const o = (await api('POST', '/records/order', { props: { hs_order_name: `PDV NE ${num} ${RUN}` } })).data;
+    const ie = `FC NE-${num}-${RUN} 1`;
+    sql(`UPDATE records SET props = json_set(props, '$.pedido_finnegans', 'PEDVTANE - ${num}') WHERE id = ${o.id};
+      INSERT INTO files (record_id, kind, name, mime, source, source_ref, meta) VALUES (${o.id}, 'factura', 'Factura.pdf', 'application/pdf', 'finnegans', '${ie}', '${JSON.stringify({ numero: `A-${num}`, cae: '1', empresa: 'EMPRE01' })}');
+      INSERT INTO facturas_pendientes (record_id, ie, created_at) VALUES (${o.id}, '${ie}', '2020-01-01T00:00:00.000Z')`);
+    return { ie, id: async () => (await api('GET', `/records/order/${o.id}/files`)).data.find((f) => f.kind === 'factura').meta.transaccion_id };
+  };
+  const nueva = await armar(N), vieja = await armar(84);
+  documentos.set(`PEDVTANE - ${String(N).padStart(8, '0')}`, doc(nueva.ie, 9001, 'NO'));   // Finnegans todavía no le marcó el CAE
+  documentos.set('PEDVTANE - 84', doc(vieja.ie, 9002, 'SI'));
+  const sync = async () => (await api('POST', '/integrations/finnegans/sync', { barrido: false })).data;
+  await sync();
+  assert.equal(await vieja.id(), 9002, 'la numeración vieja, sin ceros');
+  assert.equal(await nueva.id(), undefined);
+  documentos.set(`PEDVTANE - ${String(N).padStart(8, '0')}`, doc(nueva.ie, 9001, 'SI'));
+  const r = await sync();
+  assert.equal(await nueva.id(), 9001, 'siguió en la cola hasta tener su número interno');
+  assert.ok(['sin_token', 'disparado', 'reciente'].includes(r.pdf), `hay un PDF para bajar y se llama a la tarea (${r.pdf})`);
 });

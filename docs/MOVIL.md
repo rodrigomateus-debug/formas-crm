@@ -41,7 +41,7 @@ Mismos permisos que en la compu; todo lo que se cambia se guarda en ClickUp (`PA
   escribieron».
 - **Producción**: los PDV abiertos como tarjetas (cliente, entrega, cuántos artículos listos, atrasos en rojo). Filtros:
   **Míos · Sin asignar · Todos**, la etapa, «Atrasados» y búsqueda (quedan en la dirección, se puede volver).
-- **Ficha del PDV**: pactada, **entrega real** (se cambia), **quién lo tiene** (pasa también a sus artículos abiertos),
+- **Ficha del PDV**: pactada, **entrega real** (con un solo producto se cambia; con varios sale de sus artículos), **quién lo tiene** (pasa también a sus artículos abiertos),
   la conversación del equipo y el pedido. Cada artículo abre una hoja con el **estado** (los de ClickUp, en botones),
   sus **fechas** (ingreso y retiro del proveedor, egreso y retiro del impresor…, con atajos Hoy/Mañana/próximos días),
   **proveedor**, **impresor** y asignados. Las unidades sueltas que se siguen en ClickUp solo se reasignan.

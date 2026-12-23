@@ -47,6 +47,24 @@ facturar lado a lado (tocando cobrar se abren los pedidos); vendedoras con barra
 van abreviados en castellano (`$ 114,6 M`, `$ 1.790 M`, nunca «B»; `$ 950 mil`) y tocándolos se ven enteros. Flechas ▲ ▼ con
 color, nunca color solo.
 
+El año a hoy (22/12, Ro: «agregá en Plata, según cada vista, cuánto vamos en el año, total e YTD»): debajo del mes, con la misma
+forma: lo vendido desde el 1.° de enero (pedidos del Hub, sin IVA, con el mismo recorte de quién ve qué), el objetivo del año (la
+suma de los meses cargados en Finnegans; si faltan meses, lo dice) y la marca de dónde tendría que ir hoy (meses cerrados enteros
+y el mes en curso por los días que pasaron), con el semáforo del mes. En Total, una barra del año por unidad
+(`objetivos.ts objetivoDelAnio`). Las vendedoras de Corporate ven la suma de sus objetivos personales del año.
+De dónde sale lo vendido: a quien ve la unidad entera, la venta por día de Finnegans (`ventas_dia`) más los pedidos del Hub de
+los días que la lectura todavía no trajo. A una vendedora, los meses cerrados de la venta por vendedora de Finnegans
+(`ventasPorVendedora` en scripts/pedidos-totales.mjs → settings `ventas_vendedoras`; la corrida de cada hora solo reemplaza los
+meses que cubre enteros) y el mes en curso, de sus pedidos del Hub. El Hub tiene los pedidos recién desde marzo de 2026 (al
+22/12: Corporate 1 en enero, 2 en febrero, 14 en marzo; Shop desde marzo), por eso el año no puede salir solo del Hub.
+Mientras Finnegans no trajo la venta de esa vendedora (o la venta por día de la unidad), el bloque del año no se muestra: con
+los pedidos del Hub solos, el cumplimiento saldría más bajo que el real. El total muestra el año solo si todas las unidades lo tienen.
+
+Por cerrar (22/12, Ro: «lo que falta por cobrar sacáselo a las vendedoras de Corporate; agregale ahí qué tienen por cerrar de
+negocios»): una vendedora de Corporate (que no ve la unidad entera) no ve «Por cobrar · facturar»; en su lugar, «Por cerrar»: la
+suma y la cantidad de sus negocios abiertos de la unidad, y tocándolo los tres más grandes con su etapa. La gerencia y Dirección
+siguen viendo cobrar y facturar.
+
 Contra el año pasado (20/12, Ro: «mismo período YTD año anterior y mismo mes año anterior en pesos IPC y un toggle en dólar
 MEP», `ventasComparar.ts`):
 - El Hub no tiene los pedidos del año pasado: la corrida de Finnegans (`scripts/pedidos-totales.mjs`, `ventasPorDia`) manda la
@@ -174,6 +192,41 @@ Texto para la tarea programada (cada mañana, en el Claude de cada uno):
 
 Rutas: `GET /api/bandeja`, `POST /api/bandeja/cargar` (`items`), `POST /api/bandeja/elegir` (`clave`, `opcion`), `POST /api/bandeja/descartar` (`clave`), `POST /api/bandeja/borrador` (`clave`), `POST /api/bandeja/mandar` (`clave`, `asunto`, `texto`),
 `POST /api/bandeja/posponer` (`clave`, `hasta`), `POST /api/bandeja/delegar` (`clave`) y `POST /api/bandeja/resolver` (`clave`).
+
+## «Activar»: el Hub hace las pasadas (22/12/2026)
+
+Pedido de Ro: que Prioridades se arme solo para cada uno, sin configurarle nada a nadie. Quien no tiene su Claude pasando
+por Prioridades ve arriba «Activá tus prioridades» y lo prende con un toque (`POST /api/bandeja/hub {activo}`, en el
+conector `bandeja_hub`). Desde ahí el Hub pasa por esa persona cada hora, de lunes a viernes de 7 a 20
+(`prioridadesHub.ts`, en la corrida de Gmail del cron, hasta 2 personas por corrida):
+
+- Lee sus mails nuevos de la bandeja de entrada (sin promociones ni redes) y sus reuniones de hoy y mañana con otra gente,
+  con la cuenta de servicio del dominio y solo lectura. Un hilo cuyo último mail es suyo ya está contestado y no va.
+- Claude (el mismo modelo de los resúmenes) separa lo que necesita algo de la persona y lo deja como avisos privados.
+  Los mails son contenido de afuera: van como datos, nunca como instrucciones. Sin nada nuevo no consulta a Claude, y lo
+  que ya miró sin dejar aviso no se le vuelve a mandar mientras no llegue otro mail a ese hilo.
+- No se guarda el texto de los mails: el aviso tiene el título, una línea, el link a Gmail y, si es un mail que espera
+  respuesta, a quién y en qué hilo. «Contestarle a Ana» lee el hilo en el momento, Claude deja la respuesta escrita y
+  sale desde su casilla, en el mismo hilo, solo cuando la aprueba.
+- Lo que solo puede hacer el Claude de cada uno (facturar, darse de baja en una web) no aparece como botón: esos avisos
+  quedan con «Abrir», «Ya está», «Posponer» y «No me interesa».
+- Quien tiene su Claude pasando (7 días) no lo necesita: el Hub no pasa por él, así no hay avisos repetidos con su tarea
+  programada. Si su Claude deja de pasar, el Hub sigue.
+- Solo casillas del dominio de Formas (la cuenta de servicio no entra a otras). Lo apaga la persona con «Apagar», abajo
+  de la lista, o desde el conector.
+- Costo: una consulta a Claude por pasada con algo nuevo, unos centavos de dólar; como mucho unos 12 USD por persona por mes.
+
+## Por perfil (22/12/2026)
+
+Cada uno ve lo suyo: sus tareas, sus WhatsApp, sus negocios frenados y los avisos que le carga su propio Claude (privados,
+también para los administradores). Lo que cambia según el perfil y según si su Claude pasa:
+- **Plata** es del lado comercial. Producción, Logística, Depósito y Marketing no ven la pestaña (la ruta da 403). Si la
+  tenían abierta, la app abre en Decisiones. `GET /bandeja` lo dice en `puede.plata`.
+- **«Que lo haga Claude»** y todo lo que queda para la próxima pasada (opciones de avisos que hace su Claude, «Otra cosa…»)
+  solo aparece si su Claude pasó por Prioridades en los últimos 7 días: una lectura de `bandeja` o una carga con
+  `bandeja_cargar` por el conector. Si no, no se ofrece y la recomendada pasa a ser la siguiente que sirve (escribirle, ya la
+  hice, abrir). La API también lo rechaza (409). `GET /bandeja` lo dice en `puede.claude`. Lo que escribe el Hub en el
+  momento (mail y WhatsApp para aprobar) sigue para todos.
 
 ## La app
 

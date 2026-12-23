@@ -18,6 +18,8 @@ import { cargarFichasGenericas, tipoDeArticulo, type TipoGenerico } from './gene
 import { compararTalles, costoLogoDeGrupo, esGenerico, nombreSinTalle, raizTalle, talleCanonico, TALLES_VERSION, type CostoLogoTalles } from './talles';
 import { relacionesDe } from './relacion';
 import { likeContiene } from './like';
+import { calcularEntregaPdv, ENTREGA_PDV_CALCULADA, fijarSinFecha, paraEntregaPdv } from './entregaPdv';
+import { actualizarEntregaReal } from './entregaReal';
 
 // Producción en el CRM (pedido de Rodrigo del 12/11/2026). Producción (Ceci y Sole) trabaja en ClickUp con la vista «Estado
 // PDV CECI»: cada PDV con sus artículos abiertos abajo, y en cada artículo su estado, proveedor, impresor y las fechas de
@@ -825,6 +827,9 @@ export interface PdvVista extends ArticuloVista {
   npdv: string | null; unidad: string | null; vendedor: string | null; record_id: number | null; pedido: string | null; owner_id: number | null;
   entrega_prometida: string | null; etapa: string | null; etapa_auto: boolean; listos: number; total: number; editable: boolean;
   asignados_todos: number[]; articulos: ArticuloVista[];
+  // La «Entrega real» del PDV sale de sus artículos (entregaPdv.ts). Con un solo producto se puede cambiar también desde el
+  // PDV (va a ese producto); con varios, no: se cambia en cada uno.
+  entrega_editable: boolean;
   ocs?: OcRef[];   // todas las órdenes de compra del pedido (también las que no se pudieron atar a un producto)
   creado: string | null;   // fecha de creación del PDV, AAAA-MM-DD (SELECT_PDV)
   evento: boolean;   // el pedido es un evento (tipo_de_pedido EVENTO, el mismo dato del «★ Evento» del Cronograma)
@@ -930,7 +935,7 @@ function armarPdv(p: FilaPdv, arts: FilaDb[], editables: string[], verCerrados: 
     ...articulo(p), estado: ver(p.estado), npdv: p.npdv, unidad: p.unidad, vendedor: p.vendedor, record_id: p.record_id, pedido: p.pedido, owner_id: p.owner_id,
     entrega_prometida: p.entrega_prometida, creado: p.creado_pdv, evento: String(p.tipo_pedido ?? '').toUpperCase() === 'EVENTO',
     para_avanzar: sinTomar, listo_desde: sinTomar ? p.listo_desde ?? p.creado_pdv : null, etapa, etapa_auto: auto, editable: editables.includes(p.unidad ?? ''),
-    listos, total, asignados_todos: [...todos], grupos,
+    listos, total, asignados_todos: [...todos], grupos, entrega_editable: paraEntregaPdv(arts).productos <= 1,
     articulos: ordenarArticulos(visibles).map((a) => ({ ...articulo(a), estado: ver(a.estado), foto: fotos.get(a.task_id) ?? null,
       // El aviso del logo, solo mientras falta producirlo (ya listo, entregado o anulado no importa).
       logo: LISTOS.includes(a.estado) || CERRADOS.includes(a.estado) ? null : logos.get(a.task_id) ?? null, ...notasDe(notas, a.task_id),
@@ -1167,8 +1172,9 @@ async function escribir(env: Env, method: string, path: string, body?: unknown) 
 // mueve fechas y marca lo hecho también en los PDV que producción sigue trabajando en ClickUp. `sinRefrescar`: quien
 // llama relee el PDV una sola vez al final.
 // `sinVista` (editar en lote): no relee el PDV para devolverlo; `sinArticulos`: reasignar el PDV no pasa sus artículos a las
-// mismas personas (en lote, cada artículo elegido se cambia aparte).
-export async function editarProduccion(env: Env, ctx: Ctx, taskId: string, campo: string, valor: unknown, opts: { libre?: boolean; sinRefrescar?: boolean; sinVista?: boolean; sinArticulos?: boolean } = {}) {
+// mismas personas (en lote, cada artículo elegido se cambia aparte). `juntos`: los artículos que cambian de fecha en la
+// misma tanda (entregaPdv.ts, fijarSinFecha); `cadaUno`: desde el Cronograma, los que no cambian se quedan en su día.
+export async function editarProduccion(env: Env, ctx: Ctx, taskId: string, campo: string, valor: unknown, opts: { libre?: boolean; sinRefrescar?: boolean; sinVista?: boolean; sinArticulos?: boolean; juntos?: string[]; cadaUno?: boolean } = {}) {
   const db = env.DB;
   if (!opts.libre && !puedeEditarProduccion(ctx.user)) throw new HttpError(403, 'Producción la editan las usuarias con perfil Producción y los administradores.');
   if (!(EDITABLES as readonly string[]).includes(campo)) throw new HttpError(400, `No se puede editar «${campo}» desde el CRM.`);
@@ -1197,6 +1203,19 @@ export async function editarProduccion(env: Env, ctx: Ctx, taskId: string, campo
     for (const x of piezas) if (!CERRADOS.slice(1).includes(x.estado)) await editarProduccion(env, ctx, x.task_id, campo, valor, { ...opts, sinRefrescar: true });
     if (!opts.sinRefrescar) await refrescarPdv(env, ctx, fila.pdv_task).catch((e) => console.error('produccion: refrescar', fila.pdv_task, (e as Error).message));
     return pdvVista(db, fila.pdv_task);
+  }
+  // La entrega real del PDV se calcula de sus artículos: ponérsela al PDV es ponérsela a su único producto (con sus talles).
+  if (c === 'entrega_real' && fila.es_pdv) {
+    const servicios = await tareasServicio(db, [fila.record_id]);
+    const { van, productos } = paraEntregaPdv((await db.prepare('SELECT task_id, estado, grupo_talle FROM produccion WHERE es_pdv = 0 AND pdv_task = ?').bind(taskId)
+      .all<Pick<FilaDb, 'task_id' | 'estado' | 'grupo_talle'>>()).results.filter((a) => !servicios.has(a.task_id)));
+    if (productos > 1) throw new HttpError(409, ENTREGA_PDV_CALCULADA);
+    if (van.length) {
+      const juntos = van.map((a) => a.task_id);
+      for (const id of juntos) await editarProduccion(env, ctx, id, campo, valor, { ...opts, juntos, sinRefrescar: true, sinVista: true });
+      if (!opts.sinRefrescar) await refrescarPdv(env, ctx, taskId).catch((e) => console.error('produccion: refrescar', taskId, (e as Error).message));
+      return opts.sinVista ? null : pdvVista(db, taskId);
+    }
   }
   if (c === 'estado') {
     const v = String(valor ?? '').toLowerCase().trim();
@@ -1251,7 +1270,11 @@ export async function editarProduccion(env: Env, ctx: Ctx, taskId: string, campo
     local = { cantidad_controlada: v };
   }
   const cols = Object.keys(local);
-  await db.prepare(`UPDATE produccion SET ${cols.map((k) => `${k} = ?`).join(', ')}, leido_at = ? WHERE task_id = ?`).bind(...cols.map((k) => local[k] ?? null), now(), taskId).run();
+  const cambio = db.prepare(`UPDATE produccion SET ${cols.map((k) => `${k} = ?`).join(', ')}, leido_at = ? WHERE task_id = ?`).bind(...cols.map((k) => local[k] ?? null), now(), taskId);
+  // Con la fecha del artículo cambia, en la misma tanda, la de su PDV.
+  if (c === 'entrega_real' && !fila.es_pdv) {
+    await db.batch([fijarSinFecha(db, fila.pdv_task, [taskId, ...(opts.juntos ?? [])], !!opts.cadaUno), cambio, calcularEntregaPdv(db, fila.pdv_task)]);
+  } else await cambio.run();
   // El cambio de estado, en la conversación del pedido, a nombre de quien lo hizo.
   if (c === 'estado' && fila.record_id && local.estado !== fila.estado) {
     // Si lo hizo otro por el usuario (el chofer, desde su app: ctx.actor), queda a nombre de quien lo hizo y con su origen
@@ -1264,7 +1287,7 @@ export async function editarProduccion(env: Env, ctx: Ctx, taskId: string, campo
   if (c === 'estado' && fila.kit_task) await sincronizarKit(env, fila.kit_task);
   // El estado (o la fecha real de entrega) del PDV cambia el pedido: se relee el PDV y se actualiza ya, sin esperar la
   // sincronización. Si falla, queda para la próxima corrida.
-  if (!opts.sinRefrescar && (c === 'estado' || (c === 'entrega_real' && fila.es_pdv))) {
+  if (!opts.sinRefrescar && (c === 'estado' || c === 'entrega_real')) {
     await refrescarPdv(env, ctx, fila.pdv_task).catch((e) => console.error('produccion: refrescar', fila.pdv_task, (e as Error).message));
   }
   return opts.sinVista ? null : pdvVista(db, fila.pdv_task);
@@ -1283,7 +1306,7 @@ export async function editarProduccionGrupo(env: Env, ctx: Ctx, tareas: unknown,
   if (filas.length !== ids.length) throw new HttpError(404, 'Algún talle ya no está en ClickUp: actualizá la pantalla.');
   const pdvTask = filas[0].pdv_task;
   if (filas.some((f) => f.es_pdv || f.pdv_task !== pdvTask)) throw new HttpError(400, 'Los talles tienen que ser artículos del mismo PDV.');
-  const res = await Promise.allSettled(ids.map((id) => editarProduccion(env, ctx, id, campo, valor, { sinRefrescar: true })));
+  const res = await Promise.allSettled(ids.map((id) => editarProduccion(env, ctx, id, campo, valor, { sinRefrescar: true, juntos: ids })));
   const fallas = res.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
   // Si no se pudo ninguno (sin permiso, otra unidad, un valor que no va), el mismo error que con uno solo.
   if (fallas.length === ids.length) throw fallas[0].reason;
@@ -1298,7 +1321,7 @@ export async function editarProduccionGrupo(env: Env, ctx: Ctx, tareas: unknown,
 // en varios artículos, de uno o de varios PDV. Cada uno pasa por editarProduccion, con los mismos permisos, validaciones e
 // historial que de a uno; los que no se pueden (otra unidad, un kit cuyo estado sale de sus piezas…) se informan con el
 // motivo y el resto queda cambiado.
-// `tareas`: artículos y/o PDV. Un PDV, en asignados y entrega real (sus campos propios), se cambia él también; con
+// `tareas`: artículos y/o PDV. Un PDV, en asignados (y en entrega real si no tiene artículos), se cambia él también; con
 // `con_articulos` (por defecto sí; la pantalla manda los artículos que se ven y pone false) suma sus artículos abiertos.
 // `modo` (solo asignados): 'reemplazar' (default) deja a esas personas; 'sumar' las agrega y 'sacar' las quita, a cada
 // uno sobre los que ya tiene.
@@ -1334,6 +1357,14 @@ export async function editarProduccionLote(env: Env, ctx: Ctx, b: { tareas?: unk
     for (const a of arts) if (conPiezas.has(a.task_id)) fallas.push({ task_id: a.task_id, nombre: a.nombre, error: 'Es un kit: su estado sale de sus piezas.' });
     objetivo = objetivo.filter((a) => !conPiezas.has(a.task_id));
   }
+  // La entrega real de un PDV con artículos sale de ellos: si alguno está elegido, el PDV se calcula solo; si no, se avisa.
+  if (campo === 'entrega_real' && pdvs.length) {
+    const conArts = new Set((await sel('pdv_task', pdvs.map((p) => p.task_id))).filter((f) => !f.es_pdv && !CERRADOS.slice(1).includes(f.estado)).map((f) => f.pdv_task));
+    for (const p of pdvs) {
+      if (conArts.has(p.task_id) && !arts.some((a) => a.pdv_task === p.task_id)) fallas.push({ task_id: p.task_id, nombre: p.nombre, error: ENTREGA_PDV_CALCULADA });
+    }
+    objetivo = objetivo.filter((f) => !f.es_pdv || !conArts.has(f.task_id));
+  }
   if (!objetivo.length && !fallas.length) throw new HttpError(400, pdvs.length ? 'Esos PDV no tienen artículos abiertos para cambiar.' : 'No hay nada para cambiar.');
   const valorDe = (f: F) => {
     if (campo !== 'asignados' || modo === 'reemplazar') return b.valor ?? null;
@@ -1341,12 +1372,13 @@ export async function editarProduccionLote(env: Env, ctx: Ctx, b: { tareas?: unk
     const antes = lista(f.asignados).map(Number);
     return modo === 'sumar' ? [...new Set([...antes, ...quien])] : antes.filter((n) => !quien.includes(n));
   };
+  const juntos = campo === 'entrega_real' ? objetivo.map((f) => f.task_id) : undefined;
   // De a pocos a la vez (con la réplica prendida, cada uno escribe en ClickUp).
   let cambiados = 0;
   const errores: unknown[] = [];
   for (let i = 0; i < objetivo.length; i += 6) {
     const tanda = objetivo.slice(i, i + 6);
-    const res = await Promise.allSettled(tanda.map((f) => editarProduccion(env, ctx, f.task_id, campo, valorDe(f), { sinRefrescar: true, sinVista: true, sinArticulos: true })));
+    const res = await Promise.allSettled(tanda.map((f) => editarProduccion(env, ctx, f.task_id, campo, valorDe(f), { sinRefrescar: true, sinVista: true, sinArticulos: true, juntos })));
     res.forEach((r, j) => {
       if (r.status === 'fulfilled') { cambiados++; return; }
       errores.push(r.reason);
@@ -1441,6 +1473,7 @@ export async function borrarPieza(env: Env, ctx: Ctx, taskId: string) {
   ]);
   if (foto && env.DOCUMENTOS) await env.DOCUMENTOS.delete(foto.r2_key).catch(() => undefined);
   await sincronizarKit(env, f.kit_task!);
+  await recalcularEntregaPdv(env, ctx, f.pdv_task);
   return { pdv: await pdvVista(env.DB, f.pdv_task), borrado: f.nombre };
 }
 
@@ -1520,7 +1553,17 @@ async function reasignarArticulos(env: Env, pdv: FilaDb, nuevos: number[]) {
   }
 }
 
+// Cambió algo que no es una fecha (se entregó, se anuló o se borró un artículo): la entrega real del PDV puede ser otra. La
+// «Fecha real de entrega» del pedido la sigue, en su historial y sin aviso: nadie movió la entrega.
+async function recalcularEntregaPdv(env: Env, ctx: Ctx, pdvTask: string) {
+  const r = await calcularEntregaPdv(env.DB, pdvTask, true).run();
+  if (!r.meta.changes) return;
+  const pdv = await env.DB.prepare('SELECT record_id FROM produccion WHERE task_id = ?').bind(pdvTask).first<{ record_id: number | null }>();
+  await actualizarEntregaReal(env, ctx, [pdv?.record_id], 'en Producción', { avisar: false });
+}
+
 export async function refrescarPdv(env: Env, ctx: Ctx, pdvTask: string) {
+  await recalcularEntregaPdv(env, ctx, pdvTask);
   // El Hub es la fuente: la etapa del pedido sale de lo que ya está acá, sin leer ClickUp (produccionhub.ts).
   if (!(await replicaClickup(env.DB))) { await etapaDesdeProduccion(env, ctx, pdvTask); return; }
   const b = Budget.of(env);

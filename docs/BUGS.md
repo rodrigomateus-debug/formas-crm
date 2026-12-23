@@ -279,11 +279,14 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   réplica, `syncClickup` vuelve antes de llegar a ese paso, sin error.
 - **Cómo se arregló.** `completarProveedoresHub` (`src/worker/produccion.ts`) lo hace en el Hub: al armar el PDV, al sumarse un
   producto y cada 10 minutos. Un chequeo de Salud del Hub (`sku_sin_proveedor`) cuenta los que queden vacíos.
+  Por la misma causa, pasar un renglón a servicio ya no recalculaba el estado del pedido (`recalcularPorServicios`) y a quien
+  entraba a Producción no se le podía asignar nada (`sumarPersonasProduccion`): ahora también los hace el Hub.
 - **Qué cuidar.**
   - Antes de apagar o cortar una tarea, listar todo lo que hace más abajo y decidir paso por paso.
   - Un dato que completa el Hub no prueba que alguien haya trabajado: si otra regla lo usa como señal («con proveedor» =
     ya arrancó), hay que distinguir quién lo puso.
-- **Pruebas.** `test/proveedor-sku-hub.test.mjs`, `test/cambios-razon-cantidad-finnegans.test.mjs`.
+- **Pruebas.** `test/proveedor-sku-hub.test.mjs`, `test/cambios-razon-cantidad-finnegans.test.mjs`,
+  `test/servicios-personas-hub.test.mjs`.
 
 ## Medir
 

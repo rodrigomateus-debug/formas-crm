@@ -7,7 +7,7 @@ import { createRecord, updateRecord, ORDER_ANTICIPO, ORDER_ANULADO, ORDER_READY 
 import { anuladoComoPedido } from './anuladosFin';
 import { API, cu, generalStage, leerArticulo, LIST, norm, STAGE, upsertPdv, usuarioPorNombre, type CuTask } from './clickup';
 import { fotosDeArticulos } from './productos';
-import { TAREAS_SERVICIO_SQL, tareasServicio } from './servicios';
+import { pedirRelectura, TAREAS_SERVICIO_SQL, tareasServicio } from './servicios';
 import { admiteNotas, resumenNotas, skusDeArticulos, type ResumenNotas } from './notasproducto';
 import { costosLogoDeArticulos, type CostoLogo } from './costoslogo';
 import { ocsDeCodigo, ocsDePedidos, sinCodigos, type OcRef } from './ordenescompra';
@@ -1140,6 +1140,27 @@ export async function vistaProduccion(db: D1Database, user: User, q: { unidades?
 // A quién se le asigna en Producción (pedido de Rodrigo del 17/11/2026): a las usuarias con perfil Producción que
 // tienen usuario en ClickUp (Ceci, Sole y quien entre después). Sobre `u`, el usuario del CRM de la persona de ClickUp.
 const ES_PRODUCCION_SQL = `u.id IS NOT NULL AND u.active = 1 AND u.role != 'viewer' AND ${conPerfilSql('produccion', 'u')}`;
+// El «Asignado» sale de clickup_personas, que se llenaba al leer las tareas de ClickUp (guardarPersonas): sin la réplica, a
+// quien entraba a Producción no se le podía asignar nada. Acá se suma, con el Hub como fuente, a cada usuario activo con
+// perfil Producción que todavía no está: si ya figuraba sin usuario (mismo mail o mismo nombre), se ata; si no, entra con el
+// id de su usuario en negativo, que no choca con los de ClickUp. Al crear o editar un usuario y en la corrida de cada 10
+// minutos. No saca a nadie: quien deja el perfil deja de poder elegirse solo (ES_PRODUCCION_SQL).
+export async function sumarPersonasProduccion(db: D1Database) {
+  if (await replicaClickup(db)) return 0;
+  const faltan = (await db.prepare(`SELECT u.id, u.name, u.email FROM users u WHERE u.deleted_at IS NULL AND ${ES_PRODUCCION_SQL}
+      AND NOT EXISTS (SELECT 1 FROM clickup_personas cp WHERE cp.user_id = u.id)`).all<{ id: number; name: string; email: string }>()).results;
+  if (!faltan.length) return 0;
+  const sueltas = (await db.prepare('SELECT clickup_id, nombre, email FROM clickup_personas WHERE user_id IS NULL').all<{ clickup_id: number; nombre: string; email: string | null }>()).results;
+  const plano = (x: string | null) => String(x ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  await db.batch(faltan.map((u) => {
+    const i = sueltas.findIndex((p) => (p.email ? plano(p.email) === plano(u.email) : plano(p.nombre) === plano(u.name)));
+    if (i >= 0) return db.prepare('UPDATE clickup_personas SET user_id = ? WHERE clickup_id = ? AND user_id IS NULL').bind(u.id, sueltas.splice(i, 1)[0].clickup_id);
+    const iniciales = u.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
+    return db.prepare('INSERT OR IGNORE INTO clickup_personas (clickup_id, nombre, email, iniciales, user_id) VALUES (?, ?, ?, ?, ?)').bind(-u.id, u.name, u.email, iniciales, u.id);
+  }));
+  return faltan.length;
+}
+
 async function personasProduccion(db: D1Database) {
   const { results } = await db.prepare(`SELECT cp.clickup_id FROM clickup_personas cp JOIN users u ON u.id = cp.user_id AND u.deleted_at IS NULL WHERE ${ES_PRODUCCION_SQL}`)
     .all<{ clickup_id: number }>();
@@ -1257,7 +1278,7 @@ export async function editarProduccion(env: Env, ctx: Ctx, taskId: string, campo
     const nuevos = [...new Set((Array.isArray(valor) ? valor : []).map(Number).filter(Number.isFinite))];
     const conocidos = new Set((await db.prepare('SELECT clickup_id FROM clickup_personas').all<{ clickup_id: number }>()).results.map((p) => p.clickup_id));
     const raro = nuevos.find((n) => !conocidos.has(n));
-    if (raro != null) throw new HttpError(400, 'Esa persona no está en ClickUp.');
+    if (raro != null) throw new HttpError(400, 'Esa persona no está en la lista del «Asignado» de Producción.');
     const antes = lista(fila.asignados).map(Number);
     // Se suma solo a quien tiene perfil Producción (los que ya estaban se pueden dejar o sacar). Si todavía no hay nadie
     // de Producción con usuario de ClickUp, vale cualquiera de ClickUp, como antes.
@@ -1602,6 +1623,14 @@ export async function refrescarPdv(env: Env, ctx: Ctx, pdvTask: string) {
   await guardarTareas(env.DB, [t, ...(await articulosDePdv(env, t, b))]);
   await sincronizarKitsDePdv(env, t.id);
   await upsertPdv(env, { ...ctx, source: 'clickup', sourceDetail: 'Producción (CRM)' }, t, null, b, ctx.actor ?? { name: ctx.user.name, userId: ctx.user.id });
+}
+
+// Cambió qué renglones del pedido son un servicio (servicios.ts), y los servicios no pesan en su estado: se vuelve a calcular
+// con lo que hay en Producción. Con la réplica prendida, se anota para que la sincronización relea el PDV.
+export async function recalcularPorServicios(env: Env, ctx: Ctx, recordId: number, tareaClickup?: string | null) {
+  if (await replicaClickup(env.DB)) { await pedirRelectura(env.DB, tareaClickup); return; }
+  const { results } = await env.DB.prepare('SELECT task_id FROM produccion WHERE es_pdv = 1 AND record_id = ?').bind(recordId).all<{ task_id: string }>();
+  for (const p of results) await refrescarPdv(env, ctx, p.task_id);
 }
 
 // ---------- En otras pantallas ----------

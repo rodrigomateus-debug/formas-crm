@@ -7,6 +7,7 @@ import { filaClic } from '../botones';
 import { Avatar, FilterRow, InputNumero, Modal, teclasAlSalir, MultiPick, UserChip, describeFilter, filterableProps, opsFor, userOption } from '../components';
 import { Select } from '../Select';
 import SaludHub from './SaludHub';
+import { StpIntegracion } from './Cotizaciones';
 import { ThCol, useOrden, filtrarPorTexto, totalTexto } from '../tablas';
 import { BarraPie } from '../vistas';
 
@@ -1082,6 +1083,7 @@ function Integrations() {
       <Gmail />
       <Calendario />
       {tieneOperaciones && <><DarwinActividad />
+      <StpIntegracion />
       <MensajesCliente />
       <FotosResena /></>}
       <OutboundHooks />

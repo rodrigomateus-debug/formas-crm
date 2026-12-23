@@ -142,6 +142,11 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   `secuencia_programar` (mails reales a clientes: pide la versión de la vista previa aprobada), `secuencia_estado`,
   `secuencia_firma`, `secuencias_config` y `secuencias_guardar_config` (administradores). Comercial, Back office y admin desde
   su propia casilla; Marketing solo mira.
+- **Cotizaciones de formas.shop** (`cotizacionesMcp.ts`, 23/12/2026, [STP-API.md](STP-API.md)): `cotizaciones_shop` (las de un
+  negocio, o las que esperan uno), `cotizacion_shop_vincular` (ponerla en un negocio, sacarla o descartarla),
+  `cotizacion_shop_monto` (qué opciones son el monto del negocio) y, para
+  administradores, `stp_config`, `stp_clave_activa` y `stp_mail_persona`. Crear una clave se hace solo en la pantalla, porque
+  se muestra una única vez.
 - **Charla semanal con la IA** (`charlasMcp.ts`, [CHARLAS.md](CHARLAS.md)): `charlas`, `charla` (agenda, transcripción,
   resumen y propuestas), `charla_rearmar_agenda`, `charla_propuesta` (aprobar con correcciones o descartar),
   `charla_aprobar_todas`, `charla_modo` (con validación o automático), `charla_temas` (sacar o agregar temas),

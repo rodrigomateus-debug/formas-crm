@@ -47,6 +47,7 @@ import { BETA_TOOLS } from './betaMcp';
 import { anotarFalla, esFalla } from './errores';
 import { TAREAS_AUTO_TOOLS } from './tareasAutoMcp';
 import { BANDEJA_TOOLS } from './bandejaMcp';
+import { COTIZACIONES_TOOLS } from './cotizacionesMcp';
 import { emitiendo, esperar, mailAgente, mensajeAgente, pendientesAgente, preguntar, proponer, resultado, tomar } from './facturacion';
 import { assertActividadVisible, assertVisible, atiende, esDeposito, esDeSuEquipo, esMarketing, MARKETING_ASIGNA, marketingPuedeAsignar, marketingPuedeCambiar, esOperaciones, esSuyo, nombrePerfil, perfilesDe, puedeVer, restringido, soloLogistica, visibleSql } from './alcance';
 import { hayCupo, MENSAJE_FRENO } from './frenoConector';
@@ -697,6 +698,8 @@ const TODAS: Tool[] = [
   ...NOTIFICACIONES_TOOLS,
   ...TAREAS_AUTO_TOOLS,
   ...BANDEJA_TOOLS,
+  // Cotizaciones de formas.shop (cotizacionesMcp.ts): verlas, ponerlas en su negocio y la conexión con STP.
+  ...COTIZACIONES_TOOLS,
   ...PRODUCCION_TOOLS,
   ...CRONOGRAMA_TOOLS,
   ...DEPOSITO_TOOLS,
@@ -1000,7 +1003,7 @@ async function soloLoSuyo(tool: string, a: Record<string, any>, ctx: Ctx, env: E
 const nombres = (...grupos: Tool[][]) => grupos.flat().map((t) => t.name);
 const APAGADAS = new Set([
   ...(tieneOperaciones ? [] : [
-    ...nombres(NC_TOOLS, PRODUCCION_TOOLS, CRONOGRAMA_TOOLS, DEPOSITO_TOOLS, RECORRIDOS_TOOLS, MUESTRAS_TOOLS, PEDIDOS_TOOLS, ANALITICAS_TOOLS, BANDEJA_TOOLS, TAREAS_AUTO_TOOLS),
+    ...nombres(NC_TOOLS, PRODUCCION_TOOLS, CRONOGRAMA_TOOLS, DEPOSITO_TOOLS, RECORRIDOS_TOOLS, MUESTRAS_TOOLS, PEDIDOS_TOOLS, ANALITICAS_TOOLS, BANDEJA_TOOLS, TAREAS_AUTO_TOOLS, COTIZACIONES_TOOLS),
     ...nombres(TODAS.filter((t) => /^(facturacion_|bocetos?(_|$)|logos?(_|$)|productos_|notas?_de_producto|darwin_|hubspot_|tareas_viejas_|usados_|usar_de_|cargar_usado|cargar_conversacion_darwin|chat_interno_pedidos|mensajes_cliente|tarea_contactar_cliente)/.test(t.name))),
   ]),
   ...(tieneSeccion('deals') ? [] : ['list_pipelines', 'pipeline_tarea_etapa', 'buscar_consultas', 'pendientes_de_respuesta', 'cargar_referido']),

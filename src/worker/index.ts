@@ -10,6 +10,7 @@ import { ensureSeeded } from './meta';
 import { api } from './api';
 import { compat } from './compat';
 import { hooks } from './hooks';
+import { stpHook } from './stp';
 import { handleMcp } from './mcp';
 import { migrate } from './migrate';
 import { syncAll } from './gmail';
@@ -129,6 +130,8 @@ app.use('/hooks/migrate/*', async (c, next) => {
 app.route('/hooks/migrate', migrate);
 // Los avisos de Amazon SES por SNS (envio.ts): entregas, rebotes y quejas. La clave de la dirección la da Email marketing → Envío.
 app.post('/hooks/ses/:clave', async (c) => c.json(await recibirSes(c.env, c.req.param('clave'), await c.req.text())));
+// Lo que usa STP (formas.shop) para mandar las cotizaciones: con su propia clave, que no abre nada más (stp.ts).
+app.route('/hooks/stp', stpHook);
 app.route('/hooks', hooks);
 
 // MCP para Claude. El token puede ir en el header Authorization o en la URL (/mcp/fcrm_…),

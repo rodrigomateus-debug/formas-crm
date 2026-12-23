@@ -490,6 +490,29 @@ TIEMPO LIBRE GENERICO») y el producto real va en la **descripción del renglón
   (`produccion_subarticulo`, `accion: "renombrar"`). Foto y borrar siguen siendo solo de subartículos.
 - La migración 0191 renombró los artículos que ya tenían el nombre genérico y cuyo renglón decía el producto.
 
+### Qué pasó el 22/12/2026 y cómo se evita
+
+Un PDV con cuatro genéricos seguía con «PRODUCCION SIMPLE … GENERICO» aunque el pedido ya decía qué eran. Se había armado
+antes del arreglo del 21/12, y la migración 0191 no lo encontró. Dos causas juntas:
+
+1. Al releer el pedido (una vez por día, al abrirlo o con «Sincronizar ahora»), los renglones se borran y se escriben de
+   nuevo, y su artículo se volvía a buscar por código, nombre o cantidad. Había **dos productos con el mismo SKU genérico y
+   la misma cantidad**, con el mismo nombre genérico en Producción: imposible distinguirlos, así que quedaban sin atar.
+2. La 0191 corregía el nombre siguiendo ese vínculo. Sin vínculo, no había qué corregir, y nada lo volvía a intentar: el
+   nombre se tomaba una sola vez, al armar el PDV.
+
+Ahora:
+
+- Cada renglón **conserva su artículo** al releer (`conservarAtados`, `src/worker/atarRenglones.ts`). Los que ya lo habían
+  perdido se atan en el orden del pedido, solo si los artículos son iguales entre sí y hay uno por renglón (`atarPorOrden`).
+- El nombre **sigue al renglón** en cada relectura (`cambiosFinnegans.ts`): si el artículo tiene el nombre genérico o el de la
+  descripción de antes, toma la de ahora, aunque ya haya arrancado. **Uno puesto a mano no se pisa**, y si borran la
+  descripción no se vuelve al genérico. Si cambia un nombre que ya decía el producto, avisa (`pdv_cambio_fin`).
+- Salud del Hub tiene el chequeo `generico_sin_nombre`: artículos abiertos con nombre genérico cuyo pedido ya dice qué son.
+
+Para tener en cuenta: **el SKU no identifica un producto genérico**. Lo que corrija artículos a partir del pedido tiene que
+andar con dos renglones del mismo SKU y la misma cantidad (`test/genericos-nombre-finnegans.test.mjs`).
+
 ## Acciones de cada artículo, al pasar el mouse (22/12/2026)
 
 En la tabla, todo lo que se acciona en un artículo va junto, a la derecha del nombre, y se ve solo al pasar el mouse por la

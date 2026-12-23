@@ -51,7 +51,7 @@ const EMAIL_OK = /^[^\s@<>(),;:"]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/;
 export const emailValido = (e: string) => EMAIL_OK.test(e);
 
 // Casillas personales (CON-06): las de reglas más estrictas en Gmail, Yahoo y Microsoft.
-const PERSONALES = new Set([
+export const PERSONALES = new Set([
   'gmail.com', 'googlemail.com', 'hotmail.com', 'hotmail.com.ar', 'hotmail.es', 'outlook.com', 'outlook.com.ar', 'outlook.es', 'live.com',
   'live.com.ar', 'msn.com', 'yahoo.com', 'yahoo.com.ar', 'yahoo.es', 'ymail.com', 'icloud.com', 'me.com', 'mac.com', 'aol.com',
   'protonmail.com', 'proton.me', 'gmx.com', 'fibertel.com.ar', 'speedy.com.ar', 'arnet.com.ar', 'ciudad.com.ar', 'yandex.com',

@@ -20,6 +20,9 @@ const dias = (n) => new Date(Date.now() + n * 86_400_000).toISOString();
 test('prioridades: mis tareas por semáforo, posponer y ya la hice, con permisos y desde Claude', async () => {
   const vera = await usuario('vera-prio', { profile: 'comercial' });
   const otra = await usuario('otra-prio', { profile: 'comercial' });
+  // Su Claude pasa por Prioridades (si no, «Que lo haga Claude» no se ofrece).
+  { const tok = (await call('POST', '/tokens', { name: `MCP ${vera.name}`, source: 'mcp', user_id: vera.id })).data.token;
+    await fetch(`${CRM}/mcp/${tok}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'bandeja', arguments: {} } }) }); }
   const tarea = async (subject, due_at, owner = vera) => (await call('POST', '/activities', { type: 'task', subject: `${subject} ${RUN}`, owner_id: owner.id, due_at }, como(owner))).data;
   const vencida = await tarea('Llamar por la muestra', dias(-6));
   const lejos = await tarea('Revisar el boceto', dias(25));

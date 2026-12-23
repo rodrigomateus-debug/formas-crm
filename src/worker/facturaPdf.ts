@@ -77,5 +77,22 @@ export async function pedirPdf(env: Env, recordId: number, fileId?: number) {
   if (!tomadas) throw new HttpError(429, 'Ya se pidió hace menos de 5 minutos: se está buscando.');
   if (!listas) throw new HttpError(409, `${NO_ESTA} Fijate si todavía no tiene CAE, o si la anularon o la rehicieron.`);
   const d = await dispararWorkflowCrm(env, 'facturas-pdf.yml');
-  return { ok: true, estado: 'en_camino', texto: d === 'disparado' ? 'Se está buscando en Finnegans: tarda unos 3 minutos.' : 'Queda para la próxima pasada, dentro de la media hora en horario de trabajo.' };
+  return { ok: true, estado: 'en_camino', texto: d === 'disparado' ? 'Se está buscando en Finnegans: tarda unos 3 minutos.' : 'Queda para la próxima pasada de la tarea que baja los PDF.' };
+}
+
+// El cron de GitHub de facturas-pdf.yml tendría que correr cada media hora, pero GitHub saltea casi todas: corría de 1 a 3 veces
+// por día y un PDF tardaba horas (22/12/2026). Acá el cron del Worker, que sí es puntual, la dispara cuando hay alguna para
+// bajar: con su número interno, o de FP DEMO (se lo completa la misma tarea). Las que ya dieron error quedan para el cron de
+// GitHub o «Volver a buscar», así una que Finnegans no da no la dispara todo el día. Como mucho una vez cada 20 minutos.
+const CADA_MS = 20 * 60_000;
+export async function dispararPdfPendientes(env: Env, ahora = Date.now()): Promise<'nada' | 'reciente' | 'sin_token' | 'disparado'> {
+  const hay = await env.DB.prepare(`SELECT 1 AS x FROM files WHERE kind = 'factura' AND source = 'finnegans' AND data IS NULL AND json_extract(meta, '$.pdf_error') IS NULL
+    AND ((json_extract(meta, '$.transaccion_id') IS NOT NULL AND COALESCE(json_extract(meta, '$.empresa'), 'EMPRE01') IN (SELECT value FROM json_each(?1)))
+      OR json_extract(meta, '$.empresa') = ?2) LIMIT 1`).bind(JSON.stringify(EMPRESAS_PDF), FP_DEMO).first();
+  if (!hay) return 'nada';
+  const ultimo = await env.DB.prepare("SELECT value FROM settings WHERE key = 'facturas_pdf_disparo'").first<{ value: string }>();
+  if (ultimo && ahora - Date.parse(ultimo.value) < CADA_MS) return 'reciente';
+  const r = await dispararWorkflowCrm(env, 'facturas-pdf.yml');
+  if (r === 'disparado') await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('facturas_pdf_disparo', ?)").bind(new Date(ahora).toISOString()).run();
+  return r;
 }

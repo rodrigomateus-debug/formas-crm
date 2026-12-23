@@ -15,7 +15,8 @@ ve). Se eligen en Configuración → Usuarios.
 
 Permisos (para los que no son Admin): **Edita** crea y edita, y borra los negocios y pedidos que creó él mismo
 ([ver abajo](#borrar-lo-que-uno-creó-pedido-de-rodrigo-del-18122026)); **Edita y borra** además borra y restaura cualquier
-registro; **Solo mira** no cambia nada.
+registro; **Solo mira** no cambia nada. Un mail de afuera de Formas (un invitado) solo puede tener **Solo mira**
+([LOGIN.md](LOGIN.md#quién-entra)).
 
 **Solo para mirar en la pantalla:** con el permiso «Solo mira», o cuando un superadmin usa «Ver como», el servidor rechaza
 cualquier cambio. La pantalla lo esconde en vez de dejarlo tocar:
@@ -463,7 +464,8 @@ y los que parecen repetidos.
 ## Subartículos de Producción (pedido de Rodrigo del 17/12/2026)
 
 Lo que Producción crea desde otro artículo («+ Agregar pieza», por ejemplo las piezas de un kit) se ve siempre debajo de
-ese artículo, un escalón más adentro y plegable. Debajo de su nombre tiene «Editar»: foto, nombre y, al final, borrar.
+ese artículo, un escalón más adentro y plegable. A la derecha de su nombre, al pasar el mouse,
+tiene «Editar»: foto, nombre y, al final, borrar.
 - Lo ven todos los que ven Producción (administradores, Producción, Logística y Depósito con Producción).
 - Renombrar, poner o sacar la foto y borrar: solo Producción y administradores, y en las unidades que se editan desde el
   Hub. Los artículos que vienen del pedido de Finnegans no se cambian así.

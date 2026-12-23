@@ -792,6 +792,25 @@ th.numcol > .th-orden { justify-content: flex-end; }
   .tl-item .mail .b, .tl-item .mail .ver-firma, .tl-item .mail-cita-texto, .tl-item .mail-ver, .tl-item .mail-adjuntos { margin-left: 0; }
   .tl-item .mail-html { width: 100%; margin-left: 0; }
 }
+/* Mails de campaña (CampanaActividad.tsx): una tarjeta como las demás, con el contorno apenas violeta (pedido de Rodrigo
+   del 21/12/2026: ni franja al costado ni fondo) y la etiqueta «Automático · Campaña X» donde iría quien lo mandó. */
+:root { --campana-ink: #5b33ad; --campana-soft: #f1ebfc; --campana-linea: #cfbdf2; }
+[data-theme="dark"] { --campana-ink: #cbb8ff; --campana-soft: #2d2250; --campana-linea: #54408c; }
+[data-theme="contrast"] { --campana-ink: #3b1685; --campana-soft: #f1ebfc; --campana-linea: #3b1685; }
+.tag.campana-tag { display: inline-block; line-height: 22px; background: var(--campana-soft); color: var(--campana-ink); font-weight: 600; max-width: 100%; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+.campana-estado { font-size: 12px; color: var(--text-3); white-space: nowrap; }
+.campana-estado.bad { color: var(--ui-negative-ink); font-weight: 500; }
+.tl-item.campana { border-color: var(--campana-linea); }
+.tl-item.campana .h .ic { background: var(--ui-surface-sunken); color: var(--ui-ink-2); }
+.campana-pie { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 4px 0 0 34px; }
+.campana-pie .campana-cuando { display: none; }
+/* Angosta (con la ficha a tres columnas o en la vista previa): la fecha baja al lado del estado y el título no se corta en dos. */
+@container (max-width: 640px) {
+  .tl-item.campana .h .subj { flex: 1 1 0; }
+  .tl-item.campana .h > span.when { display: none; }
+  .campana-pie .campana-cuando { display: inline; }
+}
 .tl-item.task.done .subj { text-decoration: line-through; color: var(--text-3); }
 .tl-change { display: grid; grid-template-columns: 40px 1fr; column-gap: 12px; align-items: baseline; font-size: 12px; color: var(--text-3); padding: 4px 0 8px; }
 .tl-change .tl-hora { text-align: left; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--ui-ink-2); }
@@ -1266,8 +1285,13 @@ table.grid tr:hover td.name .peek { background: var(--ui-surface); box-shadow: -
 /* El alto lo da list-fixed (la tabla ocupa el resto de la pantalla); sin eso (celular), la página se desplaza entera. */
 .content.list-fixed > .prod-wrap { max-height: none; }
 table.prod-grid td { height: 40px; padding: 0 8px; max-width: none; overflow: visible; }
+/* Los artículos, más bajos que el PDV: sin los botones debajo del nombre entran más en la pantalla (22/12/2026). */
+table.prod-grid tr.prod-art td { height: 36px; }
+/* Sangría (Rodrigo 22/12/2026: «que se entienda que son ítems dentro de ítems»): la foto de cada artículo arranca a --sg del
+   borde de su celda y la de un subartículo, talle o pieza a --sub. Las líneas salen de estas dos medidas. */
+table.prod-grid { --sg: 78px; --sub: 126px; }
 table.prod-grid th { padding-left: 8px; padding-right: 8px; }
-table.prod-grid th.prod-nombre, table.prod-grid td.prod-nombre { position: sticky; left: 0; z-index: 2; background: var(--ui-surface); min-width: 300px; max-width: 400px; overflow: hidden; }
+table.prod-grid th.prod-nombre, table.prod-grid td.prod-nombre { position: sticky; left: 0; z-index: 2; background: var(--ui-surface); min-width: 300px; max-width: 420px; overflow: hidden; }
 table.prod-grid th.prod-nombre { z-index: 3; background: var(--ui-surface-sunken); }
 table.prod-grid th.prod-nombre .btn { margin-right: 4px; vertical-align: middle; }
 table.prod-grid tr:hover td.prod-nombre { background: var(--row-hover); }
@@ -1284,6 +1308,7 @@ table.prod-grid.con-lote th.prod-nombre, table.prod-grid.con-lote td.prod-nombre
 table.prod-grid tr.prod-pdv td.prod-check { background: var(--ui-surface-sunken); }
 table.prod-grid tr:hover td.prod-check { background: var(--row-hover); }
 table.prod-grid tr.lote td, table.prod-grid tr.prod-pdv.lote td { background: var(--row-sel); }
+table.prod-grid tr.prod-art.lote:hover td.prod-nombre, table.prod-grid tr.prod-art.sel:hover td.prod-nombre, table.prod-grid tr.prod-art.lote:hover td.prod-check, table.prod-grid tr.prod-art.sel:hover td.prod-check { background: var(--row-sel); }
 .prod-casilla { margin: 0; cursor: pointer; accent-color: var(--accent-ink); }
 /* La barra de lo elegido, flotando arriba de la barra de abajo (como la de ClickUp). */
 .lote-barra { position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%); z-index: 40; display: flex; align-items: center; gap: 12px;
@@ -1303,16 +1328,16 @@ table.prod-grid tr.lote td, table.prod-grid tr.prod-pdv.lote td { background: va
 .prod-pdv-meta > .ellipsis { min-width: 4.5em; }
 .prod-vende { color: var(--ui-ink-2); white-space: nowrap; }
 .prod-vende .avatar { margin-right: 5px; vertical-align: middle; }
-.prod-art-t { display: flex; align-items: center; gap: 6px; padding-left: 54px; color: var(--ui-ink); }
+.prod-art-t { display: flex; align-items: center; gap: 6px; padding-left: var(--sg); color: var(--ui-ink); }
 /* Los artículos van corridos a la derecha, como las subtareas en ClickUp, con una línea que baja desde el PDV y un
    trazo hasta cada artículo: así se ve de qué PDV es cada uno. */
 table.prod-grid tr.prod-art td.prod-nombre::before { content: ''; position: absolute; left: 45px; top: 0; bottom: 0; border-left: 1.5px solid var(--ui-line-strong); }
 table.prod-grid tr.prod-art:has(+ tr.prod-pdv) td.prod-nombre::before, table.prod-grid tr.prod-art:last-child td.prod-nombre::before { bottom: 50%; }
-table.prod-grid tr.prod-art td.prod-nombre::after { content: ''; position: absolute; left: 45px; top: 50%; width: 15px; border-top: 1.5px solid var(--ui-line-strong); }
-.prod-vacio { padding-left: 58px !important; }
+table.prod-grid tr.prod-art td.prod-nombre::after { content: ''; position: absolute; left: 45px; top: 50%; width: calc(var(--sg) - 39px); border-top: 1.5px solid var(--ui-line-strong); }
+.prod-vacio { padding-left: calc(var(--sg) + 8px) !important; }
 .prod-art-t svg { color: var(--ui-ink-3); flex: none; }
 /* Nombre arriba, con todo el ancho; los avisos (logo, costo del logo, notas) en un renglón abajo (ChipsArticulo). */
-.prod-art-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; line-height: 1.3; }
+.prod-art-txt { display: flex; flex-direction: column; gap: 2px; padding: 1px 0; min-width: 0; flex: 1; line-height: 1.3; }
 .prod-art-chips { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; }
 .prod-art-chips:empty { display: none; }
 .prod-art-chips > * { margin-left: 0 !important; flex: none; }
@@ -1326,34 +1351,50 @@ table.prod-grid tr.prod-art td.prod-nombre::after { content: ''; position: absol
 .prod-talle.grande { min-width: 36px; justify-content: center; padding: 1px 7px; font-size: 12px; font-weight: 600; color: var(--ui-ink); flex: none; }
 .prod-varios { font-size: 12.5px; color: var(--ui-ink-2); font-style: italic; white-space: nowrap; }
 .prod-hijo .prod-talles { margin-top: 3px; }
-table.prod-grid tr.prod-art-grupo .prod-art-t { padding-left: 50px; gap: 4px; }
+table.prod-grid tr.prod-art-grupo .prod-art-t { padding-left: calc(var(--sg) - 28px); gap: 4px; }
+table.prod-grid tr.prod-art-grupo td.prod-nombre::after { width: 15px; }
 table.prod-grid tr.prod-art-grupo .prod-talles-btn { flex: none; }
 /* En el renglón del producto, los talles y los avisos (logo, costo del logo, notas) bajan de renglón si no entran. */
 table.prod-grid tr.prod-art-grupo .prod-art-chips { flex-wrap: wrap; row-gap: 3px; overflow: visible; }
-table.prod-grid tr.prod-art-talle .prod-art-t { padding-left: 96px; }
-table.prod-grid tr.prod-art-talle td.prod-nombre::after { width: 44px; border-top-style: dashed; }
+table.prod-grid tr.prod-art-talle .prod-art-t { padding-left: var(--sub); }
+table.prod-grid tr.prod-art-talle td.prod-nombre::after { width: calc(var(--sub) - 39px); border-top-style: dashed; }
 /* La pieza de un kit, un escalón adentro del kit (como un talle). */
-table.prod-grid tr.prod-art-pieza .prod-art-t { padding-left: 50px; }
-table.prod-grid tr.prod-art-pieza td.prod-nombre::after { width: 44px; border-top-style: dashed; }
+table.prod-grid tr.prod-art-pieza .prod-art-t { padding-left: var(--sub); }
+table.prod-grid tr.prod-art-pieza td.prod-nombre::after { width: calc(var(--sub) - 39px); border-top-style: dashed; }
 /* Subartículos (Rodrigo 17/12/2026): lo que se creó desde otro artículo cuelga de él, un escalón más adentro. Márgenes
-   parejos: el artículo con subartículos tiene la foto donde todos (54px) y su flecha para plegar va sobre la línea del
-   PDV, como un nudo; la línea de los subartículos baja desde abajo de su foto (centro en 77px: celda 8 + 54 + media foto
-   15) y cada subartículo arranca a los 96px, como un talle. */
+   parejos: el artículo con subartículos tiene la foto donde todos (--sg) y su flecha para plegar va sobre la línea del
+   PDV, como un nudo; la línea de los subartículos baja desde abajo de su foto (su centro: celda 8 + --sg + media foto 15)
+   y cada subartículo arranca en --sub, como un talle. */
 table.prod-grid tr.prod-art .prod-sub-btn { position: absolute; left: 35px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; z-index: 1;
   background: var(--ui-surface); border-radius: var(--r-pill); }
 table.prod-grid tr.prod-art:hover .prod-sub-btn { background: var(--row-hover); }
-table.prod-grid tr.prod-art-sub .prod-art-t { padding-left: 96px; }
-table.prod-grid tr.prod-art-sub td.prod-nombre::after { left: 77px; width: 27px; }
-table.prod-grid tr.prod-art-sub td.prod-nombre .prod-art-t::before { content: ''; position: absolute; left: 77px; top: 0; bottom: 0; border-left: 1.5px solid var(--ui-line-strong); }
+table.prod-grid tr.prod-art-sub .prod-art-t { padding-left: var(--sub); }
+table.prod-grid tr.prod-art-sub td.prod-nombre::after { left: calc(var(--sg) + 23px); width: calc(var(--sub) - var(--sg) - 17px); }
+table.prod-grid tr.prod-art-sub td.prod-nombre .prod-art-t::before { content: ''; position: absolute; left: calc(var(--sg) + 23px); top: 0; bottom: 0; border-left: 1.5px solid var(--ui-line-strong); }
 table.prod-grid tr.prod-art-sub.ultimo-sub td.prod-nombre .prod-art-t::before { bottom: 50%; }
-table.prod-grid tr.prod-art-con-sub td.prod-nombre .prod-art-t::after { content: ''; position: absolute; left: 77px; top: calc(50% + 15px); bottom: 0; border-left: 1.5px solid var(--ui-line-strong); }
+table.prod-grid tr.prod-art-con-sub td.prod-nombre .prod-art-t::after { content: ''; position: absolute; left: calc(var(--sg) + 23px); top: calc(50% + 15px); bottom: 0; border-left: 1.5px solid var(--ui-line-strong); }
 table.prod-grid tr.prod-art-con-sub:not(:has(+ tr.prod-art-sub)) td.prod-nombre .prod-art-t::after { display: none; }
-/* Segundo renglón: los íconos de lo que más se usa («+», mail al impresor, «Editar») y los avisos del artículo. */
+/* Segundo renglón: los avisos del artículo. */
 .prod-art-linea2 { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .prod-art-linea2 > .prod-art-chips { flex: 1 1 auto; }
-.prod-art-acc { display: flex; align-items: center; gap: 0; margin-left: -4px; flex: none; }
-.prod-art-acc .btn.xs { height: 20px; width: 22px; color: var(--ui-ink-3); }
-.prod-art-acc .btn.xs:hover { color: var(--ui-ink); }
+/* Las acciones del artículo (AccionesArticulo): un ícono al lado del otro. Sin mouse, a la vista en el renglón de los avisos. */
+.prod-art-acc { display: flex; align-items: center; gap: 2px; margin-left: -4px; flex: none; }
+.prod-art-acc:empty { display: none; }
+.prod-art-acc .btn.xs { color: var(--ui-ink-2); }
+.prod-art-acc .btn.xs:hover { color: var(--ui-ink); background: var(--ui-line); }
+/* Con mouse: escondidas, y al pasarlo por la fila (o llegar con el teclado) aparecen a la derecha del nombre. Fuera del flujo:
+   la fila no cambia de alto ni se corre nada. Van sobre la celda vacía de «Creado»; con la tabla corrida al costado o sin esa
+   columna, sobre el final del nombre, con el fondo de la fila (lo heredan de la celda, renglón por renglón). */
+@media (hover: hover) {
+  .prod-al-pasar { opacity: 0; }
+  tr:hover > td > .prod-al-pasar, .prod-al-pasar:focus-visible { opacity: 1; }
+  table.prod-grid .prod-art-acc { position: absolute; top: 1px; bottom: 1px; right: 0; margin: 0; padding: 0 8px; opacity: 0; }
+  table.prod-grid tr.prod-art:hover .prod-art-acc, table.prod-grid .prod-art-acc:has(:focus-visible) { opacity: 1; }
+  table.prod-grid tr.prod-art .prod-art-t, table.prod-grid tr.prod-art .prod-art-txt, table.prod-grid tr.prod-art .prod-art-linea2, table.prod-grid .prod-art-acc { background: inherit; }
+  .prod-wrap:not([data-corrida]) .con-creado tr.prod-art td.prod-nombre { overflow: visible; }
+  .prod-wrap:not([data-corrida]) .con-creado .prod-art-acc { right: auto; left: 100%; }
+  .prod-wrap:not([data-corrida]) .con-creado th.prod-creado-th { min-width: 164px; }
+}
 /* El «Editar» del subartículo: la foto arriba, el nombre y, al final y separado, borrar. */
 .sub-editar { display: flex; flex-direction: column; gap: 14px; }
 .sub-foto { display: flex; align-items: center; gap: 12px; }
@@ -1473,11 +1514,15 @@ table.prod-grid td.opcion-cell .input { width: 100%; }
 .prod-quien { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ui-ink-2); min-width: 0; }
 @media (max-width: 700px) {
   table.prod-grid th.prod-nombre, table.prod-grid td.prod-nombre { min-width: 200px; max-width: 220px; }
+  table.prod-grid { --sg: 54px; --sub: 82px; }
   .prod-wrap { max-height: none; }
 }
 .card-prod { display: flex; min-width: 0; margin-top: 2px; }
 .fecha-btn { border: 1px solid transparent; background: none; border-radius: var(--r-control); height: 30px; padding: 0 8px; min-width: 84px; text-align: left; font: inherit; font-size: 13px;
   color: var(--ui-ink); cursor: pointer; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* La entrega real del PDV con varios artículos: texto, alineado con las fechas que se cambian. */
+.fecha-calculada { display: inline-flex; align-items: center; height: 30px; padding: 0 8px; border: 1px solid transparent; min-width: 84px; font-size: 13px; }
+.fecha-calculada.fecha-alerta { color: var(--ui-negative-ink); }
 .fecha-btn.vacia { color: var(--ui-ink-3); }
 .fecha-btn:hover, .fecha-btn:focus-visible { border-color: var(--ui-line-strong); background: var(--ui-surface); }
 .fecha-btn.fecha-alerta { color: var(--ui-negative-ink); }
@@ -2721,10 +2766,10 @@ a.cr-tag.exp { text-decoration: none; } a.cr-tag.exp:hover { text-decoration: un
 .nota-prod-mas { background: transparent; color: var(--ui-ink-3); box-shadow: inset 0 0 0 1px var(--ui-line); }
 .nota-prod-mas:hover, .nota-prod-mas:focus-visible { color: var(--ui-ink); box-shadow: inset 0 0 0 1px var(--ui-line-strong); }
 .product-item .nota-prod-chip, .product-item .nota-prod-mas { margin-left: 0; height: 24px; padding: 0 8px; font-size: 12px; }
-/* En Producción, «+ Nota» solo al pasar el mouse por el artículo (o con el teclado): la lista no se llena de botones. */
-.prod-art .nota-prod-mas.prod-nota, .prod-hijo .nota-prod-mas.prod-nota { opacity: 0; }
-.prod-art:hover .nota-prod-mas.prod-nota, .prod-hijo:hover .nota-prod-mas.prod-nota, .nota-prod-mas.prod-nota:focus-visible { opacity: 1; }
-@media (hover: none) { .prod-art .nota-prod-mas.prod-nota, .prod-hijo .nota-prod-mas.prod-nota { opacity: 1; } }
+/* En las tarjetas del tablero de Producción, «+ Nota» solo al pasar el mouse por el artículo (o con el teclado): la lista no se llena de botones. */
+.prod-hijo .nota-prod-mas.prod-nota { opacity: 0; }
+.prod-hijo:hover .nota-prod-mas.prod-nota, .nota-prod-mas.prod-nota:focus-visible { opacity: 1; }
+@media (hover: none) { .prod-hijo .nota-prod-mas.prod-nota { opacity: 1; } }
 
 .nota-ficha { display: flex; flex-direction: column; gap: 16px; }
 .nota-ficha-head { display: flex; gap: 12px; align-items: center; }
@@ -4514,18 +4559,23 @@ body:has(.barra-vista) .aviso-guardando { bottom: 72px; }
 .dir-tabla th.num > .th-orden { justify-content: flex-end; width: 100%; box-sizing: border-box; }
 
 /* «Van por expreso» de la Ruta del día: las entregas al interior, fuera de los recorridos (21/12/2026). */
-.cr-interior { margin: 0 0 14px; padding: 12px 14px; border-radius: var(--r-panel); background: var(--ui-info-soft); color: var(--ui-ink); }
-.cr-interior h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 2px; font-size: 14px; }
-.cr-interior h3 .num { font-size: 12px; padding: 0 7px; border-radius: var(--r-pill); background: var(--ui-surface); }
-.cr-interior > p { margin: 0 0 8px; }
-.cr-interior ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.cr-interior li { background: var(--ui-surface); border-radius: var(--r-control); padding: 8px 10px; }
+.cr-interior { margin: 0 0 14px; padding: 14px 18px 6px; border-radius: var(--r-panel); background: var(--ui-surface); border: 1px solid var(--ui-line); color: var(--ui-ink); }
+.cr-interior h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 2px; font-size: 14px; font-weight: 600; }
+.cr-interior h3 svg { color: var(--ui-ink-3); }
+.cr-interior h3 .num { font-size: 12px; font-weight: 500; color: var(--ui-ink-3); }
+.cr-interior > p { margin: 0 0 4px; }
+.cr-interior ul { list-style: none; margin: 0; padding: 0; }
+.cr-interior li { padding: 12px 0; }
+.cr-interior li + li { border-top: 1px solid var(--ui-line); }
 .cr-interior-fila { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; }
 .cr-interior-quien { display: grid; gap: 1px; min-width: 0; flex: 1 1 260px; font-size: 13px; }
 .cr-interior-pdv { display: flex; flex-wrap: wrap; gap: 0 8px; font-size: 12px; }
 .cr-interior-acciones { display: flex; flex-wrap: wrap; gap: 6px; }
-.cr-interior-propuesto { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; margin-top: 3px; }
-.cr-interior-propuesto svg { align-self: center; color: var(--ui-info); }
+.cr-interior-propuesto { margin-top: 4px; color: var(--ui-ink-2); }
+.cr-interior-propuesto b { color: var(--ui-ink); font-weight: 600; }
+.cr-interior .cr-editar { flex-flow: row wrap; align-items: flex-end; gap: 10px; margin-top: 10px; padding-top: 0; border-top: 0; }
+.cr-interior .cr-editar > label { flex: 1 1 220px; min-width: 0; }
+.cr-interior .cr-editar > .acciones { margin: 0; }
 .cr-t-interior { margin-top: 2px; align-self: flex-start; }
 
 /* Email marketing, parte 7: resultados de la campaña (CampanaMetricas.tsx). */
@@ -4554,3 +4604,17 @@ body:has(.barra-vista) .aviso-guardando { bottom: 72px; }
   .mk-link-fila { grid-template-columns: 1fr auto; }
   .mk-link-barra { display: none; }
 }
+
+/* Destinos de un expreso (DestinosPicker): chips sobrios, sin bordes de color. */
+.dx { display: flex; flex-direction: column; gap: 8px; }
+.dx-elegidos { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.dx-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 3px 4px 3px 10px; border-radius: var(--r-pill); background: var(--ui-surface-sunken); color: var(--ui-ink); font-size: 13px; line-height: 1.25; }
+.dx-chip b { font-weight: 600; }
+.dx-prov { margin-left: 6px; color: var(--text-3); font-size: 12px; }
+.dx-chip button { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; border: 0; border-radius: 50%; background: none; color: var(--text-3); cursor: pointer; }
+.dx-chip button:hover { background: var(--ui-line); color: var(--ui-ink); }
+.dx-chip.fuera { background: var(--ui-warning-soft); color: var(--ui-warning-ink); }
+.dx-chip.fuera .dx-prov { color: inherit; opacity: .8; }
+.dx-aviso { margin: 0; }
+.dx-incluida { margin-left: auto; font-size: 12px; }
+.dx-opt-sub { margin-left: 8px; color: var(--text-3); font-size: 12px; }

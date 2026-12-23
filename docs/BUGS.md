@@ -83,8 +83,10 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   - Lo que tiene que pasar junto va en un solo `db.batch`. Los conteos y resúmenes van después y aparte.
   - Que no haya error no prueba que haya corrido: una tarea importante necesita un aviso de «esto debería haber pasado».
   - Lo que sale para afuera y quedó en duda **no se reenvía solo**.
+  - Si no entra en un solo `db.batch`, que se pueda repetir entero y corrija lo que quedó, sin depender de saber cómo
+    estaba antes (`aplicar` en `src/worker/cotizaciones.ts`), y que lo largo vaya en tandas que digan cuánto queda.
   - Más: [EMAIL-MARKETING.md](EMAIL-MARKETING.md).
-- **Pruebas.** `test/campana-arranque.test.mjs`, `test/marketing-protecciones.test.mjs`.
+- **Pruebas.** `test/campana-arranque.test.mjs`, `test/marketing-protecciones.test.mjs`, `test/stp-cotizaciones.test.mjs`.
 
 ### 4. Base ocupada: qué se reintenta y qué no
 

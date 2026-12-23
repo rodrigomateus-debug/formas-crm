@@ -78,7 +78,9 @@ export function leerCotizacion(b: unknown): CotizacionStp {
       opciones: p.opciones.map((o, j) => ({
         cantidad: numero((o as Opcion)?.cantidad, `${campo}.opciones[${j}].cantidad`, 1, 10_000_000),
         precio_unitario: numero((o as Opcion)?.precio_unitario, `${campo}.opciones[${j}].precio_unitario`, 0, 1_000_000_000),
-      })).sort((a, z) => a.cantidad - z.cantidad),
+      })).sort((a, z) => a.cantidad - z.cantidad || a.precio_unitario - z.precio_unitario)
+        // La misma cantidad al mismo precio es la misma opción; a otro precio (con uno o dos logos) es otra.
+        .filter((o, j, todas) => !j || o.cantidad !== todas[j - 1].cantidad || o.precio_unitario !== todas[j - 1].precio_unitario),
     };
   });
   return {
@@ -97,20 +99,23 @@ export function rangoDe(productos: ProductoCot[]) {
   return { opciones: t.length, desde: Math.min(...t), hasta: Math.max(...t) };
 }
 
-export interface Elegido { producto: number; cantidad: number }
-// Lo marcado: de cada producto (por su lugar en la lista), una sola cantidad de las cotizadas.
+export interface Elegido { producto: number; cantidad: number; precio_unitario?: number }
+// Lo marcado: de cada producto (por su lugar en la lista), una sola de las opciones cotizadas. El precio hace falta solo si esa
+// cantidad está cotizada a más de uno.
 export function montoElegido(productos: ProductoCot[], v: unknown): { elegido: Elegido[]; monto: number } {
   if (!Array.isArray(v) || !v.length) throw new DatoMalo('elegido', 'Marcá al menos un producto con su cantidad.');
   const vistos = new Set<number>();
   let monto = 0;
   const elegido = v.map((x): Elegido => {
-    const { producto, cantidad } = (x ?? {}) as Elegido;
-    const o = Number.isInteger(producto) ? productos[producto]?.opciones.find((y) => y.cantidad === cantidad) : undefined;
+    const { producto, cantidad, precio_unitario: precio } = (x ?? {}) as Elegido;
+    const os = Number.isInteger(producto) ? productos[producto]?.opciones.filter((y) => y.cantidad === cantidad && (precio == null || y.precio_unitario === precio)) ?? [] : [];
+    if (os.length > 1) throw new DatoMalo('elegido', 'Esa cantidad está cotizada a más de un precio: decí cuál con «precio_unitario».');
+    const [o] = os;
     if (!o) throw new DatoMalo('elegido', 'Esa cantidad no está en la cotización.');
     if (vistos.has(producto)) throw new DatoMalo('elegido', 'De cada producto va una sola cantidad.');
     vistos.add(producto);
     monto += o.cantidad * o.precio_unitario;
-    return { producto, cantidad };
+    return { producto, cantidad, precio_unitario: o.precio_unitario };
   });
   return { elegido, monto: redondo(monto) };
 }

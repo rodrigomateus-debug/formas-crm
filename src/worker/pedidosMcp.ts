@@ -188,7 +188,7 @@ export const PEDIDOS_TOOLS: Tool[] = [
     name: 'pedidos_control_finnegans',
     description: 'Solo administradores. Control 1 a 1 de los pedidos del Hub contra los de Finnegans (Formas Publicitarias y FP DEMO) de un período de hasta 31 días, por '
       + 'fecha del pedido. Solo mira. Devuelve `en_finnegans` y `enlazados` (cuántos), `sin_enlace` (están en el Hub sin su pedido de Finnegans, con los dos totales), `faltan` '
-      + '(no están en el Hub; `reciente`: entran solos), `monto_distinto`, `anulados_solo_en_hub` y `sobran` (están en el Hub y no en Finnegans; los anulados allá no salen en el '
+      + '(no están en el Hub; `reciente`: entran solos), `monto_distinto`, `anulados_solo_en_hub`, `de_soutex` (los maneja Soutex y no van al Hub de Formas; con `id`, los que ya están) y `sobran` (están en el Hub y no en Finnegans; los anulados allá no salen en el '
       + 'informe). Finnegans cobra por consulta: cada control son 3. Para corregir: pedidos_control_aplicar.',
     readOnly: true,
     inputSchema: { type: 'object', properties: { desde: { type: 'string', description: 'AAAA-MM-DD' }, hasta: { type: 'string', description: 'AAAA-MM-DD' } }, required: ['desde', 'hasta'] },

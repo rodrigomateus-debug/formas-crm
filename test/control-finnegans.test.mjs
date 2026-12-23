@@ -5,6 +5,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
+import { esDeSoutex } from '../scripts/pedidos-totales.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -22,7 +23,7 @@ const dia = (n) => new Date(Date.now() - 3 * 3600_000 - n * 86_400_000).toISOStr
 const VIEJO = dia(300), desde = dia(310), hasta = dia(290);
 const ENTREGADO = '1237498998';
 // Finnegans: A enlazado, B suelto con otro total, C y D faltan (D con un negocio que tiene su número). E es de esta semana.
-const n = { A: BASE, B: BASE + 1, C: BASE + 2, D: BASE + 3, E: BASE + 4, SOBRA: BASE + 5 };
+const n = { A: BASE, B: BASE + 1, C: BASE + 2, D: BASE + 3, E: BASE + 4, SOBRA: BASE + 5, ST: BASE + 6 };
 const clave = (k) => `PEDVTASTP - ${n[k]}`;
 let server, consultas = 0;
 
@@ -39,7 +40,8 @@ before(async () => {
       const fila = (k, fecha) => ({ DOCNROINT: `PEDVTASTP - ${String(n[k]).padStart(8, '0')}`, CLIENTE: `Cliente ${k} ${RUN}`, NRODEIDENTIFICACION: '', VENDEDOR: '', FECHA: fecha, ESTADO: 'Activa', IMPORTEMONPRINCIPAL: 500 });
       return send([['A', VIEJO], ['B', VIEJO], ['C', VIEJO], ['D', VIEJO], ['E', dia(3)]].filter(([, f]) => f >= d && f <= h).flatMap(([k, f]) => [fila(k, f), fila(k, f)])
         // Uno de Soutex (PEDVTAST): no es del Hub de Formas, el control no lo cuenta.
-        .concat(VIEJO >= d && VIEJO <= h ? [{ ...fila('A', VIEJO), DOCNROINT: `PEDVTAST - ${n.A + 7}` }] : []));
+        .concat(VIEJO >= d && VIEJO <= h ? [{ ...fila('A', VIEJO), DOCNROINT: `PEDVTAST - ${n.A + 7}` },
+          { ...fila('A', VIEJO), DOCNROINT: clave('ST'), CLIENTE: 'TRAFIGURA PRUEBA' }] : []));
     }
     res.statusCode = 404; res.end('null');
   });
@@ -70,16 +72,18 @@ test('control 1 a 1: muestra, enlaza y trae solo lo elegido', async () => {
   assert.equal(r.data.enlazados, 1);
   assert.deepEqual(r.data.sin_enlace.map((x) => [x.id, x.pedido, x.total, x.total_hub, x.monto_distinto]), [[B, clave('B'), 1000, 700, true]]);
   assert.deepEqual(r.data.faltan.map((x) => x.pedido).sort(), [clave('C'), clave('D')]);
-  assert.ok(!JSON.stringify(r.data).includes('PEDVTAST -'), 'los de Soutex no figuran');
+  assert.ok(!JSON.stringify(r.data).includes('PEDVTAST -'), 'los PEDVTAST no figuran');
+  assert.deepEqual(r.data.de_soutex.map((x) => [x.pedido, x.id]), [[clave('ST'), null]], 'los de Soutex, aparte');
   assert.ok(r.data.sobran.some((x) => x.id === S));
   assert.equal((await ficha('order', B)).record.props.pedido_finnegans, undefined, 'mirar no cambia nada');
 
-  const a = (await call('POST', '/pedidos/control', { desde, hasta, enlazar: [{ id: B, pedido: clave('B') }, { id: A, pedido: clave('C') }], traer: [clave('C'), clave('D'), clave('A')] })).data;
+  const a = (await call('POST', '/pedidos/control', { desde, hasta, enlazar: [{ id: B, pedido: clave('B') }, { id: A, pedido: clave('C') }], traer: [clave('C'), clave('D'), clave('A'), clave('ST')] })).data;
   assert.deepEqual(a.enlazados, [{ id: B, pedido: clave('B') }]);
   assert.deepEqual(a.traidos.map((x) => x.pedido), [clave('C'), clave('D')]);
   assert.equal(a.traidos[0].negocio, null);
   assert.equal(a.traidos[1].negocio, Number(deal.id), 'se ata al negocio que tiene su número');
-  assert.equal(a.no.length, 2, JSON.stringify(a.no));
+  assert.equal(a.no.length, 3, JSON.stringify(a.no));
+  assert.match(a.no.find((x) => x.pedido === clave('ST')).motivo, /Soutex/);
 
   const b = (await ficha('order', B)).record;
   assert.equal(b.props.pedido_finnegans, clave('B'));
@@ -137,4 +141,14 @@ test('la carga de HubSpot no revive un pedido borrado en el Hub ni se lleva el q
   assert.ok(!lista.includes(`Borrado ${RUN}`), 'sigue borrado');
   assert.ok(lista.includes(`Pedido Q ${RUN}`), 'el que quedó sigue en la lista');
   assert.ok(lista.includes(`Archivado allá ${RUN}`), 'lo que archivó HubSpot sí puede volver');
+});
+
+test('los pedidos de Soutex no entran al Hub con la carga de cada hora; los demás sí', async () => {
+  assert.ok(esDeSoutex('Refinería Bahía Blanca SA') && esDeSoutex('FORMAS PUBLICITARIAS S.A.', 'Trafigura') && !esDeSoutex('Otro cliente', 'Trafigura'));
+  const token = (await call('POST', '/tokens', { name: `soutex ${RUN}`, source: 'finnegans' })).data.token;
+  const st = `PEDVTASTP - ${BASE + 7}`, comun = `PEDVTASTP - ${BASE + 8}`;
+  const r = await fetch(`${CRM}/hooks/pedidos/totales`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    body: JSON.stringify({ totales: {}, pedidos: { [st]: { cliente: 'TRAFIGURA PRUEBA', fecha: dia(1) }, [comun]: { cliente: `Común ${RUN}`, fecha: dia(1) } } }) });
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).nuevos.creados, 1);
 });

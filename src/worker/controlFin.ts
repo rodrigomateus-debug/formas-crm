@@ -11,7 +11,7 @@ import { resolverEmpresa, soloNumeros } from './razones';
 import { createRecord, updateRecord } from './records';
 import { porTramos } from './sincroPedido';
 import { numeroPdv, vincularPedido } from './vinculos';
-import { pedidosNuevos, totalesPorPedido, vendedoresPorPedido } from '../../scripts/pedidos-totales.mjs';
+import { esDeSoutex, pedidosNuevos, totalesPorPedido, vendedoresPorPedido } from '../../scripts/pedidos-totales.mjs';
 
 // Control 1 a 1 de los pedidos del Hub contra los de Finnegans (pedido del 23/12/2026: «fijate que coincidan 1 a 1»). Lee el
 // informe de pedidos de venta de Formas Publicitarias y FP DEMO de un período corto y dice qué pedidos coinciden, cuáles
@@ -39,6 +39,8 @@ export interface Control {
   monto_distinto: Array<DeFinnegans & { id: number; total_hub: number | null }>;
   anulados_solo_en_hub: Array<DeFinnegans & { id: number; nombre: string }>;
   sobran: Array<{ id: number; nombre: string; pedido: string; fecha: string | null }>;
+  // Los que maneja Soutex: no cuentan en lo demás. Con `id`, los que están en el Hub (no deberían).
+  de_soutex: Array<DeFinnegans & { id: number | null }>;
 }
 
 const DIA = /^\d{4}-\d{2}-\d{2}$/;
@@ -86,11 +88,12 @@ function comparar(hub: DelHub[], leido: Leido, desde: string, hasta: string): Co
     if (n) sueltos.set(n, [...(sueltos.get(n) ?? []), r]);
   }
   const reciente = sumarDias(hoyBsAs(), -DIAS_RECIENTES);
-  const out: Control = { desde, hasta, en_finnegans: 0, enlazados: 0, sin_enlace: [], faltan: [], monto_distinto: [], anulados_solo_en_hub: [], sobran: [] };
+  const out: Control = { desde, hasta, en_finnegans: 0, enlazados: 0, sin_enlace: [], faltan: [], monto_distinto: [], anulados_solo_en_hub: [], sobran: [], de_soutex: [] };
   for (const [clave, p] of Object.entries(pedidos)) {
-    out.en_finnegans++;
     const f: DeFinnegans = { pedido: clave, cliente: p.cliente ?? '', fecha: p.fecha ?? '', total: totales[clave] ?? null, vendedor: vendedores[clave] ?? (p.vendedor || null) };
     const ya = porClave.get(clave);
+    if (p.soutex || esDeSoutex(p.cliente)) { out.de_soutex.push({ ...f, id: ya?.id ?? null }); continue; }
+    out.en_finnegans++;
     if (ya) {
       out.enlazados++;
       if (ya.etapa === STAGE.anulado) out.anulados_solo_en_hub.push({ ...f, id: ya.id, nombre: ya.name });
@@ -169,6 +172,7 @@ export async function aplicarControl(env: Env, ctx: Ctx, body: Aplicar): Promise
     if (!p) { no('Finnegans no tiene ese pedido en el período.'); continue; }
     if (String(p.fecha) > reciente) { no(`Es de los últimos ${DIAS_RECIENTES} días: esos entran solos, con su producción.`); continue; }
     const c = comparar(await delHub(db), { pedidos: { [clave]: p }, totales, vendedores }, desde, hasta);
+    if (c.de_soutex.length) { no('Es de Soutex: no va al Hub de Formas.'); continue; }
     if (c.enlazados) { no('Ya está en el Hub.'); continue; }
     if (c.sin_enlace.length) { no('Está en el Hub sin enlace: hay que enlazarlo, no traerlo.', c.sin_enlace[0].id); continue; }
     const cliente = String(p.cliente ?? '').trim();

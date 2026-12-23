@@ -28,7 +28,8 @@ export function cobradoDe(resumen: Map<string, ResumenPedido>, docs: Map<string,
 export function factoresDe(resumen: Map<string, ResumenPedido>): Record<string, number>;
 export function filasDeSaldo(reporte: unknown): FilaSaldo[];
 // Los pedidos de venta recientes y los anulados (Producción → «Traer pedidos nuevos», src/worker/produccionSincro.ts).
-export function pedidosNuevos(filas: Filas, desde: string): Record<string, { cliente: string; cuit: string; vendedor: string; fecha: string; entrega?: string; evento: boolean }>;
+export function pedidosNuevos(filas: Filas, desde: string): Record<string, { cliente: string; cuit: string; vendedor: string; fecha: string; entrega?: string; evento: boolean; soutex?: boolean }>;
+export function esDeSoutex(cliente: unknown, descripcion?: unknown): boolean;
 export function pedidosAnulados(filas: Filas): string[];
 // La dirección de entrega de cada pedido (dirección u observaciones de entrega del informe; src/worker/entregasFin.ts).
 export function pareceDireccion(s: unknown): boolean;

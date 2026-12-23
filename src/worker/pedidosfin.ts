@@ -10,6 +10,7 @@ import { montosDesdePedidos } from './montos';
 import { finnegansToken, type PedidoVenta } from './finnegans';
 import { Budget } from './budget';
 import { anularPedidos } from './anuladosFin';
+import { esDeSoutex } from '../../scripts/pedidos-totales.mjs';
 
 // Pedidos desde Finnegans (pedido de Rodrigo del 13/11/2026). El pedido se carga desde el cotizador, queda en Finnegans y
 // de ahí va a ClickUp; el CRM se enteraba recién cuando ClickUp creaba el PDV. Ahora el pedido se da de alta con lo que
@@ -37,7 +38,7 @@ export function llavePedido(pedido: unknown) {
   return clavePedido(sinDemo(pedido));
 }
 
-export interface PedidoFin { cliente?: string; cuit?: string; vendedor?: string; fecha?: string; entrega?: string; evento?: boolean }
+export interface PedidoFin { cliente?: string; cuit?: string; vendedor?: string; fecha?: string; entrega?: string; evento?: boolean; soutex?: boolean }
 export interface PedidosEstado { recibidos: number; creados: number; completados: number; con_negocio: number; duplicados: number; at: string }
 
 const fecha = (s: unknown) => { const m = String(s ?? '').match(/^(\d{4})-(\d{2})-(\d{2})/) ?? null; return m ? `${m[1]}-${m[2]}-${m[3]}` : null; };
@@ -104,6 +105,8 @@ export async function aplicarPedidos(env: Env, pedidos: Record<string, PedidoFin
         continue;
       }
       const cliente = String(p.cliente ?? '').trim();
+      // Los de Soutex no entran (los que ya estaban se siguen completando como siempre).
+      if (p.soutex || esDeSoutex(cliente)) continue;
       const row = await createRecord(db, ctx, 'order', {
         hs_order_name: `PDV ${n}${cliente ? ` · ${cliente}` : ''}`, pdv_finnegans: String(n), pedido_finnegans: pedidoFin, unidad_de_negocio: unidad,
         cliente_clickup: cliente || null, ...facturacion(p), hs_pipeline_stage: STAGE.confirmado, hs_pipeline: pipeline ?? null, tipo_de_pedido: p.evento ? 'EVENTO' : 'PEDIDO NORMAL',

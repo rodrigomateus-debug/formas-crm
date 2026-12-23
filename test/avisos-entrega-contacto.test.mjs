@@ -190,14 +190,26 @@ test('aviso de las 16 con dirección, contacto y horario; después, solo lo que 
   assert.equal((await avisos(vende, 'entrega_fecha')).length, fechas + 1);
   if (conMail) {
     const m = (await mails(vende)).join('\n');
-    assert.match(m, /Qué va el jueves 25\/11/, 'un día que todavía no se avisó: solo los productos');
-    assert.match(m, new RegExp(`Gorra ${base}<br><span[^>]*>100 unidades`));
+    assert.match(m, /Toda la entrega quedó para el jueves 25\/11/, 'venían de días distintos: cada uno con el suyo');
+    assert.match(m, new RegExp(`Gorra ${base}<br><span[^>]*>100 unidades · pasó del miércoles 17/11 al jueves 25/11`));
+    assert.match(m, new RegExp(`Taza ${base}<br><span[^>]*>50 unidades · pasó del jueves 18/11 al jueves 25/11`));
   }
   const luego = (await avisos(vende, 'entrega_cambio')).filter((x) => /25\/11/.test(x.texto));
   assert.ok(!luego.some((x) => /Taza/.test(x.texto)), 'la taza iba del 18 al 25, como el pedido');
 
   // Al otro pedido no le cambió nada: su comercial no recibió nada más.
   assert.equal((await avisos(otra, 'entrega_cambio', q.id)).length, 0);
+  // Dos productos que se mueven al mismo día, uno atrás del otro: el primero lo cuenta «Cambió la fecha» (nombrándolo) y no se
+  // repite; el segundo, que no mueve la fecha del pedido, sale acá.
+  const [uno, dos] = pdvs.find((x) => x.npdv === String(base + 1)).articulos.filter((a) => /^Extra/.test(a.nombre));
+  await mover([uno.task_id], DESPUES);
+  assert.match((await avisos(otra, 'entrega_fecha', q.id))[0].texto, new RegExp(`^${uno.nombre} pasó del jueves 18/11 al jueves 25/11 · Sigue igual: `));
+  await mover([dos.task_id], DESPUES);
+  await revisar();
+  n = await avisos(otra, 'entrega_cambio', q.id);
+  assert.equal(n.length, 1);
+  assert.match(n[0].texto, new RegExp(dos.nombre));
+  assert.doesNotMatch(n[0].texto, new RegExp(uno.nombre));
   // Solo un administrador lo dispara a mano.
   como = vende.email;
   assert.equal((await call('POST', '/cronograma/entregas-cambios/avisar')).status, 403);

@@ -6,7 +6,7 @@ textos convertidos a trazos) en el formato que sea.
 ## Dónde está
 
 - **Empresa → Logos** (`web/src/pages/Logos.tsx`, `LogosCard`): todas las versiones del cliente (color, negativo, isotipo…),
-  la principal con ★. Se suben con «+ Subir» o soltándolos encima. Un clic abre el visor: nombre, estado de curvas, hacerlo
+  la principal con ★. Se suben con «Subir» o soltándolos encima. Un clic abre el visor: nombre, estado de curvas, hacerlo
   principal, descargar, abrir en Drive, quitar (deja de ofrecerse; el archivo queda en Drive).
 - **Pedido → Productos** y **Negocio → Bocetos**: cada producto tiene su fichita de logo (`LogoProducto`). Un clic abre el
   cuadro para elegir entre los logos de la empresa o «Subir uno nuevo», que lo guarda en la empresa y lo deja elegido para

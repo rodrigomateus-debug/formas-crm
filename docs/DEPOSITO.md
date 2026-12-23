@@ -29,7 +29,7 @@ Una sola pantalla, **Hoy en el depósito** (`web/src/deposito/`), en la compu, l
 - **Sale / Entra**: lo que sale (entregas, lo que retira el cliente en Formas, lo que va al impresor) y lo que entra (lo
   que trae el proveedor o el impresor, lo que se va a buscar). Agrupado por chofer o expreso, por hora.
 - Cada tarjeta es la misma del Cronograma (PDV, movimiento, día y lugar): cliente o proveedor, PDV, hora fijada, chofer,
-  unidad, ★ evento, parte de una entrega dividida, anotaciones de Logística, bultos anotados y los productos con foto,
+  unidad (con su logo, `UnidadBadge`), ★ evento, parte de una entrega dividida, anotaciones de Logística, bultos anotados y los productos con foto,
   cantidad, talles y si Producción ya los terminó. Estado con color, ícono y palabra (Para preparar, En producción, Por
   llegar, Salió, Llegó).
 - **Sin** montos, pago ni saldo, vendedora, dirección, remitos ni nada comercial: se recorta en el servidor

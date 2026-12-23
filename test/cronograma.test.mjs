@@ -853,6 +853,15 @@ test('cronograma: una entrega al interior va en «Van por expreso», no en el re
   assert.equal(par.expreso_propuesto?.nombre, `Expreso Sierras ${RUN}`, JSON.stringify(par.expreso_propuesto));
   assert.match(par.expreso_propuesto.motivo, /provincia de Córdoba/);
   assert.equal(par.expreso_propuesto.horario, '8 a 15');
+  // Van todos los expresos de la libreta, también los últimos por orden alfabético (antes se cortaba en 80).
+  const muchos = [];
+  for (let i = 0; i < 81; i += 9) muchos.push(...await Promise.all(Array.from({ length: 9 }, (_, j) => api('POST', '/recorridos/libreta',
+    { nombre: `Aexpreso ${i + j} ${RUN}`, direccion: `Calle Inventada ${i + j + 1}`, localidad: 'Villa Soldati', provincia: 'CABA', tipo: 'expreso' }))));
+  assert.ok(muchos.every((x) => x.status === 200));
+  r = await ruta();
+  assert.ok(r.expresos_libreta.some((x) => x.id === lugar.data.id), 'el que está después de los primeros 80 también viene');
+  assert.equal(r.paradas.find((p) => p.clave === antes.clave).expreso_propuesto?.nombre, `Expreso Sierras ${RUN}`);
+  for (let i = 0; i < muchos.length; i += 9) await Promise.all(muchos.slice(i, i + 9).map((x) => api('PATCH', `/recorridos/libreta/${x.data.id}`, { activo: false })));
   // Lo escrito a mano antes se lee como el listado: provincia entera o localidad con su provincia.
   const sierras = r.expresos_libreta.find((x) => x.id === lugar.data.id);
   assert.deepEqual(sierras?.destinos, [{ provincia: 'Córdoba', localidad: null }], 'Villa María y Río Cuarto quedan dentro de Córdoba entera');

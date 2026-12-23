@@ -120,6 +120,16 @@ test('ficha de campaña: resultados, cómo fue llegando, qué tocaron y quiénes
     await quienes.getByRole('link', { name: 'Julián Pereyra' }).waitFor({ state: 'detached' });
     assert.deepEqual((await quienes.locator('tbody tr td:first-child a').allInnerTexts()).sort(), ['Laura Méndez', 'Sofía Ríos']);
     assert.equal(await quienes.getByRole('link', { name: 'Bebidas Ejemplo' }).getAttribute('href'), '/companies/900');
+    // Los títulos de números terminan justo donde terminan sus números, y la lista corta no deja un hueco abajo.
+    const corridos = await p.evaluate(() => [...document.querySelectorAll('.mk-por-estado, .mk-quienes table')].flatMap((t) => [...t.querySelectorAll('thead th')].map((th, i) => {
+      const celda = t.querySelectorAll('tbody tr:first-child td')[i];
+      if (!th.classList.contains('numcol') || !celda) return 0;
+      const fin = (el) => { const r = document.createRange(); const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, (n) => (n.parentElement.closest('.sort-ind') || !n.data.trim() ? 2 : 1)); let u; while (w.nextNode()) u = w.currentNode; r.selectNodeContents(u); return r.getBoundingClientRect().right; };
+      return Math.abs(fin(th) - fin(celda));
+    })));
+    assert.ok(Math.max(...corridos) < 2, `títulos corridos: ${corridos}`);
+    assert.ok(await quienes.locator('.table-wrap').evaluate((e) => e.clientHeight - e.querySelector('table').offsetHeight) < 4, 'sin hueco debajo de la lista');
+    assert.equal(await p.getByText(/Terminó el .*\.\./).count(), 0, 'un solo punto');
     assert.equal(await quienes.locator('.table-wrap').evaluate((e) => e.scrollWidth - e.clientWidth), 0, 'la lista entra a lo ancho');
     if (process.env.CAPTURA_ESTADO) {
       await p.evaluate(() => document.querySelectorAll('main, .content, .main, html').forEach((e) => e.scrollTo?.(0, 0)));

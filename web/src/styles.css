@@ -4604,7 +4604,7 @@ body:has(.barra-vista) .aviso-guardando { bottom: 72px; }
 
 /* Email marketing, parte 7: resultados de la campaña (CampanaMetricas.tsx). */
 .mk-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
-.mk-kpi { padding: 12px 16px; border-right: 1px solid var(--ui-line); min-width: 0; }
+.mk-kpi { padding: 12px 16px 12px 20px; border-right: 1px solid var(--ui-line); min-width: 0; }
 .mk-kpi:last-child { border-right: 0; }
 .mk-kpi-l { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); }
 .mk-kpi-v { font-size: 24px; font-weight: 600; margin-top: 4px; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -4614,6 +4614,9 @@ body:has(.barra-vista) .aviso-guardando { bottom: 72px; }
 .mk-num:hover { color: var(--accent-ink); text-decoration-color: currentColor; }
 .mk-num:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
 .mk-por-estado .mk-num { font-weight: 600; padding: 4px 0; }
+/* La flecha de orden va antes del título, así el título termina justo sobre sus números. */
+.mk-por-estado th.numcol > .th-orden, .mk-quienes th.numcol > .th-orden { flex-direction: row-reverse; justify-content: flex-start; }
+.mk-quienes .table-wrap.tabla-alta { min-height: 0; }
 .mk-pct { margin-right: 8px; font-weight: 400; }
 .mk-quienes { scroll-margin-top: 72px; }
 table.grid td.mk-toco { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

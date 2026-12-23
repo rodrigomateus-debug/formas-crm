@@ -36,7 +36,7 @@ const ACCION: Record<string, string> = {
 };
 const n = (x: number) => (x ?? 0).toLocaleString('es-AR');
 const ZONA = 'America/Argentina/Buenos_Aires';
-const horaAr = (iso: string | null) => (iso ? new Date(iso).toLocaleString('es-AR', { timeZone: ZONA, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+const horaAr = (iso: string | null) => (iso ? new Date(iso).toLocaleString('es-AR', { timeZone: ZONA, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : '');
 
 export function EstadoCampana({ estado }: { estado: Estado }) {
   const e = ESTADO[estado] ?? ESTADO.borrador;

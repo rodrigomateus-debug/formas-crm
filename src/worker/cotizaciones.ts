@@ -8,20 +8,21 @@ import { tienePedidos } from './montos';
 import { getRow, updateRecord, type RecordRow } from './records';
 import { Meta } from './meta';
 import { assertDealVisible } from './pipelines';
-import { paraHuella, totalDesde, variasCantidades, type CotizacionStp, type ProductoCot } from './cotizacionesCalc';
+import { DatoMalo, montoElegido, paraHuella, rangoDe, type CotizacionStp, type Elegido, type ProductoCot } from './cotizacionesCalc';
 
 // Las cotizaciones que las comerciales hacen en formas.shop (STP), en los negocios del Hub. STP las manda solas (stp.ts,
 // docs/STP-API.md) con el número de negocio que eligió la comercial. Reglas:
 // - Una sola por id de STP: si se vuelve a mandar igual no pasa nada; si cambió, es la versión siguiente de la misma.
-// - Al llegar a un negocio: queda la nota con el link en la línea de tiempo, «Cotización adjuntada al negocio» en Sí y el
-//   monto, solo si estaba vacío o era el de una versión anterior de esta misma cotización. Nunca pisa un monto cargado por
-//   una persona ni el de los pedidos, y no mueve la etapa: eso lo decide la comercial, con un botón.
+// - Al llegar a un negocio: queda la nota con el link en la línea de tiempo y «Cotización adjuntada al negocio» en Sí. No
+//   mueve la etapa ni toca el monto: una cotización lleva opciones que no se suman. La comercial marca cuáles valen y ese
+//   es el monto del negocio.
+// - El PDF que se genera en la tienda llega aparte y queda guardado, uno por versión.
 // - Sin negocio (o con uno que no es suyo): se guarda igual y le avisa a la comercial para que lo elija.
 
 export interface CotizacionRow {
   id: number; stp_id: string; numero: string; deal_id: number | null; negocio_stp: number | null; owner_id: number | null; comercial_mail: string;
-  cliente: string | null; link: string; link_pdf: string | null; moneda: string; total: number | null; productos: string; estado: string;
-  version: number; aplicada: number; huella: string; stp_at: string | null; descartada: number; recibida_at: string; actualizada_at: string;
+  cliente: string | null; link: string; link_pdf: string | null; moneda: string; productos: string; estado: string;
+  version: number; aplicada: number; elegido: string | null; huella: string; stp_at: string | null; descartada: number; recibida_at: string; actualizada_at: string;
 }
 
 const SUFIJO_NOTA = (id: number) => `cotizacion:${id}`;
@@ -64,16 +65,16 @@ export async function recibirCotizacion(env: Env, c: CotizacionStp): Promise<{ r
   const db = env.DB;
   const user = await comercialDe(env, c.comercial);
   const huella = await sha256(paraHuella(c));
-  const total = totalDesde(c.productos), productos = JSON.stringify(c.productos);
+  const productos = JSON.stringify(c.productos);
   // Dos envíos a la vez de la misma: el segundo encuentra lo que guardó el primero y vuelve a mirar.
   for (let i = 0; i < 4; i++) {
     const ts = now();
     const ya = await db.prepare('SELECT * FROM cotizaciones WHERE stp_id = ?').bind(c.id).first<CotizacionRow>();
     if (!ya) {
       const deal = user && c.negocio ? (await negocioDe(db, user, c.negocio))?.id ?? null : null;
-      const r = await db.prepare(`INSERT INTO cotizaciones (stp_id, numero, deal_id, negocio_stp, owner_id, comercial_mail, cliente, link, link_pdf, moneda, total,
-          productos, estado, huella, stp_at, recibida_at, actualizada_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(stp_id) DO NOTHING RETURNING id`)
-        .bind(c.id, c.numero, deal, c.negocio, user?.id ?? null, c.comercial, c.cliente, c.link, c.link_pdf, c.moneda, total, productos, c.estado, huella, c.actualizada, ts, ts).first<{ id: number }>();
+      const r = await db.prepare(`INSERT INTO cotizaciones (stp_id, numero, deal_id, negocio_stp, owner_id, comercial_mail, cliente, link, link_pdf, moneda,
+          productos, estado, huella, stp_at, recibida_at, actualizada_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(stp_id) DO NOTHING RETURNING id`)
+        .bind(c.id, c.numero, deal, c.negocio, user?.id ?? null, c.comercial, c.cliente, c.link, c.link_pdf, c.moneda, productos, c.estado, huella, c.actualizada, ts, ts).first<{ id: number }>();
       if (!r) continue;
       await aplicar(env, r.id);
       return { resultado: 'creada', version: 1, negocio: deal };
@@ -92,12 +93,12 @@ export async function recibirCotizacion(env: Env, c: CotizacionStp): Promise<{ r
     }
     const version = ya.version + (cambio ? 1 : 0);
     const upd = db.prepare(`UPDATE cotizaciones SET numero = ?, deal_id = ?, negocio_stp = COALESCE(?, negocio_stp), owner_id = ?, comercial_mail = ?, cliente = ?, link = ?,
-        link_pdf = ?, moneda = ?, total = ?, productos = ?, estado = ?, version = ?, aplicada = ?, huella = ?, stp_at = COALESCE(?, stp_at), actualizada_at = ?
+        link_pdf = ?, moneda = ?, elegido = CASE WHEN productos = ? THEN elegido END, productos = ?, estado = ?, version = ?, aplicada = ?, huella = ?, stp_at = COALESCE(?, stp_at), actualizada_at = ?
         WHERE id = ? AND version = ? AND huella = ? RETURNING id`)
-      .bind(c.numero, deal, c.negocio, duenio, c.comercial, c.cliente, c.link, c.link_pdf, c.moneda, total, productos, c.estado, version, ya.version - 1, huella, c.actualizada, ts,
+      .bind(c.numero, deal, c.negocio, duenio, c.comercial, c.cliente, c.link, c.link_pdf, c.moneda, productos, productos, c.estado, version, ya.version - 1, huella, c.actualizada, ts,
         ya.id, ya.version, ya.huella);
-    const vieja = db.prepare('INSERT OR IGNORE INTO cotizacion_versiones (cotizacion_id, version, total, link, productos, recibida_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .bind(ya.id, ya.version, ya.total, ya.link, ya.productos, ya.actualizada_at);
+    const vieja = db.prepare('INSERT OR IGNORE INTO cotizacion_versiones (cotizacion_id, version, link, productos, recibida_at) VALUES (?, ?, ?, ?, ?)')
+      .bind(ya.id, ya.version, ya.link, ya.productos, ya.actualizada_at);
     const res = await db.batch(cambio ? [vieja, upd] : [upd]);
     if (!res[res.length - 1].results.length) continue;
     await aplicar(env, ya.id, ya.deal_id);
@@ -106,14 +107,14 @@ export async function recibirCotizacion(env: Env, c: CotizacionStp): Promise<{ r
   throw new HttpError(409, 'La misma cotización está entrando varias veces a la vez.');
 }
 
-const plata = (n: number | null, moneda: string) => (n == null ? '' : `${moneda === 'USD' ? 'US$' : '$'} ${new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 }).format(n)}`);
+const plata = (n: number, moneda: string) => `${moneda === 'USD' ? 'US$' : '$'} ${new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 }).format(n)}`;
 
 function textoNota(c: CotizacionRow) {
   const ps = JSON.parse(c.productos) as ProductoCot[];
   return [
     `Cotización N° ${c.numero} de formas.shop`,
-    c.estado === 'anulada' ? 'Anulada en formas.shop.' : `Total ${variasCantidades(ps) ? 'desde ' : ''}${plata(c.total, c.moneda)} + IVA${c.version > 1 ? ` · versión ${c.version}` : ''}`,
-    ...ps.slice(0, 15).map((p) => `• ${p.nombre}: ${p.opciones.map((o) => `${o.cantidad} u. a ${plata(o.precio_unitario, c.moneda)}`).join(' · ')}`),
+    ...(c.estado === 'anulada' ? ['Anulada en formas.shop.'] : c.version > 1 ? [`Versión ${c.version}`] : []),
+    ...ps.slice(0, 15).map((p) => `• ${p.nombre}: ${p.opciones.map((o) => `${o.cantidad} u. a ${plata(o.precio_unitario, c.moneda)} + IVA`).join(' · ')}`),
     ...(ps.length > 15 ? [`• y ${ps.length - 15} productos más`] : []),
     c.link,
   ].join('\n');
@@ -140,22 +141,10 @@ export async function aplicar(env: Env, id: number, antes: number | null = null,
       .catch((e) => { if (!/UNIQUE/.test((e as Error).message)) throw e; });
     if (c.estado === 'vigente') {
       const p = JSON.parse(deal.props) as Record<string, unknown>;
-      const cambios: Record<string, unknown> = {};
-      if (String(p.cotizacion_adjuntada_al_negocio) !== 'true') cambios.cotizacion_adjuntada_al_negocio = true;
-      if (c.total && deal.amount !== c.total && await montoLibre(db, deal, p, c)) cambios.amount = c.total;
-      if (Object.keys(cambios).length) await updateRecord(db, ctx, 'deal', deal.id, cambios, { strict: false });
+      if (String(p.cotizacion_adjuntada_al_negocio) !== 'true') await updateRecord(db, ctx, 'deal', deal.id, { cotizacion_adjuntada_al_negocio: true }, { strict: false });
     }
   } else if (c.estado === 'vigente' && !c.descartada) await avisarSinNegocio(db, c);
   await db.prepare('UPDATE cotizaciones SET aplicada = ? WHERE id = ? AND version = ?').bind(c.version, id, c.version).run();
-}
-
-// ¿Se puede poner solo el monto? En pesos, con el negocio abierto, sin pedidos, y si está vacío o tiene el total de una
-// versión anterior de esta misma cotización. Cualquier otro monto lo cargó alguien.
-async function montoLibre(db: D1Database, deal: RecordRow, p: Record<string, unknown>, c: CotizacionRow) {
-  if (c.moneda !== 'ARS' || String(p.deal_currency_code || 'ARS') !== 'ARS' || String(p.monto_a_mano) === 'true') return false;
-  if ((await db.prepare('SELECT is_closed FROM stages WHERE id = ?').bind(deal.stage_id).first<{ is_closed: number }>())?.is_closed) return false;
-  if (deal.amount && !(await db.prepare('SELECT 1 FROM cotizacion_versiones WHERE cotizacion_id = ? AND total = ?').bind(c.id, deal.amount).first())) return false;
-  return !(await tienePedidos(db, deal.id));
 }
 
 // En la campanita, una vez por cotización (sin mail: `sent_at` ya puesto). Sin comercial reconocida, a los administradores.
@@ -175,14 +164,27 @@ type App = { Bindings: Env; Variables: { ctx: Ctx } };
 export const cotizacionesApi = new Hono<App>();
 
 type Fila = CotizacionRow & { deal_name: string | null };
-const mostrar = (c: Fila, versiones: Array<{ version: number; total: number | null; link: string; recibida_at: string }> = []) => {
+type Version = { cotizacion_id: number; version: number; link: string; productos: string; recibida_at: string };
+type Pdf = { id: number; cotizacion_id: number; version: number; size: number; recibido_at: string };
+const mostrar = (c: Fila, versiones: Version[] = [], pdfs: Pdf[] = []) => {
   const productos = JSON.parse(c.productos) as ProductoCot[];
+  const pdf = (version: number) => { const p = pdfs.find((x) => x.cotizacion_id === c.id && x.version === version); return p ? { url: `/api/cotizaciones/pdf/${p.id}`, size: p.size, recibido_at: p.recibido_at } : null; };
+  const elegido = c.elegido ? JSON.parse(c.elegido) as Elegido[] : null;
   return {
-    id: c.id, numero: c.numero, cliente: c.cliente, link: c.link, link_pdf: c.link_pdf, moneda: c.moneda, total: c.total, desde: variasCantidades(productos), productos,
+    id: c.id, numero: c.numero, cliente: c.cliente, link: c.link, link_pdf: c.link_pdf, pdf: pdf(c.version), moneda: c.moneda, ...rangoDe(productos), productos,
+    elegido, monto_elegido: elegido ? montoElegido(productos, elegido).monto : null,
     estado: c.estado, version: c.version, owner_id: c.owner_id, negocio: c.deal_id && c.deal_name != null ? { id: c.deal_id, nombre: c.deal_name } : null,
-    recibida_at: c.recibida_at, actualizada_at: c.actualizada_at, versiones,
+    recibida_at: c.recibida_at, actualizada_at: c.actualizada_at,
+    versiones: versiones.filter((v) => v.cotizacion_id === c.id).map((v) => ({ version: v.version, link: v.link, recibida_at: v.recibida_at, pdf: pdf(v.version), ...rangoDe(JSON.parse(v.productos)) })),
   };
 };
+
+async function negocioVisible(db: D1Database, user: User, id: number) {
+  if (esOperaciones(user)) throw new HttpError(403, 'Los negocios no están en tu perfil.');
+  const meta = new Meta(db), deal = await getRow(db, id, 'deal');
+  await assertDealVisible(meta, user, deal.pipeline_id);
+  await assertVisible(db, meta, user, deal);
+}
 
 function sinAcceso(u: User) {
   if (u.role !== 'admin' && !ladoComercial(u)) throw new HttpError(403, 'Las cotizaciones de formas.shop son de los comerciales y los administradores.');
@@ -194,36 +196,57 @@ cotizacionesApi.get('/cotizaciones', async (c) => {
   const { user } = c.get('ctx'), db = c.env.DB;
   const id = Number(c.req.query('negocio'));
   if (id) {
-    if (esOperaciones(user)) throw new HttpError(403, 'Los negocios no están en tu perfil.');
-    const meta = new Meta(db), deal = await getRow(db, id, 'deal');
-    await assertDealVisible(meta, user, deal.pipeline_id);
-    await assertVisible(db, meta, user, deal);
-    const [cs, vs] = await db.batch([
+    await negocioVisible(db, user, id);
+    const [cs, vs, ps] = await db.batch([
       db.prepare('SELECT c.*, d.name AS deal_name FROM cotizaciones c JOIN records d ON d.id = c.deal_id WHERE c.deal_id = ? ORDER BY c.actualizada_at DESC LIMIT 100').bind(id),
-      db.prepare('SELECT v.cotizacion_id, v.version, v.total, v.link, v.recibida_at FROM cotizaciones c JOIN cotizacion_versiones v ON v.cotizacion_id = c.id WHERE c.deal_id = ? ORDER BY v.version DESC LIMIT 500').bind(id),
+      db.prepare('SELECT v.cotizacion_id, v.version, v.link, v.productos, v.recibida_at FROM cotizaciones c JOIN cotizacion_versiones v ON v.cotizacion_id = c.id WHERE c.deal_id = ? ORDER BY v.version DESC LIMIT 500').bind(id),
+      db.prepare('SELECT p.id, p.cotizacion_id, p.version, p.size, p.recibido_at FROM cotizaciones c JOIN cotizacion_pdfs p ON p.cotizacion_id = c.id WHERE c.deal_id = ?').bind(id),
     ]);
-    const versiones = vs.results as Array<{ cotizacion_id: number; version: number; total: number | null; link: string; recibida_at: string }>;
-    return c.json({ cotizaciones: (cs.results as Fila[]).map((x) => mostrar(x, versiones.filter((v) => v.cotizacion_id === x.id).map(({ cotizacion_id: _, ...v }) => v))) });
+    return c.json({ cotizaciones: (cs.results as Fila[]).map((x) => mostrar(x, vs.results as Version[], ps.results as Pdf[])) });
   }
   if (!c.req.query('sin_negocio')) throw new HttpError(400, 'Pasá «negocio» o «sin_negocio=1».');
   sinAcceso(user);
   const todas = user.role === 'admin' && c.req.query('todas') === '1';
   const { results } = await db.prepare(`SELECT c.*, NULL AS deal_name FROM cotizaciones c LEFT JOIN records d ON d.id = c.deal_id AND d.archived = 0
     WHERE d.id IS NULL AND c.descartada = 0 AND c.estado = 'vigente' ${todas ? '' : `AND c.owner_id IN ${propiosSql(user)}`} ORDER BY c.actualizada_at DESC LIMIT 200`).all<Fila>();
-  return c.json({ cotizaciones: results.map((x) => mostrar(x)) });
+  const pdfs = await db.prepare('SELECT id, cotizacion_id, version, size, recibido_at FROM cotizacion_pdfs WHERE cotizacion_id IN (SELECT value FROM json_each(?))')
+    .bind(JSON.stringify(results.map((x) => x.id))).all<Pdf>();
+  return c.json({ cotizaciones: results.map((x) => mostrar(x, [], pdfs.results)) });
 });
 
-// {negocio: id | null, descartada: true | false}. Solo quien es dueña de la cotización (o la atiende) y a un negocio suyo.
+const esSuya = async (db: D1Database, user: User, c: { owner_id: number | null } | null) =>
+  c?.owner_id != null && !!(await db.prepare(`SELECT 1 FROM users WHERE id = ? AND id IN ${propiosSql(user)}`).bind(c.owner_id).first());
+
+// El PDF: quien ve el negocio; si todavía no tiene, la comercial de la cotización y los administradores.
+cotizacionesApi.get('/cotizaciones/pdf/:id', async (c) => {
+  const { user } = c.get('ctx'), db = c.env.DB;
+  const p = await db.prepare(`SELECT p.r2_key, c.numero, c.owner_id, d.id AS deal_id FROM cotizacion_pdfs p JOIN cotizaciones c ON c.id = p.cotizacion_id
+    LEFT JOIN records d ON d.id = c.deal_id WHERE p.id = ?`).bind(Number(c.req.param('id'))).first<{ r2_key: string; numero: string; owner_id: number | null; deal_id: number | null }>();
+  if (!p) throw new HttpError(404, 'No existe ese PDF.');
+  if (p.deal_id) await negocioVisible(db, user, p.deal_id);
+  else if (user.role !== 'admin' && !(await esSuya(db, user, p))) throw new HttpError(404, 'No existe ese PDF.');
+  const obj = c.env.DOCUMENTOS ? await c.env.DOCUMENTOS.get(p.r2_key) : null;
+  if (!obj) throw new HttpError(404, 'El PDF ya no está.');
+  return new Response(obj.body, { headers: { 'content-type': 'application/pdf', 'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(`Cotización ${p.numero}.pdf`)}`,
+    'cache-control': 'private, no-cache', 'x-content-type-options': 'nosniff' } });
+});
+
+// {negocio: id | null, descartada: true | false} o {elegido: [{producto, cantidad}]}. Solo quien es dueña de la cotización (o la
+// atiende) y en un negocio suyo.
 cotizacionesApi.patch('/cotizaciones/:id', async (c) => {
   const ctx = c.get('ctx'), db = c.env.DB, id = Number(c.req.param('id'));
   canWrite(ctx);
   sinAcceso(ctx.user);
-  const b = await c.req.json<{ negocio?: number | null; descartada?: boolean }>().catch(() => ({} as { negocio?: number | null; descartada?: boolean }));
+  const b = await c.req.json<{ negocio?: number | null; descartada?: boolean; elegido?: unknown }>().catch(() => ({} as { negocio?: number | null; descartada?: boolean; elegido?: unknown }));
   const cot = await db.prepare('SELECT * FROM cotizaciones WHERE id = ?').bind(id).first<CotizacionRow>();
   const admin = ctx.user.role === 'admin';
-  const suya = cot?.owner_id != null && !!(await db.prepare(`SELECT 1 FROM users WHERE id = ? AND id IN ${propiosSql(ctx.user)}`).bind(cot.owner_id).first());
-  if (!cot || !(admin || suya)) throw new HttpError(404, 'No existe esa cotización o no es tuya.');
-  if (b.negocio === undefined && b.descartada === undefined) throw new HttpError(400, 'Pasá «negocio» o «descartada».');
+  if (!cot || !(admin || await esSuya(db, ctx.user, cot))) throw new HttpError(404, 'No existe esa cotización o no es tuya.');
+  if (b.elegido !== undefined) {
+    if (b.negocio !== undefined || b.descartada !== undefined) throw new HttpError(400, '«elegido» va solo.');
+    await elegirMonto(db, ctx, cot, b.elegido);
+    return c.json(mostrar((await filaDe(db, id))!));
+  }
+  if (b.negocio === undefined && b.descartada === undefined) throw new HttpError(400, 'Pasá «negocio», «descartada» o «elegido».');
   let deal = cot.deal_id, descartada = b.descartada === undefined ? cot.descartada : b.descartada ? 1 : 0;
   if (b.negocio !== undefined) {
     if (b.negocio === null) deal = null;
@@ -237,16 +260,62 @@ cotizacionesApi.patch('/cotizaciones/:id', async (c) => {
     }
   }
   if (deal && descartada) throw new HttpError(400, 'Tiene un negocio: sacala del negocio antes de descartarla.');
-  await db.prepare('UPDATE cotizaciones SET deal_id = ?, descartada = ? WHERE id = ?').bind(deal, descartada, id).run();
+  await db.prepare('UPDATE cotizaciones SET elegido = CASE WHEN deal_id IS ?1 THEN elegido END, deal_id = ?1, descartada = ?2 WHERE id = ?3').bind(deal, descartada, id).run();
   // A nombre de quien lo hizo en el Hub: la nota y el historial del negocio lo dicen.
   if (deal) await aplicar(c.env, id, cot.deal_id, ctx);
   else if (cot.deal_id) {
     const nota = await db.prepare("SELECT id FROM activities WHERE type = 'note' AND external_id = ?").bind(SUFIJO_NOTA(id)).first<{ id: number }>();
     if (nota) await unlinkActivity(db, nota.id, cot.deal_id);
   }
-  const fila = await db.prepare('SELECT c.*, d.name AS deal_name FROM cotizaciones c LEFT JOIN records d ON d.id = c.deal_id WHERE c.id = ?').bind(id).first<Fila>();
-  return c.json(mostrar(fila!));
+  return c.json(mostrar((await filaDe(db, id))!));
 });
+
+const filaDe = (db: D1Database, id: number) =>
+  db.prepare('SELECT c.*, d.name AS deal_name FROM cotizaciones c LEFT JOIN records d ON d.id = c.deal_id WHERE c.id = ?').bind(id).first<Fila>();
+
+// Lo que marcó la comercial pasa a ser el monto del negocio. Con varias cotizaciones, vale la última que marcó.
+async function elegirMonto(db: D1Database, ctx: Ctx, cot: CotizacionRow, v: unknown) {
+  let r: ReturnType<typeof montoElegido>;
+  try { r = montoElegido(JSON.parse(cot.productos), v); } catch (e) { throw e instanceof DatoMalo ? new HttpError(400, e.message) : e; }
+  const deal = cot.deal_id == null ? null : ctx.user.role === 'admin' ? await getRow(db, cot.deal_id, 'deal') : await negocioDe(db, ctx.user, cot.deal_id);
+  if (!deal || deal.archived) throw new HttpError(400, 'La cotización no está en un negocio tuyo.');
+  if (ctx.user.role !== 'admin') await assertDealVisible(new Meta(db), ctx.user, deal.pipeline_id);
+  if (cot.estado !== 'vigente') throw new HttpError(400, 'Está anulada en formas.shop.');
+  if (cot.moneda !== String((JSON.parse(deal.props) as Record<string, unknown>).deal_currency_code || 'ARS')) throw new HttpError(400, 'La cotización y el negocio están en monedas distintas: cargá el monto a mano.');
+  if (await tienePedidos(db, deal.id)) throw new HttpError(400, 'El monto de este negocio sale de sus pedidos.');
+  await updateRecord(db, ctx, 'deal', deal.id, { amount: r.monto });
+  await db.batch([
+    db.prepare('UPDATE cotizaciones SET elegido = NULL WHERE deal_id = ? AND id != ?').bind(deal.id, cot.id),
+    db.prepare('UPDATE cotizaciones SET elegido = ? WHERE id = ? AND version = ?').bind(JSON.stringify(r.elegido), cot.id, cot.version),
+  ]);
+}
+
+// ---------- El PDF que manda STP ----------
+
+const MAX_PDFS_POR_DIA = 500;
+
+// Queda en la versión que tiene la cotización en ese momento; si se genera otra vez, reemplaza al de esa versión. null: STP
+// todavía no mandó esa cotización.
+export async function guardarPdf(env: Env, claveId: number, stpId: string, bytes: Uint8Array<ArrayBuffer>): Promise<{ resultado: 'guardado' | 'reemplazado' | 'sin_cambios'; version: number; negocio: number | null } | null> {
+  const db = env.DB;
+  if (!env.DOCUMENTOS) throw new Error('Falta el almacenamiento de archivos (R2, binding DOCUMENTOS).');
+  const c = await db.prepare('SELECT id, version, deal_id FROM cotizaciones WHERE stp_id = ?').bind(stpId).first<{ id: number; version: number; deal_id: number | null }>();
+  if (!c) return null;
+  const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((x) => x.toString(16).padStart(2, '0')).join('');
+  const antes = await db.prepare('SELECT r2_key, hash FROM cotizacion_pdfs WHERE cotizacion_id = ? AND version = ?').bind(c.id, c.version).first<{ r2_key: string; hash: string }>();
+  if (antes?.hash === hash) return { resultado: 'sin_cambios', version: c.version, negocio: c.deal_id };
+  // Un tope por día: una clave filtrada no puede llenar el almacenamiento.
+  const hoy = await db.prepare('SELECT pdfs FROM stp_uso WHERE dia = ? AND clave_id = ?').bind(diaArg(), claveId).first<{ pdfs: number }>();
+  if ((hoy?.pdfs ?? 0) >= MAX_PDFS_POR_DIA) throw new HttpError(429, 'Tope de PDF por día.');
+  const key = `cotizaciones/${c.id}/${c.version}-${crypto.randomUUID()}.pdf`;
+  await env.DOCUMENTOS.put(key, bytes, { httpMetadata: { contentType: 'application/pdf' } });
+  await db.prepare(`INSERT INTO cotizacion_pdfs (cotizacion_id, version, r2_key, size, hash, recibido_at) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(cotizacion_id, version) DO UPDATE SET r2_key = excluded.r2_key, size = excluded.size, hash = excluded.hash, recibido_at = excluded.recibido_at`)
+    .bind(c.id, c.version, key, bytes.length, hash, now()).run();
+  if (antes) await env.DOCUMENTOS.delete(antes.r2_key).catch(() => undefined);
+  return { resultado: antes ? 'reemplazado' : 'guardado', version: c.version, negocio: c.deal_id };
+}
+export const diaArg = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
 
 // Un mail de STP es de tal persona. Vale también para las que ya habían llegado: si traían un negocio suyo, van solas.
 export async function elegirMail(env: Env, ctx: Ctx, mail: string, userId: number) {

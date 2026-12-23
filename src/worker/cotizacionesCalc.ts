@@ -88,16 +88,32 @@ export function leerCotizacion(b: unknown): CotizacionStp {
   };
 }
 
-// El total «desde»: una cotización suele traer varias cantidades del mismo producto (30, 100 y 200) y no se suman entre sí;
-// de cada producto vale la más chica por su precio unitario.
-export function totalDesde(productos: ProductoCot[]): number {
-  const t = productos.reduce((s, p) => {
-    const m = p.opciones.reduce((a, o) => (o.cantidad < a.cantidad ? o : a));
-    return s + m.cantidad * m.precio_unitario;
-  }, 0);
-  return Math.round(t * 100) / 100;
+// Una cotización suele llevar alternativas (30, 100 y 200 del mismo producto, o varios productos para que el cliente elija):
+// sumarlas no dice cuánto vale el negocio. Se muestra entre cuánto y cuánto va cada opción, y el monto sale de lo que la
+// comercial marca (`montoElegido`).
+const redondo = (n: number) => Math.round(n * 100) / 100;
+export function rangoDe(productos: ProductoCot[]) {
+  const t = productos.flatMap((p) => p.opciones.map((o) => redondo(o.cantidad * o.precio_unitario)));
+  return { opciones: t.length, desde: Math.min(...t), hasta: Math.max(...t) };
 }
-export const variasCantidades = (productos: ProductoCot[]) => productos.some((p) => p.opciones.length > 1);
+
+export interface Elegido { producto: number; cantidad: number }
+// Lo marcado: de cada producto (por su lugar en la lista), una sola cantidad de las cotizadas.
+export function montoElegido(productos: ProductoCot[], v: unknown): { elegido: Elegido[]; monto: number } {
+  if (!Array.isArray(v) || !v.length) throw new DatoMalo('elegido', 'Marcá al menos un producto con su cantidad.');
+  const vistos = new Set<number>();
+  let monto = 0;
+  const elegido = v.map((x): Elegido => {
+    const { producto, cantidad } = (x ?? {}) as Elegido;
+    const o = Number.isInteger(producto) ? productos[producto]?.opciones.find((y) => y.cantidad === cantidad) : undefined;
+    if (!o) throw new DatoMalo('elegido', 'Esa cantidad no está en la cotización.');
+    if (vistos.has(producto)) throw new DatoMalo('elegido', 'De cada producto va una sola cantidad.');
+    vistos.add(producto);
+    monto += o.cantidad * o.precio_unitario;
+    return { producto, cantidad };
+  });
+  return { elegido, monto: redondo(monto) };
+}
 
 // Lo que se compara para saber si cambió: todo menos la fecha y el negocio (elegir otro negocio no es una versión nueva).
 export const paraHuella = (c: CotizacionStp) => JSON.stringify([c.numero, c.comercial, c.cliente, c.link, c.link_pdf, c.moneda, c.estado, c.productos]);

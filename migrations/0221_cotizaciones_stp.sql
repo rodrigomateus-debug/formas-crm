@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS stp_uso (
   clave_id INTEGER NOT NULL REFERENCES stp_claves(id),
   consultas INTEGER NOT NULL DEFAULT 0,     -- pidió negocios
   cotizaciones INTEGER NOT NULL DEFAULT 0,  -- mandó una cotización y se recibió
+  pdfs INTEGER NOT NULL DEFAULT 0,          -- mandó el PDF de una cotización
   rechazos INTEGER NOT NULL DEFAULT 0,      -- le faltaba algo o no se pudo
   ultimo_at TEXT NOT NULL,
   PRIMARY KEY (dia, clave_id)
@@ -35,11 +36,11 @@ CREATE TABLE IF NOT EXISTS cotizaciones (
   link TEXT NOT NULL,
   link_pdf TEXT,
   moneda TEXT NOT NULL DEFAULT 'ARS',
-  total REAL,                               -- «desde»: la cantidad más chica de cada producto por su precio unitario
   productos TEXT NOT NULL DEFAULT '[]',
   estado TEXT NOT NULL DEFAULT 'vigente',   -- vigente | anulada
   version INTEGER NOT NULL DEFAULT 1,
-  aplicada INTEGER NOT NULL DEFAULT 0,      -- última versión que ya se pasó al negocio (nota, monto): si se corta, se retoma
+  aplicada INTEGER NOT NULL DEFAULT 0,      -- última versión que ya se pasó al negocio (nota): si se corta, se retoma
+  elegido TEXT,                             -- qué cantidad de qué productos marcó la comercial como el monto del negocio
   huella TEXT NOT NULL,
   stp_at TEXT,                              -- cuándo la cambió STP: una más vieja no pisa a una más nueva
   descartada INTEGER NOT NULL DEFAULT 0,    -- «No corresponde a un negocio»
@@ -53,11 +54,22 @@ CREATE INDEX IF NOT EXISTS cotizaciones_mail ON cotizaciones (comercial_mail);
 CREATE TABLE IF NOT EXISTS cotizacion_versiones (
   cotizacion_id INTEGER NOT NULL REFERENCES cotizaciones(id),
   version INTEGER NOT NULL,
-  total REAL,
   link TEXT NOT NULL,
   productos TEXT NOT NULL,
   recibida_at TEXT NOT NULL,
   PRIMARY KEY (cotizacion_id, version)
+);
+
+-- El PDF que se generó en la tienda, en R2 (DOCUMENTOS, cotizaciones/…). Uno por versión: si se genera otra vez, queda el último.
+CREATE TABLE IF NOT EXISTS cotizacion_pdfs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  cotizacion_id INTEGER NOT NULL REFERENCES cotizaciones(id),
+  version INTEGER NOT NULL,
+  r2_key TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  hash TEXT NOT NULL,
+  recibido_at TEXT NOT NULL,
+  UNIQUE (cotizacion_id, version)
 );
 
 -- De quién es cada mail de STP, cuando no coincide con el del Hub (lo elige un administrador).

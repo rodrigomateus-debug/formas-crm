@@ -1,4 +1,4 @@
-// Pantalla de las cotizaciones de formas.shop: la tarjeta del negocio (abrir productos, pasar de etapa, usar el monto), las que
+// Pantalla de las cotizaciones de formas.shop: la tarjeta del negocio (elegir qué opciones son el monto, abrir el PDF, pasar de etapa), las que
 // llegaron sin negocio y la conexión en Configuración. Con CAPTURAS=<carpeta> guarda las imágenes. Datos inventados.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,6 +26,8 @@ test('cotizaciones de formas.shop en la pantalla', browser ? {} : { skip: 'sin C
   const botella = (cant) => [{ nombre: 'Botella térmica 500 ml', opciones: cant.map((c, i) => ({ cantidad: c, precio_unitario: 9800 - i * 700 })) }, { nombre: 'Cuaderno A5 tapa dura', opciones: [{ cantidad: 50, precio_unitario: 4200 }] }];
   await manda({ id: `${RUN}-a`, numero: '2481', negocio: neg.id, cliente: 'Café del Puerto', productos: botella([50, 100]) });
   await manda({ id: `${RUN}-a`, numero: '2481', negocio: neg.id, cliente: 'Café del Puerto', productos: botella([30, 100, 200]) });
+  await fetch(`${CRM}/hooks/stp/cotizaciones/${RUN}-a/pdf`, { method: 'POST', headers: { authorization: `Bearer ${clave}`, 'content-type': 'application/pdf' }, body: '%PDF-1.4 inventado' });
+  await manda({ id: `${RUN}-a2`, numero: '2477', negocio: neg.id, cliente: 'Café del Puerto', productos: [{ nombre: 'Taza enlozada', opciones: [{ cantidad: 100, precio_unitario: 6300 }] }] });
   await manda({ id: `${RUN}-b`, numero: '2490', cliente: 'Estudio Los Álamos', productos: [{ nombre: 'Mochila urbana', opciones: [{ cantidad: 40, precio_unitario: 21500 }] }] });
   await manda({ id: `${RUN}-c`, numero: '2493', cliente: 'Transportes Río Claro', productos: botella([100]) });
   await manda({ id: `${RUN}-d`, numero: '2495', comercial: `tienda.${RUN}@formas.ar`, productos: botella([100]) });
@@ -44,23 +46,25 @@ test('cotizaciones de formas.shop en la pantalla', browser ? {} : { skip: 'sin C
   await p.goto(`${CRM}/deals/${neg.id}`);
   const card = p.locator('.assoc-card', { hasText: 'Cotizaciones de formas.shop' });
   await card.getByText('N° 2481').waitFor();
-  assert.match(await card.innerText(), /Beta[\s\S]*versión 2[\s\S]*Desde \$\s504\.000/);
+  assert.match(await card.innerText(), /Beta[\s\S]*versión 2[\s\S]*4 opciones, de \$\s210\.000 a \$\s1\.680\.000/);
   await card.getByRole('button', { name: '2 productos' }).click();
   await card.getByText('Cuaderno A5 tapa dura').waitFor();
+  await card.getByRole('button', { name: /^100 u\./ }).click();
+  await card.getByRole('button', { name: /^50 u\./ }).click();
+  await card.getByRole('button', { name: /^Usar \$\s1\.120\.000 como monto/ }).waitFor();
+  assert.match(await card.getByRole('link', { name: 'PDF', exact: true }).first().getAttribute('href'), /^\/api\/cotizaciones\/pdf\/\d+$/);
   await card.scrollIntoViewIfNeeded();
   await foto(p, '1-negocio');
+  await card.getByRole('button', { name: /como monto$/ }).click();
+  await card.getByText(/^Elegido como monto/).waitFor();
+  assert.equal((await api('GET', `/records/deal/${neg.id}`)).record.props.amount, 1120000);
+  await foto(p, '1b-monto-elegido');
   const etapa = card.getByRole('button', { name: /^Pasar a/ });
   if (await etapa.count()) {
     await etapa.click();
     await p.getByText(/^Pasó a «/).waitFor();
     await etapa.waitFor({ state: 'detached' });
   }
-  await api('PATCH', `/records/deal/${neg.id}`, { props: { amount: 1000 } });
-  await p.reload();
-  await card.getByRole('button', { name: 'Más de la cotización 2481' }).click();
-  await p.getByText('Usar este monto').click();
-  await p.getByText('Monto actualizado').waitFor();
-  assert.equal((await api('GET', `/records/deal/${neg.id}`)).record.props.amount, 504000);
 
   // Sin negocio: desde el aviso se abre la ventana; se elige uno y se crea otro.
   await p.goto(`${CRM}/deals?cotizaciones=1`);

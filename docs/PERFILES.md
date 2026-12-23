@@ -176,10 +176,13 @@ que ya tenía Claude para todos. Prueba: `test/ventas-lo-suyo.test.mjs`.
 
 | Quién | Qué ve | Qué puede hacer |
 |---|---|---|
-| Admin | Las de cualquier negocio, las sin negocio de todos y la conexión con la tienda | Ponerlas en un negocio, sacarlas, descartarlas, crear y apagar claves, decir de quién es un mail |
-| Comercial y Back office | Las de los negocios que ve; sin negocio, las suyas y las de quienes atiende | Ponerlas en un negocio suyo, sacarlas o descartarlas |
+| Admin | Las de cualquier negocio, las sin negocio de todos y la conexión con la tienda | Ponerlas en un negocio, sacarlas, descartarlas, elegir qué opciones son el monto, crear y apagar claves, decir de quién es un mail |
+| Comercial y Back office | Las de los negocios que ve; sin negocio, las suyas y las de quienes atiende | Ponerlas en un negocio suyo, sacarlas, descartarlas o elegir qué opciones son el monto |
 | Marketing y «Solo mira» | Las de los negocios que ve | Mirar |
 | Producción, Logística y Depósito | No | No |
+
+El PDF lo abre quien ve el negocio; sin negocio, su comercial y los administradores. En la tienda, cada comercial elige entre
+sus propios negocios: ni la gerencia ni el back office ven ahí los de otros (en el Hub, sí).
 
 ## Mails según permisos (pedido de Rodrigo del 09/12/2026)
 

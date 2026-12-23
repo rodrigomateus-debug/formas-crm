@@ -2,25 +2,27 @@ import { Hono, type Context } from 'hono';
 import type { Ctx, Env } from './env';
 import { HttpError, now } from './env';
 import { newToken, requireRole, sha256 } from './auth';
-import { propiosSql } from './alcance';
 import { likeContiene, likeEmpieza } from './like';
 import { Meta } from './meta';
 import { visiblePipelineIds } from './pipelines';
 import { sinTildes } from './records';
 import { anotarFalla } from './errores';
 import { cabecerasReintento, conReintentos, esSobrecargaD1, Sobrecarga } from './sobrecarga';
-import { comercialDe, elegirMail, recibirCotizacion } from './cotizaciones';
+import { comercialDe, diaArg, elegirMail, guardarPdf, recibirCotizacion } from './cotizaciones';
 import { DatoMalo, leerCotizacion, sinContacto } from './cotizacionesCalc';
 
 // Lo que usa STP (la plataforma de formas.shop) para que las cotizaciones entren solas al Hub. La guía para quien la
-// integra está en docs/STP-API.md. Dos rutas, con una clave propia (`fstp_…`) que no abre nada más:
-//   GET  /hooks/stp/negocios?comercial=<mail>&buscar=<texto>   los negocios abiertos de esa comercial: número, nombre y cliente
+// integra está en docs/STP-API.md. Cuatro rutas, con una clave propia (`fstp_…`) que no abre nada más:
+//   GET  /hooks/stp/negocios?comercial=<mail>&buscar=<texto>   los negocios abiertos de esa comercial: número, nombre, cliente y link
 //   POST /hooks/stp/cotizaciones                               una cotización nueva o cambiada
+//   POST /hooks/stp/cotizaciones/<id>/pdf                      el PDF que se generó de esa cotización
+//   GET  /hooks/stp/cotizaciones/<id>                          en qué negocio quedó, con su link
 // Es de afuera: lo mínimo de datos (nada de montos, teléfonos ni mails), errores sin detalle interno, un freno por conexión
 // y un registro de lo que manda sin datos del cliente. Las claves se crean, apagan y prenden en Configuración → Integraciones.
 
 export const STP_POR_MINUTO = 120;
 const MAX_CUERPO = 200_000;
+const MAX_PDF = 15_000_000;
 const POR_PAGINA = 20;
 
 type Clave = { id: number; nombre: string; prueba: number };
@@ -30,16 +32,17 @@ export const stpHook = new Hono<App>();
 const error = (c: Context<App>, status: 400 | 401 | 404 | 409 | 413 | 429 | 500, codigo: string, mensaje: string, extra: Record<string, unknown> = {}) =>
   c.json({ ok: false, codigo, error: mensaje, ...extra }, status, status === 429 ? cabecerasReintento() : undefined);
 
-async function anotarUso(env: Env, claveId: number, que: 'consultas' | 'cotizaciones' | 'rechazos') {
+async function anotarUso(env: Env, claveId: number, que: 'consultas' | 'cotizaciones' | 'pdfs' | 'rechazos') {
   const ts = now();
   await env.DB.prepare(`INSERT INTO stp_uso (dia, clave_id, ${que}, ultimo_at) VALUES (?, ?, 1, ?) ON CONFLICT(dia, clave_id) DO UPDATE SET ${que} = ${que} + 1, ultimo_at = excluded.ultimo_at`)
-    .bind(new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10), claveId, ts).run().catch(() => undefined);
+    .bind(diaArg(), claveId, ts).run().catch(() => undefined);
 }
 
 stpHook.onError((e, c) => {
   if (e instanceof Sobrecarga || esSobrecargaD1(e)) return error(c, 429, 'ocupado', 'El Hub está ocupado. Volvé a mandarlo en un minuto.');
   if (e instanceof DatoMalo) return error(c, 400, 'dato_invalido', e.message, { campo: e.campo });
   if (e instanceof HttpError && e.status === 409) return error(c, 409, 'repetida', 'Esa cotización está entrando dos veces a la vez. Volvé a mandarla.');
+  if (e instanceof HttpError && e.status === 429) return error(c, 429, 'demasiados_pdf', 'Se llegó al tope de PDF por día. Volvé a mandarlo mañana.');
   console.error('stp', e);
   c.executionCtx.waitUntil(anotarFalla(c.env.DB, e, { origen: 'servidor', ruta: c.req.path, metodo: c.req.method, usuarioId: null }));
   return error(c, 500, 'interno', 'No se pudo procesar. Volvé a intentar en unos minutos.');
@@ -57,6 +60,8 @@ stpHook.use('*', async (c, next) => {
   c.set('clave', clave);
   await next();
 });
+
+const urlNegocio = (env: Env, id: number | null) => (id == null ? null : `${(env.APP_URL ?? 'https://hub.formas.ar').replace(/\/$/, '')}/deals/${id}`);
 
 // Con la clave de prueba: negocios inventados, para armar y probar todo sin ver ni tocar nada de verdad.
 const DE_PRUEBA = [
@@ -77,7 +82,7 @@ stpHook.get('/negocios', async (c) => {
     if (mail.startsWith('desconocida@')) return error(c, 404, 'comercial_desconocida', 'Ese mail no es de una persona del Hub.');
     const t = sinTildes(buscar);
     const todos = DE_PRUEBA.filter((d) => !t || String(d.numero).startsWith(t) || sinTildes(`${d.nombre} ${d.cliente ?? ''}`).includes(t));
-    return c.json({ ok: true, prueba: true, negocios: pagina === 1 ? todos : [], pagina, hay_mas: false });
+    return c.json({ ok: true, prueba: true, negocios: pagina === 1 ? todos.map((d) => ({ ...d, url: urlNegocio(c.env, d.numero) })) : [], pagina, hay_mas: false });
   }
   return conReintentos(async () => {
     const db = c.env.DB;
@@ -97,11 +102,11 @@ stpHook.get('/negocios', async (c) => {
         COALESCE((SELECT e.name FROM associations a JOIN records e ON e.id = a.to_id AND e.archived = 0 WHERE a.from_id = r.id AND a.to_type = 'company' ORDER BY a.is_primary DESC, a.to_id LIMIT 1),
           (SELECT e.name FROM associations a JOIN records e ON e.id = a.to_id AND e.archived = 0 WHERE a.from_id = r.id AND a.to_type = 'contact' ORDER BY a.to_id LIMIT 1)) AS cliente
       FROM records r JOIN stages s ON s.id = r.stage_id AND s.is_closed = 0
-      WHERE r.object_type = 'deal' AND r.archived = 0 AND r.owner_id IN ${propiosSql(user)} ${cond.map((x) => `AND ${x}`).join(' ')}
+      WHERE r.object_type = 'deal' AND r.archived = 0 AND r.owner_id = ? ${cond.map((x) => `AND ${x}`).join(' ')}
       ORDER BY COALESCE(r.last_activity_at, r.created_at) DESC, r.id DESC LIMIT ? OFFSET ?`)
-      .bind(...binds, POR_PAGINA + 1, (pagina - 1) * POR_PAGINA).all<{ id: number; name: string; cliente: string | null }>();
+      .bind(user.id, ...binds, POR_PAGINA + 1, (pagina - 1) * POR_PAGINA).all<{ id: number; name: string; cliente: string | null }>();
     return c.json({
-      ok: true, negocios: results.slice(0, POR_PAGINA).map((r) => ({ numero: r.id, nombre: sinContacto(r.name) || 'Negocio sin nombre', cliente: sinContacto(r.cliente) || null })),
+      ok: true, negocios: results.slice(0, POR_PAGINA).map((r) => ({ numero: r.id, nombre: sinContacto(r.name) || 'Negocio sin nombre', cliente: sinContacto(r.cliente) || null, url: urlNegocio(c.env, r.id) })),
       pagina, hay_mas: results.length > POR_PAGINA,
     });
   });
@@ -122,16 +127,66 @@ stpHook.post('/cotizaciones', async (c) => {
     if (clave.prueba) {
       c.executionCtx.waitUntil(anotarUso(env, clave.id, 'cotizaciones'));
       const vinculada = DE_PRUEBA.some((d) => d.numero === cot.negocio);
-      return c.json({ ok: true, prueba: true, resultado: 'creada', version: 1, vinculada, negocio: vinculada ? cot.negocio : null });
+      return c.json({ ok: true, prueba: true, resultado: 'creada', version: 1, vinculada, negocio: vinculada ? cot.negocio : null, negocio_url: urlNegocio(env, vinculada ? cot.negocio : null) });
     }
     const r = await conReintentos(() => recibirCotizacion(env, cot));
     // Por qué no quedó en un negocio no se dice (no existe, o es de otra persona): STP no tiene que poder averiguarlo.
-    const res = { resultado: r.resultado, version: r.version, vinculada: r.negocio != null, negocio: r.negocio };
+    const res = { resultado: r.resultado, version: r.version, vinculada: r.negocio != null, negocio: r.negocio, negocio_url: urlNegocio(env, r.negocio) };
     c.executionCtx.waitUntil(Promise.all([anotarUso(env, clave.id, 'cotizaciones'), registrar(env, ref, res, true)]));
     return c.json({ ok: true, ...res });
   } catch (e) {
     c.executionCtx.waitUntil(Promise.all([anotarUso(env, clave.id, 'rechazos'),
       clave.prueba ? undefined : registrar(env, ref, { error: e instanceof DatoMalo ? e.message : 'No se pudo guardar.' }, false)]));
+    throw e;
+  }
+});
+
+// En qué negocio está hoy: la comercial lo puede haber elegido o cambiado en el Hub.
+stpHook.get('/cotizaciones/:id', async (c) => {
+  const clave = c.get('clave');
+  c.executionCtx.waitUntil(anotarUso(c.env, clave.id, 'consultas'));
+  if (clave.prueba) return c.json({ ok: true, prueba: true, vinculada: true, negocio: 900000001, negocio_url: urlNegocio(c.env, 900000001), pdf: true });
+  const r = await conReintentos(() => c.env.DB.prepare(`SELECT d.id AS negocio, EXISTS (SELECT 1 FROM cotizacion_pdfs p WHERE p.cotizacion_id = c.id AND p.version = c.version) AS pdf
+    FROM cotizaciones c LEFT JOIN records d ON d.id = c.deal_id AND d.archived = 0 WHERE c.stp_id = ?`).bind(c.req.param('id')).first<{ negocio: number | null; pdf: number }>());
+  if (!r) return error(c, 404, 'cotizacion_desconocida', 'Esa cotización todavía no llegó al Hub.');
+  return c.json({ ok: true, vinculada: r.negocio != null, negocio: r.negocio, negocio_url: urlNegocio(c.env, r.negocio), pdf: !!r.pdf });
+});
+
+// El cuerpo, cortando apenas se pasa: lo que dice content-length puede faltar o no ser cierto.
+async function leerHasta(req: Request, max: number): Promise<Uint8Array<ArrayBuffer> | null> {
+  const partes: Uint8Array[] = [];
+  let n = 0;
+  const lector = req.body?.getReader();
+  while (lector) {
+    const { done, value } = await lector.read();
+    if (done) break;
+    n += value.length;
+    if (n > max) { await lector.cancel().catch(() => undefined); return null; }
+    partes.push(value);
+  }
+  const todo = new Uint8Array(n);
+  let i = 0;
+  for (const p of partes) { todo.set(p, i); i += p.length; }
+  return todo;
+}
+
+stpHook.post('/cotizaciones/:id/pdf', async (c) => {
+  const clave = c.get('clave'), env = c.env, id = c.req.param('id');
+  const ref = { pdf_de: id.slice(0, 100) };
+  const anotar = (que: 'pdfs' | 'rechazos', res: unknown) =>
+    c.executionCtx.waitUntil(Promise.all([anotarUso(env, clave.id, que), clave.prueba ? undefined : registrar(env, ref, res, que === 'pdfs')]));
+  try {
+    const bytes = Number(c.req.header('content-length') ?? 0) > MAX_PDF ? null : await leerHasta(c.req.raw, MAX_PDF);
+    if (!bytes) { anotar('rechazos', { error: 'muy_grande' }); return error(c, 413, 'muy_grande', 'El PDF pasa de 15 MB.'); }
+    // Por lo que es, no por lo que dice ser: después lo abre una persona desde el Hub.
+    if (!new TextDecoder('latin1').decode(bytes.subarray(0, 5)).startsWith('%PDF-')) throw new DatoMalo('cuerpo', 'El cuerpo tiene que ser el archivo PDF, sin nada alrededor.');
+    if (clave.prueba) { anotar('pdfs', null); return c.json({ ok: true, prueba: true, resultado: 'guardado', version: 1, negocio: 900000001, negocio_url: urlNegocio(env, 900000001) }); }
+    const r = await guardarPdf(env, clave.id, id, bytes);
+    if (!r) { anotar('rechazos', { error: 'cotizacion_desconocida' }); return error(c, 404, 'cotizacion_desconocida', 'Primero hay que mandar la cotización y después su PDF.'); }
+    anotar('pdfs', r);
+    return c.json({ ok: true, ...r, negocio_url: urlNegocio(env, r.negocio) });
+  } catch (e) {
+    anotar('rechazos', { error: e instanceof DatoMalo ? e.message : 'No se pudo guardar el PDF.' });
     throw e;
   }
 });
@@ -151,6 +206,7 @@ stpConfigApi.get('/stp/config', async (c) => {
   const [claves, mails, sinPersona] = await db.batch([
     db.prepare(`SELECT k.id, k.nombre, k.prueba, k.activa, k.creada_at, MAX(u.ultimo_at) AS ultimo_uso,
         COALESCE(SUM(CASE WHEN u.dia >= ?1 THEN u.consultas END), 0) AS consultas, COALESCE(SUM(CASE WHEN u.dia >= ?1 THEN u.cotizaciones END), 0) AS cotizaciones,
+        COALESCE(SUM(CASE WHEN u.dia >= ?1 THEN u.pdfs END), 0) AS pdfs,
         COALESCE(SUM(CASE WHEN u.dia >= ?1 THEN u.rechazos END), 0) AS rechazos
       FROM stp_claves k LEFT JOIN stp_uso u ON u.clave_id = k.id GROUP BY k.id ORDER BY k.id DESC`).bind(desde),
     db.prepare('SELECT mail, user_id FROM stp_mails ORDER BY mail'),

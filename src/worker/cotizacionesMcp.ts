@@ -16,8 +16,8 @@ const comercial = (u: User) => admin(u) || ladoComercial(u);
 export const COTIZACIONES_TOOLS: Tool[] = [
   {
     name: 'cotizaciones_shop',
-    description: 'Las cotizaciones hechas en formas.shop que entraron solas al Hub: las de un negocio (negocio_id), con link, productos, cantidades, total «desde» (la cantidad más chica de cada producto, sin IVA) '
-      + 'y versiones anteriores; o, sin negocio_id, las que esperan que se les elija un negocio (las propias; un administrador, con todas=true, las de todos).',
+    description: 'Las cotizaciones hechas en formas.shop que entraron solas al Hub: las de un negocio (negocio_id), con link para abrirla en la tienda, PDF, productos y cantidades (son opciones para el cliente: no se suman; '
+      + 'desde y hasta dicen entre cuánto va cada opción, sin IVA), lo elegido como monto del negocio y versiones anteriores; o, sin negocio_id, las que esperan que se les elija un negocio (las propias; un administrador, con todas=true, las de todos).',
     readOnly: true,
     inputSchema: { type: 'object', properties: { negocio_id: { type: 'integer' }, todas: { type: 'boolean', description: 'Solo administradores, sin negocio_id.' } } },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/cotizaciones', { query: a.negocio_id ? { negocio: a.negocio_id } : { sin_negocio: 1, todas: a.todas ? 1 : null } }),
@@ -25,11 +25,20 @@ export const COTIZACIONES_TOOLS: Tool[] = [
   {
     name: 'cotizacion_shop_vincular',
     description: 'Pone una cotización de formas.shop en un negocio (negocio_id), la saca de donde está (negocio_id null) o la descarta porque no corresponde a ninguno (descartada=true). Al ponerla queda la nota '
-      + 'con el link en el negocio y el monto, solo si estaba vacío. No mueve la etapa: para eso, update_record.',
+      + 'con el link en el negocio. No mueve la etapa (para eso, update_record) ni toca el monto (para eso, cotizacion_shop_monto).',
     ver: comercial,
     inputSchema: { type: 'object', properties: { id: { type: 'integer', description: 'El id de cotizaciones_shop (no el número).' }, negocio_id: { type: ['integer', 'null'] }, descartada: { type: 'boolean' } }, required: ['id'] },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'PATCH', `/cotizaciones/${Number(a.id)}`, {
       body: { ...(a.negocio_id !== undefined ? { negocio: a.negocio_id } : {}), ...(a.descartada !== undefined ? { descartada: a.descartada } : {}) } }),
+  },
+  {
+    name: 'cotizacion_shop_monto',
+    description: 'Dice qué opciones de una cotización de formas.shop son la oportunidad de verdad: de cada producto que va, una cantidad de las cotizadas. La suma pasa a ser el monto del negocio (pisa el que tenía) y vale '
+      + 'solo la última cotización marcada. Mostrale antes a la persona qué opciones y qué monto queda. No se puede si el negocio ya tiene pedidos: el monto sale de ahí.',
+    ver: comercial,
+    inputSchema: { type: 'object', properties: { id: { type: 'integer', description: 'El id de cotizaciones_shop (no el número).' },
+      elegido: { type: 'array', minItems: 1, items: { type: 'object', properties: { producto: { type: 'integer', description: 'El lugar del producto en la lista «productos», desde 0.' }, cantidad: { type: 'number', description: 'Una de sus cantidades cotizadas.' } }, required: ['producto', 'cantidad'] } } }, required: ['id', 'elegido'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'PATCH', `/cotizaciones/${Number(a.id)}`, { body: { elegido: a.elegido } }),
   },
   {
     name: 'stp_config',

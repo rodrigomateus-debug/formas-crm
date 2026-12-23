@@ -4645,7 +4645,10 @@ body:has(.barra-vista) .aviso-guardando { bottom: 72px; }
 .cot-item:last-child { border-bottom: 0; }
 .cot-cab { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; }
 .cot-productos { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13px; }
-.cot-productos li { display: grid; }
+.cot-productos li { display: grid; gap: 4px; }
+.cot-opciones { display: flex; flex-wrap: wrap; gap: 6px; }
+.cot-opcion { font: inherit; font-size: 12px; padding: 4px 8px; border: 1px solid var(--ui-line); border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
+.cot-opcion[aria-pressed="true"] { border-color: var(--ok); background: var(--ok-soft); }
 .panel-body.cot-pie { padding-block: 12px; }
 .cot-sin { display: grid; gap: 6px; padding: 12px 0; border-top: 1px solid var(--ui-line); }
 .cot-clave { padding: 8px 0; border-top: 1px solid var(--ui-line); }

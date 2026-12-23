@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { http, Icon, useToast } from './lib';
+import { Cargando, http, Icon, useToast } from './lib';
 import { Modal } from './components';
 import { Select } from './Select';
 import { armarBultos, faltaRotulo, htmlRotulos, MAX_ROTULOS, MEDIDAS_ROTULO, medidaRotulo, type DatosRotulo, type MedidaRotulo, type ProductoRotulo, type RenglonRotulo } from './rotulo';
@@ -92,7 +92,7 @@ export function Rotulos({ tarjeta, onCerrar }: { tarjeta: string; onCerrar: () =
       <button type="button" className="btn primary" disabled={!rotulo || !!falta || imprimiendo} title={falta || undefined} onClick={() => void mandar()}>
         <Icon name="printer" size={16} />{elegidas.length > 1 ? `Imprimir ${elegidas.length} rótulos` : 'Imprimir rótulo'}</button>
     </>}>
-      {error ? <p role="alert">{error}</p> : !datos || !campos ? <p role="status">Cargando…</p> : (
+      {error ? <p role="alert">{error}</p> : !datos || !campos ? <Cargando texto="Cargando los rótulos…" /> : (
         <div className="rot">
           <div className="rot-datos">
             {avisos.length > 0 && <ul className="rot-avisos">{avisos.map((a) => <li key={a}><Icon name="alert" size={16} />{a}</li>)}</ul>}

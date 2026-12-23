@@ -1,3 +1,4 @@
+import { tieneSeccion } from '../../src/empresa';
 import { useEffect, useRef, useState } from 'react';
 import { MarcasRelacion } from './relacionMarcas';
 import { useNavigate } from 'react-router-dom';
@@ -51,7 +52,7 @@ export function GlobalSearch({ corto }: { corto?: boolean }) {
   return (
     <div className="gsearch" ref={ref}>
       <div className="search"><Icon name="search" />
-        <input ref={input} className="input" placeholder={corto ? (operaciones ? 'Buscar pedidos, proveedores…' : 'Buscar clientes, negocios…') : operaciones ? 'Buscar pedidos, clientes, proveedores… (Ctrl+K)' : 'Buscar contactos, empresas, negocios… (Ctrl+K)'} value={q}
+        <input ref={input} className="input" placeholder={corto ? (operaciones ? 'Buscar pedidos, proveedores…' : tieneSeccion('deals') ? 'Buscar clientes, negocios…' : 'Buscar clientes…') : operaciones ? 'Buscar pedidos, clientes, proveedores… (Ctrl+K)' : tieneSeccion('deals') ? 'Buscar contactos, empresas, negocios… (Ctrl+K)' : 'Buscar contactos y empresas… (Ctrl+K)'} value={q}
           onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)}
           onKeyDown={(e) => { if (e.key === 'Enter' && primero) go(primero[0], primero[1]); }} />
       </div>

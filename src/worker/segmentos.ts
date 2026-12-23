@@ -1,3 +1,4 @@
+import { EMPRESA } from '../empresa';
 import type { Ctx, User } from './env';
 import { HttpError } from './env';
 import { Meta } from './meta';
@@ -323,7 +324,7 @@ export const SUGERIDOS: Sugerido[] = [
   {
     clave: 'clientes_12m', nombre: 'Clientes del último año',
     descripcion: 'Contactos de empresas que compraron en los últimos 12 meses.',
-    para_que: 'Novedades, catálogos y recompra. Es la base más segura: conocen a Formas y esperan saber de nosotros.',
+    para_que: `Novedades, catálogos y recompra. Es la base más segura: conocen a ${EMPRESA.nombre} y esperan saber de nosotros.`,
     consejo: 'Es el mejor grupo para los primeros envíos y para calentar el dominio.', tema: 'catalogos',
     regla: { groups: [[f('company.fecha_ultima_compra', 'within_last', 365)]] }, exclusiones: { internos: true },
   },
@@ -362,7 +363,7 @@ export const SUGERIDOS: Sugerido[] = [
   {
     clave: 'nuevos_30', nombre: 'Contactos nuevos (bienvenida)',
     descripcion: 'Contactos cargados en los últimos 30 días.',
-    para_que: 'Un mail de bienvenida o presentación de Formas mientras todavía se acuerdan de nosotros.',
+    para_que: `Un mail de bienvenida o presentación de ${EMPRESA.nombre} mientras todavía se acuerdan de nosotros.`,
     consejo: 'Un solo mail de bienvenida, cerca del alta, rinde más que sumarlos a la newsletter de una.',
     regla: { groups: [[f('createdate', 'within_last', 30)]] }, exclusiones: { internos: true },
   },

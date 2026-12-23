@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync, readdirSync } from 'node:fs';
-import { NO_PASA, PASA, TABLAS_CON_PARADA, contarSueltas, pasarSql, registrosConSueltas } from '../src/worker/combinar.ts';
+import { NO_PASA, PASA, TABLAS_CON_PARADA, arreglarSueltasSql, contarSueltas, pasarSql } from '../src/worker/combinar.ts';
 
 const RAIZ = new URL('../', import.meta.url).pathname;
 
@@ -71,6 +71,7 @@ function fila(db, tabla, valores) {
 }
 const cuantas = (db, r, id) => db.prepare(`SELECT COUNT(*) AS n FROM ${r.tabla} WHERE ${r.col} = ?`).get(id).n;
 const combinar = (db, tipo, de, a) => { for (const q of pasarSql(tipo, de, a)) db.prepare(q.sql).run(...q.binds); };
+const arreglar = (db) => { for (const q of arreglarSueltasSql()) db.prepare(q).run(); };
 const registro = (db, id, tipo, enCual = null) => db.prepare('INSERT INTO records (id, object_type, name, props, archived, merged_into) VALUES (?, ?, ?, ?, ?, ?)')
   .run(id, tipo, `R${id}`, '{}', enCual ? 1 : 0, enCual);
 const A = 1, DE = 2;
@@ -123,7 +124,25 @@ test('Salud del Hub cuenta lo que quedó de combinaciones viejas, y no lo que ya
   fila(db, 'entrega_direcciones', { record_id: A });
   fila(db, 'entrega_direcciones', { record_id: DE });
   assert.equal(total(), 1);
-  assert.deepEqual(registrosConSueltas().flatMap((s) => db.prepare(s).all()).map((x) => [x.de, x.a, x.tipo]), [[DE, A, 'order']]);
-  combinar(db, 'order', DE, A);
+  arreglar(db);
   assert.equal(total(), 0);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM entrega_direcciones WHERE record_id = ?').get(A).n, 1, 'no se suman a las suyas');
+});
+
+// 23/12/2026: había 2.670 datos sueltos de cientos de registros; de a uno, «Arreglar» pasaba el tope de consultas por pedido.
+test('«Arreglar» pasa lo de todos de una vez, con pocas consultas, y no junta lo de dos registros en uno', () => {
+  assert.ok(arreglarSueltasSql().length <= 100, 'no depende de cuántos registros haya');
+  const db = base();
+  registro(db, A, 'contact');
+  for (let id = 100; id < 900; id++) { registro(db, id, 'contact', A); fila(db, 'consultas', { contact_id: id }); }
+  registro(db, 1000, 'order');
+  for (const id of [1001, 1002]) { registro(db, id, 'order', 1000); for (let i = 0; i < 2; i++) fila(db, 'entrega_direcciones', { record_id: id }); }
+  registro(db, 2000, 'company'); registro(db, 2001, 'company', 2000);
+  fila(db, 'lugares', { company_id: 2001 });
+  fila(db, 'cronograma_horas', { clave: 'e:2001' });
+  arreglar(db);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM consultas WHERE contact_id = ?').get(A).n, 800);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM entrega_direcciones WHERE record_id = 1000').get().n, 2, 'las de uno solo');
+  assert.equal(db.prepare('SELECT company_id FROM lugares').get().company_id, 2000);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM cronograma_horas WHERE clave = 'e:2000'").get().n, 1);
 });

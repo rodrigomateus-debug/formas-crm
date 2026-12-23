@@ -2,6 +2,7 @@ import type { Env } from './env';
 import { HttpError } from './env';
 import { montosDesdePedidos, type MontosEstado } from './montos';
 import { usuarioPorNombre } from './clickup';
+import { ETAPA_ANTICIPO, ETAPA_BOCETO } from './etapasPedido';
 
 // Total sin IVA de cada pedido, desde Finnegans (scripts/pedidos-totales.mjs, solo lectura): el neto del pedido de venta,
 // en pesos, sumado renglón por renglón. Con eso el tablero de pedidos suma cada columna, como el de negocios.
@@ -96,7 +97,15 @@ export async function aplicarTotales(env: Env, body: { totales?: Record<string, 
 // saldo de las facturas se le suma lo que falta facturar (`porFacturar`). Facturado y cobrado queda en 0; sin dato, vacío.
 
 export interface FilaSaldo { emp?: string | null; ie?: string | null; doc?: string | null; desc?: string | null; importe: number; vto?: string | null }
-export interface SaldosEstado { filas: number; cruzadas: number; sin_cruce: number; pedidos_con_saldo: number; total: number; actualizados: number; at: string }
+export interface SaldosEstado { filas: number; cruzadas: number; sin_cruce: number; pedidos_con_saldo: number; total: number; actualizados: number; con_anticipo: number; at: string }
+
+// ¿Entró el anticipo en esta lectura? Lo cobrado subió y pasa el 1 % del total, lo mismo que hace decir «Pagó una parte» o
+// «Pagó» (pagoDe en cronograma.ts). Solo cuando sube: si la comercial vuelve el pedido a «$ Pendiente de Anticipo» porque
+// falta más plata, las lecturas siguientes no se lo mueven hasta que entre otro pago.
+export function entroAnticipo(antes: number | null, ahora: number | null, saldo: number | null) {
+  const cobrado = ahora ?? 0;
+  return cobrado - (antes ?? 0) >= 0.01 && cobrado > (cobrado + Math.max(0, saldo ?? 0)) * 0.01;
+}
 
 const norm = (s: unknown) => String(s ?? '').trim().replace(/\s+/g, ' ').toUpperCase();
 // «FCVTAELECT - 0002583», «FCVTAELECT-2583» → «FCVTAELECT - 2583».
@@ -231,6 +240,19 @@ export async function aplicarSaldos(env: Env, body: { filas?: unknown; porFactur
     );
     return true;
   };
+  // Solo si al guardar sigue en «$ Pendiente de Anticipo»: uno que ya está más adelante no se toca, aunque lo hayan movido
+  // mientras se leía Finnegans. Los productos no se escriben: los que no arrancaron muestran la etapa del pedido.
+  let conAnticipo = 0;
+  const pasarABoceto = (id: number) => {
+    const sigue = "id = ? AND json_extract(props, '$.hs_pipeline_stage') = ?";
+    stmts.push(
+      db.prepare(`INSERT INTO changes (record_id, prop, old_value, new_value, changed_at, user_id, source)
+        SELECT id, 'hs_pipeline_stage', ?, ?, ?, ?, 'finnegans' FROM records WHERE ${sigue}`).bind(ETAPA_ANTICIPO, ETAPA_BOCETO, ts, sys?.id ?? null, id, ETAPA_ANTICIPO),
+      db.prepare(`UPDATE records SET props = json_set(props, '$.hs_pipeline_stage', ?), updated_at = ?, last_activity_at = MAX(COALESCE(last_activity_at, ''), ?)
+        WHERE ${sigue}`).bind(ETAPA_BOCETO, ts, ts, id, ETAPA_ANTICIPO),
+    );
+    conAnticipo++;
+  };
   for (const p of ped) {
     const clave = clavePedido(p.pedido);
     const llega = clave != null && porFacturar.has(clave);
@@ -244,9 +266,13 @@ export async function aplicarSaldos(env: Env, body: { filas?: unknown; porFactur
     const nuevo = anulado ? null
       : facturas === undefined && pf == null ? (conFactura.has(p.id) ? 0 : null)
       : Math.max(0, Math.round(((facturas ?? 0) + (pf ?? 0)) * 100) / 100);
+    const nuevoCobrado = anulado ? null : llegaCobrado ? cobrado.get(clave!)! : num(p.cobrado);
+    // Entró el anticipo (pedido de Ro del 22/12/2026): el pedido pasa solo de «$ Pendiente de Anticipo» a «Pendiente Boceto
+    // Digital». Va antes que lo cobrado: si se corta en el medio, la próxima lectura lo vuelve a ver.
+    if (p.etapa === ETAPA_ANTICIPO && entroAnticipo(num(p.cobrado), nuevoCobrado, nuevo)) pasarABoceto(p.id);
     const a = cambiar(p.id, 'importe_por_facturar', num(p.por_facturar), pf);
     const b = cambiar(p.id, 'saldo_pendiente_de_pago_mxn', num(p.saldo), nuevo);
-    const c = cambiar(p.id, 'importe_cobrado', num(p.cobrado), anulado ? null : llegaCobrado ? cobrado.get(clave!)! : num(p.cobrado));
+    const c = cambiar(p.id, 'importe_cobrado', num(p.cobrado), nuevoCobrado);
     if (a || b || c) actualizados++;
   }
   for (let i = 0; i < stmts.length; i += 200) await db.batch(stmts.slice(i, i + 200));
@@ -263,7 +289,7 @@ export async function aplicarSaldos(env: Env, body: { filas?: unknown; porFactur
   for (let i = 0; i < nuevas.length; i += 200) await db.batch(nuevas.slice(i, i + 200));
   const conSaldo = [...saldo.values()].filter((v) => v > 0.005);
   const out = { filas: filas.length, cruzadas, sin_cruce: filas.length - cruzadas, pedidos_con_saldo: conSaldo.length,
-    total: Math.round(conSaldo.reduce((t, v) => t + v, 0)), actualizados, at: ts };
+    total: Math.round(conSaldo.reduce((t, v) => t + v, 0)), actualizados, con_anticipo: conAnticipo, at: ts };
   if (opts.solo == null) await db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('saldos_pedidos', ?)").bind(JSON.stringify(out)).run();
   return out;
 }

@@ -1,11 +1,13 @@
 import { Hono } from 'hono';
-import type { Ctx, Env, ObjectType } from './env';
+import type { Ctx, Env } from './env';
 import { HttpError, now } from './env';
 import { requireRole } from './auth';
 import { cu } from './clickup';
 import { crearPdvsDelHub } from './produccionhub';
+import { quedaronSinProveedor } from './produccion';
 import { PDF_NO_LLEGO_SQL } from './facturaPdf';
-import { contarSueltas, pasarSql, registrosConSueltas } from './combinar';
+import { arreglarSueltasSql, contarSueltas } from './combinar';
+import { asociacionesAlQueQuedoSql } from './combinados';
 import { ETAPA_PRODUCCION_SQL, PDV_EN_OTRO_PEDIDO_SQL, SIN_PDV_SQL } from './pedidosSinPdv';
 
 // Salud del Hub, parte 2: chequeos de datos (pedido de Rodrigo del 17/12/2026; docs/SALUD.md). Una vez por día, de
@@ -126,6 +128,12 @@ export const CHEQUEOS: Chequeo[] = [
       FROM produccion a WHERE ${GENERICO_SIN_NOMBRE_SQL} LIMIT 10`,
   },
   {
+    clave: 'sku_sin_proveedor',
+    titulo: 'Artículos de Producción sin proveedor aunque el SKU dice de quién son',
+    explicacion: 'El SKU empieza con el prefijo de un importador conocido (ZEC, CDO, IMP…) y el proveedor sigue vacío. El Hub lo completa solo cada 10 minutos (dejó de hacerlo del 10 al 23/12 y nadie se enteró). Si alguno queda acá, falta ese importador en la lista de proveedores de Producción o la tarea no está corriendo. No cuenta los que alguien vació a mano.',
+    revisar: (db) => quedaronSinProveedor(db),
+  },
+  {
     clave: 'cuit_repetido',
     titulo: 'Empresas con el mismo CUIT',
     explicacion: 'Dos o más empresas activas con el mismo CUIT: probablemente son la misma y hay que combinarlas (o es un grupo con varias razones sociales).',
@@ -147,15 +155,7 @@ export const CHEQUEOS: Chequeo[] = [
       WHERE f.merged_into IS NOT NULL OR t.merged_into IS NOT NULL LIMIT 10`,
     arreglo: {
       texto: 'Pasarlas al registro que quedó (como cuando se combina) y sacar las viejas.',
-      sql: [
-        `INSERT OR IGNORE INTO associations (from_type, from_id, to_type, to_id, label, is_primary, created_at)
-          SELECT a.from_type, r.merged_into, a.to_type, a.to_id, a.label, 0, a.created_at FROM associations a JOIN records r ON r.id = a.from_id
-          WHERE r.merged_into IS NOT NULL AND r.merged_into != a.to_id`,
-        `INSERT OR IGNORE INTO associations (from_type, from_id, to_type, to_id, label, is_primary, created_at)
-          SELECT a.from_type, a.from_id, a.to_type, r.merged_into, a.label, 0, a.created_at FROM associations a JOIN records r ON r.id = a.to_id
-          WHERE r.merged_into IS NOT NULL AND r.merged_into != a.from_id`,
-        `DELETE FROM associations WHERE from_id IN (${COMBINADOS}) OR to_id IN (${COMBINADOS})`,
-      ],
+      sql: asociacionesAlQueQuedoSql(),
     },
   },
   {
@@ -216,18 +216,14 @@ async function revisarSueltas(db: D1Database) {
 
 const RUTA: Record<string, string> = { contact: 'contacts', company: 'companies', deal: 'deals', order: 'orders' };
 
-// Los pasa con las mismas consultas que mergeRecords. Varias pasadas por si hubo combinaciones encadenadas.
+// Los pasa al que quedó, con las mismas reglas que mergeRecords. Varias pasadas por si hubo combinaciones encadenadas.
 async function pasarSueltas(env: Env) {
-  const db = env.DB;
+  let antes = Infinity;
   for (let vuelta = 0; vuelta < 5; vuelta++) {
-    const pares = new Map<number, { de: number; a: number; tipo: ObjectType }>();
-    const sqls = registrosConSueltas();
-    for (let i = 0; i < sqls.length; i += 20) {
-      const res = await db.batch<{ de: number; a: number; tipo: ObjectType }>(sqls.slice(i, i + 20).map((s) => db.prepare(s)));
-      for (const r of res) for (const f of r.results) pares.set(f.de, f);
-    }
-    if (!pares.size) return;
-    for (const p of pares.values()) await db.batch(pasarSql(p.tipo, p.de, p.a).map((q) => db.prepare(q.sql).bind(...q.binds)));
+    await env.DB.batch(arreglarSueltasSql().map((q) => env.DB.prepare(q)));
+    const { n } = await revisarSueltas(env.DB);
+    if (!n || n >= antes) return;
+    antes = n;
   }
 }
 

@@ -101,7 +101,7 @@ test('una que vino de Studio sin pedido: quien gestiona le pone el pedido y desp
   const out = JSON.parse(sql(`INSERT INTO no_conformidades (numero, fecha_reclamo, canal, destino, descripcion, estado, origen, studio_id) VALUES (${numero}, '2026-11-01', 'Cliente', 'Producción', 'Sin pedido ${RUN}', 'En proceso', 'studio', 'NC-${numero}') RETURNING id`));
   const id = out[0].results[0].id;
   assert.equal((await call('POST', `/no-conformidades/${id}/notas`, { texto: 'hola' }, como(st.pia))).status, 400);
-  assert.equal((await call('PATCH', `/no-conformidades/${id}`, { record_id: st.pedido.id }, como(st.ana))).status, 404, 'Ana no la ve');
+  assert.equal((await call('PATCH', `/no-conformidades/${id}`, { record_id: st.pedido.id }, como(st.ana))).status, 403, 'Ana no la ve');
   const r = await call('PATCH', `/no-conformidades/${id}`, { record_id: st.pedido.id }, como(st.pia));
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.equal(r.data.record_id, st.pedido.id);

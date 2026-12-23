@@ -37,6 +37,28 @@ integración de Finnegans». `src/worker/pedidosAMano.ts`, llamado desde `create
 
 Prueba: `test/pedidos-sin-crear.test.mjs` (y `test/produccion-traer.test.mjs` trae pedidos con la llave apagada).
 
+## Control 1 a 1 contra Finnegans (23/12/2026)
+
+Pedido de Rodrigo: «fijate que coincidan 1 a 1 los pedidos del Hub con los de Finnegans», y el número que vale es siempre el
+de Finnegans. `src/worker/controlFin.ts`, solo administradores, por ahora sin pantalla (conector y API):
+
+- **Ver** (`GET /api/pedidos/control?desde&hasta`, `pedidos_control_finnegans`): hasta 31 días por vez, 3 consultas a
+  Finnegans. Dice cuántos coinciden, cuáles están en el Hub sin su pedido de Finnegans, cuáles faltan, cuáles tienen otro
+  monto, cuáles están anulados solo en el Hub y cuáles sobran. No cambia nada.
+- **Enlazar y traer** (`POST /api/pedidos/control`, `pedidos_control_aplicar`): solo los que se eligen, hasta 40 por vez.
+  - Enlazar pone el número, el total, la fecha y la razón social de Finnegans. No cambia la etapa ni la fecha de modificación.
+    Si el pedido tiene negocio, el monto del negocio sigue al del pedido, como siempre (`montos.ts`).
+  - Traer da de alta un pedido viejo que nunca entró, como «Entregado» y con su fecha: no arma PDV en Producción ni crea
+    tareas o avisos. Se ata a un negocio solo si el negocio tiene cargado ese número. Los de los últimos 30 días no se
+    traen por acá, porque entran solos. Sus productos los lee después la corrida de cada hora.
+
+Los pedidos que maneja Soutex y factura Formas por un tema administrativo no son del Hub de Formas (Rodrigo, 23/12/2026): los
+PEDVTAST y los del mismo cliente cargados con otro tipo de pedido (`esDeSoutex`, `scripts/pedidos-totales.mjs`). No entran
+solos, ni por Finnegans ni por ClickUp, así que tampoco pasan por Producción ni por Facturación. Los que ya estaban siguen
+igual hasta que se borren, y borrados no vuelven. El control los muestra aparte (`de_soutex`) y no se pueden traer.
+
+Prueba: `test/control-finnegans.test.mjs`.
+
 ## De dónde sale cada cosa
 
 | Qué | Fuente | Cada cuánto | Código |
@@ -55,7 +77,7 @@ El estado sale de los **artículos**, no del PDV (regla de Rodrigo: el del PDV n
 | Estado en el CRM | Cuándo | Lo mueve |
 |---|---|---|
 | Pedido confirmado | Al crearse desde ClickUp | — |
-| $ Pendiente de Anticipo | Falta que el cliente pague el anticipo. Solo Formas Shop y No Estrés | **La vendedora o el backoffice** |
+| $ Pendiente de Anticipo | Falta que el cliente pague el anticipo. Solo Formas Shop y No Estrés | **La vendedora o el backoffice**; cuando Finnegans registra el pago, pasa solo a «Pendiente Boceto Digital» |
 | Pendiente Boceto Digital | Falta que el cliente apruebe el boceto digital. Formas Shop, No Estrés y Corporate | **La vendedora o el backoffice** |
 | Listo para producción | La vendedora confirmó que puede arrancar | **La vendedora o el backoffice** |
 | Esperando boceto o confirmación | Algún artículo en `boceto pendiente` o `en espera de confirmación` | ClickUp |
@@ -171,6 +193,20 @@ factura de FP DEMO, sin IVA, se debía entera: el CRM le había sacado un IVA qu
 $ 357.323,80). Esa resta queda solo para los pedidos a los que
 todavía no les llegó lo cobrado; sin eso ni total del pedido, se muestra solo el saldo.
 
+## Cuando entra el anticipo
+
+Desde el 22/12/2026 (pedido de Ro: el pago tiene que venir de Finnegans). Cuando la lectura de cada hora o «Sincronizar
+ahora» traen un cobro, el pedido que está en «$ Pendiente de Anticipo» pasa solo a «Pendiente Boceto Digital»
+(`aplicarSaldos` en `src/worker/totales.ts`), con origen «finnegans» en el historial. La comercial lo sigue pasando a «Listo
+para producción».
+
+- **Solo si sigue en «$ Pendiente de Anticipo».** En cualquier otra etapa no hace nada: ni avanza ni retrocede.
+- Cuenta como pago lo mismo que se ve como «Pagó una parte» o «Pagó»: más del 1 % del total.
+- Se mueve cuando lo cobrado **sube**. Si la comercial vuelve el pedido a «$ Pendiente de Anticipo» porque falta más plata,
+  queda ahí hasta que entre otro pago.
+- Una cobranza sin aplicar a la factura no cuenta, porque Finnegans no dice de qué pedido es.
+- Los productos no se escriben: Producción los sigue manejando.
+
 ## «Sincronizar ahora» un pedido
 
 Desde el 09/12/2026. El saldo, lo cobrado y lo por facturar llegan una vez por hora (lunes a viernes de 9 a 20,
@@ -184,8 +220,8 @@ remito. Unas 15 a 30 consultas a Finnegans, que cobra por consulta: **un pedido,
 **hasta 30 por hora** (tabla `pedido_sincro`, migración 0133). Lo que cambia queda en el historial con origen «finnegans».
 
 - Lo puede tocar cualquiera que vea el pedido y no sea de solo lectura («Solo mira» no lo ve). Ventas, en sus pedidos.
-- No cambia nada si el pedido está en «Pendiente de anticipo» (ahí el estado sale de la etapa) ni si la cobranza quedó en
-  Finnegans sin aplicar a la factura.
+- Si el pedido está en «$ Pendiente de Anticipo» y entró el pago, lo pasa a «Pendiente Boceto Digital» (abajo). No cambia
+  nada si la cobranza quedó en Finnegans sin aplicar a la factura.
 - En el conector de Claude: `pedido_sincronizar` (con `solo_ver: true`, la última sincronización sin consultar Finnegans).
 
 ## Los productos de cada pedido en la lista

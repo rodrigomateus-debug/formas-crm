@@ -1,3 +1,4 @@
+import { EMPRESA } from '../../../src/empresa';
 import { ChipGenerico, type TipoGenerico } from '../genericos';
 import { ChipBoceto } from '../bocetoProduccion';
 import type { Boceto as EstadoBoceto } from '../../../src/worker/bocetoRegla';
@@ -8,6 +9,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   http, qs, useMeta, SIN_CREAR_PEDIDOS, esVentas, esMarketing, esOperaciones, soloLogistica, tienePerfil, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, recordUrl, stageOf, fmtDate, fmtHaceDias, fmtFechaCorta, fmtMoney, cobroPedido, facturacionPedido, Icon, ACTIVITY_LABEL, safeUrl, TagChips, type Activity, type CrmRecord, type ObjectType, type Property, missingFor, type Stage, whatsappUrl, Cargando, KEY_PROPS, keyPropsFor,
   soloMira, puedeIntentarBorrar,
+  usaTipo,
 } from '../lib';
 import { MarcasRelacion, esProveedor, marcasDe } from '../relacionMarcas';
 import { MostrarOcultar } from '../botones';
@@ -107,12 +109,12 @@ export default function RecordPage() {
           {/* No conformidades del pedido y «Reportar un problema» (NoConformidades.tsx). Marketing no las tiene. */}
           {type === 'order' && !esMarketing(yo) && <NcDePedido recordId={record.id} nombre={record.name} />}
           {type === 'order' && <FilesCard recordId={record.id} />}
-          {RELATED[type].map((t) => (type === 'company' && t === 'company'
+          {RELATED[type].filter(usaTipo).map((t) => (type === 'company' && t === 'company'
             ? <GrupoCard key={t} record={record} vista={grupoRes.data ?? null} onChange={refresh} onPeek={(pt, pid) => setPeek({ type: pt, id: pid })} />
             : <AssocCard key={t} type={type} record={record} toType={t} items={associations?.[t] ?? []} onChange={refresh} onPeek={(pt, pid) => setPeek({ type: pt, id: pid })}
               grupo={type === 'company' && (t === 'deal' || t === 'order') ? grupoRes.data?.grupo ?? null : null} />))}
           {/* Referidos, al final de la columna (pedido de Rodrigo del 30/11/2026). */}
-          {(type === 'company' || type === 'contact' || type === 'deal') && <ReferidosCard type={type} record={record} onChange={refresh} />}
+          {usaTipo('deal') && (type === 'company' || type === 'contact' || type === 'deal') && <ReferidosCard type={type} record={record} onChange={refresh} />}
           {/* Visitantes de Documentos de su dominio que todavía no son contactos (pedido de Rodrigo del 02/12/2026). */}
           {type === 'company' && <VisitantesCard companyId={record.id} onChange={refresh} />}
         </aside>
@@ -300,8 +302,8 @@ function LeftPanel({ type, record, associations, onChange, produccion, soloVer }
           {type === 'deal' && <><ChatDarwin url={record.props.link_a_darwin} /><WhatsAppDelNegocio record={record} associations={associations} /></>}
           {type === 'order' && safeUrl(record.props.url_clickup) && <a className="btn sm" href={safeUrl(record.props.url_clickup)} target="_blank" rel="noreferrer">PDV en ClickUp</a>}
           {type !== 'order' && (
-            <a className="btn sm" title="Abre Claude con el pedido listo: usa el conector Formas Hub para juntar compras, deuda, pedidos y mails, y arma el resumen y un mail de seguimiento"
-              href={`https://claude.ai/new?q=${encodeURIComponent(`Prepará mi reunión con ${record.name} (${OBJECTS[type].single.toLowerCase()} ${record.id} de Formas Hub). Usá la herramienta preparar_reunion del conector Formas Hub y armame: un resumen corto de la relación, qué compró y cuándo, los temas abiertos, los riesgos (deuda vencida, si está en riesgo o perdido, pedidos atrasados), los próximos pasos y un borrador de mail de seguimiento en castellano rioplatense.`)}`}
+            <a className="btn sm" title={`Abre Claude con el pedido listo: usa el conector ${EMPRESA.hub} para juntar compras, deuda, pedidos y mails, y arma el resumen y un mail de seguimiento`}
+              href={`https://claude.ai/new?q=${encodeURIComponent(`Prepará mi reunión con ${record.name} (${OBJECTS[type].single.toLowerCase()} ${record.id} de ${EMPRESA.hub}). Usá la herramienta preparar_reunion del conector ${EMPRESA.hub} y armame: un resumen corto de la relación, qué compró y cuándo, los temas abiertos, los riesgos (deuda vencida, si está en riesgo o perdido, pedidos atrasados), los próximos pasos y un borrador de mail de seguimiento en castellano rioplatense.`)}`}
               target="_blank" rel="noreferrer">Preparar reunión con Claude</a>
           )}
         </div>
@@ -1809,7 +1811,7 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
         {type === 'order' && !esMarketing(meta.me) && <NcDePedido recordId={id} nombre={record.name} />}
         {type === 'order' && <FilesCard recordId={id} />}
         {/* Las mismas tarjetas de la ficha: buscar y asociar, crear uno nuevo ya asociado, quitar, marcar principal. */}
-        {RELATED[type].map((t) => <AssocCard key={t} type={type} record={record} toType={t} items={associations?.[t] ?? []} onChange={changed} onPeek={onPeek} />)}
+        {RELATED[type].filter(usaTipo).map((t) => <AssocCard key={t} type={type} record={record} toType={t} items={associations?.[t] ?? []} onChange={changed} onPeek={onPeek} />)}
         <div className="panel">
           <div className="panel-head"><h3>Última actividad</h3></div>
           <div className="panel-body stack">

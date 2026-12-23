@@ -1,3 +1,4 @@
+import { EMPRESA } from '../empresa';
 import type { Ctx, Env, User } from './env';
 import { HttpError } from './env';
 import { duenosVistos, esMarketing, ladoComercial, suyoSql } from './alcance';
@@ -32,7 +33,7 @@ type Estado = (typeof ESTADOS_TANDA)[number];
 export const MOTIVOS: Record<string, string> = {
   sin_contacto: 'El contacto ya no está en el Hub', mail_cambiado: 'Cambió el mail del contacto', ajeno: 'El contacto es de otra persona',
   suprimido: 'Se dio de baja, rebotó o se quejó', baja_anterior: 'Se había dado de baja en HubSpot', rebote_anterior: 'Había rebotado en HubSpot',
-  pausa: 'Tiene el marketing en pausa', interno: 'Es de Formas', proveedor: 'Es un proveedor', reciente: 'Recibió otra tanda en los últimos 7 días',
+  pausa: 'Tiene el marketing en pausa', interno: `Es de ${EMPRESA.nombre}`, proveedor: 'Es un proveedor', reciente: 'Recibió otra tanda en los últimos 7 días',
 };
 const MAX_CONTACTOS = 1000;
 const DIAS_RECIENTE = 7;
@@ -94,7 +95,7 @@ export async function guardarConfig(db: D1Database, ctx: Ctx, body: Partial<Reco
     const ids = [...new Set(body.usuarios.map(Number))];
     const { results } = await db.prepare('SELECT * FROM users WHERE id IN (SELECT value FROM json_each(?)) AND active = 1 AND deleted_at IS NULL').bind(JSON.stringify(ids)).all<User>();
     const no = ids.filter((id) => !results.some((u) => u.id === id && puedeArmar(u)));
-    if (no.length) throw new HttpError(400, `Solo se habilita a personas activas de Comercial, Back office o administradores, con mail de Formas (no se puede: ${no.join(', ')}).`);
+    if (no.length) throw new HttpError(400, `Solo se habilita a personas activas de Comercial, Back office o administradores, con mail de ${EMPRESA.nombre} (no se puede: ${no.join(', ')}).`);
     c.usuarios = ids;
   }
   const cambios = (Object.keys(DEFAULT) as (keyof ConfigSecuencias)[]).filter((k) => JSON.stringify(c[k]) !== JSON.stringify(antes[k]));
@@ -110,13 +111,13 @@ export async function guardarConfig(db: D1Database, ctx: Ctx, body: Partial<Reco
 
 // Arma y manda: Comercial, Back office y administradores, siempre desde su propia casilla. Ve lo de todos: Marketing y los
 // administradores; los demás, lo suyo y lo de las personas cuyo trabajo ven. Pausa o cancela lo de otra persona: un admin.
-const deFormas = (u: Pick<User, 'email'>) => DOMINIOS_FORMAS.includes(normEmail(u.email).split('@')[1] ?? '');
+const deFormas = (u: Pick<User, 'email'>) => EMPRESA.dominiosEnvian.includes(normEmail(u.email).split('@')[1] ?? '');
 export const puedeArmar = (u: User) => u.role !== 'viewer' && (u.role === 'admin' || ladoComercial(u)) && deFormas(u);
 export const puedeVerSecuencias = (u: User) => u.role !== 'viewer' && (u.role === 'admin' || ladoComercial(u) || esMarketing(u));
 function asegurarVer(u: User) { if (!puedeVerSecuencias(u)) throw new HttpError(403, 'Las secuencias son de Comercial, Back office y Marketing.'); }
 function asegurarArmar(u: User) {
   asegurarVer(u);
-  if (!puedeArmar(u)) throw new HttpError(403, 'Las secuencias las mandan Comercial, Back office y los administradores, desde su casilla de Formas.');
+  if (!puedeArmar(u)) throw new HttpError(403, `Las secuencias las mandan Comercial, Back office y los administradores, desde su casilla de ${EMPRESA.nombre}.`);
 }
 
 interface Tanda {
@@ -425,7 +426,7 @@ async function mandar(env: Env, token: string, m: { de: User; para: string; asun
   throw new ErrorGmail(`Gmail no confirmó: ${detalle}`, 'incierto');
 }
 
-const messageIdDe = (id: number) => `<secuencia.${id}.${azar(12, BAJAS)}@formas.ar>`;
+const messageIdDe = (id: number) => `<secuencia.${id}.${azar(12, BAJAS)}@${EMPRESA.dominio}>`;
 
 // El mail de prueba: solo a la propia casilla de quien arma la secuencia.
 export async function probarSecuencia(env: Env, ctx: Ctx, id: number) {
@@ -541,9 +542,9 @@ export function paginaBajaSecuencia(p: { email: string; baja: boolean } | null) 
     : p.baja ? `<h1>Listo, no te mandamos más</h1><p>${esc(p.email)} quedó fuera de nuestros envíos. Los mails sobre tus pedidos te siguen llegando.</p>`
       : `<h1>¿No querés recibir más estos mails?</h1><p>Vamos a sacar a <strong>${esc(p.email)}</strong> de nuestros envíos. Los mails sobre tus pedidos te siguen llegando.</p>
          <form method="post"><button type="submit">Darme de baja</button></form>`;
-  return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Tus mails de Formas</title>
+  return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Tus mails de ${EMPRESA.nombre}</title>
 <style>body{margin:0;background:#f2f3f7;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#1f2333}main{max-width:480px;margin:40px auto;background:#fff;border-radius:14px;padding:28px 24px}
-h1{font-size:22px;color:#000085;margin:0 0 14px}p{line-height:1.5}button{background:#000085;color:#fff;border:0;border-radius:8px;padding:12px 20px;font-size:16px;cursor:pointer}
+h1{font-size:22px;color:${EMPRESA.colores.principal};margin:0 0 14px}p{line-height:1.5}button{background:${EMPRESA.colores.boton};color:#fff;border:0;border-radius:8px;padding:12px 20px;font-size:16px;cursor:pointer}
 @media (max-width:520px){main{margin:0;border-radius:0}}</style></head><body><main>${cuerpo}</main></body></html>`;
 }
 

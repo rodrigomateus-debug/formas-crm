@@ -216,7 +216,8 @@ async function searchActivities(db: D1Database, type: ActivityRow['type'], body:
       else if (op === 'BETWEEN') { ands.push(`${col} BETWEEN ? AND ?`); binds.push(v, toVal('hs_timestamp', f.highValue)); }
       else if (op === 'IN' || op === 'NOT_IN') {
         const vs = (f.values ?? []).map((x: unknown) => (f.propertyName === 'hubspot_owner_id' ? om.fromHs(x) : x));
-        ands.push(`${col} ${op === 'IN' ? '' : 'NOT '}IN (${vs.map(() => '?').join(', ') || 'NULL'})`); binds.push(...vs);
+        // Toda la lista en un parámetro: D1 acepta hasta 100 por consulta.
+        ands.push(`${col} ${op === 'IN' ? '' : 'NOT '}IN (${vs.length ? 'SELECT value FROM json_each(?)' : 'NULL'})`); if (vs.length) binds.push(JSON.stringify(vs));
       } else if (op === 'CONTAINS_TOKEN') { ands.push(`${col} LIKE ?`); binds.push(likeContiene(String(f.value).replace(/\*/g, ''))); }
       else if (op === 'HAS_PROPERTY') ands.push(`${col} IS NOT NULL AND ${col} != ''`);
       else if (op === 'NOT_HAS_PROPERTY') ands.push(`(${col} IS NULL OR ${col} = '')`);

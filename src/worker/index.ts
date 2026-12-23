@@ -12,6 +12,7 @@ import { hooks } from './hooks';
 import { handleMcp } from './mcp';
 import { migrate } from './migrate';
 import { syncAll } from './gmail';
+import { pasadasDelHub } from './prioridadesHub';
 import { syncCalendars } from './calendar';
 import { correrAvisos } from './avisos';
 import { Budget } from './budget';
@@ -21,7 +22,9 @@ import { recordatoriosProduccion } from './produccionhub';
 import { avisarPedidosNuevos, recordarSinAvanzar } from './produccionAvisos';
 import { asignarAlListo } from './produccionAsignar';
 import { revisarRemitos, syncFacturas } from './finnegans';
-import { avisarEntregasManana, revisarColgados } from './cronograma';
+import { dispararPdfPendientes } from './facturaPdf';
+import { revisarColgados } from './cronograma';
+import { avisarEntregasManana, revisarCambiosEntregas } from './avisosEntrega';
 import { recordatoriosNc } from './ncPlazos';
 import { sincronizarOrdenesCompra } from './ordenescompra';
 import { revisarTareasAutomaticas } from './tareasAuto';
@@ -286,6 +289,8 @@ export default {
         if (turno === 2) await safe(() => revisarColgados(env));
         // Lo que se entrega en dos días hábiles, a cada comercial y su back office (a las 16, una vez por día): sale en los avisos de abajo.
         await safe(() => avisarEntregasManana(env));
+        // Y lo que cambió en las entregas que ya se avisaron, solo a quien le toca.
+        await safe(() => revisarCambiosEntregas(env));
         // Charla semanal con la IA (charlas.ts): el día y la hora configurados se arma la de cada participante (sale en los avisos
         // de abajo), y las que terminaron y ElevenLabs todavía estaba procesando pasan a propuestas.
         await safe(() => crearCharlasDeLaSemana(env, event.scheduledTime));
@@ -301,6 +306,8 @@ export default {
         // No conformidades (ncPlazos.ts): lo que vence hoy o venció, a cada responsable, y lo atrasado escalado (una vez por día).
         await safe(() => recordatoriosNc(env));
         await safe(() => correrAvisos(env, b));
+        // Prioridades «Activar» (prioridadesHub.ts): la pasada del Hub de quien la prendió, hasta 2 por corrida, en horario.
+        await safe(() => pasadasDelHub(env, b, new Date(event.scheduledTime)));
         await safe(() => procesarSalidaClickup(env, b));   // lo que quedó pendiente para ClickUp (pedidos a «pdv»)
         await safe(() => actualizarFotos(env, b));          // fotos de Google de los usuarios: unas pocas, una vez por semana
         await safe(() => leerPendientes(env, b, 2));        // remitos sin leer (los del chofer se leen al llegar; acá los reintentos y ClickUp)
@@ -342,6 +349,9 @@ export default {
           if (dia >= 1 && dia <= 5 && hora >= 12 && hora <= 23) await safe(() => revisarRemitos(env, { budget: b }));
         }
         else await safe(() => (turno === 0 ? syncFacturas(env, { barrido }) : syncClickup(env)));
+        // Las facturas que ya tienen todo para bajar su PDF: se llama a la tarea que los baja (facturaPdf.ts), a los :00 y :30, después
+        // de leer las facturas nuevas.
+        if (turno === 0 || turno === 3) await safe(() => dispararPdfPendientes(env));
         if (turno === 1) await safe(() => refrescarFce(env));   // la lista de empresas grandes de ARCA, una vez por día
         // Salud del Hub: los errores resueltos hace más de 60 días y los que no pasan hace 90 (errores.ts), a las 4:10 de Buenos Aires.
         if (turno === 1 && hora === 7) await safe(() => limpiarErrores(env.DB));

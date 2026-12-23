@@ -76,3 +76,31 @@ export async function objetivosDeVendedoras(db: D1Database, mes: string, unidad:
   return Object.entries(porNombre).map(([nombre, m]) => ({ nombre, user_id: usuarioPorNombre(users, nombre), objetivo: Number(m[mes] ?? 0) }))
     .filter((x) => x.objetivo > 0);
 }
+
+// El objetivo del año AAAA de una unidad hasta hoy (pedido de Ro del 22/12/2026: «cuánto vamos en el año»): el de cada mes
+// sumado, el exigible a hoy (los meses cerrados enteros y el mes en curso por los días que pasaron) y cuántos meses tienen
+// objetivo cargado. Con `userIds`, la suma de los objetivos personales de esas vendedoras (Corporate); sin, el de la unidad.
+export async function objetivoDelAnio(db: D1Database, hoy: string, unidad: UnidadEos, userIds: number[] | null) {
+  const o = await leer(db);
+  const anio = hoy.slice(0, 4), mesHoy = hoy.slice(0, 7), dia = Number(hoy.slice(8, 10));
+  const [a, m] = mesHoy.split('-').map(Number);
+  const diasMes = new Date(Date.UTC(a, m, 0)).getUTCDate();
+  let porMes: PorMes = {};
+  if (userIds == null) porMes = o[unidad] ?? {};
+  else if (userIds.length) {
+    const porNombre = o.vendedoras?.[unidad] ?? {};
+    const users = (await db.prepare('SELECT id, name, email FROM users WHERE deleted_at IS NULL').all<{ id: number; name: string; email: string }>()).results;
+    for (const [nombre, pm] of Object.entries(porNombre)) {
+      const id = usuarioPorNombre(users, nombre);
+      if (id == null || !userIds.includes(id)) continue;
+      for (const [mes, v] of Object.entries(pm)) porMes[mes] = (porMes[mes] ?? 0) + Number(v);
+    }
+  }
+  let total = 0, aHoy = 0, meses = 0;
+  for (const [mes, v] of Object.entries(porMes)) {
+    if (!mes.startsWith(`${anio}-`) || !(v > 0)) continue;
+    total += v; meses++;
+    if (mes < mesHoy) aHoy += v; else if (mes === mesHoy) aHoy += (v * dia) / diasMes;
+  }
+  return total ? { total: Math.round(total), a_hoy: Math.round(aHoy), meses } : null;
+}

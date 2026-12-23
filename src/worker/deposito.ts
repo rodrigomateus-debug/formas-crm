@@ -521,6 +521,12 @@ async function tarjetaActual(db: D1Database, user: User, clave: unknown) {
   if (!t) throw new HttpError(404, 'No está esa tarjeta (puede que la hayan cambiado): actualizá la pantalla.');
   return t;
 }
+// La tarjeta con el detalle de sus bultos, para los rótulos de las cajas (rotulos.ts).
+export async function tarjetaConBultos(db: D1Database, user: User, clave: unknown) {
+  const t = await tarjetaActual(db, user, clave);
+  await conRenglones(db, [t]);
+  return t;
+}
 function filaDe(t: TarjetaDeposito, producto: unknown) {
   const p = t.productos.find((x) => x.id === producto || x.ids.includes(String(producto)));
   if (!p) throw new HttpError(404, 'Ese producto no está en la tarjeta: actualizá la pantalla.');

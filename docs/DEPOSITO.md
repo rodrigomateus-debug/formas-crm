@@ -21,6 +21,10 @@ verifica o lo devuelve. Después, si hace falta: modo sin señal y etiquetas «B
   perfil o lo desactivan, el código deja de servir. Diez intentos fallidos desde la misma IP (o 300 entre todos) en
   15 minutos frenan la entrada con código hasta que pasen.
 
+## Rótulos de las cajas
+
+En una entrega, «Imprimir rótulos»: uno por bulto, para la Zebra ([ROTULOS.md](ROTULOS.md)).
+
 ## Qué ven
 
 Una sola pantalla, **Hoy en el depósito** (`web/src/deposito/`), en la compu, la tablet y el celular:

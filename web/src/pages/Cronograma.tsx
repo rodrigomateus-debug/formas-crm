@@ -30,6 +30,7 @@ import { LineaNota, NotasLogistica, type NotaLogistica } from '../NotasLogistica
 import type { ModoHora } from '../ruta';
 import { juntarTalles, textoTalles } from '../talles';
 import { ChipInterno } from './Conversacion';
+import { Rotulos } from '../Rotulos';
 import { importarConRecarga } from '../recargaVersion';
 const CronogramaRuta = lazy(importarConRecarga(() => import('./CronogramaRuta')));
 
@@ -196,6 +197,7 @@ export default function CronogramaPage() {
   const [nuevoPara, setNuevoPara] = useState<Tarjeta | Encargo | null>(null);   // agregar un chofer o expreso a la lista, desde una tarjeta
   const [encargo, setEncargo] = useState<number | null>(null);   // el encargo abierto
   const [sobre, setSobre] = useState<string | null>(null);   // el día sobre el que se está arrastrando
+  const [rotulosDe, setRotulosDe] = useState<string | null>(null);   // «Rótulos»: los de las cajas de una entrega, para la Zebra
   const [dividiendo, setDividiendo] = useState<Tarjeta | null>(null);   // «Dividir entrega…»: parte sale ese día y el resto otro
   const [colgando, setColgando] = useState<{ ids: string[]; dirs?: Array<number | null>; tipo: Tipo; pdv: string } | null>(null);   // lo que se soltó en «Colgados»: falta el motivo
   const [anotando, setAnotando] = useState<Tarjeta | null>(null);   // las anotaciones de logística de una tarjeta
@@ -409,6 +411,7 @@ export default function CronogramaPage() {
       dir={t.parada && t.movs[0]?.parada ? dirs[`${t.fecha}|${t.movs[0].parada}`] : undefined} buscando={buscandoDirs} onDir={(k, d) => setCorrigiendo({ k, d })}
       onMarcar={() => marcar(t)} onAbrir={t.record_id ? () => abrirTarjeta(t) : undefined} feriados={v?.feriados}
       onColgar={t.hecho ? undefined : () => setColgando({ ids: t.movs.map((m) => m.task_id), dirs: t.movs.map((m) => m.dir ?? null), tipo: t.tipo, pdv: `PDV ${t.movs[0].npdv ?? ''}` })}
+      onRotulos={t.tipo === 'entrega' ? () => setRotulosDe(t.key) : undefined}
       onDividir={t.tipo === 'entrega' && t.record_id && !t.hecho && t.movs.some((m) => m.articulo && !m.hecho && m.cantidad) ? () => setDividiendo(t) : undefined}
       onAnotar={t.record_id ? () => setAnotando(t) : undefined} onHora={t.parada && t.movs[0]?.parada && !t.hecho ? () => setHoraDe(t) : undefined}
       onEnviado={t.tipo !== 'entrega' ? setEnviando : undefined} expandida={expandida} onSincronizado={() => void cargar()} onBultos={(b) => guardarBultos(t.movs.map((m) => m.id), b, t.pdv)}
@@ -612,6 +615,7 @@ export default function CronogramaPage() {
           })()}
           {/* Abajo a la izquierda, como en Pedidos y Producción: cuánto hay en la semana o en el día (con lo que se ve filtrado). */}
           {v && <BarraPie onRecargar={cargar} total={vista === 'dia' ? totalesTexto(delDiaDe(dia).movs, delDiaDe(dia).encs) : totalesTexto(movs, encs)} />}
+          {rotulosDe && <Rotulos tarjeta={rotulosDe} onCerrar={() => setRotulosDe(null)} />}
           {dividiendo && <ModalDividir t={dividiendo} onCerrar={() => setDividiendo(null)} onListo={() => { setDividiendo(null); void cargar(); }} />}
           {colgando && <ModalColgar a={colgando} onCerrar={() => setColgando(null)} onColgar={(m) => colgar(colgando, m)} />}
           {anotando && anotando.record_id && (
@@ -786,11 +790,12 @@ const ROL: Record<Tipo, { nombre: string; icono: string }> = {
 };
 const TOPE = 3;
 
-function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando, onDir, onChofer, onMarcar, onAbrir, onMover, onArrastrar, onColgar, onDividir, onAnotar, onHora, onEnviado, onBultos, onSincronizado, expandida }: {
+function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando, onDir, onChofer, onMarcar, onAbrir, onMover, onArrastrar, onColgar, onRotulos, onDividir, onAnotar, onHora, onEnviado, onBultos, onSincronizado, expandida }: {
   t: Tarjeta; hoy: string; feriados?: Record<string, string>; puede: boolean; choferes: string[]; expresos: string[]; onChofer: (chofer: string) => void;
   dir?: DirParada; buscando: boolean; onDir: (k: string, d: DirParada) => void;
   onMarcar: () => void; onAbrir?: () => void; onMover: (fecha: string) => void; onArrastrar: (on: boolean) => void;
   onColgar?: () => void;   // dejarlo en «Colgados» (lo mismo que arrastrarlo ahí; para el celular)
+  onRotulos?: () => void;  // una entrega: los rótulos de sus cajas
   onDividir?: () => void;  // una entrega: parte sale este día y el resto otro (dividirEntrega)
   onAnotar?: () => void;   // las anotaciones de logística de esta tarjeta
   onHora?: () => void;     // fijar la hora o el rango horario de su parada
@@ -948,6 +953,7 @@ function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando
               {/* Un egreso: el remito de traslado de lo que se le lleva al impresor ese día (todos sus PDV), para imprimir. */}
               {t.tipo === 'egreso' && t.movs[0]?.parada && <button type="button" className="cr-mini" aria-label="Remito de traslado" title="Imprimir el remito de traslado (todo lo que va a este impresor ese día)"
                 onClick={() => abrirRemitoEgreso(t.fecha, t.movs[0].parada!, toast)}><Icon name="printer" size={13} /></button>}
+              {onRotulos && <button type="button" className="cr-mini" aria-label="Imprimir los rótulos" title="Imprimir los rótulos de las cajas (uno por bulto)" onClick={onRotulos}><Icon name="printer" size={13} /></button>}
               {onAnotar && <button type="button" className="cr-mini" aria-label="Anotaciones de logística" title="Anotaciones de logística: para esta vez o para siempre" onClick={onAnotar}><Icon name="note" size={13} /></button>}
               {onDividir && <button type="button" className="cr-mini" aria-label="Dividir entrega" title="Dividir entrega: parte sale este día y el resto otro día, al mismo lugar" onClick={onDividir}><Icon name="tijera" size={13} /></button>}
               {onColgar && <button type="button" className="cr-mini" aria-label="Dejar en Colgados" title="No se pudo hacer: dejarlo en Colgados" onClick={onColgar}><Icon name="alert" size={13} /></button>}

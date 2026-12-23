@@ -40,6 +40,28 @@ export const DEPOSITO_TOOLS: Tool[] = [
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/deposito/buscar', { query: { pdv: String(a.pdv ?? '') } }),
   },
   {
+    name: 'deposito_rotulos',
+    description: 'Los rótulos de las cajas de una entrega, uno por bulto, para la impresora Zebra (100 × 100 mm). `tarjeta`: la `clave` de la tarjeta '
+      + '(deposito_dia o deposito_buscar_pdv; solo las de tipo entrega). Devuelve el destinatario, la dirección, quién recibe, el expreso, los productos, '
+      + 'los bultos anotados y en `avisos` lo que falta o no está confirmado; y en `imprimir`, el enlace a la hoja lista para imprimir (se abre con '
+      + 'la sesión del Hub). Si no hay bultos anotados, hay que pasar `bultos`. Lo que se corrige acá (destinatario, dirección…) vale solo para esa '
+      + 'impresión: no cambia el pedido.',
+    readOnly: true,
+    ver: veDeposito,
+    inputSchema: { type: 'object', properties: {
+      tarjeta: { type: 'string' }, destino: { type: 'number', description: 'si la tarjeta va a varios lugares, cuál (desde 0)' }, bultos: { type: 'number', description: 'cuántos bultos; por defecto, los anotados' },
+      medida: { type: 'string', enum: ['100x100', '100x150'] }, fragil: { type: 'boolean' },
+      destinatario: { type: 'string' }, calle: { type: 'string' }, localidad: { type: 'string', description: 'localidad, CP y provincia' }, contacto: { type: 'string', description: 'quién recibe y su teléfono' }, expreso: { type: 'string' },
+    }, required: ['tarjeta'] },
+    run: async (a, ctx, env, base, exec) => {
+      const r = await llamarApi(env, ctx, exec, 'GET', '/deposito/rotulos', { query: { tarjeta: String(a.tarjeta ?? '') } }) as object;
+      const q = new URLSearchParams();
+      for (const k of ['tarjeta', 'destino', 'bultos', 'medida', 'destinatario', 'calle', 'localidad', 'contacto', 'expreso']) if (a[k] != null) q.set(k, String(a[k]));
+      if (a.fragil) q.set('fragil', '1');
+      return { ...r, imprimir: `${base}/api/deposito/rotulos/hoja?${q}` };
+    },
+  },
+  {
     name: 'deposito_chat',
     description: 'El chat interno de un pedido de «Hoy en el depósito» (pedido_id de la tarjeta): los mensajes que se cruzan Depósito, Producción, '
       + 'Logística y administradores, sin la conversación con los comerciales ni la actividad. Con `marcar_leido` deja todo leído.',

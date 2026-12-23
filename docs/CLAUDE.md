@@ -112,7 +112,7 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   Marketing no lo tiene.
 - **Hoy en el depósito** (`depositoMcp.ts`, perfil Depósito, 15/12/2026): `deposito_dia`, `deposito_chat`,
   `deposito_chat_escribir` (solo el chat interno), `deposito_controlar` y `deposito_bultos` (16/12). Depósito, Logística,
-  Producción y admin. `deposito_para_verificar` y `deposito_verificar`: Logística y admin. Al Claude de alguien de
+  Producción y admin. `deposito_rotulos`: los rótulos de las cajas de una entrega ([ROTULOS.md](ROTULOS.md)). `deposito_para_verificar` y `deposito_verificar`: Logística y admin. Al Claude de alguien de
   Depósito el conector le muestra solo las suyas ([DEPOSITO.md](DEPOSITO.md)).
 - **Conversación de las fichas y tareas** (`conversacionMcp.ts`): `conversacion_ficha`, `escribir_en_ficha` (con
   @menciones), `mensaje_ficha` (editar, borrar o reaccionar; solo los propios), `conversaciones` (la bandeja),

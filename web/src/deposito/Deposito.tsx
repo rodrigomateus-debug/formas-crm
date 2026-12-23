@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Cargando } from '../lib';
 import { achicarImagen, cabecerasVerComo, esDeposito, http, Icon, tienePerfil, unidadDeTexto, useMeta, useToast, verComo } from '../lib';
+import { Rotulos } from '../Rotulos';
 import { useTema } from '../theme';
 import { useInstalar } from '../instalar';
 import { MEDIDAS, textoBultos, textoTotalPdv, totalBultos, type Bultos, type TotalBultosPdv } from '../bultos';
@@ -1062,7 +1063,8 @@ function BultosCtl({ t, bul }: { t: Tarjeta; bul: BultosEstado }) {
   const total = cuentan.reduce((a, r) => a + (r.cantidad ?? 0), 0);
   const deProductos = bul.rs.filter((r) => !esManual(r)).reduce((a, r) => a + (r.cantidad ?? 0), 0);
   const [editando, setEditando] = useState(false);
-  useEffect(() => setEditando(false), [t.clave]);
+  const [rotulos, setRotulos] = useState(false);
+  useEffect(() => { setEditando(false); setRotulos(false); }, [t.clave]);
   return (
     <div className="dep-bultos-ctl">
       <div className="dep-bultos-cab"><Icon name="box" size={22} /><b>{total ? `Bultos totales: ${num.format(total)}` : 'Bultos totales'}</b>
@@ -1079,6 +1081,12 @@ function BultosCtl({ t, bul }: { t: Tarjeta; bul: BultosEstado }) {
           pie={<button type="button" className="dep-link" onClick={() => { setEditando(false); bul.cambiar(bul.rs.filter((r) => !esManual(r)), true); }}>
             Volver a la suma de los productos</button>} />
       </>}
+      {/* Los rótulos de las cajas, uno por bulto (23/12/2026). Espera a que se guarden los bultos: salen de ahí. */}
+      {t.tipo === 'entrega' && <div className="dep-bultos-pie">
+        <span>Un rótulo por bulto, para la Zebra.</span>
+        <button type="button" className="dep-b dep-b-icono" disabled={bul.sinGuardar || bul.estado === 'guardando'} onClick={() => setRotulos(true)}><Icon name="printer" size={18} />Imprimir rótulos</button>
+      </div>}
+      {rotulos && <Rotulos tarjeta={t.clave} onCerrar={() => setRotulos(false)} />}
     </div>
   );
 }

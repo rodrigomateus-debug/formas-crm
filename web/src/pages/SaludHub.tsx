@@ -209,7 +209,7 @@ function PruebaHumo() {
 
 // ---------- Lo que está en beta (src/worker/beta.ts, docs/BETA.md) ----------
 
-interface FuncionBeta { clave: string; nombre: string; ruta: string; desde: string; en_beta: boolean; fuera_at: string | null; lista: boolean; criterios: Array<{ texto: string; ok: boolean; valor: string }> }
+interface FuncionBeta { clave: string; nombre: string; ruta?: string; desde: string; en_beta: boolean; fuera_at: string | null; lista: boolean; criterios: Array<{ texto: string; ok: boolean; valor: string }> }
 
 function EnBeta() {
   const toast = useToast();
@@ -237,7 +237,7 @@ function EnBeta() {
           return (
             <section key={f.clave} className="beta-fn" aria-label={f.nombre}>
               <div className="beta-cab">
-                <Link to={f.ruta}><b>{f.nombre}</b></Link>
+                {f.ruta ? <Link to={f.ruta}><b>{f.nombre}</b></Link> : <b>{f.nombre}</b>}
                 {f.en_beta ? <span className={`tag${falta ? '' : ' ok'}`}>{falta ? `${falta === 1 ? 'Falta 1' : `Faltan ${falta}`} de ${f.criterios.length}` : 'Lista para salir'}</span>
                   : <span className="small muted">Salió de beta el {fmtDate(f.fuera_at)}</span>}
                 <span className="grow" />

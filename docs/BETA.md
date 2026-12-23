@@ -18,7 +18,8 @@ En el mismo PR que lo publica:
 
 1. Sumarlo a `BETA` con sus criterios. Lo que se puede medir va con `sql` (uso real, resultado, errores); lo que falta construir, con
    `hecho: false`, y el PR que lo completa lo pasa a `true`. Consultas livianas, por índice.
-2. Poner `<Beta de="clave" />` (`web/src/beta.tsx`) en el menú, en el título y en la celular si está ahí.
+2. Poner `<Beta de="clave" />` (`web/src/beta.tsx`) en el menú, en el título y en la celular si está ahí. Si no
+   tiene pantalla propia, va sin `ruta` y con la etiqueta en el título de su ventana (`tag` de `Modal`).
 
 `test/beta.test.mjs` falla si una función de la lista no tiene etiqueta en ninguna pantalla o no tiene criterios.
 

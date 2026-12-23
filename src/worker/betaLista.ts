@@ -12,7 +12,7 @@ export type Criterio =
 export interface FuncionBeta {
   clave: string;          // la de <Beta de="…" />
   nombre: string;
-  ruta: string;           // su pantalla
+  ruta?: string;          // su pantalla; sin ella, se abre adentro de otra (la etiqueta va en su ventana)
   desde: string;          // AAAA-MM-DD; si una función vuelve a entrar en beta, fecha nueva
   criterios: Criterio[];
 }
@@ -30,6 +30,9 @@ const dias = (desde: string, meta: number): Criterio => ({
 });
 // Las charlas que terminaron de verdad, sin las de los administradores (son pruebas).
 const CHARLAS_HECHAS = `charlas c JOIN users u ON u.id = c.user_id WHERE u.role <> 'admin' AND c.estado IN ('para_revisar', 'revisada')`;
+
+// Los bocetos que se hicieron con el Boceteador del Hub, sin los de los administradores.
+const BOCETOS_HECHOS = `bocetos b JOIN users u ON u.id = b.user_id WHERE u.role <> 'admin' AND b.datos_drive_id IS NOT NULL`;
 
 export const BETA: FuncionBeta[] = [
   {
@@ -61,6 +64,18 @@ export const BETA: FuncionBeta[] = [
       { texto: 'La parte de interesados (la tarea para seguir a quien miró el catálogo)', hecho: false },
       dias('2026-12-23', 14),
       sinErrores('secuencia'),
+    ],
+  },
+  {
+    // «Nuevo boceto» y «Repetir con cambios» sin salir del Hub. `datos_drive_id`: se hizo ahí y se puede volver a abrir; el que se
+    // toma de un negocio lleva el mismo, por eso se cuentan distintos.
+    clave: 'boceteador', nombre: 'Boceteador en el Hub', desde: '2026-12-23',
+    criterios: [
+      { texto: 'Personas que guardaron un boceto', sql: `SELECT COUNT(DISTINCT b.user_id) AS n FROM ${BOCETOS_HECHOS}`, meta: 3 },
+      { texto: 'Bocetos guardados', sql: `SELECT COUNT(DISTINCT b.datos_drive_id) AS n FROM ${BOCETOS_HECHOS}`, meta: 10 },
+      { texto: 'De esos, repetidos con cambios', sql: `SELECT COUNT(DISTINCT b.datos_drive_id) AS n FROM ${BOCETOS_HECHOS} AND b.nota IS NOT NULL`, meta: 3 },
+      dias('2026-12-23', 14),
+      sinErrores('boceteador'),
     ],
   },
 ];

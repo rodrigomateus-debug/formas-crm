@@ -2,6 +2,7 @@
 // «Nuevo boceto». El Boceteador es otra página (repo boceteador-de-logos): acá va uno simulado que habla los mismos mensajes; con
 // BOCETEADOR_HTML=<generador-bocetos.html> (y BOCETO_PDF=<una ficha>) corre con el de verdad, y con CAPTURAS=<carpeta> guarda
 // las imágenes. Datos inventados; Drive simulado.
+import { BETA } from '../src/worker/betaLista.ts';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -120,6 +121,7 @@ test('repetir con cambios y nuevo boceto', browser ? {} : { skip: 'sin Chromium'
   await p.getByRole('button', { name: 'Nuevo boceto' }).click();
   const nb = p.getByRole('dialog', { name: 'Nuevo boceto' });
   await nb.getByRole('button', { name: 'Guardar en el pedido' }).and(p.locator(':enabled')).waitFor();
+  if (BETA.some((f) => f.clave === 'boceteador')) assert.equal(await nb.locator('.modal-head .beta').innerText(), 'Beta');
   await nb.getByRole('button', { name: 'Producto del pedido' }).or(nb.getByLabel('Producto del pedido')).first().click();
   await p.getByRole('option', { name: 'Cuaderno A5' }).click();
   await foto('4-nuevo');

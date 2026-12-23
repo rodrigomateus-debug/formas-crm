@@ -145,7 +145,7 @@ test('desde Claude: cada uno ve lo suyo y sacarla respeta los mismos permisos', 
 test('pantalla: la etiqueta en el menú, el título y Salud del Hub', navegador ? {} : { skip: motivo }, async () => {
   const pag = await navegador.newPage({ viewport: { width: 1280, height: 900 } });
   try {
-    for (const f of BETA) {
+    for (const f of BETA.filter((x) => x.ruta)) {   // las que no tienen pantalla propia la llevan en su ventana (pantalla-boceteador)
       await pag.goto(`${CRM}${f.ruta}`);
       await pag.locator(`.sidebar a[href="${f.ruta}"] .beta`).waitFor();
       assert.equal(await pag.locator('.page-head h1 .beta').innerText(), 'Beta', f.clave);

@@ -266,6 +266,9 @@ function Users() {
   };
   const [queVe, setQueVe] = useState<UsuarioFila | null>(null);
   const [codigo, setCodigo] = useState<UsuarioFila | null>(null);
+  const [mail, setMail] = useState<UsuarioFila | null>(null);
+  // Los mismos límites que la API: ni el propio, ni el del administrador principal; el de superadmins y quien factura, un superadmin.
+  const puedeMail = (u: UsuarioFila) => u.id !== meta.me.id && !u.principal && (!!meta.superadmin || !(u.superadmin || u.aprueba_facturas || u.agente_facturacion));
   const lista = users.data ?? [];
   const [q, setQ] = useState('');
   const ROLES = Object.keys(ROLE_LABEL);
@@ -283,7 +286,7 @@ function Users() {
   return (
     <>
       <div className="toolbar"><div className="search" style={{ maxWidth: 260 }}><Icon name="search" /><input className="input" placeholder="Buscar usuario, perfil o equipo…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar usuarios" /></div>
-        <span className="muted small grow">Entra al CRM quien está en esta lista y activo, con su mail de {EMPRESA.nombre}. Para dar acceso, agregalo; para sacarlo, desactivalo o eliminalo.</span>
+        <span className="muted small grow">Entra al CRM quien está en esta lista y activo, con su mail de {EMPRESA.nombre}. Para dar acceso, agregalo; para sacarlo, desactivalo o eliminalo. Para cambiarle el mail, tocalo en la tabla.</span>
         <button className="btn" disabled={trayendo || !fotos.data?.cuenta_de_servicio} onClick={traerFotos}
           title={fotos.data && !fotos.data.cuenta_de_servicio ? 'Falta la cuenta de servicio de Google (GOOGLE_SA_JSON).' : 'Trae la foto de la cuenta de Google de cada usuario (también se actualizan solas una vez por semana).'}>
           {trayendo ? 'Trayendo fotos…' : 'Traer fotos de Google'}</button>
@@ -319,7 +322,9 @@ function Users() {
                   ? <button type="button" className={`codigo-link${u.tiene_codigo ? '' : ' falta'}`} onClick={() => setCodigo(u)}
                       title={u.tiene_codigo ? 'Dar un código nuevo o sacarlo' : 'Todavía no tiene código: darle uno'}>
                       <Icon name="key" size={12} />{u.tiene_codigo ? 'Código' : 'Dar código'}</button>
-                  : <span className="ellipsis muted" title={u.email}>{u.email}</span>}</span></span></td>
+                  : puedeMail(u)
+                    ? <button type="button" className="ellipsis muted mail-link" onClick={() => setMail(u)} title={`${u.email}. Tocá para cambiar el mail con el que entra.`} aria-label={`Cambiar el mail de ${u.name}`}>{u.email}</button>
+                    : <span className="ellipsis muted" title={u.email}>{u.email}</span>}</span></span></td>
               <td><input key={u.apodo ?? ''} className="input sm" style={{ width: '100%' }} defaultValue={u.apodo ?? ''} maxLength={30} placeholder={u.name.trim().split(/\s+/)[0]}
                 title="Con el que lo saluda el Hub. Vacío: su primer nombre." aria-label={`Apodo de ${u.name}`}
                 onBlur={(e) => { const v = e.target.value.trim(); if (v !== (u.apodo ?? '')) patch(u.id, { apodo: v || null }); }} /></td>
@@ -381,6 +386,7 @@ function Users() {
         <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.avisos_mail} onChange={(e) => setF({ ...f, avisos_mail: e.target.checked })} />Recibe avisos por mail</label>
       </Modal>}
       {borrar && <EliminarUsuario u={borrar} onClose={() => setBorrar(null)} onDone={() => { setBorrar(null); users.reload(); reload(); }} />}
+      {mail && <CambiarMail u={mail} onClose={() => setMail(null)} onDone={() => { setMail(null); users.reload(); reload(); }} />}
       {codigo && <CodigoIngreso u={codigo} onClose={() => setCodigo(null)} onCambio={() => users.reload()} />}
       {queVe && <QueVe u={queVe} usuarios={lista} onClose={() => setQueVe(null)} onGuardado={() => { setQueVe(null); users.reload(); reload(); }} />}
     </>
@@ -388,7 +394,39 @@ function Users() {
 }
 
 type UsuarioFila = { id: number; email: string; name: string; role: string; profile: string; perfiles?: string | null; team_id: number | null; extra_teams?: string; pipelines?: string | null; active: number; hs_owner_id: string | null; photo_url: string | null; avisos_mail: number; whatsapp?: string | null; apodo?: string | null;
-  superadmin: number; direccion?: number; gerencia_team?: number | null; ve?: string; ve_usuarios?: string; principal: boolean; tiene_codigo?: boolean; codigo_at?: string | null };
+  superadmin: number; direccion?: number; gerencia_team?: number | null; ve?: string; ve_usuarios?: string; principal: boolean; aprueba_facturas?: number; agente_facturacion?: number; tiene_codigo?: boolean; codigo_at?: string | null };
+
+// El mail con el que entra (23/12/2026). Es el mismo usuario: solo cambia con qué cuenta de Google ingresa.
+function CambiarMail({ u, onClose, onDone }: { u: UsuarioFila; onClose: () => void; onDone: () => void }) {
+  const toast = useToast();
+  const [email, setEmail] = useState(u.email);
+  const [yendo, setYendo] = useState(false);
+  const [error, setError] = useState('');
+  const nuevo = email.trim().toLowerCase();
+  const listo = !!nuevo && nuevo !== u.email.toLowerCase() && !yendo;
+  const guardar = async () => {
+    if (!listo) return;
+    setYendo(true); setError('');
+    try {
+      await http('PATCH', `/users/${u.id}`, { email: nuevo });
+      toast(`${u.name} ahora entra con ${nuevo}.`);
+      onDone();
+    } catch (e) { setError((e as Error).message); setYendo(false); }
+  };
+  return (
+    <Modal title={`Cambiar el mail de ${u.name}`} onClose={onClose} footer={<>
+      <button className="btn" onClick={onClose}>Cancelar</button>
+      <button className="btn primary" disabled={!listo} onClick={guardar}>{yendo ? 'Guardando…' : 'Guardar'}</button>
+    </>}>
+      <label className="field">Mail con el que entra
+        <input className="input" type="email" autoFocus autoComplete="off" value={email} onChange={(e) => { setEmail(e.target.value); setError(''); }}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void guardar(); } }} /></label>
+      {error && <p className="small danger-text" role="alert" style={{ margin: 0 }}>{error}</p>}
+      <p className="muted small" style={{ margin: 0 }}>Conserva sus permisos, sus registros y su historial. Con el mail anterior deja de entrar: si tiene el Hub abierto,
+        tiene que volver a ingresar con el nuevo.</p>
+    </Modal>
+  );
+}
 
 // Código de ingreso del perfil Depósito (src/worker/login.ts, «Entrar con código»): 8 números que se muestran una sola vez, para
 // pasárselos a la persona. Darle uno nuevo anula el anterior; sacarlo la deja sin entrar (salvo con Google, si tiene mail).

@@ -456,6 +456,20 @@ const TODAS: Tool[] = [
     },
   },
   {
+    name: 'usuario_mail_cambiar',
+    description: 'Cambia el mail con el que una persona entra al Hub («Ingresar con Google»), como tocar el mail en Configuración → Usuarios. Solo administradores. '
+      + 'Es el mismo usuario: conserva permisos, registros e historial. Con el mail anterior deja de entrar, así que confirmá el nuevo con el usuario antes. '
+      + 'No sirve para el propio, y el de un superadmin o de quien factura solo lo cambia un superadmin. Un mail de afuera de Formas, solo con permiso «Solo mira».',
+    inputSchema: { type: 'object', properties: {
+      user_id: { type: 'integer', description: 'De quién (ver list_users).' },
+      email: { type: 'string', description: 'El mail nuevo, completo.' } }, required: ['user_id', 'email'] },
+    run: async (a, ctx, env, _base, exec) => {
+      const id = Number(a.user_id);
+      await llamarApi(env, ctx, exec, 'PATCH', `/users/${id}`, { body: { email: String(a.email ?? '') } });
+      return { ok: true, ...(await env.DB.prepare('SELECT id, name, email FROM users WHERE id = ?').bind(id).first<{ id: number; name: string; email: string }>()) };
+    },
+  },
+  {
     name: 'property_history',
     description: 'Historial de cambios de un registro (quién cambió qué, cuándo y desde dónde). Filtrable por propiedad.',
     readOnly: true,
@@ -1007,7 +1021,7 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
           + 'El perfil Marketing, además, crea leads (contacto, empresa, negocio y tarea) a nombre de cualquier comercial: si el contacto o la empresa ya es de alguien, no se cambia; se le deja una tarea a esa persona. '
           + 'Documentos (PDF con seguimiento de lectura): documentos, crear_enlace_documento, quien_vio, documento_vistas y vistas_sin_comercial. '
           + 'Vistas de las listas (pestañas, «Todos», «Míos»): vistas y vista_guardar. '
-          + 'Menú lateral de cada uno (orden y secciones ocultas de CRM, Marketing, Operaciones, Recursos y Reportes): menu_lateral y menu_lateral_guardar. Apodo con el que el Hub saluda a cada uno: apodo_guardar (el propio; el de otros, administradores). '
+          + 'Menú lateral de cada uno (orden y secciones ocultas de CRM, Marketing, Operaciones, Recursos y Reportes): menu_lateral y menu_lateral_guardar. Apodo con el que el Hub saluda a cada uno: apodo_guardar (el propio; el de otros, administradores). Mail con el que entra una persona: usuario_mail_cambiar (administradores). '
           + 'Email marketing (perfil Marketing y administradores): herramientas marketing_*; empezá por marketing_opciones. '
           + 'Secuencias (un mail con catálogo a muchos contactos propios, desde la casilla de cada comercial): herramientas secuencia*; antes de programar, mostrá siempre el mail y a cuántos sale. '
           + 'Salud del Hub (administradores): errores anotados del servidor, la pantalla, las tareas y el conector con salud_errores y salud_error_marcar; chequeos de datos con salud_chequeos (arreglar con salud_chequeo_arreglar, solo si el usuario lo pide); la prueba de humo con salud_humo; la solidez de la base (consultas pesadas, índices que faltan, tablas que crecen, tamaño, tareas que se pisan) con salud_base; todo junto y el riesgo de falla en 7 días con salud_resumen (empezar por ahí). '

@@ -113,6 +113,18 @@ test('Producción: las acciones del artículo, a la derecha del nombre y solo al
   assert.equal(await pdv.locator('img.unidad-circulo').getAttribute('title'), 'Corporate');
   assert.doesNotMatch(await pdv.locator('.prod-nombre').innerText(), /Corporate/i);
 
+  // El estado del PDV, en gris y sin fondo (el color es de los estados de los productos); en Pedidos sigue con color.
+  const pinta = (l) => l.first().evaluate((x) => { const c = getComputedStyle(x), i = getComputedStyle(x.querySelector('.etapa-ic')); return { fondo: c.backgroundColor, color: c.color, icono: i.color, peso: c.fontWeight }; });
+  const enProd = await pinta(pdv.locator('.etapa'));
+  assert.equal(enProd.fondo, 'rgba(0, 0, 0, 0)');
+  assert.equal(enProd.icono, enProd.color);
+  assert.equal(enProd.peso, '600');
+  const pedidos = await p.context().newPage();
+  await pedidos.goto(`${CRM}/orders`);
+  await pedidos.locator('.etapa').first().waitFor();
+  assert.notEqual((await pinta(pedidos.locator('.etapa'))).fondo, 'rgba(0, 0, 0, 0)', 'en Pedidos, con color');
+  await pedidos.close();
+
   // 3) La ventana se abre con el mouse afuera de la fila y no abre la vista previa del pedido.
   await encima(p, largo);
   await fila(p, largo).getByRole('button', { name: /^Reportar un problema/ }).click();

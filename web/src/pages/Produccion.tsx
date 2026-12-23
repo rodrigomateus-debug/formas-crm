@@ -1133,7 +1133,7 @@ function grupoDe(meta: Meta, p: Pdv, agrupar: AgruparProd): { k: string; label: 
   const etapas = propOf(meta, 'order', 'hs_pipeline_stage')?.options ?? [];
   if (!p.etapa) return { k: SIN_ETAPA, label: 'Sin arrancar', orden: '000' };
   const i = etapas.findIndex((o) => o.value === p.etapa);
-  return { k: p.etapa, label: <EtapaPedido value={p.etapa} label={formatValue(meta, 'order', 'hs_pipeline_stage', p.etapa)} />, orden: String(i < 0 ? 999 : i + 1).padStart(3, '0') };
+  return { k: p.etapa, label: <EtapaPedido sobria value={p.etapa} label={formatValue(meta, 'order', 'hs_pipeline_stage', p.etapa)} />, orden: String(i < 0 ? 999 : i + 1).padStart(3, '0') };
 }
 type GrupoProd = { k: string; label: ReactNode; orden: string; pdvs: Pdv[] };
 function agruparPdvs(meta: Meta, pdvs: Pdv[], agrupar: AgruparProd) {
@@ -1325,7 +1325,8 @@ const GrupoPdv = memo(function GrupoPdv({ marcados, marcar, p, v, editar, editar
         {ver('creado') && <td className="prod-creado" title={p.creado ? `Creado el ${dia(p.creado)}: fecha del pedido de venta en Finnegans` : undefined}>{p.creado ? fechaCreado(p.creado) : <span className="muted">—</span>}</td>}
         {ver('estado') && <td>
           <div className="row" style={{ gap: 6 }}>
-            {etapa ? <EtapaPedido value={p.etapa} label={etapa} /> : <span className="muted small">Sin arrancar</span>}
+            {/* Es más para ventas: se lee, pero sin color, para no competir con los estados de los productos (Rodrigo 22/12/2026). */}
+            {etapa ? <EtapaPedido sobria value={p.etapa} label={etapa} /> : <span className="muted small">Sin arrancar</span>}
             {p.total > 0 && <span className={`prod-avance${listo ? ' ok' : ''}`} title={`${p.listos} de ${p.total} artículos listos`}>{p.listos}/{p.total}</span>}
           </div>
         </td>}
@@ -1749,9 +1750,8 @@ function Tablero({ pdvs, v, editar, editarGrupo, onAbrir, sel, vacias, agrupar }
     <div className="board prod-board">
       {cols.map((c) => {
         const lista = deEtapa(c.value);
-        const slug = etapaPedidoSlug(c.value);
         if (colapso.cerrada(c.value, lista.length)) return (
-          <div key={c.value} className={`col collapsed${slug ? ` etapa-col e-${slug}` : ''}`} onClick={() => colapso.alternar(c.value, lista.length)}
+          <div key={c.value} className="col collapsed" onClick={() => colapso.alternar(c.value, lista.length)}
             title={`${c.label}: ${lista.length}. Clic para mostrar.`} role="button" aria-label={`Mostrar la columna ${c.label}`}>
             <Icon name="chevron" size={14} />
             <span className="n num">{lista.length}</span>
@@ -1760,8 +1760,8 @@ function Tablero({ pdvs, v, editar, editarGrupo, onAbrir, sel, vacias, agrupar }
         );
         return (
           <div key={c.value} className="col">
-            <div className={`col-head etapa-col${slug ? ` e-${slug}` : ''}`}>
-              <div className="t">{slug ? <EtapaPedido value={c.value} label={c.label} /> : <span>{c.label}</span>}<span className="n">{lista.length}</span>
+            <div className="col-head">
+              <div className="t">{etapaPedidoSlug(c.value) ? <EtapaPedido sobria value={c.value} label={c.label} /> : <span>{c.label}</span>}<span className="n">{lista.length}</span>
                 <button className="col-fold" title="Achicar la columna" aria-label={`Achicar la columna ${c.label}`} onClick={() => colapso.alternar(c.value, lista.length)}><Icon name="chevron" size={14} /></button></div>
             </div>
             <div className="col-body">
@@ -1775,7 +1775,7 @@ function Tablero({ pdvs, v, editar, editarGrupo, onAbrir, sel, vacias, agrupar }
   );
 }
 
-// El tablero con columnas por unidad, vendedor o cliente (por estado es el de arriba, con los colores de cada etapa).
+// El tablero con columnas por unidad, vendedor o cliente (por estado del PDV es el de arriba).
 function TableroAgrupado({ pdvs, v, editar, editarGrupo, onAbrir, sel, vacias, agrupar }: {
   pdvs: Pdv[]; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; editarGrupo: EditarGrupo; onAbrir: (p: Pdv) => void; sel: number | null; vacias: boolean; agrupar: AgruparProd;
 }) {

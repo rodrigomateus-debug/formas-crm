@@ -1131,7 +1131,7 @@ export async function resultado(env: Env, ctx: Ctx, id: number, a: Record<string
       numero, documento: a.documento ? String(a.documento).slice(0, 60) : null, fecha, cae: datos.cae, cae_vto: datos.cae_vto, total: datos.total,
       razon_social: a.razon_social ? String(a.razon_social).slice(0, 200) : null, empresa,
     }), f.record_id, f.factura_ie).run();
-  // El PDF: con el id interno de Finnegans, se dispara ya la bajada (facturas-pdf.yml) en vez de esperar la media hora. Si no
+  // El PDF: con el id interno de Finnegans, se dispara ya la bajada (facturas-pdf.yml) en vez de esperar al cron. Si no
   // aparece todavía, queda en la cola del sincronizador de facturas, que completa el id y el PDF baja en la próxima corrida.
   // Las de FP DEMO (sin CAE) no pasan por esa cola: si acá no aparece, lo completa la misma tarea del PDF (facturaPdf.ts).
   if (f.factura_ie && EMPRESAS_PDF.includes(empresa)) {

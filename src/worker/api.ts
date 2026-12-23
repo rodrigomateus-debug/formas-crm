@@ -76,7 +76,7 @@ import { porComercial } from './secuenciasResultados';
 import { cambiarMarketing, cambiarPermisoPorDefecto, darDeBaja, permisoPorDefecto, verPermisoPorDefecto, importarSupresion, listaSupresion, marketingDe, revisarEmails, temasConfig, BASES, TEXTO_CONFIRMACION, type CambioMarketing } from './marketing';
 import { actualizarLogo, elegidosDe, elegirLogo, empresaDe, logoPorId, logosDe, quitarLogo, subirLogo } from './logos';
 import { usarDeAntes, verUsadosAntes } from './usadosAntes';
-import { actualizarBoceto, bocetoDesdeAdjunto, bocetoPorId, bocetosDe, bocetosDeNegocios, datosDeBoceto, quitarBoceto, subirBoceto, usarEnPedido } from './bocetos';
+import { actualizarBoceto, bocetoDesdeAdjunto, bocetoPorId, buscarBocetos, bocetosDe, bocetosDeNegocios, datosDeBoceto, quitarBoceto, subirBoceto, usarEnPedido } from './bocetos';
 import { datosBoceteador } from './boceteador';
 import { bajarArchivo, driveConfig, guardarDriveConfig, probarDrive } from './drive';
 import { proximaSincro, sincronizarPedido } from './sincroPedido';
@@ -2189,6 +2189,8 @@ api.post('/records/:type/:id/bocetos/desde-adjunto', async (c) => {
   bocetoAClickup(c, rec, b);
   return c.json(b, 201);
 });
+// Buscar entre todos los que ve: ?q= (cliente, PDV, producto o archivo), &estado= y &limite=.
+api.get('/bocetos/buscar', async (c) => c.json(await buscarBocetos(c.env.DB, c.get('ctx').user, { q: c.req.query('q'), estado: c.req.query('estado'), limite: Number(c.req.query('limite')) })));
 api.patch('/bocetos/:id', async (c) => {
   canWrite(c.get('ctx'));
   const b0 = await bocetoPorId(c.env.DB, Number(c.req.param('id')));

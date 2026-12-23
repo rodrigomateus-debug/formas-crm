@@ -29,12 +29,13 @@ import { hoyBsAs } from './cronograma';
 import { DEPOSITO_TOOLS } from './depositoMcp';
 import { CONFIGURACION_TOOLS } from './configuracionMcp';
 import { FICHA_TOOLS } from './fichaMcp';
+import { BOCETOS_TOOLS } from './bocetosMcp';
 import { CALENDARIO_TOOLS } from './calendarioMcp';
 import { RECORRIDOS_TOOLS } from './recorridosMcp';
 import { MUESTRAS_TOOLS } from './muestrasMcp';
 import { ANALITICAS_TOOLS } from './analiticasMcp';
 import { CHARLAS_TOOLS } from './charlasMcp';
-import { llamarApi, type Exec } from './mcpPuente';
+import { ConImagen, llamarApi, type Exec } from './mcpPuente';
 import { CONVERSACION_TOOLS } from './conversacionMcp';
 import { PEDIDOS_TOOLS } from './pedidosMcp';
 import { VISTAS_TOOLS } from './vistasMcp';
@@ -705,6 +706,7 @@ const TODAS: Tool[] = [
   ...DEPOSITO_TOOLS,
   ...CONFIGURACION_TOOLS,
   ...FICHA_TOOLS,
+  ...BOCETOS_TOOLS,
   ...CALENDARIO_TOOLS,
   ...RECORRIDOS_TOOLS,
   ...MUESTRAS_TOOLS,
@@ -1042,6 +1044,7 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
           + 'Qué está en prueba (beta) y puede cambiar o fallar: funciones_beta. '
           + 'Email marketing (perfil Marketing y administradores): herramientas marketing_*; empezá por marketing_opciones. '
           + 'Secuencias (un mail con catálogo a muchos contactos propios, desde la casilla de cada comercial): herramientas secuencia*; antes de programar, mostrá siempre el mail y a cuántos sale. '
+          + 'Bocetos: bocetos_buscar encuentra uno por cliente, PDV o producto; boceto_archivo lo muestra y da el link para bajarlo; boceto_mandar lo manda por mail con el archivo adjunto (primero el borrador, y sale solo si la persona lo confirma); usar_de_antes lo pone en la conversación. '
           + 'Salud del Hub (administradores): errores anotados del servidor, la pantalla, las tareas y el conector con salud_errores y salud_error_marcar; chequeos de datos con salud_chequeos (arreglar con salud_chequeo_arreglar, solo si el usuario lo pide); la prueba de humo con salud_humo; la solidez de la base (consultas pesadas, índices que faltan, tablas que crecen, tamaño, tareas que se pisan) con salud_base; todo junto y el riesgo de falla en 7 días con salud_resumen (empezar por ahí). '
           + 'Valen los mismos permisos de perfil que en la pantalla: si una herramienta contesta que algo no está en tu perfil, es así también en el Hub.',
       });
@@ -1064,6 +1067,8 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
         if (!tool.readOnly && ctx.user.role !== 'admin') await soloLoSuyo(tool.name, msg.params?.arguments ?? {}, ctx, env);
         if (!tool.readOnly && !(await hayCupo(env.FRENO_CONECTOR, (ctx.realUser ?? ctx.user).id))) throw new HttpError(429, MENSAJE_FRENO);
         const result = await tool.run(msg.params?.arguments ?? {}, ctx, env, base, exec);
+        // Con imagen, sin structuredContent: hay clientes que, si viene, muestran solo eso y Claude no ve la imagen.
+        if (result instanceof ConImagen) return ok({ content: [{ type: 'image', data: result.imagen.base64, mimeType: result.imagen.mime }, { type: 'text', text: JSON.stringify(result.datos, null, 1) }] });
         return ok({ content: [{ type: 'text', text: JSON.stringify(result, null, 1) }], structuredContent: Array.isArray(result) ? { results: result } : result });
       } catch (e) {
         // Base ocupada: se cuenta (Salud del Hub, parte 5; Analytics Engine, no D1), con la herramienta y el usuario.

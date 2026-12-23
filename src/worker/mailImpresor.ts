@@ -257,7 +257,7 @@ export async function asociarArchivo(env: Env, ctx: Ctx, artTask: string, b: { c
     if (ya) { elegidos[d.tarea] = ya.id; await elegido(ya.id); continue; }
     const producto = d.clave, producto_nombre = d.nombre;
     const nuevo: { id: number } = !base ? (op?.drive ? await bocetoDesdeAdjunto(db, ctx, rec, { adjunto_id: n, producto, producto_nombre }) : await subirBoceto(env, ctx, rec, await archivo(), { producto, producto_nombre }))
-      : !base.producto && !base.producto_nombre ? await actualizarBoceto(db, base.id, { producto, producto_nombre }) : await copiarBoceto(db, ctx, base, rec.id, producto, producto_nombre);
+      : !base.producto && !base.producto_nombre ? await actualizarBoceto(db, base.id, { producto, producto_nombre }) : await copiarBoceto(db, ctx, base, rec.id, producto, producto_nombre, base.estado);
     elegidos[d.tarea] = `boceto:${nuevo.id}`;
     await elegido(elegidos[d.tarea]);
     base = await bocetoPorId(db, nuevo.id);

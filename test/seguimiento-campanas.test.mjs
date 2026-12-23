@@ -186,7 +186,7 @@ test('campañas: aperturas y clics propios del Hub, sin antivirus, con métricas
     const pe = (await call('GET', `/marketing/campanas/${id}/metricas`, undefined, E)).data.por_estado;
     assert.deepEqual(pe.map((x) => [x.estado, x.enviados, x.apertura, x.clic, x.bajas]), [['Perdido', 1, 1, 1, 0], ['Sin estado', 1, 0, 0, 0]]);
     const lista = async (qs) => (await call('GET', `/marketing/campanas/${id}/quienes?${qs}`, undefined, E)).data.quienes;
-    for (const x of pe) for (const k of ['enviados', 'apertura', 'clic', 'sin_abrir', 'rebotes', 'bajas']) {
+    for (const x of pe) for (const k of ['enviados', 'apertura', 'clic', 'sin_abrir', 'por_confirmar', 'rebotes', 'bajas']) {
       assert.equal((await lista(`que=${k}&estado=${encodeURIComponent(x.estado)}`)).length, x[k], `${x.estado} ${k}`);
     }
     const [perdida] = await lista('que=clic&estado=Perdido');
@@ -218,6 +218,37 @@ test('campañas: aperturas y clics propios del Hub, sin antivirus, con métricas
     assert.deepEqual(quienesClaude.quienes.map((x) => x.contact_id), [a.id]);
     const cambio = await mcp(eva, 'tools/call', { name: 'marketing_seguimiento', arguments: { prendido: false } });
     assert.ok(cambio.isError, 'Marketing no la apaga');
+
+    // «Por confirmar»: entre los 2 y los 10 minutos, un clic con otra señal de antivirus queda aparte. Mail recibido hace 8 minutos.
+    const hace = (min) => new Date(Date.now() - min * 60_000).toISOString();
+    sql(`UPDATE mk_envios SET enviado_at = '${hace(8)}', abierto_at = NULL, clic_at = NULL WHERE campana_id = ${id}; DELETE FROM mk_interacciones WHERE campana_id = ${id}`);
+    const abrir = () => fetch(`${CRM}${pixel}`, { headers: { 'user-agent': NAVEGADOR } });
+    const anotado = () => new Promise((ok) => setTimeout(ok, 1500));
+    const cuenta = async () => { await anotado(); const x = (await call('GET', `/marketing/campanas/${id}/metricas`, undefined, E)).data; return [x.abrieron, x.clickearon, x.por_confirmar, x.clics]; };
+    await abrir(); await anotado(); await sinSeguir(presupuesto);
+    assert.deepEqual(await cuenta(), [1, 1, 0, 1], 'Ana abrió y después tocó: es una persona');
+    await sinSeguir(linksBeto[0]);
+    assert.deepEqual(await cuenta(), [1, 0, 2, 0], 'Beto, de la misma empresa y sin abrir, casi a la vez: los dos quedan por confirmar');
+    const dudosos = await lista('que=por_confirmar');
+    assert.deepEqual(dudosos.map((x) => [x.contact_id, x.clics]).sort(), [[a.id, 1], [b.id, 1]].sort());
+    assert.equal((await lista('que=clic')).length, 0);
+    const dudososClaude = JSON.parse((await mcp(eva, 'tools/call', { name: 'marketing_campana_quienes', arguments: { id, que: 'por_confirmar' } })).content[0].text);
+    assert.equal(dudososClaude.quienes.length, 2);
+    // Con el clic de Beto 4 minutos antes ya no es a la vez: Ana vuelve a contar y Beto sigue en duda (nunca abrió).
+    sql(`UPDATE mk_interacciones SET created_at = strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '-240 seconds') WHERE campana_id = ${id} AND envio_id <> (SELECT id FROM mk_envios WHERE campana_id = ${id} AND contact_id = ${a.id})`);
+    await sinSeguir(presupuesto);
+    assert.deepEqual(await cuenta(), [1, 1, 1, 2]);
+    // Una red que ya actuó como antivirus en otros tres mails de la campaña.
+    const envioAna = `(SELECT id FROM mk_envios WHERE campana_id = ${id} AND contact_id = ${a.id})`;
+    sql(`UPDATE mk_interacciones SET asn = 64500 WHERE envio_id = ${envioAna}; ${[1, 2, 3].map((i) => `INSERT INTO mk_interacciones (envio_id, campana_id, tipo, origen, asn) VALUES (${-i}, ${id}, 'clic', 'escaner', 64500);`).join(' ')}
+      UPDATE mk_interacciones SET created_at = strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '-61 seconds') WHERE envio_id = ${envioAna}`);
+    await abrir();
+    assert.deepEqual(await cuenta(), [1, 0, 2, 0], 'la red');
+    // Si más tarde toca de verdad, cuenta como siempre.
+    sql(`UPDATE mk_envios SET enviado_at = '${hace(60)}' WHERE campana_id = ${id} AND contact_id = ${b.id}`);
+    await sinSeguir(linksBeto[0]);
+    assert.equal((await cuenta())[1], 1);
+    assert.equal((await lista('que=clic'))[0].contact_id, b.id);
 
     // Admin la apaga: la vista previa ya no avisa (y los mails salen sin píxel ni links del Hub).
     assert.equal((await call('PUT', '/marketing/seguimiento', { prendido: false })).data.prendido, false);

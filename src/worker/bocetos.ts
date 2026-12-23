@@ -135,17 +135,20 @@ export async function actualizarBoceto(db: D1Database, id: number, cambios: { es
   // Quién lo aprobó y cuándo (la conversación del pedido lo muestra); al volverlo a «para aprobar», se borra, y deja de
   // ser el elegido para el mail al impresor (mailImpresor.ts): está mal, va el que se cargue después.
   if (cambios.estado && cambios.estado !== b.estado) {
-    await db.prepare(`UPDATE bocetos SET aprobado_at = ?, aprobado_por = ?${cambios.estado === 'aprobado' ? '' : ', elegido_at = NULL'} WHERE id = ?`)
+    await db.prepare(`UPDATE bocetos SET aprobado_at = ?, aprobado_por = ? WHERE id = ?`)
       .bind(cambios.estado === 'aprobado' ? new Date().toISOString() : null, cambios.estado === 'aprobado' ? userId : null, id).run();
+    // Todos los de ese producto: si no, volvería a ir uno más viejo que se había elegido antes.
+    if (cambios.estado !== 'aprobado') await db.prepare('UPDATE bocetos SET elegido_at = NULL WHERE record_id = ? AND (id = ? OR producto IS ?) AND elegido_at IS NOT NULL').bind(b.record_id, id, producto).run();
   }
   return bocetoPorId(db, id);
 }
 
-// Otro boceto con el mismo archivo de Drive, atado a un producto de un pedido (no se copia el archivo).
-export async function copiarBoceto(db: D1Database, ctx: Ctx, b: Boceto, orderId: number, producto: string | null, productoNombre: string | null) {
+// Otro boceto con el mismo archivo de Drive, atado a un producto de un pedido (no se copia el archivo). Arranca aprobado, como
+// todos; en el mismo pedido (mailImpresor.ts) conserva el suyo: si está mal para un producto, no se aprueba al usarlo en otro.
+export async function copiarBoceto(db: D1Database, ctx: Ctx, b: Boceto, orderId: number, producto: string | null, productoNombre: string | null, estado: string = AL_CARGAR) {
   const version = await siguienteVersion(db, orderId, producto);
   const row = await db.prepare(`INSERT INTO bocetos (record_id, producto, producto_nombre, tipo, estado, version, nombre, mime, size, drive_id, drive_link, origen_id, user_id, datos_drive_id)
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, (SELECT datos_drive_id FROM bocetos WHERE id = ?12)) RETURNING id`).bind(orderId, producto, productoNombre || producto || b.producto_nombre, b.tipo, AL_CARGAR, version,
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, (SELECT datos_drive_id FROM bocetos WHERE id = ?12)) RETURNING id`).bind(orderId, producto, productoNombre || producto || b.producto_nombre, b.tipo, estado, version,
     b.nombre, b.mime, b.size, b.drive_id, b.drive_link, b.id, ctx.user.id).first<{ id: number }>();
   await tocarActividad(db, orderId).run();
   return bocetoPorId(db, row!.id);

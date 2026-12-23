@@ -13,7 +13,8 @@ export const NOMBRE_BOCETO: Record<Boceto, string> = { falta: 'Falta boceto', pa
 export const ESPERA_BOCETO = 'boceto pendiente';
 export const EN_IMPRESOR = 'en el impresor';
 const IMPRESO = ['impresión aprobada', 'articulo con logo'];
-const ANTES_DE_IMPRIMIR = ['ingreso de pedido', 'pdv', 'en espera de confirmación', 'personales', ESPERA_BOCETO, 'pedido al proveedor', 'ingreso proveedor/ stock',
+// Los primeros son los de un producto sin arrancar, como los ve la pantalla (estadoVentas.ts); en la base es «ingreso de pedido» o «pdv».
+const ANTES_DE_IMPRIMIR = ['pedido confirmado', 'pendiente de anticipo', 'pendiente boceto digital', 'pendiente de boceto u oc', 'listo para producción', 'ingreso de pedido', 'pdv', 'en espera de confirmación', 'personales', ESPERA_BOCETO, 'pedido al proveedor', 'ingreso proveedor/ stock',
   'en control de depósito', EN_IMPRESOR];
 
 // Los que cuentan en «Sin boceto»: todo lo que todavía no tiene un boceto aprobado, según lo que se sabe.

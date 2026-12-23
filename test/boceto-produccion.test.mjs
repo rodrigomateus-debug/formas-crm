@@ -40,6 +40,7 @@ test('la regla: el archivo manda, después lo último que se marcó', () => {
   assert.equal(b({ archivo: A(false), marca: M('no_lleva', '2026-12-09') }), 'no_lleva');
   assert.equal(preguntaBoceto('en el impresor', 'impresión aprobada', 'falta'), 'imprimir');
   assert.equal(preguntaBoceto('en el impresor', 'impresión aprobada', 'aprobado'), null);
+  for (const e of ['pedido confirmado', 'pendiente de anticipo', 'pendiente boceto digital', 'pendiente de boceto u oc', 'listo para producción', 'ingreso de pedido', 'pdv']) assert.equal(preguntaBoceto(e, 'impresión aprobada', null), 'imprimir', `sin arrancar: ${e}`);
   assert.equal(preguntaBoceto('impresión aprobada', 'articulo con logo', 'falta'), null, 'ya se confirmó');
   assert.equal(preguntaBoceto('boceto pendiente', 'en el impresor', 'falta'), 'avanza');
   assert.equal(preguntaBoceto('boceto pendiente', 'ingreso de pedido', 'falta'), null);

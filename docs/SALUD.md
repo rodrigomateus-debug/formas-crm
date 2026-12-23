@@ -68,9 +68,12 @@ Hub («Bien» o cuántos y desde cuándo). «Correr ahora» los vuelve a correr 
 | `asociaciones_a_combinados` | Asociaciones que siguen apuntando al registro que se combinó | Pasarlas al que quedó, como al combinar |
 | `logos_empresa_combinada` | Logos guardados en una empresa que se combinó en otra (no se ofrecen en la que quedó) | Pasarlos a la que quedó; si ya tiene principal, sigue ese |
 | `produccion_de_pedido_combinado` | PDV o artículos de un pedido que se combinó en otro | A mano |
+| `datos_de_combinados` | Muestras, no conformidades, encargos, notas, direcciones y demás que quedaron en un registro combinado en otro, con cuántos hay de cada tipo | Pasarlos al que quedó, igual que al combinar; si el que quedó ya tiene lo suyo, no se toca |
 
 **Nada se arregla solo** (decisión de Rodrigo del 17/12/2026). Solo los chequeos con arreglo seguro muestran
-«Arreglar», que pide confirmación, lo aprieta un administrador y queda quién, cuándo y cuántos. Para sumar un chequeo,
+«Arreglar», que pide confirmación, lo aprieta un administrador y queda quién, cuándo y cuántos. Qué pasa al combinar dos
+registros está en una sola lista (`src/worker/combinar.ts`), que usan `mergeRecords` y `datos_de_combinados`:
+`test/combinar-todo.test.mjs` falla si una tabla nueva apunta a un registro y no está ahí. Para sumar un chequeo,
 se agrega a `CHEQUEOS` en `chequeos.ts` con su prueba en `test/salud-chequeos.test.mjs`. Si un chequeo falla, los demás
 siguen y el error queda en Salud del Hub como tarea programada.
 

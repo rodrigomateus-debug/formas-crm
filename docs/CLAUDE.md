@@ -76,6 +76,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
 - **Apodo** (`mcp.ts`): `apodo_guardar` (el propio, como «Cómo te saludamos»; el de otro, solo administradores, como
   Configuración → Usuarios). `list_users` trae el `apodo` de cada uno.
 - **Mail de ingreso** (`mcp.ts`): `usuario_mail_cambiar`, como tocar el mail en Configuración → Usuarios. Solo administradores.
+- **Cambiar de empresa** (`mcp.ts`): `usuario_cambia_empresa`, la columna «Empresas» de Configuración → Usuarios. Solo administradores.
+  `list_users` trae `cambia_empresa`.
 - **Salud del Hub** (`saludMcp.ts`, [SALUD.md](SALUD.md)): `salud_errores` (errores del servidor, la pantalla, las tareas
   y el conector, agrupados), `salud_error_marcar` (resuelto o reabrir, con nota), `salud_chequeos` (chequeos de datos) y
   `salud_chequeo_arreglar` (solo los de arreglo seguro y solo si el usuario lo pide), `salud_humo` (la última prueba de

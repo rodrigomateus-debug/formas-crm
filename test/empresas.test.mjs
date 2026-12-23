@@ -16,7 +16,7 @@ const compilar = async (nombre, define) => {
   const salida = path.join(dir, `${nombre}.mjs`);
   await build({
     // index primero: es el orden en que carga el Worker (hay imports cruzados).
-    stdin: { contents: ["import './index';", ...['plantillas', 'inicios', 'envio', 'marketing', 'secuencias', 'secuenciasMail']
+    stdin: { contents: ["import './index';", ...['plantillas', 'inicios', 'envio', 'marketing', 'secuencias', 'secuenciasMail', 'menu', 'login', 'mcp', 'otrosHubs', 'seed', 'campanas']
       .map((m) => `export * as ${m} from './${m}';`), "export { EMPRESA } from '../empresa';"].join('\n'), resolveDir: worker },
     bundle: true, format: 'esm', platform: 'node', outfile: salida, external: ['cloudflare:*'], logLevel: 'silent', define,
     banner: { js: `import { createRequire as __cr } from 'node:module'; const require = __cr(${JSON.stringify(import.meta.url)});` },
@@ -83,4 +83,88 @@ test('el logo y el ícono de cada empresa existen', () => {
 
 test('una empresa mal escrita no arranca', async () => {
   await assert.rejects(compilar('mal', { __EMPRESA__: '"sotex"' }), /No existe la empresa «sotex»/);
+});
+
+// ---------- El Hub entero, no solo lo que le llega a un cliente (etapa 2) ----------
+
+const ADMIN = { id: 1, email: 'admin@ejemplo.com', name: 'Admin', role: 'admin', profile: 'admin', active: 1 };
+const COMERCIAL = { ...ADMIN, id: 2, role: 'user', profile: 'comercial' };
+const claves = (m, u) => m.menu.menuDe(u, {}).flatMap((g) => g.secciones.map((x) => x.clave));
+const herramientas = async (m) => {
+  const req = new Request('https://hub.ejemplo/mcp', { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) });
+  return (await (await m.mcp.handleMcp(req, { user: ADMIN, source: 'mcp' }, {})).json()).result.tools.map((t) => t.name);
+};
+
+test('Formas conserva todas las secciones y Soutex muestra solo las suyas, según el perfil', () => {
+  assert.equal(claves(formas, ADMIN).length, 16);
+  assert.deepEqual(claves(soutex, ADMIN), ['contacts', 'companies', 'marketing', 'documentos']);
+  assert.deepEqual(claves(soutex, COMERCIAL), ['contacts', 'companies', 'documentos'], 'Email marketing sigue siendo de Marketing y administradores');
+});
+
+test('el conector de Soutex no ofrece lo que ese Hub no usa', async () => {
+  const [f, s] = await Promise.all([herramientas(formas), herramientas(soutex)]);
+  for (const t of ['produccion', 'cronograma_semana', 'facturacion_pendientes', 'charlas', 'ideas_del_hub', 'list_pipelines']) {
+    assert.ok(f.includes(t), `Formas perdió ${t}`);
+    assert.ok(!s.includes(t), `Soutex ofrece ${t}`);
+  }
+  for (const t of ['search_records', 'marketing_campanas', 'documentos', 'secuencias', 'menu_lateral', 'salud_resumen']) assert.ok(s.includes(t), `Soutex perdió ${t}`);
+});
+
+test('el ingreso de Soutex no nombra a Formas', async () => {
+  const pagina = async (m) => (await m.login.login.request('/login', {}, { SESSION_SECRET: 'x' })).text().then((t) => t.replace(/<style>[\s\S]*?<\/style>/g, ''));
+  const [f, s] = await Promise.all([pagina(formas), pagina(soutex)]);
+  assert.match(f, /Ingresá a Formas Hub/); assert.match(f, /\/login\/hero\.webp/);
+  assert.match(s, /Ingresá a Soutex Hub/);
+  assert.doesNotMatch(s, /Formas (Hub|Publicitarias)|de Formas\b|hero\.webp|¿Sos del depósito/);
+});
+
+test('el pase a otro Hub sale solo para quien tiene la marca y solo con la variable', () => {
+  const { otrosHubs } = formas.otrosHubs;
+  const con = { cambia_empresa: 1 };
+  assert.deepEqual(otrosHubs({}, con), []);
+  const env = { OTROS_HUBS: 'soutex=https://hub.ejemplo, formas=https://uno-mismo, nadie=https://x, soutex=javascript:alert(1)' };
+  assert.deepEqual(otrosHubs(env, con), [{ clave: 'soutex', empresa: 'Soutex', nombre: 'Soutex Hub', icono: '/soutex/favicon.png', url: 'https://hub.ejemplo' }]);
+  assert.deepEqual(otrosHubs(env, ADMIN), [], 'ser administrador no alcanza');
+  assert.deepEqual(otrosHubs(env, COMERCIAL), []);
+});
+
+test('la prueba de una campaña sale por Gmail o, si no se puede, desde la dirección de los newsletters', () => {
+  const cfg = { desde: 'hola@novedades.ejemplo', responder_a: 'r@ejemplo' }, ses = { AWS_SES_ACCESS_KEY_ID: 'x', AWS_SES_SECRET_ACCESS_KEY: 'x' };
+  const f = formas.campanas.viaPrueba, s = soutex.campanas.viaPrueba;
+  assert.equal(f({ GOOGLE_SA_JSON: '{}', ...ses }, 'ana@formas.ar', cfg), 'gmail', 'Formas, como siempre');
+  assert.throws(() => f({}, 'ana@formas.ar', cfg), /Gmail no está conectado/);
+  assert.equal(s({ GOOGLE_SA_JSON: '{}', ...ses }, 'ana@formas.ar', cfg), 'ses', 'nunca manda por Soutex desde una casilla de Formas');
+  assert.equal(s(ses, 'ana@soutex.com.ar', cfg), 'ses');
+  assert.throws(() => s({}, 'ana@formas.ar', cfg), /Email marketing → Envío/);
+  assert.throws(() => s(ses, 'ana@formas.ar', { desde: '', responder_a: '' }), /Email marketing → Envío/);
+});
+
+test('una base nueva de Soutex no arranca con los equipos ni los pipelines de Formas', () => {
+  assert.equal(formas.seed.TEAMS.length, 3);
+  assert.deepEqual(soutex.seed.TEAMS, []);
+  assert.doesNotMatch(JSON.stringify(soutex.seed.PIPELINES), /Formas|Corporate|NOESTRES/i);
+});
+
+// ---------- La publicación ----------
+
+const raiz = new URL('../', import.meta.url);
+const leer = (f) => fs.readFileSync(new URL(f, raiz), 'utf8');
+const config = (f) => JSON.parse(leer(f).replace(/^\s*\/\/.*$/gm, ''));
+
+test('los dos Hubs comparten la configuración y no comparten ningún recurso', () => {
+  const f = config('wrangler.jsonc'), s = config('wrangler.soutex.jsonc');
+  for (const k of ['main', 'compatibility_date', 'compatibility_flags', 'assets', 'triggers', 'placement', 'observability']) assert.deepEqual(s[k], f[k], k);
+  const enlaces = (c) => ['d1_databases', 'r2_buckets', 'analytics_engine_datasets', 'ratelimits'].flatMap((k) => c[k].map((x) => x.binding ?? x.name));
+  assert.deepEqual(enlaces(s), enlaces(f), 'falta un enlace en wrangler.soutex.jsonc');
+  const recursos = (c) => [c.name, c.d1_databases[0].database_name, c.r2_buckets[0].bucket_name, ...c.analytics_engine_datasets.map((x) => x.dataset), ...c.ratelimits.map((x) => x.namespace_id), c.vars.APP_URL];
+  assert.deepEqual(recursos(s).filter((x) => recursos(f).includes(x)), []);
+  assert.equal(s.define.__EMPRESA__, '"soutex"');
+  assert.equal(f.define, undefined);
+});
+
+test('publicar Soutex es a mano, con su configuración y sin ninguna clave que mande mails', () => {
+  const w = leer('.github/workflows/publicar-soutex.yml');
+  assert.doesNotMatch(w, /^\s+(push|schedule|pull_request):/m);
+  assert.doesNotMatch(w, /secrets\.(GOOGLE_SA_JSON|AWS_|CLICKUP|FINNEGANS|FIN_|DARWIN|ELEVENLABS)/);
+  for (const l of w.split('\n').filter((x) => /npx wrangler (deploy|secret|d1)/.test(x))) assert.match(l, /-c wrangler\.soutex\.jsonc/, l);
 });

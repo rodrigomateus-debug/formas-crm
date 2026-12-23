@@ -95,3 +95,6 @@ export const EMPRESA: Empresa = EMPRESAS[elegida as ClaveEmpresa];
 export const tieneSeccion = (s: ClaveSeccion) => EMPRESA.secciones.includes(s);
 // Producción, entregas, facturación y los sistemas que las alimentan (ClickUp, Finnegans): van todas juntas.
 export const tieneOperaciones = tieneSeccion('produccion');
+// Cómo se nombra a quienes tienen una casilla de la casa (dominiosInternos), para los mensajes: «Formas», o «Formas o Soutex».
+export const NOMBRE_INTERNOS = EMPRESA.dominiosInternos.every((d) => EMPRESA.dominiosEnvian.includes(d)) ? EMPRESA.nombre
+  : Object.values(EMPRESAS).map((e) => e.nombre).join(' o ');

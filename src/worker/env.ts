@@ -125,6 +125,7 @@ export interface User {
   ve?: string;                 // Ventas, qué ve (alcance.ts): 'suyo', 'equipo' o 'todos'
   ve_usuarios?: string;        // Ventas: además, lo de estas personas (JSON con sus ids)
   direccion?: number;          // 1: Inicio de Dirección, con los resultados de todo el equipo (direccion.ts)
+  cambia_empresa?: number;     // 1: ve el pase al Hub de la otra empresa en su menú (otrosHubs.ts)
   codigo_at?: string | null;   // Depósito: cuándo se le dio su código de ingreso de 8 números (login.ts; el código no se guarda, solo su firma)
   deleted_at?: string | null;  // eliminado en Configuración → Usuarios (no entra, no aparece; el historial conserva su nombre)
 }

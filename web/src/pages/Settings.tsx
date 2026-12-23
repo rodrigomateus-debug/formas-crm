@@ -1,4 +1,4 @@
-import { EMPRESA, tieneOperaciones, tieneSeccion } from '../../../src/empresa';
+import { EMPRESA, tieneOperaciones, tieneSeccion, NOMBRE_INTERNOS } from '../../../src/empresa';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { Cargando } from '../lib';
 import { Link } from 'react-router-dom';
@@ -274,6 +274,8 @@ function Users() {
   const ROLES = Object.keys(ROLE_LABEL);
   const visibles = filtrarPorTexto(lista, q, (u) => [u.name, u.apodo, u.email, u.whatsapp, ...perfilesDe(u).map((x) => PROFILE_LABEL[x] ?? x),
     ...teamsOf(u).map((t) => meta.teams.find((x) => x.id === t)?.name)]);
+  // La columna «Empresas» sale solo si este Hub tiene a dónde pasar y quien mira también cambia de empresa.
+  const conEmpresa = !!meta.otros_hubs?.length;
   const { filas, orden, setOrden } = useOrden(visibles, {
     usuario: (u) => u.name, apodo: (u) => u.apodo || null,
     perfiles: (u) => perfilesDe(u).map((x) => PROFILE_LABEL[x] ?? x).join(' + '),
@@ -281,12 +283,12 @@ function Users() {
     equipos: (u) => teamsOf(u).map((t) => meta.teams.find((x) => x.id === t)?.name ?? '').join(', ') || null,
     ve: (u) => resumenVe(u, lista, meta.teams).corto,
     pipelines: (u) => pipelinesSummary(u),
-    direccion: (u) => !!u.direccion, avisos: (u) => !!u.avisos_mail, whatsapp: (u) => u.whatsapp || null, activo: (u) => !!u.active,
+    direccion: (u) => !!u.direccion, empresa: (u) => !!u.cambia_empresa, avisos: (u) => !!u.avisos_mail, whatsapp: (u) => u.whatsapp || null, activo: (u) => !!u.active,
   }, null, 'usuarios');
   return (
     <>
       <div className="toolbar"><div className="search" style={{ maxWidth: 260 }}><Icon name="search" /><input className="input" placeholder="Buscar usuario, perfil o equipo…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar usuarios" /></div>
-        <span className="muted small grow">Entra al CRM quien está en esta lista y activo, con su mail de {EMPRESA.nombre}. Para dar acceso, agregalo; para sacarlo, desactivalo o eliminalo. Para cambiarle el mail, tocalo en la tabla.</span>
+        <span className="muted small grow">Entra al CRM quien está en esta lista y activo, con su mail de {NOMBRE_INTERNOS}. Para dar acceso, agregalo; para sacarlo, desactivalo o eliminalo. Para cambiarle el mail, tocalo en la tabla.</span>
         <button className="btn" disabled={trayendo || !fotos.data?.cuenta_de_servicio} onClick={traerFotos}
           title={fotos.data && !fotos.data.cuenta_de_servicio ? 'Falta la cuenta de servicio de Google (GOOGLE_SA_JSON).' : 'Trae la foto de la cuenta de Google de cada usuario (también se actualizan solas una vez por semana).'}>
           {trayendo ? 'Trayendo fotos…' : 'Traer fotos de Google'}</button>
@@ -297,7 +299,7 @@ function Users() {
       <div className="table-wrap usuarios-tabla tabla-alta"><table className="grid">
         {/* Anchos fijos: los textos largos se cortan con «…» (y se leen enteros al pasar el mouse) en lugar de estirar la tabla. */}
         <colgroup><col style={{ width: 160 }} /><col style={{ width: 96 }} /><col style={{ width: 206 }} /><col style={{ width: 130 }} /><col style={{ width: 130 }} /><col style={{ width: 150 }} />
-          <col style={{ width: 126 }} /><col style={{ width: 96 }} /><col style={{ width: 60 }} /><col style={{ width: 150 }} /><col style={{ width: 62 }} /><col style={{ width: 66 }} /></colgroup>
+          <col style={{ width: 126 }} /><col style={{ width: 96 }} />{conEmpresa && <col style={{ width: 96 }} />}<col style={{ width: 60 }} /><col style={{ width: 150 }} /><col style={{ width: 62 }} /><col style={{ width: 66 }} /></colgroup>
         <thead><tr><ThCol col="usuario" orden={orden} onOrden={setOrden}>Usuario</ThCol>
           <ThCol col="apodo" orden={orden} onOrden={setOrden} titulo="Con el que lo saluda el Hub («Hola, …» del Inicio, la celular y los mails de avisos). Vacío: su primer nombre. Cada uno lo puede cambiar desde su menú. Tocá para ordenar.">Apodo</ThCol>
           <ThCol col="perfiles" orden={orden} onOrden={setOrden} titulo="Puede tener varios (por ejemplo, Comercial + Back office). El primero es el principal: con ese arranca el Hub. Admin va solo. Tocá para ordenar.">Perfiles</ThCol>
@@ -306,10 +308,11 @@ function Users() {
           <ThCol col="ve" orden={orden} onOrden={setOrden} titulo="De quiénes ve los contactos, empresas, negocios y pedidos (perfil Comercial): lo suyo, lo de su equipo, todo o personas elegidas. Acá también va la Gerencia. Tocá para ordenar.">Qué ve</ThCol>
           <ThCol col="pipelines" orden={orden} onOrden={setOrden} titulo="Los pipelines de negocios que le aparecen. Si tiene más de uno, elige cuál se le abre guardando una vista con ese pipeline y dejándola primera. Tocá para ordenar.">Pipelines que ve</ThCol>
           <ThCol col="direccion" orden={orden} onOrden={setOrden} className="centro" titulo="Dirección: Inicio con los resultados de todo el equipo (ganado por vendedora con sus pedidos, embudos, ranking por empresa), sin tareas. Tocá para ordenar.">Dirección</ThCol>
+          {conEmpresa && <ThCol col="empresa" orden={orden} onOrden={setOrden} className="centro" titulo="Cambia de empresa: en su menú (abajo a la izquierda) puede pasar al Hub de la otra empresa. Para entrar tiene que tener usuario también allá. Tocá para ordenar.">Empresas</ThCol>}
           <ThCol col="avisos" orden={orden} onOrden={setOrden} className="centro" titulo="Recibe los avisos del CRM por mail: resumen de tareas, asignaciones y faltantes de entrega. Tocá para ordenar.">Avisos</ThCol>
           <ThCol col="whatsapp" orden={orden} onOrden={setOrden} titulo="Su WhatsApp: el botón «Me gustó esto» de los catálogos le escribe directo a este número. Tocá para ordenar.">WhatsApp</ThCol>
           <ThCol col="activo" orden={orden} onOrden={setOrden} className="centro">Activo</ThCol><th className="nosort" aria-label="Acciones" /></tr></thead>
-        <tbody>{!filas.length && users.data && <tr><td colSpan={12} className="vacio-tabla muted">{q.trim() ? `Ningún usuario con «${q.trim()}».` : 'Todavía no hay usuarios.'}</td></tr>}
+        <tbody>{!filas.length && users.data && <tr><td colSpan={conEmpresa ? 13 : 12} className="vacio-tabla muted">{q.trim() ? `Ningún usuario con «${q.trim()}».` : 'Todavía no hay usuarios.'}</td></tr>}
           {filas.map((u) => {
           const aMano = !!pipelinesDe(u);
           const ve = resumenVe(u, lista, meta.teams);
@@ -353,6 +356,7 @@ function Users() {
                       ? <button type="button" className="cr-link" onClick={() => patch(u.id, { pipelines: null })}>Elegidos a mano · volver a «según sus equipos»</button>
                       : <span className="muted">Según sus equipos. Al marcar o desmarcar, quedan elegidos a mano.</span>} />}</td>
               <td className="centro"><input type="checkbox" checked={!!u.direccion} onChange={(e) => patch(u.id, { direccion: e.target.checked })} aria-label={`Dirección: ${u.name}`} /></td>
+              {conEmpresa && <td className="centro"><input type="checkbox" checked={!!u.cambia_empresa} onChange={(e) => patch(u.id, { cambia_empresa: e.target.checked })} aria-label={`Cambia de empresa: ${u.name}`} /></td>}
               <td className="centro"><input type="checkbox" checked={!!u.avisos_mail} onChange={(e) => patch(u.id, { avisos_mail: e.target.checked })} aria-label={`Avisos por mail para ${u.name}`} /></td>
               <td><input key={u.whatsapp ?? ''} className="input sm" style={{ width: '100%' }} type="tel" defaultValue={u.whatsapp ?? ''} placeholder="11 1234-5678"
                 aria-label={`WhatsApp de ${u.name}`} onBlur={(e) => { const v = e.target.value.trim(); if (v !== (u.whatsapp ?? '')) patch(u.id, { whatsapp: v || null }); }} /></td>
@@ -394,7 +398,7 @@ function Users() {
 }
 
 type UsuarioFila = { id: number; email: string; name: string; role: string; profile: string; perfiles?: string | null; team_id: number | null; extra_teams?: string; pipelines?: string | null; active: number; hs_owner_id: string | null; photo_url: string | null; avisos_mail: number; whatsapp?: string | null; apodo?: string | null;
-  superadmin: number; direccion?: number; gerencia_team?: number | null; ve?: string; ve_usuarios?: string; principal: boolean; aprueba_facturas?: number; agente_facturacion?: number; tiene_codigo?: boolean; codigo_at?: string | null };
+  superadmin: number; direccion?: number; cambia_empresa?: number; gerencia_team?: number | null; ve?: string; ve_usuarios?: string; principal: boolean; aprueba_facturas?: number; agente_facturacion?: number; tiene_codigo?: boolean; codigo_at?: string | null };
 
 // El mail con el que entra (23/12/2026). Es el mismo usuario: solo cambia con qué cuenta de Google ingresa.
 function CambiarMail({ u, onClose, onDone }: { u: UsuarioFila; onClose: () => void; onDone: () => void }) {

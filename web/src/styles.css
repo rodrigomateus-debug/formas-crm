@@ -135,9 +135,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent-ink); w
 .sidebar a.brand:focus-visible { outline: 2px solid var(--ui-ink-on-navy); outline-offset: -4px; border-radius: 6px; }
 .sidebar .brand img { width: 100px; height: auto; display: block; }
 .sidebar .brand span { font-size: 11px; font-weight: 600; letter-spacing: .08em; color: var(--ui-ink-on-navy); border-left: 1px solid var(--ui-line-on-navy); padding-left: 10px; }
-.cambiar-hub { flex: none; display: flex; align-items: center; gap: 8px; margin: 0 0 8px; padding: 7px 10px; border: 1px solid var(--ui-line-on-navy); border-radius: var(--r-control);
-  color: var(--ui-ink-on-navy-strong); font-size: 12px; font-weight: 500; }
-.cambiar-hub:hover { background: rgba(255, 255, 255, .08); text-decoration: none; }
 .nav-link { position: relative; flex: none; display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 10px; border-radius: var(--r-control);
   color: var(--ui-ink-on-navy); font-weight: 500; transition: background var(--dur) var(--ease), color var(--dur) var(--ease); }
 .nav-link:hover { background: rgba(255, 255, 255, .06); color: #fff; text-decoration: none; }
@@ -161,6 +158,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent-ink); w
 .me-menu .opt .check { margin-left: auto; color: var(--accent-ink); }
 .me-menu .sep { height: 1px; background: var(--ui-line); margin: 6px 4px; }
 .me-menu a.opt { color: inherit; text-decoration: none; }
+.me-menu .opt.empresa img { width: 20px; height: 20px; object-fit: contain; border-radius: 4px; flex: none; }
+.me-menu .opt.empresa.actual { font-weight: 500; cursor: default; }
+.me-menu .opt.empresa.actual:hover { background: none; }
 .me-menu a.opt.salir { color: var(--ui-negative-ink); font-weight: 500; }
 .me-menu a.opt.salir:hover { background: var(--ui-negative-soft); }
 .main { display: flex; flex-direction: column; min-width: 0; height: 100%; overflow: hidden; }

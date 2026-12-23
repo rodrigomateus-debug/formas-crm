@@ -17,6 +17,7 @@ import ImportModal from './Import';
 import { RecordPreview } from './RecordPage';
 import { ColumnWidths, EstadoCliente, EstadoEntrega, EtapaPedido, UnidadBadge, UserChip, WhatsAppLink, useColumnResize } from '../components';
 import { BulkBar } from './Bulk';
+import { CotizacionesSinNegocio } from './Cotizaciones';
 import { CobroFilter, cobroDe, conCobro, QuickFilterBar, quickFilters, relacionDe } from './QuickFilters';
 import { AnterioresCelda, AnterioresFilter, PROP_ANTERIORES, anterioresDe, conAnteriores, conFiltroAnteriores } from '../propietariosAnteriores';
 import { Select } from '../Select';
@@ -104,7 +105,7 @@ const storeKey = (t: ObjectType) => `crm.view.${t}`;
 const SIN_FILTROS = { groups: [] as Filter[][], owner: undefined, owners: [] as string[], dates: {}, tags: [] as string[], unidades: [] as string[], relacion: undefined, cerrados: undefined };
 // Filtros de una vista: los avanzados (grupos O) más los rápidos (propietarios, fechas, etiquetas, unidades, relación) en
 // cada grupo.
-function gruposDeVista(c: ViewConfig, type: ObjectType) {
+export function gruposDeVista(c: ViewConfig, type: ObjectType) {
   const quick = quickFilters(c.owners, c.dates, c.tags, c.unidades, relacionDe(type, c.relacion));
   return (c.groups?.length ? c.groups : [[]]).map((g) => [...g, ...quick]).filter((g) => g.length);
 }
@@ -635,6 +636,7 @@ function IndexFor({ type }: { type: ObjectType }) {
             <button type="button" className={mode === 'board' ? 'on' : ''} aria-pressed={mode === 'board'} onClick={() => setMode('board')}><Icon name="board" size={14} />Tablero</button>
           </div>
         )}
+        {type === 'deal' && <CotizacionesSinNegocio onChange={() => { list.reload(); setBoardKey((k) => k + 1); }} />}
         {/* Perfil Ventas: no importa ni exporta listas (cuida la base de clientes). Exportar está en la barra de abajo. */}
         {/* Perfil Marketing: importa contactos y empresas; crea también negocios (src/worker/alcance.ts). */}
         {/* Producción y Logística: en Empresas solo miran los proveedores e impresores; los nuevos se agregan desde Producción (17/12/2026). */}

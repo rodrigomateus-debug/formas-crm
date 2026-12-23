@@ -16,18 +16,27 @@ export const SECUENCIAS_TOOLS: Tool[] = [
   {
     name: 'secuencias',
     description: 'Secuencias de mails: una tanda es un mail personalizado, con su catálogo, que sale desde la casilla de la comercial a muchos de sus contactos. Sin `id`, la lista '
-      + '(las propias y las de quienes puede ver; Marketing y administradores, todas). Con `id`: el mail, el estado, cuántos salieron, faltan, rebotaron o se dieron de baja, a quiénes no les sale y por qué, y qué pasó.',
+      + '(las propias y las de quienes puede ver; Marketing y administradores, todas). Con `id`: el mail, el estado, cuántos salieron, faltan, rebotaron o se dieron de baja, a quiénes no les sale y por qué, qué pasó y los resultados '
+      + '(`resultados`: respondieron, miraron el catálogo, abrieron). Las aperturas son estimadas: algunos correos cargan las imágenes solos y otros las bloquean. Para saber quién tiene interés, usá las respuestas y el catálogo.',
     readOnly: true, ver: puedeVerSecuencias,
     inputSchema: { type: 'object', properties: { id: ID } },
     run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', a.id ? `/secuencias/${Number(a.id)}` : '/secuencias'),
   },
   {
     name: 'secuencia_envios',
-    description: 'Contacto por contacto de una secuencia: si salió, cuándo, si rebotó, se dio de baja o por qué no sale. De a 100 (`siguiente` va en `despues`).',
+    description: 'Contacto por contacto de una secuencia: si salió, cuándo, si respondió, cuánto miró del catálogo (páginas y segundos), cuántas veces abrió (estimado), si rebotó, se dio de baja o por qué no sale. '
+      + '`estado` filtra: «interesado» son quienes respondieron o miraron el catálogo. De a 100 (`siguiente` va en `despues`).',
     readOnly: true, ver: puedeVerSecuencias,
-    inputSchema: { type: 'object', properties: { id: ID, estado: { type: 'string', enum: ['pendiente', 'enviado', 'salteado', 'error', 'dudoso', 'cancelado', 'rebote', 'baja'] },
+    inputSchema: { type: 'object', properties: { id: ID, estado: { type: 'string', enum: ['pendiente', 'enviado', 'salteado', 'error', 'dudoso', 'cancelado', 'rebote', 'baja', 'interesado', 'respondio', 'miro_catalogo', 'abrio', 'sin_abrir'] },
       limite: { type: 'integer' }, despues: { type: 'integer' } }, required: ['id'] },
     run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', `/secuencias/${Number(a.id)}/envios`, { query: { estado: a.estado, limite: a.limite, despues: a.despues } }),
+  },
+  {
+    name: 'secuencias_por_comercial',
+    description: 'Compara los resultados de las secuencias de cada comercial: cuántas mandó, a cuántas personas, cuántas respondieron, miraron el catálogo, abrieron (estimado), rebotaron o pidieron la baja. Solo de quienes la persona puede ver.',
+    readOnly: true, ver: puedeVerSecuencias,
+    inputSchema: { type: 'object', properties: { dias: { type: 'integer', description: 'Solo las que empezaron en los últimos N días. Sin esto, todas.' } } },
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', '/secuencias/por-comercial', { query: { dias: a.dias } }),
   },
   {
     name: 'secuencia_guardar',
@@ -43,6 +52,13 @@ export const SECUENCIAS_TOOLS: Tool[] = [
     ver: puedeArmar,
     inputSchema: { type: 'object', properties: { id: ID }, required: ['id'] },
     run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'DELETE', `/secuencias/${Number(a.id)}`),
+  },
+  {
+    name: 'secuencia_copiar',
+    description: 'Crea una secuencia nueva en borrador con el mail y el catálogo de otra. Con `con_contactos`, también sus contactos (los que la persona puede editar).',
+    ver: puedeArmar,
+    inputSchema: { type: 'object', properties: { id: ID, nombre: { type: 'string' }, con_contactos: { type: 'boolean' } }, required: ['id'] },
+    run: ({ id, ...body }, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'POST', `/secuencias/${Number(id)}/copiar`, { body }),
   },
   {
     name: 'secuencia_contactos',
@@ -111,7 +127,7 @@ export const SECUENCIAS_TOOLS: Tool[] = [
     ver: (u) => u.role === 'admin',
     inputSchema: { type: 'object', properties: { activo: { type: 'boolean' }, usuarios: { type: 'array', items: { type: 'integer' } }, por_dia: { type: 'integer', description: 'Tope de mails por día y casilla (1 a 1000).' },
       por_corrida: { type: 'integer', description: 'Mails cada 5 minutos por casilla (1 a 40).' }, desde: { type: 'string' }, hasta: { type: 'string' },
-      rebotes_pct: { type: 'integer', description: 'Con más de este porcentaje de rebotes, la tanda se pausa sola.' }, correr: { type: 'boolean' } } },
+      rebotes_pct: { type: 'integer', description: 'Con más de este porcentaje de rebotes, la tanda se pausa sola.' }, medir: { type: 'boolean', description: 'Contar las aperturas (el mail lo avisa). En false, los mails salen sin la imagen que las cuenta.' }, correr: { type: 'boolean' } } },
     run: async ({ correr, ...body }, ctx, env, _b, exec) => {
       const r = await llamarApi(env, ctx, exec, 'PUT', '/secuencias/config', { body });
       return correr === true ? { ...r, corrida: await llamarApi(env, ctx, exec, 'POST', '/secuencias/correr') } : r;

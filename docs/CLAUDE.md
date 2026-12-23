@@ -83,6 +83,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   `salud_chequeo_arreglar` (solo los de arreglo seguro y solo si el usuario lo pide), `salud_humo` (la última prueba de
   humo) y `salud_base` (solidez de la base: semáforo, consultas pesadas o sin índice, tablas que crecen, tamaño y tareas
   programadas que se pisan). Solo administradores.
+- **Beta** (`betaMcp.ts`, [BETA.md](BETA.md)): `funciones_beta` (qué está en prueba; a los administradores, qué le falta a cada una) y
+  `beta_cambiar` (sacarla o volver a ponerla: superadmins y solo si el usuario lo pide).
 - **Configuración** (`configuracionMcp.ts`): `configuracion`, solo para mirar y solo administradores (integraciones,
   Gmail, calendario, agente de facturación, remitos de Recorridos, usuarios y cuánto tiene cada uno). Cambiarla, los
   tokens, los avisos a otros sistemas (tienen secretos) e importar o exportar quedan en pantalla.
@@ -135,11 +137,16 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   `factura_pdf` (vuelve a buscar en Finnegans el PDF de la factura cuando no llegó). `pedidos_control_finnegans` (control
   1 a 1 contra Finnegans, solo mira) y `pedidos_control_aplicar` (enlazar o traer los elegidos), solo administradores. Mismos
   permisos que la ficha del pedido: pide facturas quien puede pedirlas en la pantalla; Marketing solo mira.
-- **Secuencias** (`secuenciasMcp.ts`, 22/12/2026, [SECUENCIAS.md](SECUENCIAS.md)): `secuencias`, `secuencia_envios`,
-  `secuencia_guardar`, `secuencia_borrar`, `secuencia_contactos`, `secuencia_vista_previa`, `secuencia_prueba`,
+- **Secuencias** (`secuenciasMcp.ts`, 22/12/2026, [SECUENCIAS.md](SECUENCIAS.md)): `secuencias`, `secuencia_envios`, `secuencias_por_comercial`,
+  `secuencia_guardar`, `secuencia_copiar`, `secuencia_borrar`, `secuencia_contactos`, `secuencia_vista_previa`, `secuencia_prueba`,
   `secuencia_programar` (mails reales a clientes: pide la versión de la vista previa aprobada), `secuencia_estado`,
   `secuencia_firma`, `secuencias_config` y `secuencias_guardar_config` (administradores). Comercial, Back office y admin desde
   su propia casilla; Marketing solo mira.
+- **Cotizaciones de formas.shop** (`cotizacionesMcp.ts`, 23/12/2026, [STP-API.md](STP-API.md)): `cotizaciones_shop` (las de un
+  negocio, o las que esperan uno), `cotizacion_shop_vincular` (ponerla en un negocio, sacarla o descartarla),
+  `cotizacion_shop_monto` (qué opciones son el monto del negocio) y, para
+  administradores, `stp_config`, `stp_clave_activa` y `stp_mail_persona`. Crear una clave se hace solo en la pantalla, porque
+  se muestra una única vez.
 - **Charla semanal con la IA** (`charlasMcp.ts`, [CHARLAS.md](CHARLAS.md)): `charlas`, `charla` (agenda, transcripción,
   resumen y propuestas), `charla_rearmar_agenda`, `charla_propuesta` (aprobar con correcciones o descartar),
   `charla_aprobar_todas`, `charla_modo` (con validación o automático), `charla_temas` (sacar o agregar temas),

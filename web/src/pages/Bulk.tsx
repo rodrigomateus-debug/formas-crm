@@ -3,6 +3,7 @@ import { http, qs, useMeta, useToast, soloMira, propsOf, propOf, stageOf, faltan
 import { Modal, PropertyInput, StageSelect, userOption } from '../components';
 import { Select } from '../Select';
 import { AgregarALista } from './Segmentos';
+import { armaSecuencias, SumarASecuencia } from './SecuenciaSumar';
 import { veEmailMarketing } from './EmailMarketing';
 import { PermisoEnLote } from './PermisoLote';
 
@@ -13,7 +14,7 @@ import { PermisoEnLote } from './PermisoLote';
 export type Selection = { ids: Set<number>; all: boolean };
 type Failed = { id: number; name?: string; error: string };
 type Resultado = { verb: string; body: Record<string, unknown>; done: number; failed: Failed[]; sinConfirmar: number[]; pendientes: number[]; error?: string };
-type Kind = '' | 'assign' | 'edit' | 'tasks' | 'result' | 'lista' | 'permiso';
+type Kind = '' | 'assign' | 'edit' | 'tasks' | 'result' | 'lista' | 'permiso' | 'secuencia';
 
 export function BulkBar({ type, sel, total, query, onClear, onSelectAll, onDone }: {
   type: ObjectType; sel: Selection; total?: number; query: { q?: string; groups?: Filter[][]; pipeline?: string; closed_days?: number };
@@ -110,6 +111,7 @@ export function BulkBar({ type, sel, total, query, onClear, onSelectAll, onDone 
         {propOf(meta, type, 'owner_id') && <button className="btn sm" onClick={() => setShow('assign')}>Asignar</button>}
         <button className="btn sm" onClick={() => setShow('edit')}>Editar</button>
         <button className="btn sm" onClick={() => setShow('tasks')}>Crear tareas</button>
+        {type === 'contact' && armaSecuencias(meta.me) && <button className="btn sm" onClick={() => setShow('secuencia')}>Sumar a una secuencia</button>}
         {type === 'contact' && veEmailMarketing(meta.me) && meta.me.role !== 'viewer' && <button className="btn sm" onClick={() => setShow('lista')}>Agregar a una lista</button>}
         {type === 'contact' && veEmailMarketing(meta.me) && meta.me.role !== 'viewer' && <button className="btn sm" onClick={() => setShow('permiso')}>Permiso de marketing</button>}
         {/* Admin y manager borran todo; el resto, en Negocios y Pedidos, lo que creó (los demás vuelven con el motivo). */}
@@ -124,6 +126,7 @@ export function BulkBar({ type, sel, total, query, onClear, onSelectAll, onDone 
       {show === 'edit' && <BulkEdit type={type} count={count} onClose={() => setShow('')} onSave={(props) => run('Actualizados', { props })} />}
       {show === 'tasks' && <TasksModal type={type} count={count} onClose={() => setShow('')} onSave={(task) => run('Tareas creadas', { task })} />}
       {show === 'permiso' && <PermisoEnLote count={count} ids={ids} onClose={() => setShow('')} onListo={() => { setShow(''); onDone(); }} />}
+      {show === 'secuencia' && <SumarASecuencia count={count} ids={ids} onClose={() => setShow('')} onListo={() => { setShow(''); onClear(); }} />}
       {show === 'lista' && <AgregarALista count={count} ids={ids} onClose={() => setShow('')} onListo={() => { setShow(''); onClear(); }} />}
       {resultado}
     </div>

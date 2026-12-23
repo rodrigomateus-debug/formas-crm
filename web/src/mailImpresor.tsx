@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Beta } from './beta';
 import { Modal } from './components';
 import { SelectorFecha } from './Fecha';
 import { Cargando, fmtDate, http, Icon, useAsync, useToast } from './lib';
@@ -51,7 +52,7 @@ function VentanaMail({ task, editar, cerrar }: { task: string; editar?: Fechas; 
   const { data: m, error } = useAsync(() => http<Mail>('GET', `/produccion/${encodeURIComponent(task)}/borrador-impresor`), [task, vuelta]);
   if (m?.asunto) return <Revisar task={task} inicial={m} cerrar={cerrar} />;
   if (m && !error) return <Falta key={vuelta} m={m} editar={editar} cerrar={cerrar} seguir={() => setVuelta((n) => n + 1)} />;
-  return <Modal title="Mail al impresor" onClose={cerrar} footer={<button className="btn" onClick={cerrar}>Cerrar</button>}>
+  return <Modal title="Mail al impresor" tag={<Beta de="mail-impresor" />} onClose={cerrar} footer={<button className="btn" onClick={cerrar}>Cerrar</button>}>
     {error ? <div className="aviso bad">{error}</div> : <Cargando />}
   </Modal>;
 }
@@ -73,7 +74,7 @@ function Falta({ m, editar, cerrar, seguir }: { m: Mail; editar?: Fechas; cerrar
   };
   const campo = (f: (typeof filas)[number], k: 'egreso' | 'retiro', nom: string) => <div className="field"><span>{nom}</span>
     <SelectorFecha valor={f[k]} onElegir={(v) => setPuestas((x) => ({ ...x, [f.k]: { ...x[f.k], [k]: v } }))} label={`${nom} de ${f.nombre}`} className="input mi-fecha">{f[k] ? dia(f[k]!) : <span className="muted">Elegir</span>}</SelectorFecha></div>;
-  return <Modal title={`Mail al impresor${m.impresor ? `: ${m.impresor}` : ''}`} onClose={cerrar} footer={<>
+  return <Modal title={`Mail al impresor${m.impresor ? `: ${m.impresor}` : ''}`} tag={<Beta de="mail-impresor" />} onClose={cerrar} footer={<>
     <button className="btn" onClick={cerrar}>Cerrar</button>
     {editar && filas.length > 0 && <button className="btn primary" disabled={!completas || guardando} aria-busy={guardando} onClick={guardar}>{guardando ? 'Guardando…' : 'Guardar y seguir'}</button>}
   </>}>
@@ -204,7 +205,7 @@ function Revisar({ task, inicial, cerrar }: { task: string; inicial: Mail; cerra
   // A dónde lleva «Ir»: el primero al que le falta algo o, si no, el del archivo más pesado.
   const destino = incompletos[0] ?? (pasado ? pesado.de[0] : undefined);
   const irAlPrimero = () => [...(lista.current?.children ?? [])].find((_, i) => m.productos[i] === destino)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-  return <Modal title={`Mail al impresor${m.impresor ? `: ${m.impresor}` : ''}`} onClose={salir} footer={<>
+  return <Modal title={`Mail al impresor${m.impresor ? `: ${m.impresor}` : ''}`} tag={<Beta de="mail-impresor" />} onClose={salir} footer={<>
     <div className={`mi-pie${error ? ' mal' : ''}`} role={error ? 'alert' : 'status'}>
       <div><strong>{error ? 'No se pudo' : falta || 'Listo para enviar'}</strong><span>{error || detalle}</span></div>
       {!error && destino && m.productos.length > 1 && <button type="button" className="btn ghost sm" onClick={irAlPrimero}>Ir al producto</button>}

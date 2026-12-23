@@ -9,6 +9,7 @@ import { emailDomain, type RecordRow } from './records';
 import { findCompany, upsertContact } from './upsert';
 import { derivarMeGusta, derivarVisita, notasDeVisitas, revisarFuerte } from './documentosDerivar';
 import { revisarSeguimientos } from './documentosSeguimiento';
+import { marcarMirado } from './secuenciasResultados';
 
 // Documentos con tracking (pedido de Rodrigo del 01/12/2026; fase 1 de docs/DOCUMENTOS.md). Reemplaza Documentos de HubSpot:
 // - Biblioteca: PDFs (catálogos, propuestas) guardados en R2 (binding DOCUMENTOS).
@@ -427,7 +428,7 @@ visor.post('/:token/visita', async (c) => {
 async function visitaDe(db: D1Database, linkId: number, id: unknown) {
   if (typeof id !== 'string' || !/^[A-Za-z0-9]{24}$/.test(id)) throw new HttpError(400, 'Falta la visita.');
   const s = await db.prepare('SELECT * FROM document_sessions WHERE id = ? AND link_id = ?').bind(id, linkId)
-    .first<{ id: string; ultima_senal: string; cerrada: number; pagina_max: number | null; ultima_pagina: number | null }>();
+    .first<{ id: string; ultima_senal: string; cerrada: number; pagina_max: number | null; ultima_pagina: number | null; paginas_vistas: number }>();
   if (!s) throw new HttpError(404, 'No existe esa visita.');
   return s;
 }
@@ -466,6 +467,8 @@ visor.post('/:token/senal', async (c) => {
       tiempo_ms = tiempo_ms + ?5, paginas_vistas = ${vistas},
       pct_leido = CASE WHEN ?6 > 0 THEN MIN(100, CAST(${vistas} * 100 / CAST(?6 AS INTEGER) AS INTEGER)) ELSE 0 END
     WHERE id = ?1`).bind(s.id, new Date(ahora).toISOString(), pagina, masLejos, suma, total ?? 0));
+  // Si el enlace es de una secuencia, queda que miró el catálogo (secuenciasResultados.ts). Una vez alcanza.
+  if (!s.paginas_vistas) stmts.push(marcarMirado(db, l.token, s.id, new Date(ahora).toISOString()));
   await db.batch(stmts);
   if (suma > 0) c.executionCtx.waitUntil(revisarFuerte(c.env, s.id).catch((e) => console.error('revisarFuerte', (e as Error).message)));
   return c.json({ ok: true });

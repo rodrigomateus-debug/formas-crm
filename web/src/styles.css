@@ -4706,6 +4706,24 @@ table.grid td.mk-toco { max-width: 170px; overflow: hidden; text-overflow: ellip
   .mk-link-barra { display: none; }
 }
 
+/* Secuencias (Secuencias.tsx): el mail a la izquierda; a quién y la firma, a la derecha. */
+.sec-cols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+.sec-par { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+textarea.input.sec-texto { min-height: 280px; font-size: 14px; line-height: 1.5; resize: vertical; }
+.sec-borrador { white-space: pre-wrap; line-height: 1.5; overflow-wrap: anywhere; }
+.sec-marco { width: 100%; border: 1px solid var(--ui-line); border-radius: 8px; min-height: 200px; display: block; background: #fff; color-scheme: light; }
+.sec-cuenta { margin: 0; }
+.sec-cuenta > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--ui-line); }
+.sec-cuenta > div:last-child { border-bottom: 0; padding-bottom: 0; }
+.sec-cuenta dd { margin: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sec-cuenta .total { font-weight: 600; }
+.sec-gente { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px 12px; max-height: 220px; overflow: auto; font-size: 13px; color: var(--ui-ink); font-weight: 400; }
+.sec-barra { height: 6px; border-radius: 3px; background: var(--ui-surface-sunken); overflow: hidden; }
+.sec-barra > span { display: block; height: 100%; background: var(--accent); }
+.sec-pct { display: inline-block; min-width: 48px; text-align: right; }
+.sec-historial { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+@media (max-width: 1000px) { .sec-cols { grid-template-columns: minmax(0, 1fr); } }
+
 /* Destinos de un expreso (DestinosPicker): chips sobrios, sin bordes de color. */
 .dx { display: flex; flex-direction: column; gap: 8px; }
 .dx-elegidos { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
@@ -4797,3 +4815,41 @@ table.grid td.mk-toco { max-width: 170px; overflow: hidden; text-overflow: ellip
   .mi-fechas, .mi-adj li { grid-template-columns: 1fr; } .mi-adj li { gap: 0; }
   .mi-linea { grid-template-columns: var(--mi-que) minmax(0, 1fr) auto; } .mi-linea .btn { grid-row: 2; grid-column: 2; justify-self: start; margin: 0 0 0 -10px; } .mi-linea .btn:last-child { grid-column: 3; }
 }
+
+/* Etiqueta «Beta» de lo que está en prueba (beta.tsx, docs/BETA.md): en el menú, en el título y en el celular. */
+.beta { display: inline-block; flex: none; margin-left: 8px; padding: 0 7px; border-radius: var(--r-pill); background: var(--accent-soft); color: var(--accent-ink);
+  font-size: 11px; font-weight: 600; line-height: 18px; letter-spacing: 0; vertical-align: middle; white-space: nowrap; }
+.nav-link .beta { margin-left: 0; background: rgba(255, 255, 255, .14); color: #fff; }
+/* Salud del Hub → «En beta»: cada función con lo que le falta. */
+.beta-fn { padding-top: 12px; border-top: 1px solid var(--ui-line); }
+.beta-cab { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 30px; }
+.beta-lista { list-style: none; margin: 6px 0 0; padding: 0; max-width: 640px; font-size: 12.5px; }
+.beta-lista li { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 6px; align-items: center; padding: 3px 0; }
+.beta-ok { display: inline-grid; color: var(--ui-positive-ink); }
+
+/* Cotizaciones de formas.shop (Cotizaciones.tsx): en la ficha del negocio, sin negocio y la conexión con STP. */
+.cot-item { display: grid; gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--ui-line); font-size: 13px; }
+.cot-item:last-child { border-bottom: 0; }
+.cot-cab { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.cot-cab .grow { min-width: 0; }
+.cot-cab > :last-child:not(.grow) { margin-right: -8px; }
+.cot-cab a:not(.btn) { font-weight: 600; }
+.cot-linea { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.cot-importe { margin-left: auto; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cot-detalle, .cot-versiones { display: grid; gap: 12px; padding-top: 10px; border-top: 1px solid var(--ui-line); }
+.cot-versiones { gap: 4px; }
+.cot-ayuda { margin: 0; font-size: 12px; color: var(--ui-ink-2); }
+.cot-nombre { font-weight: 600; margin-bottom: 2px; }
+.cot-linea.elegible { align-items: center; margin: 0; padding: 5px 0; font-size: 13px; font-weight: 400; color: var(--ui-ink); cursor: pointer; }
+.cot-linea.elegible input { flex: none; }
+.cot-suma { display: grid; gap: 10px; padding-top: 10px; border-top: 1px solid var(--ui-line); }
+.cot-suma .btn { width: 100%; justify-content: center; }
+.btn.cot-abrir { justify-self: start; margin: -4px 0 -4px -10px; }
+.panel-body.cot-pie { padding-block: 12px; }
+.cot-sin { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--ui-line); }
+.cot-movil .panel-head { padding: 12px 14px; }
+.cot-movil .cot-item { padding-inline: 14px; font-size: 14px; }
+.cot-movil .btn { min-height: 44px; }
+.cot-movil .cot-linea.elegible { font-size: 14px; }
+@media (max-width: 640px) { .cot-sin .cot-cab { flex-wrap: wrap; } .cot-sin .cot-cab .grow { flex-basis: 100%; } .cot-linea.elegible { min-height: 44px; } }
+.cot-clave { padding: 8px 0; border-top: 1px solid var(--ui-line); }

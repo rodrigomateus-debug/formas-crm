@@ -8,6 +8,9 @@
   `llamarApi` de `src/worker/mcpPuente.ts`, que pasa por las rutas de `api.ts`) o explica por qué no aplica. Ver
   [docs/CLAUDE.md](docs/CLAUDE.md#todo-el-hub-desde-claude-regla-del-04122026).
 - Cada PR dice en qué perfiles aparece lo nuevo y quién puede ver, crear, editar o borrar ([docs/PERFILES.md](docs/PERFILES.md)).
+- **Beta** (regla del 23/12/2026, [docs/BETA.md](docs/BETA.md)): una función nueva que se publica sin terminar o sin probar con uso real se
+  suma a `src/worker/betaLista.ts`, con lo que tiene que pasar para darla por terminada, y lleva `<Beta de="clave" />` en el menú y
+  el título. No va en arreglos ni cambios chicos. El PR que completa algo pendiente lo marca `hecho: true`. Sacarla lo decide solo Rodrigo.
 - Pruebas de punta a punta: `npm run dev` y, en otra terminal, `npm test` (ver README).
 - **Antes de abrir un PR, revisar todo lo que afecta** (pedido de Rodrigo del 17/12/2026: «que no sea que me tengo que
   dar cuenta yo»). Buscar con grep todos los lugares que usan lo que se toca, no solo la pantalla pedida: las listas

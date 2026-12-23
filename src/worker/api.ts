@@ -67,10 +67,12 @@ import { guardarSeguimiento, mapaCampana, metricasCampana, queSalioCampana, quie
 import { aprobar as aprobarCampana, borrarCampana, cambiarCampana, cancelar as cancelarCampana, comoPlantilla, correrCampanas, crearCampana, desprogramar as desprogramarCampana, devolver as devolverCampana, duplicarCampana, enviosDeCampana, guardarTope, leerTope, listarCampanas, mandarPrueba, pausar as pausarCampana, pedirRevision, programar as programarCampana, reanudar as reanudarCampana, verCampana, vistaPreviaCampana, type CuerpoCampana } from './campanas';
 import { idsDeSegmento, permisoEnLote, segmentosSugeridos, agregarALista, conteosSegmentos, borrarSegmento, contarSegmento, guardarSegmento, listarSegmentos, listasDeContacto, quitarDeLista, verSegmento, type CuerpoSegmento, type PedidoConteo } from './segmentos';
 import {
-  borrarSecuencia, cambiarSecuencia, cancelarSecuencia, correrSecuencias, crearSecuencia, desprogramarSecuencia, enviosDeSecuencia, guardarConfig as guardarConfigSecuencias, guardarFirma,
+  borrarSecuencia, cambiarSecuencia, cancelarSecuencia, copiarSecuencia, correrSecuencias, crearSecuencia, desprogramarSecuencia, enviosDeSecuencia, guardarConfig as guardarConfigSecuencias, guardarFirma,
   listarSecuencias, pausarSecuencia, probarSecuencia, programarSecuencia, reanudarSecuencia, sacarContactos, sumarContactos, verConfig as verConfigSecuencias, verFirma, verSecuencia,
   vistaPreviaSecuencia, type CuerpoContactos, type CuerpoSecuencia,
 } from './secuencias';
+import { escribirSecuencia } from './secuenciasIa';
+import { porComercial } from './secuenciasResultados';
 import { cambiarMarketing, cambiarPermisoPorDefecto, darDeBaja, permisoPorDefecto, verPermisoPorDefecto, importarSupresion, listaSupresion, marketingDe, revisarEmails, temasConfig, BASES, TEXTO_CONFIRMACION, type CambioMarketing } from './marketing';
 import { actualizarLogo, elegidosDe, elegirLogo, empresaDe, logoPorId, logosDe, quitarLogo, subirLogo } from './logos';
 import { usarDeAntes, verUsadosAntes } from './usadosAntes';
@@ -111,6 +113,8 @@ import { adjuntoDeposito, bocetoDeLaMesa, bultosDeposito, buscarPdv, chatDeposit
 import { numeroWhatsapp } from './documentos';
 import { agenda, buscarDestinos, crearEncargo, diasDelDestino, editarEncargo, encargoPorId, guardarDestino, guardarRecorridosConfig, importarHistorial, listarEncargos,
   numerarRemito, recorridosConfig, remitoEgreso, remitoEgresoHtml, remitoHtml, sugerencias as sugerenciasRecorrido } from './recorridos';
+import { cotizacionesApi } from './cotizaciones';
+import { stpConfigApi } from './stp';
 import { guardarNp, npDelPedido, puedeCargarNp } from './npproveedor';
 import { otrosHubs } from './otrosHubs';
 import { grupoDe, guardarPrefMenu, leerPrefMenu, prefMenuDe, menuDe, validarPrefGrupo } from './menu';
@@ -122,6 +126,7 @@ import { adjuntoMail, mailCompleto } from './mailVista';
 import { erroresApi } from './errores';
 import { bandejaApi } from './bandeja';
 import { chequeosApi } from './chequeos';
+import { betaApi, enBeta } from './beta';
 import { saludBaseApi } from './saludBase';
 import { cambioUnico } from './cambiosUnicos';
 import { limpiarApodo } from './apodo';
@@ -238,8 +243,11 @@ api.use('*', async (c, next) => {
 
 // Salud del Hub (errores.ts): la pantalla avisa sus errores y un administrador los mira y marca resueltos.
 api.route('/', erroresApi);
+api.route('/', betaApi);   // lo que está en prueba (beta.ts)
 api.route('/', chequeosApi);   // chequeos de datos (chequeos.ts)
 api.route('/', saludBaseApi);   // solidez de la base (saludBase.ts)
+api.route('/', cotizacionesApi);   // cotizaciones de formas.shop (cotizaciones.ts)
+api.route('/', stpConfigApi);   // la conexión con STP: claves y mails (stp.ts)
 api.route('/', bandejaApi);   // Prioridades: la bandeja de cada uno (bandeja.ts)
 
 async function hiddenPipelines(db: D1Database, ctx: Ctx, meta = new Meta(db)) {
@@ -314,11 +322,12 @@ api.get('/meta', async (c) => {
     db.prepare(`SELECT (SELECT version FROM catalogo_inicio WHERE id = 1) AS version,
       (SELECT value FROM settings WHERE key = 'key_props') AS claves,
       (SELECT value FROM settings WHERE key = 'pedidos_a_mano') AS pedidos,
+      (SELECT value FROM settings WHERE key = 'beta') AS beta,
       (SELECT config FROM menu_usuario WHERE user_id = ?) AS menu`).bind(me.id),
     db.prepare('SELECT object_type, ids FROM view_order WHERE user_id = ?').bind(me.id),
     db.prepare('SELECT object_type, tab, config FROM view_defaults WHERE user_id = ?').bind(me.id),
   ]);
-  const prefs = ajustes.results[0] as { version: string | null; claves: string | null; pedidos: string | null; menu: string | null };
+  const prefs = ajustes.results[0] as { version: string | null; claves: string | null; pedidos: string | null; beta: string | null; menu: string | null };
   const { catalogo, reutilizado } = await catalogoInicio(db, prefs.version);
   c.header('Server-Timing', reutilizado ? 'catalogo;desc="hit"' : 'catalogo;desc="miss"');
   const pipelines = catalogo.pipelines.filter((p) => canSee(me, p));
@@ -338,6 +347,8 @@ api.get('/meta', async (c) => {
     vistas_defecto: defectosPorTipo(defectos.results as FilaDefecto[]),
     // El menú lateral a gusto de cada uno (menu.ts): orden y secciones ocultas por grupo. Sin nada, como viene.
     menu: prefMenuDe(prefs.menu),
+    // Lo que lleva la etiqueta «Beta» (betaLista.ts).
+    beta: enBeta(prefs.beta),
     // Los pedidos vienen de Finnegans (pedidosAMano.ts): sin la llave nadie ve «Crear pedido».
     crea_pedidos: permiteCrearPedidos(modoPedidos(prefs.pedidos), c.get('ctx')),
     // Los Hubs de las otras empresas del grupo, para pasar de uno a otro.
@@ -2363,11 +2374,15 @@ api.put('/secuencias/firma', async (c) => c.json(await guardarFirma(c.env.DB, c.
 // Lo mismo que hace el cron cada 5 minutos, para un administrador que no quiere esperar (respeta la llave, el horario y los topes).
 api.post('/secuencias/correr', async (c) => {
   if (c.get('ctx').user.role !== 'admin') throw new HttpError(403, 'Solo un administrador.');
-  return c.json(await correrSecuencias(c.env, { hasta: Date.now() + 20_000 }));
+  return c.json(await correrSecuencias(c.env, { hasta: Date.now() + 20_000, ya: true }));
 });
+api.get('/secuencias/por-comercial', async (c) => c.json(await porComercial(c.env.DB, c.get('ctx'), { dias: Number(c.req.query('dias') || 0) })));
+// «Escribir con Claude»: devuelve un borrador, no guarda.
+api.post('/secuencias/ia', async (c) => c.json(await escribirSecuencia(c.env, c.get('ctx'), await cuerpoDe(c))));
 api.get('/secuencias/:id', async (c) => c.json(await verSecuencia(c.env.DB, c.get('ctx'), idc(c))));
 api.put('/secuencias/:id', async (c) => c.json(await cambiarSecuencia(c.env.DB, c.get('ctx'), idc(c), await cuerpoDe<CuerpoSecuencia>(c))));
 api.delete('/secuencias/:id', async (c) => c.json(await borrarSecuencia(c.env.DB, c.get('ctx'), idc(c))));
+api.post('/secuencias/:id/copiar', async (c) => c.json(await copiarSecuencia(c.env.DB, c.get('ctx'), idc(c), await cuerpoDe(c)), 201));
 api.get('/secuencias/:id/envios', async (c) => c.json(await enviosDeSecuencia(c.env.DB, c.get('ctx'), idc(c),
   { estado: c.req.query('estado'), limite: Number(c.req.query('limite')) || undefined, despues: Number(c.req.query('despues')) || undefined })));
 api.post('/secuencias/:id/contactos', async (c) => c.json(await sumarContactos(c.env.DB, c.get('ctx'), idc(c), await cuerpoDe<CuerpoContactos>(c))));
@@ -3598,6 +3613,9 @@ api.delete('/users/:id', async (c) => {
     // Un token solo anda si su usuario está activo: los links de los choferes cambian de dueño para que sigan andando.
     db.prepare("UPDATE api_tokens SET user_id = ? WHERE user_id = ? AND revoked = 0 AND source = 'chofer'").bind(to ?? ctx.user.id, cur.id),
     db.prepare('UPDATE api_tokens SET revoked = 1 WHERE user_id = ? AND revoked = 0').bind(cur.id),
+    // Sus cotizaciones de formas.shop pasan con sus negocios; el mail de STP queda libre para elegir de quién es.
+    db.prepare('UPDATE cotizaciones SET owner_id = ? WHERE owner_id = ?').bind(to, cur.id),
+    db.prepare('DELETE FROM stp_mails WHERE user_id = ?').bind(cur.id),
     db.prepare('DELETE FROM avisos WHERE user_id = ? AND sent_at IS NULL').bind(cur.id),
     db.prepare('UPDATE users SET active = 0, deleted_at = ? WHERE id = ?').bind(ts, cur.id),
   ]);

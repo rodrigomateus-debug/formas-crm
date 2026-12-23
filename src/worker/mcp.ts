@@ -45,7 +45,7 @@ import { anotarFalla, esFalla } from './errores';
 import { TAREAS_AUTO_TOOLS } from './tareasAutoMcp';
 import { BANDEJA_TOOLS } from './bandejaMcp';
 import { emitiendo, esperar, mailAgente, mensajeAgente, pendientesAgente, preguntar, proponer, resultado, tomar } from './facturacion';
-import { assertActividadVisible, assertVisible, atiende, esDeposito, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, nombrePerfil, perfilesDe, puedeVer, restringido, soloLogistica, visibleSql } from './alcance';
+import { assertActividadVisible, assertVisible, atiende, esDeposito, esDeSuEquipo, esMarketing, MARKETING_ASIGNA, marketingPuedeAsignar, marketingPuedeCambiar, esOperaciones, esSuyo, nombrePerfil, perfilesDe, puedeVer, restringido, soloLogistica, visibleSql } from './alcance';
 import { hayCupo, MENSAJE_FRENO } from './frenoConector';
 
 // Servidor MCP (Streamable HTTP, respuestas JSON) para que Claude y Cowork lean y actualicen el CRM.
@@ -925,9 +925,9 @@ async function alcanceVentas(tool: string, a: Record<string, any>, ctx: Ctx, env
   // El alta inteligente busca y completa registros existentes por mail, teléfono o dominio, sean de quien sean.
   if (tool === 'upsert_bundle') throw new HttpError(403, 'El alta inteligente (upsert_bundle) no está en tu perfil: buscá con search_records y creá con create_record.');
   if (esOperaciones(ctx.user) && tool === 'create_record' && a.object_type === 'deal') throw new HttpError(403, `Los negocios no están en el perfil ${nombrePerfil(ctx.user)}.`);
-  // Marketing (alcance.ts): negocios y pedidos, solo mirar.
-  if (esMarketing(ctx.user)) {
-    if (tool === 'create_record' && (a.object_type === 'deal' || a.object_type === 'order')) throw new HttpError(403, 'Los negocios y los pedidos en el perfil Marketing son para mirar.');
+  // Marketing (alcance.ts): cambia lo suyo y lo sin propietario. Al crear un lead o una tarea lo puede asociar con lo de una
+  // comercial, como en la pantalla (la ruta de alta revisa los negocios); los pedidos, no.
+  if (esMarketing(ctx.user) && tool !== 'create_record') {
     for (const id of [...(EDITA[tool]?.(a) ?? []), ...(tool === 'associate_records' ? [a.to_id] : [])]) {
       if (id == null) continue;
       const r = await getRow(env.DB, Number(id));
@@ -954,12 +954,17 @@ async function soloLoSuyo(tool: string, a: Record<string, any>, ctx: Ctx, env: E
   }
   // Asignar a otra persona, no: desde Claude cada uno se asigna a sí mismo (o lo deja sin propietario).
   const owner = tool === 'create_record' || tool === 'update_record' ? a.properties?.owner_id : a.owner_id;
-  if (owner != null && owner !== '' && owner !== 'me' && Number(owner) !== me && !(await esDeSuEquipo(env.DB, ctx.user, owner))) {
+  // Marketing reparte leads y tareas entre las comerciales (23/12/2026).
+  const marketing = esMarketing(ctx.user);
+  if (marketing && owner != null && owner !== '' && owner !== 'me' && !(await marketingPuedeAsignar(env.DB, ctx.user, owner))) throw new HttpError(403, MARKETING_ASIGNA);
+  if (!marketing && owner != null && owner !== '' && owner !== 'me' && Number(owner) !== me && !(await esDeSuEquipo(env.DB, ctx.user, owner))) {
     throw new HttpError(403, 'Desde Claude podés asignarte cosas a vos (y, si sos back office, a las personas que atendés). Para asignarle algo a otra persona, hacelo en el CRM.');
   }
   if (Array.isArray(a.colaboradores) && a.colaboradores.some((u: unknown) => Number(u) !== me)) {
     throw new HttpError(403, 'Desde Claude solo podés sumarte vos como colaborador. Para sumar a otras personas, hacelo en el CRM.');
   }
+  // Marketing: el lead o la tarea nueva puede ir sobre el contacto o la empresa de una comercial, sin cambiarlos.
+  if (marketing && (tool === 'create_record' || tool === 'create_task')) return;
   for (const id of EDITA[tool]?.(a) ?? []) {
     const row = await getRow(env.DB, Number(id));
     // Asociar algo tuyo con una empresa o un contacto ajeno se puede (solo se toca lo tuyo); el resto, solo si es tuyo.
@@ -995,6 +1000,7 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
           + 'Antes de crear, buscá (search_records) para no duplicar, o usá upsert_bundle. Usá list_properties para nombres internos y opciones válidas, '
           + 'list_pipelines para etapas y list_users para propietarios. Todo lo que hagas queda en el historial con origen "mcp". '
           + 'Salvo los administradores, cada usuario puede cambiar desde acá solo lo suyo (lo que tiene de propietario o sin propietario, y sus tareas). '
+          + 'El perfil Marketing, además, crea leads (contacto, empresa, negocio y tarea) a nombre de cualquier comercial: si el contacto o la empresa ya es de alguien, no se cambia; se le deja una tarea a esa persona. '
           + 'Documentos (PDF con seguimiento de lectura): documentos, crear_enlace_documento, quien_vio, documento_vistas y vistas_sin_comercial. '
           + 'Vistas de las listas (pestañas, «Todos», «Míos»): vistas y vista_guardar. '
           + 'Menú lateral de cada uno (orden y secciones ocultas de CRM, Marketing, Operaciones, Recursos y Reportes): menu_lateral y menu_lateral_guardar. Apodo con el que el Hub saluda a cada uno: apodo_guardar (el propio; el de otros, administradores). Mail con el que entra una persona: usuario_mail_cambiar (administradores). '

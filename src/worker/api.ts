@@ -102,7 +102,7 @@ import { direccionesDe, guardarDirecciones, mapsConfigurado, sugerencias, type G
 import { adjuntosDePedidos, produccionDePedidos } from './pedidosprod';
 import { festejosDePedidos } from './festejos';
 import { cierresPendientes, siguienteCierre, terminarCierre } from './festejosCierres';
-import { assertActividadVisible, assertVisible, atiende, profileDeLista, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, esVentas, gerenciaDe, idsVisibles, ladoComercial, ladoOperaciones, nombrePerfil, perfilesDe, restringido, soloLogistica, sinVentas, VE, esDeposito } from './alcance';
+import { assertActividadVisible, assertVisible, atiende, profileDeLista, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, esVentas, gerenciaDe, idsVisibles, ladoComercial, ladoOperaciones, nombrePerfil, perfilesDe, propietariosPedidos, restringido, soloLogistica, sinVentas, VE, esDeposito } from './alcance';
 import { origenDePedido } from './sobrecargaCuenta';
 import { anotarLectura, type OrigenLectura } from './lecturaFichas';
 import { adjuntoDeposito, bocetoDeLaMesa, bultosDeposito, buscarPdv, chatDeposito, controlar, diaDeposito, fotoReal, escribirDeposito, leidoDeposito, MOTIVOS, paraVerificar, verAdjuntoDeposito, verificar } from './deposito';
@@ -181,8 +181,9 @@ const SIN_VENTAS: Array<[RegExp, string]> = [
 // El cronograma lo mira (cronogramaVentas.ts): la semana y las direcciones de sus entregas. Lo demás (la ruta del día, mover,
 // marcar…) sigue cerrado.
 const CRONOGRAMA_VENTAS = [/\/cronograma$/, /\/cronograma\/direcciones$/];
-// Perfil Marketing (alcance.ts): sin operaciones ni pedidos (pantallas y API). Los negocios y pedidos no los crea ni los cambia
-// (ninguna ruta que no sea de lectura); importa solo contactos y empresas.
+// Perfil Marketing (alcance.ts): sin operaciones ni pedidos (pantallas y API). De los negocios crea, edita, clona y borra los suyos o sin
+// propietario (MARKETING_NEGOCIOS; cada ruta revisa de quién es); lo demás de un negocio, solo lectura. Importa contactos y empresas.
+const MARKETING_NEGOCIOS = /\/records\/deal(?:\/(?:batch|\d+(?:\/(?:clone|restore))?))?$/;
 const SIN_MARKETING: Array<[RegExp, string]> = [
   [/\/produccion(\/|$)/, 'Producción'], [/\/(remitos|entrega|choferes|chofer|logistica)(\/|$)/, 'Entregas'], [/\/cronograma(\/|$)/, 'Cronograma'],
   [/\/recorridos(\/|$)/, 'Recorridos'], [/\/rendimiento(\/|$)/, 'Rendimiento de los recorridos'], [/\/(pedidos|ordenes-compra|facturas|finnegans|arca)(\/|$)/, 'Pedidos'],
@@ -206,7 +207,7 @@ api.use('*', async (c, next) => {
   if (esMarketing(ctx.user)) {
     const sin = SIN_MARKETING.find(([re]) => re.test(c.req.path));
     if (sin) throw new HttpError(403, `${sin[1]} no está en el perfil Marketing.`);
-    if (c.req.method !== 'GET' && /\/records\/(deal|order)(\/|$)/.test(c.req.path)) throw new HttpError(403, 'Los negocios y los pedidos en el perfil Marketing son para mirar.');
+    if (c.req.method !== 'GET' && /\/records\/(deal|order)(\/|$)/.test(c.req.path) && !MARKETING_NEGOCIOS.test(c.req.path)) throw new HttpError(403, 'Eso de los negocios y los pedidos no está en el perfil Marketing.');
   }
   // Solo Logística: sin la pantalla Pedidos (alcance.ts, soloLogistica): sus vistas, exportar, importar, seleccionar todos y
   // editar en lote. La lista y la búsqueda (GET /records/order) se limitan en searchRecords.
@@ -303,7 +304,7 @@ api.get('/meta', async (c) => {
   }
   const [users, mine, ajustes, ordenVistas, defectos] = await db.batch([
     // Los eliminados también vienen (para el nombre en el historial y en sus actividades viejas); la pantalla no los ofrece.
-    db.prepare('SELECT id, email, name, apodo, role, profile, perfiles, team_id, extra_teams, pipelines, active, photo_url, deleted_at, superadmin, direccion FROM users ORDER BY active DESC, name'),
+    db.prepare('SELECT id, email, name, apodo, role, profile, perfiles, team_id, extra_teams, pipelines, active, photo_url, deleted_at, superadmin, direccion, agente_facturacion FROM users ORDER BY active DESC, name'),
     // Pipelines donde el usuario tiene negocios, de más a menos: si no tiene equipo, Negocios arranca en el primero.
     db.prepare(`SELECT pipeline_id FROM records WHERE object_type = 'deal' AND owner_id = ? AND archived = 0
       GROUP BY pipeline_id ORDER BY COUNT(*) DESC, pipeline_id DESC`).bind(me.id),
@@ -460,7 +461,11 @@ api.post('/records/:type', async (c) => {
     : { results: [] as Array<{ id: number; object_type: ObjectType; name: string }> };
   const falta = assoc.find((id) => !otros.some((o) => o.id === id));
   if (falta !== undefined) throw new HttpError(400, `No existe el registro ${falta} para asociar.`);
-  for (const o of otros) await registroVisible(c, o.id);
+  for (const o of otros) {
+    const rec = await registroVisible(c, o.id);
+    // Marketing: sumarle algo a un negocio es cambiarlo (igual que en /associations).
+    if (rec.object_type === 'deal') await marketingPuedeCambiar(c.env.DB, ctx.user, rec);
+  }
   if (type !== 'company' && otros.some((o) => o.object_type === type)) throw new HttpError(400, `No se asocian dos registros de tipo ${type}.`);
   // Un pedido va en un solo negocio (associations.ts).
   if (type === 'order' && otros.filter((o) => o.object_type === 'deal').length > 1) {
@@ -482,8 +487,7 @@ api.post('/records/:type', async (c) => {
     for (const co of companies) if (!assoc.includes(co)) assoc.push(co);
   }
   // Perfil comercial: a su nombre o, si es back office, al de quienes atiende (gerenta: al de su equipo). Sin elegir, queda suyo.
-  const ownerPedido = body.props?.owner_id;
-  if (ladoComercial(ctx.user) && ownerPedido != null && ownerPedido !== '' && !(await esDeSuEquipo(c.env.DB, ctx.user, ownerPedido))) throw new HttpError(403, mensajeAsignar(ctx.user));
+  if (ladoComercial(ctx.user)) for (const owner of propietariosPedidos(body.props)) if (!(await esDeSuEquipo(c.env.DB, ctx.user, owner))) throw new HttpError(403, mensajeAsignar(ctx.user));
   await marketingPuedeCambiar(c.env.DB, ctx.user, { object_type: type, name: '', owner_id: null }, body.props);
   const row = await createRecord(c.env.DB, ctx, type, body.props ?? {});
   for (const id of assoc) await associate(c.env.DB, ctx, row.id, id);
@@ -531,9 +535,9 @@ api.get('/records/:type/:id', async (c) => {
   // Perfil Ventas: lo ve pero no lo puede cambiar (es de otra persona: lo ve por Qué ve o porque está asociado a lo suyo).
   // La ficha lo avisa arriba, en lugar de rebotar recién al guardar.
   const user = c.get('ctx').user;
-  // Marketing: los negocios siempre; los contactos y empresas de otra persona.
+  // Marketing: lo de otra persona.
   const soloVer = ((esVentas(user) && !(await esSuyo(c.env.DB, user, row)))
-    || (esMarketing(user) && (type === 'deal' || (row.owner_id != null && Number(row.owner_id) !== user.id))))
+    || (esMarketing(user) && row.owner_id != null && Number(row.owner_id) !== user.id))
     ? { de: (await c.env.DB.prepare('SELECT name FROM users WHERE id = ?').bind(row.owner_id).first<{ name: string }>())?.name ?? null } : null;
   return c.json({ record: { ...rowToRecord(row), tags }, associations: await associationsOf(c.env.DB, row.id, await hiddenPipelines(c.env.DB, c.get('ctx'), meta), c.get('ctx').user),
     ...(produccion ? { produccion } : {}), ...(soloVer ? { solo_ver: soloVer } : {}) });
@@ -635,6 +639,7 @@ api.post('/records/:type/:id/restore', async (c) => {
     canWrite(ctx);
     const r = await getRow(c.env.DB, id);
     if (r.created_by !== ctx.user.id || !['deal', 'order'].includes(r.object_type)) throw new HttpError(403, 'Lo restaura quien lo creó o un administrador.');
+    await marketingPuedeCambiar(c.env.DB, ctx.user, r);
   }
   await restoreRecord(c.env.DB, ctx, id);
   return c.json({ ok: true });
@@ -698,9 +703,12 @@ api.post('/records/:type/:id/clone', async (c) => {
   const ctx = c.get('ctx');
   canWrite(ctx);
   const type = assertType(c.req.param('type'));
-  const src = rowToRecord(await getRow(c.env.DB, Number(c.req.param('id')), type));
+  const fila = await getRow(c.env.DB, Number(c.req.param('id')), type);
+  const src = rowToRecord(fila);
   const meta = new Meta(c.env.DB);
   if (type === 'deal') await assertDealVisible(meta, ctx.user, String(src.props.pipeline));
+  // Marketing: la copia de un negocio queda del mismo propietario, así que clona los suyos o sin propietario.
+  if (type === 'deal') await marketingPuedeCambiar(c.env.DB, ctx.user, fila);
   const defs = await meta.properties(type);
   const skip = new Set(['closedate', 'closed_lost_reason', 'closed_won_reason', 'motivo_de_cierre_perdido', 'hs_object_id', 'email', 'domain']);
   const props: Record<string, unknown> = {};
@@ -878,7 +886,7 @@ api.post('/associations', async (c) => {
   const ctx = c.get('ctx');
   canWrite(ctx);
   const b = await c.req.json<{ from_id: number; to_id: number; label?: string; primary?: boolean }>();
-  await sinNegociosMarketing(c, [await registroVisible(c, Number(b.from_id)), await registroVisible(c, Number(b.to_id))]);
+  await soloSusNegociosMarketing(c, [await registroVisible(c, Number(b.from_id)), await registroVisible(c, Number(b.to_id))]);
   await associate(c.env.DB, ctx, Number(b.from_id), Number(b.to_id), { label: b.label, primary: b.primary });
   // Un pedido que se suma a un negocio le pone su total al monto (montos.ts).
   await montosDesdePedidos(c.env.DB, [Number(b.from_id), Number(b.to_id)], ctx);
@@ -891,18 +899,16 @@ api.post('/associations', async (c) => {
   return c.json({ ok: true });
 });
 
-// Marketing (alcance.ts): asocia contactos y empresas entre sí; a un negocio no (los negocios son para mirar).
-async function sinNegociosMarketing(c: { get: (k: 'ctx') => Ctx }, recs: RecordRow[]) {
-  if (esMarketing(c.get('ctx').user) && recs.some((r) => r.object_type === 'deal' || r.object_type === 'order')) {
-    throw new HttpError(403, 'Los negocios y los pedidos en el perfil Marketing son para mirar.');
-  }
+// Marketing (alcance.ts): asocia contactos y empresas entre sí, y los negocios suyos o sin propietario; pedidos, no.
+async function soloSusNegociosMarketing(c: { env: Env; get: (k: 'ctx') => Ctx }, recs: RecordRow[]) {
+  for (const r of recs) if (r.object_type === 'deal' || r.object_type === 'order') await marketingPuedeCambiar(c.env.DB, c.get('ctx').user, r);
 }
 
 api.delete('/associations', async (c) => {
   const ctx = c.get('ctx');
   canWrite(ctx);
   const b = await c.req.json<{ from_id: number; to_id: number }>();
-  await sinNegociosMarketing(c, [await registroVisible(c, Number(b.from_id)), await registroVisible(c, Number(b.to_id))]);
+  await soloSusNegociosMarketing(c, [await registroVisible(c, Number(b.from_id)), await registroVisible(c, Number(b.to_id))]);
   await dissociate(c.env.DB, ctx, Number(b.from_id), Number(b.to_id));
   await montosDesdePedidos(c.env.DB, [Number(b.from_id), Number(b.to_id)], ctx);
   return c.json({ ok: true });
@@ -2070,7 +2076,7 @@ api.post('/referidos', async (c) => {
 // propietario (para tomarlo), y como propietario se pone solo a sí misma (o lo deja sin). Ver una empresa ajena porque
 // está asociada a lo suyo no la habilita a editarla ni a quedársela: se la pide a un administrador (docs/PERFILES.md).
 // Es la misma regla que ya tenía Claude para todos (soloLoSuyo en mcp.ts).
-async function soloLoSuyoVentas(c: { env: Env; get: (k: 'ctx') => Ctx }, rec: { id?: number; object_type?: string; name: string; owner_id: number | null }, props?: Record<string, unknown>) {
+async function soloLoSuyoVentas(c: { env: Env; get: (k: 'ctx') => Ctx }, rec: { id?: number; object_type?: string; name: string; owner_id: number | null; pipeline_id?: string | null }, props?: Record<string, unknown>) {
   const user = c.get('ctx').user;
   await marketingPuedeCambiar(c.env.DB, user, rec, props);
   if (!ladoComercial(user)) return;
@@ -2081,8 +2087,7 @@ async function soloLoSuyoVentas(c: { env: Env; get: (k: 'ctx') => Ctx }, rec: { 
     const de = (await c.env.DB.prepare('SELECT name FROM users WHERE id = ?').bind(rec.owner_id).first<{ name: string }>())?.name ?? 'otra persona';
     throw new HttpError(403, `«${rec.name}» es de ${de}: lo puede cambiar ella, su back office o un administrador.`);
   }
-  const owner = props?.owner_id;
-  if (owner != null && owner !== '' && !(await esDeSuEquipo(c.env.DB, user, owner))) throw new HttpError(403, mensajeAsignar(user));
+  for (const owner of propietariosPedidos(props)) if (!(await esDeSuEquipo(c.env.DB, user, owner))) throw new HttpError(403, mensajeAsignar(user));
 }
 // A quién puede poner como propietario una vendedora (alcance.ts): ella, a quienes atiende como back office y su equipo si es gerenta.
 function mensajeAsignar(user: User) {

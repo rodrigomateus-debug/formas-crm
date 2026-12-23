@@ -137,6 +137,8 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   artículo. La corrección de los nombres viejos (#476) seguía ese vínculo, así que los salteó. Lo que ate o corrija
   artículos desde el pedido tiene que andar con dos renglones iguales, conservar el vínculo al releer y no pisar un
   nombre puesto a mano (#522). Pruebas: `test/genericos-nombre-finnegans.test.mjs`, `test/atar-renglones.test.mjs`.
+  También en una lista para elegir: el Boceteador tomaba siempre el primero de los dos y sumaba sus cantidades (`opcionesDeBoceto`,
+  `test/talles.test.mjs`).
 - **Los anulados.** Un pedido anulado **no sale** en los informes, ni siquiera con estado «Anulada». Al pedirlo suelto
   vuelve con su número, pero sin renglones ni conceptos. Un 404, un error o que no venga en un informe **no prueban** que se
   haya anulado (#493). Prueba: `test/anulados-finnegans.test.mjs`.

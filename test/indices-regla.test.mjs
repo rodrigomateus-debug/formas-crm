@@ -26,7 +26,6 @@ const GRANDES = new Set(['records', 'associations', 'activities', 'activity_link
 const PENDIENTES = {
   'api.ts: records': 1,
   'api.ts: activities': 1,
-  'chequeos.ts: records': 1,
   'darwin.ts: darwin_eventos': 1,
   'documentos.ts: document_sessions': 1,
   'errores.ts: hub_errores': 1,

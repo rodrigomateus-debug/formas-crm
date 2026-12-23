@@ -1,6 +1,6 @@
 // NP del proveedor (pedido de Rodrigo del 16/12/2026; migración 0153): el número de pedido o de retiro que da el proveedor.
 // Producción, Logística y Depósito lo usan para saber qué pedido buscar. Se carga en los productos del pedido
-// («+ NP proveedor»): uno general, que vale para todos los productos, o uno por producto (un pedido con productos de
+// («NP proveedor»): uno general, que vale para todos los productos, o uno por producto (un pedido con productos de
 // distintos proveedores). El de un producto le gana al general.
 //
 // La clave de cada producto es la misma que la de los bocetos y los logos: el código del renglón o, sin código, su nombre.

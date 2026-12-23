@@ -23,6 +23,8 @@ import { distanciaKm, dondeEntra as posicionNueva, optimizar, textoPactada, vent
 import { atiende, conPerfilSql, tienePerfil } from './alcance';
 import { actualizarEntregaReal, comercialesYBackoffice, pedidosDeTareas, type CambioEntrega } from './entregaReal';
 import { likeContiene, likeEmpieza } from './like';
+import { compararItems, nombresCortos, type ItemCambio } from './itemsEntrega';
+import { itemsAntesDe, itemsDePedidos } from './itemsPedido';
 
 // Cronograma (pedido de Rodrigo del 12/11/2026): reemplaza la planilla «Cronograma Semanal» de Logística. La planilla
 // repetía a mano lo que ya está en ClickUp, y las dos se desfasaban. Acá los movimientos no se cargan: salen de las
@@ -556,6 +558,7 @@ export async function revisarColgados(env: Env, opts: { now?: Date } = {}) {
   const habilesDesde = (d: string) => { let n = 0; for (let x = sumarDias(d, 1); x <= hoy; x = sumarDias(x, 1)) if (habil(x)) n++; return n; };
   const horaRecordatorio = habil(hoy) && new Date(ahora.getTime() - 3 * 3600_000).getUTCHours() >= HORA_RECORDATORIO_COLGADA;
   const destinatarios = new Map<number, number[]>();
+  const itemsColg = new Map<number, ItemCambio[]>();   // qué está colgado del pedido y cómo está lo demás
   const ts = now();
   const avisos = new Map<string, D1PreparedStatement>();   // uno por persona, pedido y tipo de aviso, aunque cuelguen varios artículos
   const marcas: D1PreparedStatement[] = [];
@@ -577,9 +580,12 @@ export async function revisarColgados(env: Env, opts: { now?: Date } = {}) {
       if (!m.record_id || !horaRecordatorio || habilesDesde(diaAR(c.reavisado_at ?? c.at)) < HABILES_RECORDATORIO_COLGADA) continue;
       if (!destinatarios.has(m.record_id)) destinatarios.set(m.record_id, (await comercialesYBackoffice(db, m.record_id)).todos);
       const habiles = habilesDesde(diaAR(c.at));
-      const detalle = `La entrega del ${diaLargoCron(c.fecha)} sigue colgada hace ${dias === 1 ? '1 día' : `${dias} días`} (${habiles} hábiles): «${c.motivo}»`
+      if (!itemsColg.has(m.record_id)) { const xs = (await itemsDePedidos(db, [m.record_id])).get(m.record_id) ?? []; itemsColg.set(m.record_id, compararItems(xs, xs)); }
+      const xs = itemsColg.get(m.record_id)!;
+      const cuales = xs.some((x) => !x.entregado && !x.colgado) ? nombresCortos(xs.filter((x) => x.colgado && !x.entregado)) : '';
+      const detalle = `La entrega ${cuales ? `de ${cuales} ` : ''}del ${diaLargoCron(c.fecha)} sigue colgada hace ${dias === 1 ? '1 día' : `${dias} días`} (${habiles} hábiles): «${c.motivo}»`
         + `${listo ? ' · ya se puede reprogramar' : ''} · PDV ${m.npdv ?? '—'}${m.cliente ? ` · ${m.cliente}` : ''}`;
-      const datos = JSON.stringify({ tipo: 'sigue', fecha: c.fecha, motivo: c.motivo, desde: c.at, dias, habiles, listo, npdv: m.npdv ?? null, cliente: m.cliente ?? null });
+      const datos = JSON.stringify({ tipo: 'sigue', fecha: c.fecha, motivo: c.motivo, desde: c.at, dias, habiles, listo, npdv: m.npdv ?? null, cliente: m.cliente ?? null, items: itemsColg.get(m.record_id) });
       for (const u of destinatarios.get(m.record_id)!) avisos.set(`${u}|${m.record_id}|sigue`, db.prepare("INSERT INTO avisos (user_id, kind, record_id, detalle, datos) VALUES (?, 'entrega_colgada_sigue', ?, ?, ?)")
         .bind(u, m.record_id, detalle.slice(0, 300), datos));
       marcas.push(db.prepare('UPDATE cronograma_colgados SET reavisado_at = ? WHERE task_id = ? AND tipo = ? AND dir = ?').bind(ahora.toISOString(), c.task_id, c.tipo, c.dir));
@@ -646,14 +652,18 @@ export async function colgarMovimiento(env: Env, ctx: Ctx, b: { ids?: unknown; d
     if (tipo === 'entrega') {
       const stmts: D1PreparedStatement[] = [];
       const ids = new Set<number>();
+      const items = await itemsDePedidos(db, results.map((r) => r.id));
+      const estas = new Set(conFecha.map(({ f }) => f.task_id));
       for (const r of results) {
+        const suyos = items.get(r.id) ?? [], quedan = suyos.some((x) => !x.entregado && !x.colgado);
+        const cuales = quedan ? nombresCortos(compararItems(suyos, suyos).filter((x) => x.colgado && estas.has(x.task))) : '';
         const para = (await comercialesYBackoffice(db, r.id)).todos.filter((u) => u !== Number(ctx.user.id) || !!ctx.actor);
         const pdv = [...pdvs.values()].find((p) => p.record_id === r.id);
         const cli = await db.prepare('SELECT cliente FROM produccion WHERE es_pdv = 1 AND record_id = ? LIMIT 1').bind(r.id).first<{ cliente: string | null }>();
         let pactada: string | null = null;
         try { const p = JSON.parse(r.props) as Record<string, unknown>; pactada = typeof p.fecha_de_entrega === 'string' ? p.fecha_de_entrega.slice(0, 10) : null; } catch { /* sin props */ }
-        const detalle = `La entrega del ${diaLargoCron(fecha)} quedó colgada (sin día en el Cronograma): ${motivo}${pdv?.npdv ? ` · PDV ${pdv.npdv}` : ''}${cli?.cliente ? ` · ${cli.cliente}` : ''}`;
-        const datos = JSON.stringify({ tipo: 'colgada', fecha, motivo, pactada, npdv: pdv?.npdv ?? null, cliente: cli?.cliente ?? null });
+        const detalle = `La entrega ${cuales ? `de ${cuales} ` : ''}del ${diaLargoCron(fecha)} quedó colgada (sin día en el Cronograma): ${motivo}${pdv?.npdv ? ` · PDV ${pdv.npdv}` : ''}${cli?.cliente ? ` · ${cli.cliente}` : ''}`;
+        const datos = JSON.stringify({ tipo: 'colgada', fecha, motivo, pactada, npdv: pdv?.npdv ?? null, cliente: cli?.cliente ?? null, items: compararItems(suyos, suyos) });
         for (const u of para) { ids.add(u); stmts.push(db.prepare("INSERT INTO avisos (user_id, kind, record_id, by_user, detalle, datos) VALUES (?, 'entrega_colgada', ?, ?, ?, ?)").bind(u, r.id, by ?? null, detalle.slice(0, 300), datos)); }
       }
       if (stmts.length) await db.batch(stmts);
@@ -848,17 +858,18 @@ async function refrescar(env: Env, ctx: Ctx, pdvs: Iterable<string>) {
 }
 
 // Pasa un movimiento a otro día (o le saca la fecha, con `fecha` vacía): la fecha de cada artículo en ClickUp. En las
-// entregas, también la del PDV si era la misma (los artículos sin fecha propia usan la del PDV).
+// entregas, la del PDV se calcula sola de sus artículos (entregaPdv.ts).
 // `dirs` (en paralelo con `ids`): la entrega de un lugar de un pedido que va a varios. Ese lugar pasa a ese día; los demás
 // quedan donde estaban. En ClickUp, que tiene una sola fecha por artículo, queda la de la última entrega que falta.
 // `interno`: es la fecha que el propio CRM le pone al artículo por esa regla (no mueve los lugares).
 export async function moverMovimiento(env: Env, ctx: Ctx, b: { ids?: unknown; dirs?: unknown; tipo?: unknown; fecha?: unknown }, interno = false): Promise<{ escritos: number; entrega_real?: CambioEntrega[] }> {
   if (!interno) exigir(ctx);
+  const tareas = Array.isArray(b.ids) ? b.ids.map(String) : [];
+  const previos = interno || b.tipo !== 'entrega' ? undefined : await itemsAntesDe(env.DB, await pedidosDeTareas(env.DB, tareas));
   const r = await moverSinAvisar(env, ctx, b, interno);
   // Una entrega que cambió de día: la fecha real de entrega del pedido, su historial y el aviso al comercial (entregaReal.ts).
   if (interno || b.tipo !== 'entrega') return r;
-  const tareas = Array.isArray(b.ids) ? b.ids.map(String) : [];
-  return { ...r, entrega_real: await actualizarEntregaReal(env, ctx, await pedidosDeTareas(env.DB, tareas), 'en el Cronograma') };
+  return { ...r, entrega_real: await actualizarEntregaReal(env, ctx, await pedidosDeTareas(env.DB, tareas), 'en el Cronograma', { previos }) };
 }
 async function moverSinAvisar(env: Env, ctx: Ctx, b: { ids?: unknown; dirs?: unknown; tipo?: unknown; fecha?: unknown }, interno: boolean): Promise<{ escritos: number }> {
   if (!esTipo(b.tipo)) throw new HttpError(400, 'Falta el tipo de movimiento.');
@@ -903,18 +914,22 @@ async function moverSinAvisar(env: Env, ctx: Ctx, b: { ids?: unknown; dirs?: unk
   let escritos = 0;
   const pdvsTocados: string[] = [];
   if (b.tipo === 'entrega') {
-    // Cada artículo queda con su propia fecha. La del PDV se mueve solo si se movieron todos sus artículos abiertos: así
-    // pasar uno a otro día no arrastra a los demás (ni a los que ya se entregaron).
+    // Cada artículo queda con su propia fecha y la del PDV se calcula sola (la más alta). Los que no se mueven y no tenían
+    // fecha propia se quedan en el día en que estaban (`cadaUno`): pasar uno a otro día no arrastra a los demás.
     const pdvIds = [...new Set(filas.map((f) => f.pdv_task))];
     const todos = (await env.DB.prepare('SELECT * FROM produccion WHERE pdv_task IN (SELECT value FROM json_each(?))').bind(JSON.stringify(pdvIds)).all<FilaDb>()).results;
     const pedidos = new Set(filas.map((f) => f.task_id));
     for (const id of pdvIds) {
       const p = todos.find((x) => x.task_id === id);
       const arts = todos.filter((x) => x.pdv_task === id && !x.es_pdv && !['anulado', 'anulada', 'cancelado'].includes(x.estado));
-      for (const f of arts) if (pedidos.has(f.task_id) && f.entrega_real !== fecha) { await editarProduccion(env, ctx, f.task_id, col, fecha, { libre: true, sinRefrescar: true }); escritos++; }
-      const abiertos = arts.filter((x) => x.estado !== 'entregados');
-      const todosMovidos = abiertos.every((x) => pedidos.has(x.task_id)) && !arts.some((x) => x.estado === 'entregados');
-      if (p && (pedidos.has(p.task_id) || todosMovidos) && p.entrega_real !== fecha) { await editarProduccion(env, ctx, p.task_id, col, fecha, { libre: true, sinRefrescar: true }); escritos++; pdvsTocados.push(p.task_id); }
+      // El PDV entero (o uno todavía sin artículos): van todos los que faltan entregar.
+      const entero = pedidos.has(id);
+      const mueve = arts.filter((f) => pedidos.has(f.task_id) || (entero && f.estado !== 'entregados'));
+      const juntos = mueve.map((f) => f.task_id);
+      let toco = false;
+      for (const f of mueve) if (f.entrega_real !== fecha) { await editarProduccion(env, ctx, f.task_id, col, fecha, { libre: true, sinRefrescar: true, sinVista: true, juntos, cadaUno: true }); escritos++; toco = true; }
+      if (p && entero && !arts.length && p.entrega_real !== fecha) { await editarProduccion(env, ctx, id, col, fecha, { libre: true, sinRefrescar: true, sinVista: true }); escritos++; toco = true; }
+      if (toco) pdvsTocados.push(id);
     }
   } else {
     for (const f of filas) if ((f as unknown as Record<string, string | null>)[col] !== fecha) { await editarProduccion(env, ctx, f.task_id, col, fecha, { libre: true, sinRefrescar: true }); escritos++; }

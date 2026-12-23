@@ -4658,3 +4658,14 @@ textarea.input.sec-texto { min-height: 280px; font-size: 14px; line-height: 1.5;
 .dx-aviso { margin: 0; }
 .dx-incluida { margin-left: auto; font-size: 12px; }
 .dx-opt-sub { margin-left: 8px; color: var(--text-3); font-size: 12px; }
+
+/* Etiqueta «Beta» de lo que está en prueba (beta.tsx, docs/BETA.md): en el menú, en el título y en el celular. */
+.beta { display: inline-block; flex: none; margin-left: 8px; padding: 0 7px; border-radius: var(--r-pill); background: var(--accent-soft); color: var(--accent-ink);
+  font-size: 11px; font-weight: 600; line-height: 18px; letter-spacing: 0; vertical-align: middle; white-space: nowrap; }
+.nav-link .beta { margin-left: 0; background: rgba(255, 255, 255, .14); color: #fff; }
+/* Salud del Hub → «En beta»: cada función con lo que le falta. */
+.beta-fn { padding-top: 12px; border-top: 1px solid var(--ui-line); }
+.beta-cab { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 30px; }
+.beta-lista { list-style: none; margin: 6px 0 0; padding: 0; max-width: 640px; font-size: 12.5px; }
+.beta-lista li { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 6px; align-items: center; padding: 3px 0; }
+.beta-ok { display: inline-grid; color: var(--ui-positive-ink); }

@@ -31,6 +31,7 @@ import Chispin from './Chispin';
 import LlamadaCharla from './CharlaLlamada';
 import { ContadorMenu, GrupoMenu, usePrefMenu, type ItemMenu } from './MenuLateral';
 import { ApodoModal } from './Apodo';
+import { Beta } from './beta';
 import { importarConRecarga } from './recargaVersion';
 
 // El menú sigue disponible mientras se baja la sección elegida.
@@ -95,7 +96,7 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
     { clave: 'marketing', nombre: 'Marketing', items: [
       ...si(veEmailMarketing(meta.me), { clave: 'marketing', nombre: 'Email marketing', el: <NavLink to="/marketing" className="nav-link"><Icon name="email" />Email marketing</NavLink> }),
       // Secuencias (Secuencias.tsx, 22/12/2026): mails desde la casilla de cada comercial. Comercial, Back office, Marketing (mira) y admin.
-      ...si(veSecuencias(meta.me), { clave: 'secuencias', nombre: 'Secuencias', el: <NavLink to="/secuencias" className="nav-link"><Icon name="send" />Secuencias</NavLink> }),
+      ...si(veSecuencias(meta.me), { clave: 'secuencias', nombre: 'Secuencias', el: <NavLink to="/secuencias" className="nav-link"><Icon name="send" />Secuencias<Beta de="secuencias" /></NavLink> }),
       ...si(!produccion, { clave: 'documentos', nombre: 'Documentos', el: <NavLink to="/documentos" className="nav-link"><Icon name="clip" />Documentos</NavLink> }),
     ] },
     // Operaciones, en el orden del trabajo: Producción, Cronograma, Recorridos y Entregas (y Choferes en Logística).
@@ -145,7 +146,7 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
         <NavLink to="/conversaciones" className="nav-link"><Icon name="chat" />Conversaciones
           {sinLeer.no_leidos ? <span className={`count badge${sinLeer.menciones ? ' mencion' : ''}`} title={sinLeer.menciones ? `${sinLeer.no_leidos} sin leer · te mencionaron` : `${sinLeer.no_leidos} sin leer`}>{sinLeer.menciones ? '@ ' : ''}{sinLeer.no_leidos}</span> : null}</NavLink>
         {/* Charla semanal con la IA (Charla.tsx, pedido de Rodrigo del 08/12/2026): la entrevista de voz de cada semana. */}
-        {(ventas || meta.me.role === 'admin') && <NavLink to="/charla" className="nav-link"><Icon name="mic" />Charla semanal</NavLink>}
+        {(ventas || meta.me.role === 'admin') && <NavLink to="/charla" className="nav-link"><Icon name="mic" />Charla semanal<Beta de="charla" /></NavLink>}
         {/* Cada grupo, con una línea sutil arriba (pedido de Rodrigo del 16/11/2026): CRM, Marketing, Operaciones, Recursos y Reportes.
             Cada uno con su ícono para ordenar, ocultar o mostrar sus secciones (MenuLateral.tsx, 15/12/2026). Cada entrada
             sale solo si el perfil la ve (lo mismo que src/worker/menu.ts); sin ninguna, no aparece ni el título. */}

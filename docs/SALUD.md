@@ -114,6 +114,8 @@ Aires** con el conector Formas_Hub (token de administrador) y acceso a este repo
    chequeos con arreglo, el mismo SQL de `chequeos.ts`) y, si encuentra por qué pasó, el arreglo del código con su prueba.
    Los datos se corrigen recién cuando Rodrigo publica ese PR. Lo que necesita criterio (mismo CUIT, PDV repetido,
    empresa archivada con opciones) no lo corrige: lo lista para revisar a mano.
+   Además mira `beta` en `salud_resumen`: si una función ya cumplió todo (`lista`), le propone a Rodrigo sacarla de beta y espera su OK;
+   si lleva más de 60 días en prueba, le dice qué le falta ([BETA.md](BETA.md)).
 5. **No mergea nunca** y **no cambia datos directamente**: cada PR espera el «pasalo a main» de Rodrigo.
 6. Le deja un resumen corto en el hilo «Proponer sistema de detección de bugs» y un aviso al celular. Si está todo bien,
    lo dice en una línea.

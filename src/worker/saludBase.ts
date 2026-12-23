@@ -3,6 +3,7 @@ import { CRON_CAMPANAS } from './turnosMantenimiento';
 import type { Ctx, Env } from './env';
 import { esSobrecargaD1, Sobrecarga } from './sobrecarga';
 import { now } from './env';
+import { funcionesBeta } from './beta';
 import { requireRole } from './auth';
 import { resumirTiempos } from './tiemposApi';
 import { probarIntegraciones } from './saludIntegraciones';
@@ -268,7 +269,12 @@ async function anotarRiesgo(env: Env) {
 
 saludBaseApi.get('/salud/resumen', async (c) => {
   requireRole(c.get('ctx'), 'admin');
-  return c.json(await resumenSalud(c.env));
+  const beta = (await funcionesBeta(c.env.DB)).filter((f) => f.en_beta);
+  return c.json({
+    ...await resumenSalud(c.env),
+    // Lo que está en beta y qué le falta (beta.ts): la guardia propone sacar lo que ya cumplió todo.
+    beta: beta.map((f) => ({ clave: f.clave, nombre: f.nombre, desde: f.desde, lista: f.lista, falta: f.criterios.filter((x) => !x.ok).map((x) => `${x.texto}: ${x.valor}`) })),
+  });
 });
 
 saludBaseApi.get('/salud/base', async (c) => {

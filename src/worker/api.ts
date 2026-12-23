@@ -121,6 +121,7 @@ import { adjuntoMail, mailCompleto } from './mailVista';
 import { erroresApi } from './errores';
 import { bandejaApi } from './bandeja';
 import { chequeosApi } from './chequeos';
+import { betaApi, enBeta } from './beta';
 import { saludBaseApi } from './saludBase';
 import { cambioUnico } from './cambiosUnicos';
 import { limpiarApodo } from './apodo';
@@ -236,6 +237,7 @@ api.use('*', async (c, next) => {
 
 // Salud del Hub (errores.ts): la pantalla avisa sus errores y un administrador los mira y marca resueltos.
 api.route('/', erroresApi);
+api.route('/', betaApi);   // lo que está en prueba (beta.ts)
 api.route('/', chequeosApi);   // chequeos de datos (chequeos.ts)
 api.route('/', saludBaseApi);   // solidez de la base (saludBase.ts)
 api.route('/', bandejaApi);   // Prioridades: la bandeja de cada uno (bandeja.ts)
@@ -312,11 +314,12 @@ api.get('/meta', async (c) => {
     db.prepare(`SELECT (SELECT version FROM catalogo_inicio WHERE id = 1) AS version,
       (SELECT value FROM settings WHERE key = 'key_props') AS claves,
       (SELECT value FROM settings WHERE key = 'pedidos_a_mano') AS pedidos,
+      (SELECT value FROM settings WHERE key = 'beta') AS beta,
       (SELECT config FROM menu_usuario WHERE user_id = ?) AS menu`).bind(me.id),
     db.prepare('SELECT object_type, ids FROM view_order WHERE user_id = ?').bind(me.id),
     db.prepare('SELECT object_type, tab, config FROM view_defaults WHERE user_id = ?').bind(me.id),
   ]);
-  const prefs = ajustes.results[0] as { version: string | null; claves: string | null; pedidos: string | null; menu: string | null };
+  const prefs = ajustes.results[0] as { version: string | null; claves: string | null; pedidos: string | null; beta: string | null; menu: string | null };
   const { catalogo, reutilizado } = await catalogoInicio(db, prefs.version);
   c.header('Server-Timing', reutilizado ? 'catalogo;desc="hit"' : 'catalogo;desc="miss"');
   const pipelines = catalogo.pipelines.filter((p) => canSee(me, p));
@@ -336,6 +339,8 @@ api.get('/meta', async (c) => {
     vistas_defecto: defectosPorTipo(defectos.results as FilaDefecto[]),
     // El menú lateral a gusto de cada uno (menu.ts): orden y secciones ocultas por grupo. Sin nada, como viene.
     menu: prefMenuDe(prefs.menu),
+    // Lo que lleva la etiqueta «Beta» (betaLista.ts).
+    beta: enBeta(prefs.beta),
     // Los pedidos vienen de Finnegans (pedidosAMano.ts): sin la llave nadie ve «Crear pedido».
     crea_pedidos: permiteCrearPedidos(modoPedidos(prefs.pedidos), c.get('ctx')),
   });

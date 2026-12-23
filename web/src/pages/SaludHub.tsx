@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { http, qs, useAsync, useToast, fmtDate, Icon } from '../lib';
+import { http, qs, useAsync, useMeta, useToast, fmtDate, Icon } from '../lib';
 import { ChipFiltro, MostrarOcultar } from '../botones';
 import SolidezBase, { RiesgoHub } from './SaludBase';
 import { ThCol, useOrden, filtrarPorTexto, totalTexto } from '../tablas';
@@ -207,11 +207,60 @@ function PruebaHumo() {
   );
 }
 
+// ---------- Lo que está en beta (src/worker/beta.ts, docs/BETA.md) ----------
+
+interface FuncionBeta { clave: string; nombre: string; ruta: string; desde: string; en_beta: boolean; fuera_at: string | null; lista: boolean; criterios: Array<{ texto: string; ok: boolean; valor: string }> }
+
+function EnBeta() {
+  const toast = useToast();
+  const { reload } = useMeta();
+  const r = useAsync(() => http<{ puede_sacar: boolean; funciones: FuncionBeta[] }>('GET', '/beta'), []);
+  const [ocupada, setOcupada] = useState<string | null>(null);
+  const cambiar = async (f: FuncionBeta) => {
+    const falta = f.criterios.filter((c) => !c.ok);
+    if (f.en_beta && !window.confirm(falta.length ? `A «${f.nombre}» todavía le falta:\n\n${falta.map((c) => `• ${c.texto}: ${c.valor}`).join('\n')}\n\n¿Sacarla de beta igual?`
+      : `«${f.nombre}» ya cumplió todo. ¿La saco de beta? La etiqueta desaparece para todos.`)) return;
+    setOcupada(f.clave);
+    try { await http('PUT', `/beta/${f.clave}`, { en_beta: !f.en_beta, igual: true }); r.reload(); await reload(); toast(f.en_beta ? `«${f.nombre}» salió de beta` : `«${f.nombre}» vuelve a estar en beta`); }
+    catch (e) { toast((e as Error).message, true); } finally { setOcupada(null); }
+  };
+  return (
+    <div className="panel"><div className="panel-head"><h2>En beta</h2></div>
+      <div className="panel-body stack">
+        <p className="small muted" style={{ margin: 0 }}>
+          Lo que está en prueba lleva la etiqueta «Beta». Cuando una función cumple todo lo de su lista te llega un aviso; sale de beta recién cuando alguien la saca acá.
+        </p>
+        {r.error && <div className="small" style={{ color: 'var(--bad)' }}>{r.error}</div>}
+        {r.data && !r.data.funciones.length && <span className="small muted">No hay nada en beta.</span>}
+        {r.data?.funciones.map((f) => {
+          const falta = f.criterios.filter((c) => !c.ok).length;
+          return (
+            <section key={f.clave} className="beta-fn" aria-label={f.nombre}>
+              <div className="beta-cab">
+                <Link to={f.ruta}><b>{f.nombre}</b></Link>
+                {f.en_beta ? <span className={`tag${falta ? '' : ' ok'}`}>{falta ? `${falta === 1 ? 'Falta 1' : `Faltan ${falta}`} de ${f.criterios.length}` : 'Lista para salir'}</span>
+                  : <span className="small muted">Salió de beta el {fmtDate(f.fuera_at)}</span>}
+                <span className="grow" />
+                {r.data!.puede_sacar && <button type="button" className="btn sm" disabled={ocupada === f.clave} aria-busy={ocupada === f.clave} onClick={() => cambiar(f)}>{f.en_beta ? 'Sacar de beta' : 'Volver a beta'}</button>}
+              </div>
+              {f.en_beta && <ul className="beta-lista">{f.criterios.map((c) => (
+                <li key={c.texto}><span className="beta-ok" role="img" aria-label={c.ok ? 'Cumplido' : 'Falta'}>{c.ok && <Icon name="check" size={14} />}</span>
+                  <span>{c.texto}</span><span className={`num${c.ok ? ' muted' : ''}`}>{c.valor}</span></li>
+              ))}</ul>}
+            </section>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export default function SaludHub() {
   return (
     <div className="stack">
       <RiesgoHub />
       <PruebaHumo />
+      <EnBeta />
       <SolidezBase />
       <Chequeos />
       <div className="panel"><div className="panel-head"><h2>Errores</h2></div><div className="panel-body"><Errores /></div></div>

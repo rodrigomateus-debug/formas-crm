@@ -8,6 +8,7 @@ import { Campanita } from '../Notificaciones';
 import { GlobalSearch } from '../Buscador';
 import ProductosPage from '../pages/Productos';
 import CharlaPage from '../pages/Charla';
+import { Beta } from '../beta';
 import { useNoLeidas } from '../pages/Conversacion';
 import { usarVersionCompleta, type PerfilMovil } from './modo';
 import { useCerrarConAtras, usePuedeEscribir, useVolver } from './base';
@@ -81,7 +82,7 @@ export default function AppMovil({ perfil }: { perfil: PerfilMovil }) {
           {enFicha
             ? <button type="button" className="btn ghost icon m-atras" onClick={() => volver(enFicha[1] === '/orders' && soloLogistica(meta.me) ? '/' : enFicha[1])} aria-label="Volver"><Icon name="chevron" size={24} /></button>
             : <button type="button" className="m-yo" onClick={() => setMas(true)} aria-label="Menú: tareas, recorridos, tema y más"><MiAvatar /></button>}
-          {titulo ? <b className="m-top-tit">{titulo}</b> : <div className="m-buscar"><GlobalSearch corto /></div>}
+          {titulo ? <b className="m-top-tit">{titulo}{loc.pathname === '/charla' && <Beta de="charla" />}</b> : <div className="m-buscar"><GlobalSearch corto /></div>}
           <Campanita />
         </header>
       )}
@@ -321,7 +322,7 @@ function MenuMas({ perfil, claude, onApodo, onClose }: { perfil: PerfilMovil; cl
           <button type="button" onClick={() => usarVersionCompleta(true, '/produccion')}><Icon name="printer" size={18} />Producción (en la versión completa)</button>
         </> : <>
           <button type="button" onClick={() => ir('/recorridos')}><Icon name="route" size={18} />Recorridos y mis encargos</button>
-          <button type="button" onClick={() => ir('/charla')}><Icon name="mic" size={18} />Charla semanal</button>
+          <button type="button" onClick={() => ir('/charla')}><Icon name="mic" size={18} />Charla semanal<Beta de="charla" /></button>
         </>}
         {!soloLogistica(meta.me) && <button type="button" onClick={() => ir('/productos')}><Icon name="bag" size={18} />Productos</button>}
       </div>

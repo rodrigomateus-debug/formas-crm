@@ -126,6 +126,8 @@ function describir(n: Notificacion, quien: string): { titulo: ReactNode; detalle
     // Una muestra con más de 30 días en el cliente (muestras.ts, avisarVueltas).
     case 'muestra_vuelta': return { titulo: <>Pedí de vuelta una <b>muestra</b></>, detalle: n.texto, icono: 'route', destino: `/recorridos?tab=muestras&muestra=${n.muestra_id ?? ''}` };
     case 'charla': return { titulo: <>Tu <b>charla de la semana</b></>, detalle: n.texto, icono: 'chat', destino: '/charla' };
+    // Una función en beta que ya cumplió todo (beta.ts): a los superadmins, para decidir si sale.
+    case 'beta': return { titulo: <><b>{n.texto}</b> ya puede salir de beta</>, detalle: 'Cumplió todo lo que le faltaba. Sacale la etiqueta en Salud del Hub.', icono: 'check', destino: '/settings?tab=salud' };
     default: return { titulo: <><b>{quien}</b> te asignó {reg}</>, detalle: null, icono: n.object_type ?? 'note', destino: aReg };
   }
 }

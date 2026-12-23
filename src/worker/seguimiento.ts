@@ -2,6 +2,7 @@ import type { Ctx, Env, User } from './env';
 import { HttpError } from './env';
 import { esMarketing } from './alcance';
 import { idDeToken } from './envio';
+import { PERSONALES } from './marketing';
 import { vistaPrevia, type Plantilla } from './plantillas';
 
 // Email marketing, parte 7 (docs/EMAIL-MARKETING.md): aperturas y clics, medidos por el propio Hub (Rodrigo eligió esto el
@@ -13,7 +14,8 @@ import { vistaPrevia, type Plantilla } from './plantillas';
 //   destino al mail: nadie puede usar el Hub para redirigir a otro lado. El link de baja y el de preferencias no se tocan.
 // - De dónde vino cada apertura o clic: «persona»; «apple» (Apple Mail baja las imágenes de todos los mails solo, con lo que
 //   la apertura es estimada); «escaner» (antivirus, vistas previas y programas que abren y prueban todos los links solos: no
-//   cuentan). Los filtros de correo usan un navegador común, así que se reconocen por cómo actúan: ver revisarAutomaticos.
+//   cuentan); «dudoso» (un clic que puede ser de un antivirus: aparte, «Por confirmar»). Los filtros de correo usan un
+//   navegador común, así que se reconocen por cómo actúan: ver revisarAutomaticos.
 //   La redirección nunca falla aunque la base esté ocupada: anotar va aparte.
 // - La llave «Medir aperturas y clics» (prendida de entrada) la cambia un administrador; apagada, los mails salen sin píxel ni
 //   links del Hub. Si está prendida, el pie del mail lo dice (ley 25.326: la persona sabe qué se registra).
@@ -96,11 +98,16 @@ export interface Visita { metodo: string; ua: string; asn?: number }
 // Antivirus, filtros de correo y programas: abren y prueban los links solos. Lista corta y conservadora.
 const ESCANER = /bot\b|crawler|spider|python|curl|wget|java\/|go-http|okhttp|headless|phantom|barracuda|mimecast|proofpoint|symantec|trend ?micro|forcepoint|zscaler|cisco|ironport|fortinet|sophos|safelinks|scanner|linkpreview|preview|slackbot|whatsapp|facebookexternalhit|microsoft office|ms-office|outlook-ios-linkpreview/i;
 // Un filtro de correo abre el mail y toca sus links ni bien llega, con un navegador común: en la primera campaña medida
-// (23/12/2026, 200 mails) hubo 485 clics, todos antes de los 105 segundos, y la primera apertura de una persona fue a los 3
-// minutos. Lo de los primeros 2 minutos no cuenta; si después la persona vuelve a abrir o toca un link, eso sí.
+// (23/12/2026, 200 mails) hubo 485 clics, casi todos en los primeros 2 minutos. Eso no cuenta; si después la persona vuelve a
+// abrir o toca un link, eso sí.
 const SEG_FILTRO = 120;
 // Dos links distintos del mismo mail con menos de esto entre uno y otro: un programa que los prueba todos.
 const SEG_ENTRE_LINKS = 10;
+// Entre los 2 y los 10 minutos un clic puede ser de un filtro lento o de una persona rápida: el tiempo solo no alcanza. Con
+// otra señal (ver revisarAutomaticos) queda «Por confirmar»: no suma en «Clickearon» y se ve quién es.
+const SEG_DUDA = 600;
+const SEG_JUNTOS = 120;    // dos personas de la misma empresa con menos de esto entre sus clics
+const RED_MAILS = 3;       // en cuántos mails de la campaña tiene que haber actuado como antivirus una red para desconfiar
 const ASN_APPLE = new Set([714, 6185]);
 
 export function clasificar(tipo: 'apertura' | 'clic', v: Visita, segundosDesdeEnvio: number | null): 'persona' | 'apple' | 'escaner' {
@@ -119,18 +126,36 @@ const segundos = (desde: string | null) => (desde ? (Date.now() - Date.parse(des
 
 // Lo que recién se sabe después: el segundo link tocado delata también al primero, y el aviso de entrega de SES puede llegar
 // más tarde que la visita del filtro. Vuelve a mirar todo lo de un mail y deja en mk_envios la primera apertura y el primer
-// clic de verdad. Va después de anotar (acá) y al llegar la entrega (envio.ts). La misma regla corrió sobre lo viejo en la
-// migración 0222.
+// clic de verdad. Va después de anotar (acá) y al llegar la entrega (envio.ts). La misma regla corrió sobre lo viejo en las
+// migraciones 0222 y 0223.
+//
+// Un clic de entre 2 y 10 minutos queda «dudoso» si además: no hubo antes una apertura del mail, o vino de una red que ya
+// actuó como antivirus en otros mails de la campaña, o alguien más del mismo dominio (no Gmail y similares) tocó un link casi
+// a la vez. Se decide de nuevo cada vez: si la entrega llega tarde, la cuenta de minutos cambia.
 export const revisarAutomaticos = (db: D1Database, envioId: number) => [
   db.prepare(`UPDATE mk_interacciones SET origen = 'escaner' WHERE envio_id = ?1 AND origen <> 'escaner' AND (
       julianday(created_at) < (SELECT julianday(COALESCE(v.entregado_at, v.enviado_at)) FROM mk_envios v WHERE v.id = ?1) + ${SEG_FILTRO} / 86400.0
       OR (tipo = 'clic' AND EXISTS (SELECT 1 FROM mk_interacciones o WHERE o.envio_id = ?1 AND o.tipo = 'clic' AND o.n <> mk_interacciones.n
         AND ABS(julianday(o.created_at) - julianday(mk_interacciones.created_at)) < ${SEG_ENTRE_LINKS} / 86400.0)))`).bind(envioId),
+  db.prepare(`UPDATE mk_interacciones AS c SET origen = CASE WHEN EXISTS (SELECT 1 FROM mk_envios v WHERE v.id = ?1
+        AND julianday(c.created_at) < julianday(COALESCE(v.entregado_at, v.enviado_at)) + ${SEG_DUDA} / 86400.0
+        AND (NOT EXISTS (SELECT 1 FROM mk_interacciones a WHERE a.envio_id = ?1 AND a.tipo = 'apertura' AND a.origen IN ('persona', 'apple') AND a.created_at <= c.created_at)
+          OR (SELECT COUNT(DISTINCT r.envio_id) FROM mk_interacciones r WHERE r.campana_id = c.campana_id AND r.asn = c.asn AND r.origen = 'escaner' AND r.asn IS NOT NULL AND r.envio_id <> ?1) >= ${RED_MAILS}
+          OR (${dominio('v.email')} NOT IN (${personales()}) AND EXISTS (SELECT 1 FROM mk_interacciones o JOIN mk_envios w ON w.id = o.envio_id
+            WHERE o.campana_id = c.campana_id AND o.tipo = 'clic' AND o.created_at BETWEEN ${corrida('c.created_at', -SEG_JUNTOS)} AND ${corrida('c.created_at', SEG_JUNTOS)}
+              AND o.envio_id <> ?1 AND o.origen IN ('persona', 'dudoso') AND ${dominio('w.email')} = ${dominio('v.email')}
+              AND julianday(o.created_at) < julianday(COALESCE(w.entregado_at, w.enviado_at)) + ${SEG_DUDA} / 86400.0))))
+      THEN 'dudoso' ELSE 'persona' END
+    WHERE c.envio_id = ?1 AND c.tipo = 'clic' AND c.origen IN ('persona', 'dudoso')`).bind(envioId),
   db.prepare(`UPDATE mk_envios SET
-      abierto_at = (SELECT MIN(created_at) FROM mk_interacciones WHERE envio_id = ?1 AND origen <> 'escaner'),
-      clic_at = (SELECT MIN(created_at) FROM mk_interacciones WHERE envio_id = ?1 AND tipo = 'clic' AND origen = 'persona')
+      abierto_at = (SELECT MIN(created_at) FROM mk_interacciones WHERE envio_id = ?1 AND origen IN ('persona', 'apple')),
+      clic_at = (SELECT MIN(created_at) FROM mk_interacciones WHERE envio_id = ?1 AND tipo = 'clic' AND origen = 'persona'),
+      clic_dudoso_at = (SELECT MIN(created_at) FROM mk_interacciones WHERE envio_id = ?1 AND tipo = 'clic' AND origen = 'dudoso')
     WHERE id = ?1`).bind(envioId),
 ];
+const dominio = (c: string) => `lower(substr(${c}, instr(${c}, '@') + 1))`;
+const personales = () => [...PERSONALES].map((d) => `'${d}'`).join(', ');
+const corrida = (c: string, seg: number) => `strftime('%Y-%m-%dT%H:%M:%fZ', ${c}, '${seg} seconds')`;
 
 // El píxel. Una apertura por minuto y por mail alcanza (los lectores piden la imagen varias veces).
 export async function registrarApertura(env: Env, token: string, v: Visita) {
@@ -166,6 +191,14 @@ export async function registrarClic(env: Env, id: number, n: number, url: string
   const ts = new Date().toISOString();
   await db.batch([db.prepare("INSERT INTO mk_interacciones (envio_id, campana_id, tipo, n, url, origen, ua, asn, created_at) VALUES (?, ?, 'clic', ?, ?, ?, ?, ?, ?)")
     .bind(e.id, e.campana_id, n, url.slice(0, 2000), origen, v.ua.slice(0, 200), v.asn ?? null, ts), ...revisarAutomaticos(db, e.id)]);
+  // Este clic también puede delatar al de un compañero de empresa de hace un momento.
+  const s = segundos(e.entregado_at ?? e.enviado_at);
+  if (origen !== 'persona' || s == null || s >= SEG_DUDA) return;
+  const { results } = await db.prepare(`SELECT DISTINCT o.envio_id AS id FROM mk_interacciones o JOIN mk_envios w ON w.id = o.envio_id JOIN mk_envios v ON v.id = ?1
+    WHERE o.campana_id = ?2 AND o.tipo = 'clic' AND o.created_at >= ?3 AND o.origen = 'persona' AND o.envio_id <> ?1
+      AND ${dominio('w.email')} = ${dominio('v.email')} AND ${dominio('v.email')} NOT IN (${personales()}) LIMIT 50`)
+    .bind(e.id, e.campana_id, new Date(Date.parse(ts) - SEG_JUNTOS * 1000).toISOString()).all<{ id: number }>();
+  if (results.length) await db.batch(results.flatMap((x) => revisarAutomaticos(db, x.id)));
 }
 
 // GIF transparente de 1×1.
@@ -187,9 +220,9 @@ export async function metricasCampana(db: D1Database, ctx: Ctx, id: number) {
   if (!c) throw new HttpError(404, 'No existe esa campaña.');
   const [t, aperturasApple, links, horas, bajas, seguimiento] = await Promise.all([
     db.prepare(`SELECT COUNT(*) AS enviados, COUNT(entregado_at) AS entregados, COUNT(abierto_at) AS abrieron, COUNT(clic_at) AS clickearon,
-        SUM(rebote = 'Permanent') AS rebotes, COUNT(queja_at) AS quejas
+        SUM(clic_dudoso_at IS NOT NULL AND clic_at IS NULL) AS por_confirmar, SUM(rebote = 'Permanent') AS rebotes, COUNT(queja_at) AS quejas
       FROM mk_envios WHERE campana_id = ? AND estado IN ('enviado', 'dudoso')`).bind(id)
-      .first<{ enviados: number; entregados: number; abrieron: number; clickearon: number; rebotes: number | null; quejas: number }>(),
+      .first<{ enviados: number; entregados: number; abrieron: number; clickearon: number; por_confirmar: number | null; rebotes: number | null; quejas: number }>(),
     // Abrieron solo por Apple Mail (sin otra apertura ni clic): la parte estimada.
     db.prepare(`SELECT COUNT(*) AS c FROM mk_envios v WHERE v.campana_id = ? AND v.abierto_at IS NOT NULL AND v.clic_at IS NULL
       AND NOT EXISTS (SELECT 1 FROM mk_interacciones i WHERE i.envio_id = v.id AND i.tipo = 'apertura' AND i.origen = 'persona')`).bind(id).first<{ c: number }>(),
@@ -197,7 +230,7 @@ export async function metricasCampana(db: D1Database, ctx: Ctx, id: number) {
       WHERE campana_id = ? AND tipo = 'clic' AND origen = 'persona' GROUP BY n, url ORDER BY n`).bind(id)
       .all<{ n: number; url: string; clics: number; personas: number }>(),
     db.prepare(`SELECT substr(created_at, 1, 13) AS hora, SUM(tipo = 'apertura') AS aperturas, SUM(tipo = 'clic') AS clics FROM mk_interacciones
-      WHERE campana_id = ? AND origen <> 'escaner' GROUP BY hora ORDER BY hora`).bind(id).all<{ hora: string; aperturas: number; clics: number }>(),
+      WHERE campana_id = ? AND origen IN ('persona', 'apple') GROUP BY hora ORDER BY hora`).bind(id).all<{ hora: string; aperturas: number; clics: number }>(),
     db.prepare("SELECT COUNT(DISTINCT e.envio_id) AS c FROM mk_ses_eventos e JOIN mk_envios v ON v.id = e.envio_id WHERE v.campana_id = ? AND e.tipo = 'Baja'").bind(id).first<{ c: number }>(),
     leerSeguimiento(db),
   ]);
@@ -221,6 +254,7 @@ export async function metricasCampana(db: D1Database, ctx: Ctx, id: number) {
     abrieron: t?.abrieron ?? 0,
     abrieron_solo_apple: aperturasApple?.c ?? 0,
     clickearon: t?.clickearon ?? 0,
+    por_confirmar: t?.por_confirmar ?? 0,
     clics,
     tasa_apertura: pct(t?.abrieron ?? 0, entregados),
     ctr: pct(t?.clickearon ?? 0, entregados),
@@ -247,7 +281,8 @@ const MAILS = `m AS (SELECT v.*, x.id AS empresa_id, x.name AS empresa, COALESCE
   WHERE v.campana_id = ?1 AND v.estado IN ('enviado', 'dudoso'))`;
 // Qué se cuenta de cada mail: lo mismo en el desglose por estado y en «Quiénes», para que el número y la lista coincidan.
 const CUENTA = {
-  enviados: '1', apertura: 'm.abierto_at IS NOT NULL', clic: 'm.clic_at IS NOT NULL', sin_abrir: 'm.abierto_at IS NULL AND m.entregado_at IS NOT NULL',
+  enviados: '1', apertura: 'm.abierto_at IS NOT NULL', clic: 'm.clic_at IS NOT NULL', sin_abrir: 'm.abierto_at IS NULL AND m.clic_dudoso_at IS NULL AND m.entregado_at IS NOT NULL',
+  por_confirmar: 'm.clic_dudoso_at IS NOT NULL AND m.clic_at IS NULL',
   rebotes: "(m.rebote = 'Permanent' OR m.queja_at IS NOT NULL)", bajas: 'm.baja_at IS NOT NULL',
 };
 type Que = keyof typeof CUENTA;
@@ -260,22 +295,22 @@ async function porEstado(db: D1Database, id: number) {
 }
 
 // Las personas detrás de cada número, con su empresa, su estado de cliente y su comercial. que: enviados | apertura | clic |
-// sin_abrir | rebotes | bajas; estado: uno de ESTADOS_CLIENTE o «Sin estado».
+// por_confirmar | sin_abrir | rebotes | bajas; estado: uno de ESTADOS_CLIENTE o «Sin estado».
 export async function quienesCampana(db: D1Database, ctx: Ctx, id: number, q: { que?: string; estado?: string; limite?: number }) {
   if (!puedeVer(ctx.user)) throw new HttpError(403, 'Las campañas son de Marketing y los administradores.');
   const que = (q.que || 'clic') as Que;
   if (!Object.hasOwn(CUENTA, que)) throw new HttpError(400, `que va como ${Object.keys(CUENTA).join(', ')}.`);
   if (q.estado && q.estado !== SIN_ESTADO && !ESTADOS_CLIENTE.includes(q.estado)) throw new HttpError(400, `estado va como ${ESTADOS_CLIENTE.join(', ')} o ${SIN_ESTADO}.`);
   const limite = Math.min(Math.max(Number(q.limite) || 200, 1), 1000);
-  const orden = { clic: 'm.clic_at', apertura: 'm.abierto_at', bajas: 'm.baja_at', enviados: 'm.id', sin_abrir: 'm.id', rebotes: 'm.id' }[que];
+  const orden = { clic: 'm.clic_at', por_confirmar: 'm.clic_dudoso_at', apertura: 'm.abierto_at', bajas: 'm.baja_at', enviados: 'm.id', sin_abrir: 'm.id', rebotes: 'm.id' }[que];
   const { results } = await db.prepare(`WITH ${MAILS} SELECT m.id AS envio_id, m.email, m.contact_id, r.name, m.empresa_id, m.empresa, m.estado_cliente,
-      r.owner_id AS comercial_id, u.name AS comercial, m.enviado_at, m.abierto_at, m.clic_at, m.baja_at, m.queja_at, m.rebote,
-      (SELECT COUNT(*) FROM mk_interacciones i WHERE i.envio_id = m.id AND i.tipo = 'clic' AND i.origen = 'persona') AS clics,
-      (SELECT json_group_array(DISTINCT i.url) FROM mk_interacciones i WHERE i.envio_id = m.id AND i.tipo = 'clic' AND i.origen = 'persona') AS links
+      r.owner_id AS comercial_id, u.name AS comercial, m.enviado_at, m.abierto_at, m.clic_at, m.clic_dudoso_at, m.baja_at, m.queja_at, m.rebote,
+      (SELECT COUNT(*) FROM mk_interacciones i WHERE i.envio_id = m.id AND i.tipo = 'clic' AND i.origen = '${que === 'por_confirmar' ? 'dudoso' : 'persona'}') AS clics,
+      (SELECT json_group_array(DISTINCT i.url) FROM mk_interacciones i WHERE i.envio_id = m.id AND i.tipo = 'clic' AND i.origen = '${que === 'por_confirmar' ? 'dudoso' : 'persona'}') AS links
     FROM m LEFT JOIN records r ON r.id = m.contact_id LEFT JOIN users u ON u.id = r.owner_id
     WHERE ${CUENTA[que]} AND (?2 = '' OR m.estado_cliente = ?2) ORDER BY ${orden}, m.id LIMIT ${limite}`).bind(id, q.estado ?? '')
     .all<{ envio_id: number; email: string; contact_id: number | null; name: string | null; empresa_id: number | null; empresa: string | null; estado_cliente: string;
-      comercial_id: number | null; comercial: string | null; enviado_at: string | null; abierto_at: string | null; clic_at: string | null; baja_at: string | null;
+      comercial_id: number | null; comercial: string | null; enviado_at: string | null; abierto_at: string | null; clic_at: string | null; clic_dudoso_at: string | null; baja_at: string | null;
       queja_at: string | null; rebote: string | null; clics: number; links: string }>();
   return { quienes: results.map((x) => ({ ...x, links: (JSON.parse(x.links || '[]') as string[]).map(sinUtm) })) };
 }

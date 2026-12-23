@@ -296,11 +296,11 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Por qué.** Los filtros de correo de las empresas abren el mail y prueban todos los links ni bien llega, con un navegador
   común. El Hub los descartaba por el nombre del programa, si el clic era en los primeros 10 segundos o si tocaban tres
   links distintos; el mail tenía dos. Y cuando los descubría, los clics de antes ya habían contado.
-- **Cómo se arregló.** No cuenta nada de los primeros 2 minutos desde la entrega (el clic automático más lento fue a los 104
-  segundos), ni dos links distintos en menos de 10 segundos, y se corrige también lo ya anotado (`revisarAutomaticos` en
-  `src/worker/seguimiento.ts`). La migración 0222 aplicó la regla a lo guardado.
+- **Cómo se arregló.** No cuenta nada de los primeros 2 minutos desde la entrega ni dos links distintos en menos de 10 segundos, y se corrige también lo ya anotado (`revisarAutomaticos` en
+  `src/worker/seguimiento.ts`). La migración 0222 aplicó la regla a lo guardado. Quedaron 4 clics de entre 135 y 167 segundos,
+  casi seguro también automáticos: los de 2 a 10 minutos con otra señal van aparte, «Por confirmar» (migración 0223).
 - **Qué cuidar.** Un número demasiado bueno se revisa antes de mostrarlo: mirá cuánto tardó cada clic desde que salió el mail.
-  Un filtro más lento que 2 minutos que toca un solo link todavía pasaría; para eso se guarda la red (`asn`).
+  El tiempo solo no alcanza: un filtro que vuelve horas después y toca un solo link todavía pasaría.
 - **Prueba.** `test/seguimiento-campanas.test.mjs`.
 
 ## Para sumar una entrada

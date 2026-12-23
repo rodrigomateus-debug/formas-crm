@@ -20,6 +20,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 | --- | --- | --- |
 | Escribir o cambiar una consulta | Vaya por índice (`EXPLAIN QUERY PLAN`), sin `OR` dentro de una subconsulta por fila | [1](#1-una-consulta-lenta-frena-todo-el-hub) |
 | Buscar por texto | Uses `like.ts` y la columna `busqueda` | [2](#2-buscar-texto-tildes-y-patrones-largos) |
+| Pasar una lista de valores a una consulta | Vaya entera en un parámetro, con `json_each(?)` | [15](#15-d1-acepta-hasta-100-parámetros-por-consulta) |
 | Hacer algo en varios pasos en una tarea programada | Se pueda cortar en cualquier paso sin quedar a medias ni en silencio | [3](#3-una-tarea-se-corta-a-la-mitad-y-no-queda-rastro) |
 | Reintentar algo | Las lecturas se repitan solas; los cambios, solo con clave única | [4](#4-base-ocupada-qué-se-reintenta-y-qué-no) |
 | Sincronizar o recalcular | Toques solo lo que cambió, de a poco y sin superponerte | [5](#5-recalcular-o-sincronizar-de-más) |
@@ -105,6 +106,16 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Qué cuidar.** Una tarea nueva tiene que tener tope por corrida, guardar por dónde iba, cortar si la base está ocupada y
   no caer en el mismo minuto que otra. Ver [SALUD.md](SALUD.md#trabajo-que-se-puede-postergar).
 - **Pruebas.** `test/sincronizaciones-carga.test.mjs`, `test/infraestructura.test.mjs`.
+
+### 15. D1 acepta hasta 100 parámetros por consulta
+
+- **Qué pasó.** Una búsqueda desde Claude con una lista larga de valores («es alguno de» con más de 90) contestaba
+  «too many SQL variables».
+- **Por qué.** Cada valor de la lista iba en su propio `?`, y D1 corta a los 100 por consulta.
+- **Cómo se arregló.** En los filtros, una lista de más de 10 valores va entera en un solo parámetro:
+  `IN (SELECT value FROM json_each(?))`.
+- **Qué cuidar.** Si la lista la arma una persona, Claude o los datos, no usar `vs.map(() => '?')`: `json_each` o tandas.
+- **Pruebas.** `test/filtro-lista-larga.test.mjs`.
 
 ## Datos que vienen de otros sistemas
 

@@ -425,6 +425,19 @@ grupo como siempre (`MenuLateral.tsx`, `src/worker/menu.ts`, tabla `menu_usuario
 - Hasta 30 letras, sin `< > { }`. Los apodos son datos de cada persona: se cargan desde el Hub o el conector, nunca en una migración.
 - **Claude**: `apodo_guardar` (sin `user_id`, el propio) y `list_users` trae `apodo`.
 
+### Mail de ingreso (23/12/2026)
+
+- Con qué mail entra cada uno («Ingresar con Google»). El ingreso busca el mail exacto: `@formas.ar` y `@formaspublicitarias.com`
+  no son lo mismo aunque sean de la misma persona.
+- **Lo cambian los administradores**, tocando el mail en Configuración → Usuarios (`PATCH /api/users/:id` con `email`). Es el
+  mismo usuario: conserva permisos, registros e historial. Con el anterior deja de entrar.
+- **No se puede**: el propio, el del administrador principal (`ADMIN_EMAIL`), uno que ya usa otra persona (tampoco una eliminada) ni
+  uno de afuera de Formas sin «Solo mira». El de un superadmin, de quien aprueba facturas o del agente de facturación, solo un superadmin.
+- Gmail y el calendario pasan a leerse de la casilla nueva (si se leen de una lista, se cambia ahí también).
+- Los mails de otra casilla donde figuraba solo con la dirección anterior dejan de contarse como «suyos» (`mailVisibleSql`); los de
+  su propia casilla los sigue viendo.
+- **Claude**: `usuario_mail_cambiar`.
+
 ### Pendiente / a revisar
 
 - Si alguien menciona a una vendedora en la conversación de un pedido que no es suyo, ella no lo ve (ni en la bandeja).

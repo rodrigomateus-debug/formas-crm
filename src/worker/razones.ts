@@ -112,8 +112,3 @@ export async function asignarRazon(db: D1Database, ctx: Ctx, orderId: number, bo
   if (o.negocio && !o.empresaNegocio) await asociarEmpresa(db, ctx, o.negocio, empresa);
   return razonSocialDe(db, 'order', o.id);
 }
-
-// Si se combinan dos empresas, las razones sociales pasan a la que queda.
-export async function razonesAEmpresa(db: D1Database, de: number[], a: number) {
-  await db.prepare('UPDATE razones_sociales SET company_id = ? WHERE company_id IN (SELECT value FROM json_each(?))').bind(a, JSON.stringify(de)).run();
-}

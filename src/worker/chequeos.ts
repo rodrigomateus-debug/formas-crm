@@ -1,10 +1,11 @@
 import { Hono } from 'hono';
-import type { Ctx, Env } from './env';
+import type { Ctx, Env, ObjectType } from './env';
 import { HttpError, now } from './env';
 import { requireRole } from './auth';
 import { cu } from './clickup';
 import { crearPdvsDelHub } from './produccionhub';
 import { PDF_NO_LLEGO_SQL } from './facturaPdf';
+import { contarSueltas, pasarSql, registrosConSueltas } from './combinar';
 import { ETAPA_PRODUCCION_SQL, PDV_EN_OTRO_PEDIDO_SQL, SIN_PDV_SQL } from './pedidosSinPdv';
 
 // Salud del Hub, parte 2: chequeos de datos (pedido de Rodrigo del 17/12/2026; docs/SALUD.md). Una vez por día, de
@@ -17,13 +18,14 @@ import { ETAPA_PRODUCCION_SQL, PDV_EN_OTRO_PEDIDO_SQL, SIN_PDV_SQL } from './ped
 // Arreglar NUNCA es automático (decisión de Rodrigo del 17/12/2026): solo los chequeos con un arreglo seguro tienen
 // «Arreglar», y lo aprieta un administrador (o Claude con su token, cuando él lo pide). Los demás se revisan a mano.
 
-type Ejemplo = { texto: string; link?: string };
+type Ejemplo = { texto: string; link?: string; n?: number };   // `n`: cuántos cuenta ese renglón, si es más de uno
 interface Chequeo {
   clave: string;
   titulo: string;
   explicacion: string;        // qué significa y por qué importa, en castellano llano
-  contar: string;             // SQL que devuelve { n }
-  ejemplos: string;           // SQL con hasta 10 filas { texto, link }
+  contar?: string;            // SQL que devuelve { n }
+  ejemplos?: string;          // SQL con hasta 10 filas { texto, link }
+  revisar?: (db: D1Database) => Promise<{ n: number; muestra: Ejemplo[] }>;   // en vez de los dos de arriba, si no entra en una consulta
   // Solo si es seguro y se puede deshacer a mano. `sql`: consultas fijas; `fn`: cuando hace falta mirar afuera (ClickUp).
   arreglo?: { texto: string; sql?: string[]; fn?: (env: Env) => Promise<void> };
 }
@@ -186,7 +188,48 @@ export const CHEQUEOS: Chequeo[] = [
     ejemplos: `SELECT COALESCE(NULLIF(p.npdv, ''), '?') || ' · ' || p.nombre || ' → ' || r.name AS texto, '/orders/' || r.merged_into AS link
       FROM produccion p JOIN records r ON r.id = p.record_id WHERE r.merged_into IS NOT NULL LIMIT 10`,
   },
+  {
+    clave: 'datos_de_combinados',
+    titulo: 'Datos que quedaron en un registro combinado',
+    explicacion: 'Muestras, no conformidades, encargos, notas y demás que siguen en el registro que se combinó en otro: en el que quedó no se ven. Desde el 22/12/2026 al combinar pasa todo; esto es lo de las combinaciones de antes.',
+    revisar: revisarSueltas,
+    arreglo: { texto: 'Pasarlos al registro que quedó, igual que al combinar. Si el que quedó ya tiene lo suyo (direcciones de entrega, por ejemplo), no se toca.', fn: pasarSueltas },
+  },
 ];
+
+// Lo que quedó en registros combinados, tabla por tabla (combinar.ts). Los ejemplos son un renglón por tipo de dato.
+async function revisarSueltas(db: D1Database) {
+  const partes = contarSueltas();
+  const muestra: Ejemplo[] = [];
+  let n = 0;
+  for (let i = 0; i < partes.length; i += 20) {
+    const res = await db.batch<{ n: number; id: number | null; tipo: string | null }>(partes.slice(i, i + 20).map((p) => db.prepare(p.sql)));
+    res.forEach((r, k) => {
+      const f = r.results[0];
+      if (!f?.n) return;
+      n += f.n;
+      muestra.push({ texto: `${partes[i + k].que}: ${f.n}`, link: `/${RUTA[f.tipo!]}/${f.id}`, n: f.n });
+    });
+  }
+  return { n, muestra };
+}
+
+const RUTA: Record<string, string> = { contact: 'contacts', company: 'companies', deal: 'deals', order: 'orders' };
+
+// Los pasa con las mismas consultas que mergeRecords. Varias pasadas por si hubo combinaciones encadenadas.
+async function pasarSueltas(env: Env) {
+  const db = env.DB;
+  for (let vuelta = 0; vuelta < 5; vuelta++) {
+    const pares = new Map<number, { de: number; a: number; tipo: ObjectType }>();
+    const sqls = registrosConSueltas();
+    for (let i = 0; i < sqls.length; i += 20) {
+      const res = await db.batch<{ de: number; a: number; tipo: ObjectType }>(sqls.slice(i, i + 20).map((s) => db.prepare(s)));
+      for (const r of res) for (const f of r.results) pares.set(f.de, f);
+    }
+    if (!pares.size) return;
+    for (const p of pares.values()) await db.batch(pasarSql(p.tipo, p.de, p.a).map((q) => db.prepare(q.sql).bind(...q.binds)));
+  }
+}
 
 // PDV repetidos (pedido de Rodrigo del 18/12/2026: 31367, 31704 y 31781, cargados dos veces por la integración de
 // ClickUp). Con la réplica a ClickUp apagada ya no hay sincronización que pode el que sobra (podarPdvsReemplazados en
@@ -225,9 +268,14 @@ async function armarPdvsFaltantes(env: Env) {
 
 const porClave = new Map(CHEQUEOS.map((c) => [c.clave, c]));
 
+async function contarYMostrar(db: D1Database, c: Chequeo) {
+  const n = (await db.prepare(c.contar!).first<{ n: number }>())?.n ?? 0;
+  const muestra: Ejemplo[] = n ? (await db.prepare(c.ejemplos!).all<Ejemplo>()).results.map((e) => (e.link ? e : { texto: e.texto })) : [];
+  return { n, muestra };
+}
+
 async function correrUno(db: D1Database, c: Chequeo) {
-  const n = (await db.prepare(c.contar).first<{ n: number }>())?.n ?? 0;
-  const muestra: Ejemplo[] = n ? (await db.prepare(c.ejemplos).all<Ejemplo>()).results.map((e) => (e.link ? e : { texto: e.texto })) : [];
+  const { n, muestra } = c.revisar ? await c.revisar(db) : await contarYMostrar(db, c);
   const t = now();
   await db.prepare(`INSERT INTO salud_chequeos (clave, cantidad, muestra, corrido_at, desde) VALUES (?1, ?2, ?3, ?4, CASE WHEN ?2 > 0 THEN ?4 END)
     ON CONFLICT(clave) DO UPDATE SET cantidad = excluded.cantidad, muestra = excluded.muestra, corrido_at = excluded.corrido_at,
@@ -293,7 +341,7 @@ chequeosApi.post('/salud/chequeos/:clave/arreglar', async (c) => {
   if (!ch) throw new HttpError(404, 'Ese chequeo no existe.');
   if (!ch.arreglo) throw new HttpError(400, 'Este chequeo no tiene arreglo automático: hay que revisarlo a mano.');
   const db = c.env.DB;
-  const antes = (await db.prepare(ch.contar).first<{ n: number }>())?.n ?? 0;
+  const antes = (ch.revisar ? (await ch.revisar(db)).n : (await db.prepare(ch.contar!).first<{ n: number }>())?.n) ?? 0;
   if (antes && ch.arreglo.fn) await ch.arreglo.fn(c.env);
   else if (antes && ch.arreglo.sql?.length) await db.batch(ch.arreglo.sql.map((s) => db.prepare(s)));
   const despues = await correrUno(db, ch);

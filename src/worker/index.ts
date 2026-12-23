@@ -20,6 +20,7 @@ import { Budget } from './budget';
 import { actualizarFotos } from './fotos';
 import { procesarSalidaClickup, syncClickup } from './clickup';
 import { recordatoriosProduccion } from './produccionhub';
+import { avisarFaltaBoceto } from './bocetoProduccion';
 import { avisarPedidosNuevos, recordarSinAvanzar } from './produccionAvisos';
 import { asignarAlListo } from './produccionAsignar';
 import { revisarRemitos, syncFacturas } from './finnegans';
@@ -306,6 +307,8 @@ export default {
         await safe(() => asignarAlListo(env));
         await safe(() => avisarPedidosNuevos(env));
         await safe(() => recordarSinAvanzar(env));
+        // Lo que ya está en el impresor y Producción marcó que le falta el boceto: a la comercial (bocetoProduccion.ts).
+        await safe(() => avisarFaltaBoceto(env));
         // No conformidades (ncPlazos.ts): lo que vence hoy o venció, a cada responsable, y lo atrasado escalado (una vez por día).
         await safe(() => recordatoriosNc(env));
         await safe(() => correrAvisos(env, b));

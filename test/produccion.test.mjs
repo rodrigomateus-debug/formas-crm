@@ -208,7 +208,7 @@ test('producción: los PDV con sus artículos, el estado general sale de los art
   assert.deepEqual(v.unidades, ['FORMAS SHOP', 'CORPORATE', 'NO ESTRÉS'], 'arranca con Formas Shop, Corporate y NoEstres');
   // Los colores de los estados, los de ClickUp (también los que tienen nombre).
   assert.equal(v.estados.find((e) => e.status === 'en revision')?.color, '#0f9d9f');
-  assert.equal(v.estados.find((e) => e.status === 'ingreso de pedido')?.color, '#d33d44');
+  assert.ok(!v.estados.some((e) => ['ingreso de pedido', 'pdv'].includes(e.status)), 'los guardados de «sin arrancar» no se muestran (estadoVentas.ts)');
   const pdv = pdvDe(v, PDV);
   assert.ok(pdv, 'está el PDV de Formas Shop');
   assert.ok(pdvDe(v, PDV_C), 'el de Corporate también se ve al entrar');
@@ -549,11 +549,10 @@ test('producción: lo que no arrancó de un pedido en «$ Pendiente de Anticipo�
   if (!(await api('GET', '/integrations/pedidos')).data.clickup.configured) { t.skip('wrangler dev sin CLICKUP_TOKEN de prueba'); return; }
   const ANTICIPO = '937ea84d-0a4f-4dcf-9028-3f9c2aafbf03';
   const antes = pdvDe(await vista(), PDV_Z);
-  assert.ok(antes.articulos.every((a) => a.estado === 'pdv'), 'antes, el estado de ClickUp');
-  // En la lista de estados va antes de «en espera de confirmación» (acá el ClickUp simulado no lo tiene: antes de lo que ya arrancó).
+  assert.ok(antes.articulos.every((a) => ['pedido confirmado', 'listo para producción'].includes(a.estado)), 'antes, el estado del pedido en ventas');
+  // En la lista de estados van primero los de ventas.
   const orden = (await vista()).estados.map((e) => e.status);
-  const i = orden.indexOf('pendiente de anticipo');
-  assert.ok(i >= 0 && i < orden.indexOf('en revision') && orden.slice(0, i).every((e) => ['ingreso de pedido', 'pdv'].includes(e)), orden.join(', '));
+  assert.deepEqual(orden.slice(0, 5), ['pedido confirmado', 'pendiente de anticipo', 'pendiente boceto digital', 'pendiente de boceto u oc', 'listo para producción']);
   assert.equal((await api('PATCH', `/records/order/${antes.record_id}`, { props: { hs_pipeline_stage: ANTICIPO } })).status, 200);
   const z = pdvDe(await vista(), PDV_Z);
   assert.equal(z.etapa, ANTICIPO);
@@ -562,9 +561,9 @@ test('producción: lo que no arrancó de un pedido en «$ Pendiente de Anticipo�
   // Un pedido que ya arrancó no cambia aunque diga otra cosa.
   assert.equal(pdvDe(await vista(), PDV).articulos.some((a) => a.estado === 'pendiente de anticipo'), false);
   assert.equal((await api('PATCH', `/produccion/${z.articulos[0].task_id}`, { campo: 'estado', valor: 'pendiente de anticipo' })).status, 400, 'no se elige');
-  // Pagó: la vendedora lo pasa a «Listo para producción» y vuelve el estado de ClickUp.
+  // Pagó: la vendedora lo pasa a «Listo para producción» y se ve así.
   assert.equal((await api('PATCH', `/records/order/${antes.record_id}`, { props: { hs_pipeline_stage: '3725360f-519b-4b18-a593-494d60a29c9f' } })).status, 200);
-  assert.ok(pdvDe(await vista(), PDV_Z).articulos.every((a) => a.estado !== 'pendiente de anticipo'));
+  assert.ok(pdvDe(await vista(), PDV_Z).articulos.every((a) => a.estado === 'listo para producción'));
 });
 
 // Productos con talle (pedido de Rodrigo del 20/11/2026; talles.ts): una prenda en varios talles es un solo producto, con

@@ -32,9 +32,9 @@ export async function asignarConfig(db: D1Database): Promise<AsignarConfig> {
 }
 
 // Quiénes pueden ser responsables: usuarios activos con perfil Producción que tienen su persona de Producción
-// (clickup_personas, la lista del «Asignado»).
+// (clickup_personas, la lista del «Asignado»). MAX: si además del suyo de ClickUp tuviera el que suma el Hub (negativo), vale el de ClickUp.
 async function responsables(db: D1Database) {
-  return (await db.prepare(`SELECT u.id, u.name, MIN(cp.clickup_id) AS clickup_id FROM users u JOIN clickup_personas cp ON cp.user_id = u.id
+  return (await db.prepare(`SELECT u.id, u.name, MAX(cp.clickup_id) AS clickup_id FROM users u JOIN clickup_personas cp ON cp.user_id = u.id
       WHERE u.active = 1 AND u.deleted_at IS NULL AND u.role != 'viewer' AND ${conPerfilSql('produccion', 'u')} GROUP BY u.id ORDER BY u.name`)
     .all<{ id: number; name: string; clickup_id: number }>()).results;
 }

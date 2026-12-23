@@ -10,6 +10,7 @@
 //
 // EL REPO ES PÚBLICO: este script nunca imprime clientes ni montos, solo cantidades.
 import { pathToFileURL } from 'node:url';
+import { fetchCrm } from './crm-reintentos.mjs';
 
 const FIN = (process.env.FINNEGANS_API_URL ?? 'https://api.finneg.com/api').replace(/\/$/, '');
 // Formas Publicitarias SA y FP DEMO (donde se factura lo que no lleva IVA): el mismo negocio, con una sola numeración de
@@ -631,7 +632,7 @@ async function main() {
   if (process.env.DRY_RUN) return;
   const base = (process.env.CRM_URL ?? '').replace(/\/$/, '');
   if (!base || !process.env.CRM_TOKEN) throw new Error('Faltan CRM_URL y CRM_TOKEN.');
-  const res = await fetch(`${base}/hooks/pedidos/totales`, { method: 'POST', redirect: 'manual',
+  const res = await fetchCrm(`${base}/hooks/pedidos/totales`, { method: 'POST', redirect: 'manual',
     headers: { authorization: `Bearer ${process.env.CRM_TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify({ totales, rango: { desde, hasta: hoy }, vendedores: vendedoresPorPedido(filas), fechas: fechasPorPedido(filas),
       // Formas Publicitarias y FP DEMO (EMPRESAS[1], donde va lo que no lleva IVA): el mismo negocio y la misma numeración,
       // así que sus pedidos entran como los de Formas.
@@ -678,7 +679,7 @@ async function main() {
   asignadas = asignarFacturas(docs, orig, resumen, remitoAPedido);
   pend = pendientePorRemitos(remitos, resumen, remitoAPedido);
   const porFacturar = porFacturarDe(resumen, pend.porPedido, anticiposDe(docs, asignadas), netoFacturado(docs, asignadas));
-  const rs = await fetch(`${base}/hooks/pedidos/saldos`, { method: 'POST', redirect: 'manual',
+  const rs = await fetchCrm(`${base}/hooks/pedidos/saldos`, { method: 'POST', redirect: 'manual',
     headers: { authorization: `Bearer ${process.env.CRM_TOKEN}`, 'content-type': 'application/json' },
     body: JSON.stringify({ filas: filasSaldo, porFacturar, cobrado: cobradoDe(resumen, docs, asignadas, filasSaldo), factores: factoresDe(resumen),
       facturas: facturasParaCrm(docs, asignadas, orig), completo: true }) });

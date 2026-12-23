@@ -112,7 +112,7 @@ test('repetir con cambios y nuevo boceto', browser ? {} : { skip: 'sin Chromium'
   await corta.getByRole('button', { name: 'Guardar en el pedido' }).click();
   await corta.waitFor({ state: 'hidden', timeout: 60000 });
   const [b] = (await api('GET', `/records/order/${nuevo.id}/bocetos`)).bocetos;
-  assert.deepEqual([b.producto, b.estado, b.tipo, b.origen_id, b.tiene_datos], [TAZ, 'para_aprobar', 'tecnico', b0.id, 1]);
+  assert.deepEqual([b.producto, b.estado, b.tipo, b.origen_id, b.tiene_datos], [TAZ, 'aprobado', 'tecnico', b0.id, 1]);
   if (!BOCETO_PDF) assert.equal(b.nota, 'Repite el de PDV 90210 · Café del Puerto. Cambia: cantidad 100 unidades → 250 unidades, observaciones del producto. Logo, medida y boceto iguales.');
   const datos = await api('GET', `/bocetos/${b.id}/datos`);
   assert.deepEqual([datos.f_pdv, datos.f_cantidad, datos.f_obsprod], ['90455', BOCETO_PDF ? '250' : '250 unidades', 'Entregar en cajas de 25']);
@@ -134,7 +134,11 @@ test('repetir con cambios y nuevo boceto', browser ? {} : { skip: 'sin Chromium'
   await entero.waitFor({ state: 'hidden' });
 
   // Uno nuevo, con los datos del pedido.
-  await p.getByRole('button', { name: 'Nuevo boceto' }).click();
+  const cab = p.locator('.productos-cab');
+  const boton = cab.getByRole('button', { name: 'Boceto', exact: true });
+  const menu = p.getByRole('menu', { name: 'Boceto' });
+  await boton.click();
+  await menu.getByRole('menuitem', { name: 'Nuevo boceto' }).click();
   const nb = p.getByRole('dialog', { name: 'Nuevo boceto' });
   await nb.getByRole('button', { name: 'Guardar en el pedido' }).and(p.locator(':enabled')).waitFor();
   await nb.getByRole('button', { name: 'Producto del pedido' }).or(nb.getByLabel('Producto del pedido')).first().click();
@@ -152,19 +156,30 @@ test('repetir con cambios y nuevo boceto', browser ? {} : { skip: 'sin Chromium'
     await entero.getByRole('button', { name: 'Cancelar' }).click();
   } else await nb.getByRole('button', { name: 'Cancelar' }).click();
 
-  // Los botones de «Productos», cada uno con su ícono, los dos de bocetos siempre a la par y sin salirse de la tarjeta (Ro, 22/12/2026).
-  const cab = p.locator('.productos-cab');
+  // La NP va junto a la OC del producto. El menú de bocetos queda dentro de la pantalla incluso en la tarjeta angosta.
+  const panel = p.locator('.productos-pedido');
   for (const [ancho, tema] of [[1920, 'light'], [1360, 'light'], [1360, 'dark'], [1100, 'light'], [820, 'light'], [390, 'light'], [390, 'dark'], [340, 'light']]) {
     await p.setViewportSize({ width: ancho, height: 900 });
     await p.emulateMedia({ colorScheme: tema });
     await p.evaluate((x) => localStorage.setItem('crm-tema', x), tema);
     await p.goto(`${CRM}/orders/${nuevo.id}`);
-    await cab.getByRole('button', { name: 'NP proveedor' }).waitFor();
-    await cab.getByRole('button', { name: 'Subir bocetos' }).waitFor();
-    const m = await cab.evaluate((e) => ({ borde: e.getBoundingClientRect().right,
-      botones: [...e.querySelectorAll('button')].map((b) => ({ icono: !!b.querySelector('svg'), y: Math.round(b.getBoundingClientRect().top), der: b.getBoundingClientRect().right })) }));
-    assert.equal(m.botones.length, 3);
-    assert.ok(m.botones.every((b) => b.icono && b.der <= m.borde) && m.botones[1].y === m.botones[2].y, `${ancho}: ${JSON.stringify(m)}`);
+    await panel.getByRole('button', { name: 'NP proveedor' }).first().waitFor();
+    await boton.click();
+    await menu.getByRole('menuitem', { name: 'Subir bocetos' }).waitFor();
+    await menu.getByRole('menuitem', { name: 'Nuevo boceto' }).waitFor();
+    assert.ok(await panel.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), `Panel de ${ancho}`);
+    const caja = await menu.boundingBox();
+    assert.ok(caja && caja.x >= 0 && caja.x + caja.width <= ancho + 1, `Menú de ${ancho}`);
+    if (ancho === 1360 && tema === 'light') {
+      const [selector] = await Promise.all([p.waitForEvent('filechooser'), menu.getByRole('menuitem', { name: 'Subir bocetos' }).click()]);
+      assert.ok(selector.isMultiple());
+      assert.ok(await selector.element().evaluate((e) => e.isConnected));
+      await selector.setFiles([]);
+    } else {
+      await p.keyboard.press('Escape');
+      assert.ok(await boton.evaluate((e) => document.activeElement === e));
+    }
+    await menu.waitFor({ state: 'hidden' });
     if (CAPTURAS) { await p.waitForTimeout(500); await p.locator('.panel', { has: cab }).last().screenshot({ path: `${CAPTURAS}/botones-${ancho}-${tema}.png` }); }
   }
   await p.emulateMedia({ colorScheme: 'light' });

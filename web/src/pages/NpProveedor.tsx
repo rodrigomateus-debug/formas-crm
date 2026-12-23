@@ -40,7 +40,11 @@ export function BotonNp({ np, onAbrir }: { np: NpPedido | undefined; onAbrir: ()
 // En cada producto: su NP (el propio, o el general en gris). Un clic abre el cuadro en ese producto.
 export function ChipNpProducto({ np, claves, onAbrir }: { np: NpPedido | undefined; claves: string[]; onAbrir: () => void }) {
   const x = npDeProducto(np, claves);
-  if (!x) return null;
+  if (!x) return np?.puede_cargar ? (
+    <button type="button" className="btn ghost sm" onClick={onAbrir} title="Cargar el número de pedido o retiro del proveedor">
+      <Icon name="plus" size={15} />NP proveedor
+    </button>
+  ) : null;
   if (!np?.puede_cargar) return <span className={`np-chip${x.propio ? '' : ' general'}`} title={x.propio ? 'NP del proveedor de este producto' : 'NP general del pedido'}>NP {x.np}</span>;
   return (
     <button type="button" className={`np-chip${x.propio ? '' : ' general'}`} onClick={onAbrir}

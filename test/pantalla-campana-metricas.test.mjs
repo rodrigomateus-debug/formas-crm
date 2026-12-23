@@ -24,7 +24,7 @@ const campana = (estado, modo) => ({
 });
 const horas = [[0, 38, 9], [1, 26, 6], [2, 15, 3], [3, 10, 2], [4, 8, 1], [5, 6, 1], [8, 4, 0], [20, 9, 2], [21, 12, 3], [22, 7, 1], [26, 3, 0], [44, 5, 1], [45, 3, 0]];
 const metricas = {
-  seguimiento: true, enviados: 412, entregados: 405, abrieron: 171, abrieron_solo_apple: 52, clickearon: 38, clics: 64, tasa_apertura: 42.2, ctr: 9.4, ctor: 22.2,
+  seguimiento: true, enviados: 412, entregados: 405, abrieron: 171, abrieron_solo_apple: 52, clickearon: 38, por_confirmar: 4, clics: 64, tasa_apertura: 42.2, ctr: 9.4, ctor: 22.2,
   rebotes: 5, quejas: 0, bajas: 2, descartados_antivirus: 23,
   links: [
     { n: 1, url: 'https://api.whatsapp.com/send?phone=5490000000000&text=Quiero+cotizar+coolers', clics: 18, personas: 14 },
@@ -36,9 +36,9 @@ const metricas = {
   ].map((l) => ({ ...l, clave: l.url })),
   por_hora: horas.map(([h, a, c]) => ({ hora: new Date(Date.parse(salio) + h * 3600_000).toISOString().slice(0, 13), aperturas: a, clics: c })),
   por_estado: [
-    ['Activo', 214, 98, 21, 1, 113, 2], ['Recuperado', 46, 22, 5, 0, 23, 1], ['Nuevo', 38, 15, 4, 0, 22, 0],
-    ['En riesgo', 52, 19, 5, 0, 32, 1], ['Perdido', 37, 12, 2, 1, 24, 1], ['Sin estado', 25, 5, 1, 0, 20, 0],
-  ].map(([estado, enviados, apertura, clic, bajas, sin_abrir, rebotes]) => ({ estado, enviados, apertura, clic, bajas, sin_abrir, rebotes })),
+    ['Activo', 214, 98, 21, 1, 111, 2, 2], ['Recuperado', 46, 22, 5, 0, 22, 1, 1], ['Nuevo', 38, 15, 4, 0, 22, 0, 0],
+    ['En riesgo', 52, 19, 5, 0, 32, 1, 0], ['Perdido', 37, 12, 2, 1, 23, 1, 1], ['Sin estado', 25, 5, 1, 0, 20, 0, 0],
+  ].map(([estado, enviados, apertura, clic, bajas, sin_abrir, rebotes, por_confirmar]) => ({ estado, enviados, apertura, clic, bajas, sin_abrir, rebotes, por_confirmar })),
 };
 const personas = [
   ['Laura Méndez', 'laura@ejemplo-bebidas.test', 'Comercial A', 4, ['https://formas.shop/botellas', metricas.links[4].url]],
@@ -47,7 +47,7 @@ const personas = [
   ['Martín Gómez', 'martin@ficticia-agro.test', null, 1, [metricas.links[4].url]],
   ['Carla Acosta', 'carla@inventada-tech.test', 'Comercial C', 2, ['https://formas.shop/sets']],
 ].map(([name, email, comercial, clics, links], i) => ({ empresa_id: i === 3 ? null : 900 + i, empresa: i === 3 ? null : ['Bebidas Ejemplo', 'Seguros Demo', 'Logística Prueba', '', 'Tech Inventada'][i],
-  estado_cliente: ['Perdido', 'Activo', 'Perdido', 'Sin estado', 'Recuperado'][i], comercial_id: null, enviado_at: salio, baja_at: null, queja_at: null, rebote: null, envio_id: 100 + i, email, contact_id: 500 + i, name, comercial, clics, links,
+  estado_cliente: ['Perdido', 'Activo', 'Perdido', 'Sin estado', 'Recuperado'][i], comercial_id: null, enviado_at: salio, baja_at: null, queja_at: null, clic_dudoso_at: null, rebote: null, envio_id: 100 + i, email, contact_id: 500 + i, name, comercial, clics, links,
   abierto_at: new Date(Date.parse(salio) + (i * 37 + 5) * 60_000).toISOString(), clic_at: new Date(Date.parse(salio) + (i * 41 + 8) * 60_000).toISOString() }));
 
 async function abrir(estado, modo, conPedidos = true) {
@@ -59,7 +59,7 @@ async function abrir(estado, modo, conPedidos = true) {
   await p.route('**/api/marketing/campanas/9001/metricas', (r) => r.fulfill({ json: metricas }));
   await p.route('**/api/marketing/campanas/9001/quienes?*', (r) => {
     const u = new URL(r.request().url()).searchParams;
-    return r.fulfill({ json: { quienes: u.get('que') === 'sin_abrir' ? [] : personas.filter((x) => !u.get('estado') || x.estado_cliente === u.get('estado')) } });
+    return r.fulfill({ json: { quienes: u.get('que') === 'sin_abrir' ? [] : (u.get('que') === 'por_confirmar' ? personas.slice(0, 4).map((x) => ({ ...x, clic_at: null, clic_dudoso_at: new Date(Date.parse(salio) + 150_000 + x.envio_id * 1000).toISOString() })) : personas).filter((x) => !u.get('estado') || x.estado_cliente === u.get('estado')) } });
   });
   // El mail del mapa de calor: bloques de colores en lugar de fotos (datos inventados).
   const caja = (url, color, texto) => `<tr><td style="padding:0 24px 12px"><a href="${url}&utm_source=formas_hub"><img alt="${texto}" width="552" height="130" src="data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='552' height='130'><rect width='552' height='130' rx='6' fill='${color}'/><text x='16' y='114' font-family='sans-serif' font-size='18' font-weight='700' fill='white'>${texto}</text></svg>`)}" style="display:block;width:100%;height:130px"></a></td></tr>`;
@@ -131,6 +131,15 @@ test('ficha de campaña: resultados, cómo fue llegando, qué tocaron y quiénes
     assert.ok(await quienes.locator('.table-wrap').evaluate((e) => e.clientHeight - e.querySelector('table').offsetHeight) < 4, 'sin hueco debajo de la lista');
     assert.equal(await p.getByText(/Terminó el .*\.\./).count(), 0, 'un solo punto');
     assert.equal(await quienes.locator('.table-wrap').evaluate((e) => e.scrollWidth - e.clientWidth), 0, 'la lista entra a lo ancho');
+    // Los clics dudosos van aparte, con la aclaración, y se ve quiénes son.
+    await estados.getByRole('button', { name: /^Perdido, por confirmar: 1/ }).waitFor();
+    await p.getByRole('button', { name: /^Por confirmar: 4/ }).click();
+    await quienes.getByRole('button', { name: 'Por confirmar (4)' }).waitFor();
+    await quienes.getByRole('link', { name: 'Julián Pereyra' }).waitFor();
+    assert.equal(await quienes.locator('tbody tr').count(), 4);
+    assert.match(await p.locator('.panel', { has: p.getByRole('heading', { name: 'Resultados' }) }).innerText(), /No suman en «Clickearon»/);
+    assert.equal(await quienes.locator('.table-wrap').evaluate((e) => e.scrollWidth - e.clientWidth), 0, 'la lista entra a lo ancho');
+    assert.equal(await p.evaluate(() => new Set([...document.querySelectorAll('.mk-kpi-v, .mk-kpi-s')].map((e) => Math.round(e.getBoundingClientRect().top) + ':' + Math.round(e.offsetHeight))).size), 2, 'los números de Resultados, a la misma altura');
     if (process.env.CAPTURA_ESTADO) {
       await p.evaluate(() => document.querySelectorAll('main, .content, .main, html').forEach((e) => e.scrollTo?.(0, 0)));
       await p.setViewportSize({ width: 1440, height: 1500 });
@@ -139,6 +148,8 @@ test('ficha de campaña: resultados, cómo fue llegando, qué tocaron y quiénes
       await p.setViewportSize({ width: 1440, height: 1000 });
     }
     // Crear la tarea para su comercial, con el contacto y la empresa.
+    await estados.getByRole('button', { name: /^Perdido, clickearon: 2/ }).click();
+    await quienes.getByRole('link', { name: 'Julián Pereyra' }).waitFor({ state: 'detached' });
     await quienes.locator('tbody tr').filter({ hasText: 'Laura Méndez' }).getByRole('button', { name: 'Crear tarea' }).click();
     const modal = p.getByRole('dialog');
     assert.equal(await modal.locator('.tarea-titulo-nuevo').inputValue(), 'Llamar a Laura Méndez: tocó un link de «Promo de verano (ejemplo)»');

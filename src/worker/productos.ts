@@ -5,12 +5,15 @@ import { revisarCambiosFinnegans, type RenglonAntes } from './cambiosFinnegans';
 import { Budget, OutOfBudget } from './budget';
 import { fechaEntregaDeFinnegans, finnegansPedidoVenta, finnegansProducto, finnegansToken } from './finnegans';
 import { updateRecord } from './records';
-import { articulosDelPdv, articulosLivianos, generalStage, systemCtx, type Articulo } from './clickup';
-import { estadosPec, PRODUCCION_TARJETA_SQL, produccionDePedido, type Persona } from './produccion';
+import { articulosDelPdv, articulosLivianos, generalStage, STAGE, systemCtx, type Articulo } from './clickup';
+import { colorVisible, estadoVisible } from './estadoVentas';
+import { estadosPec, PRODUCCION_TARJETA_SQL, produccionDePedido, recalcularPorServicios, type Persona } from './produccion';
 import { clavePedido } from './totales';
 import { HttpError } from './env';
 import { esSobrecargaD1, Sobrecarga } from './sobrecarga';
-import { estadosSinServicios, pedirRelectura, TIPO_SQL, tipoPorDefecto } from './servicios';
+import { bocetosDePdvs } from './bocetoProduccion';
+import { sinBoceto, type Boceto } from './bocetoRegla';
+import { estadosSinServicios, TIPO_SQL, tipoPorDefecto } from './servicios';
 import { admiteNotas, avisarNotasDelPedido, resumenNotas, skuDe } from './notasproducto';
 import { ocsDeCodigo, ocsDePedidos } from './ordenescompra';
 import { recalcularTallesPdvs, recalcularTallesPedidos } from './tallesdb';
@@ -260,11 +263,15 @@ export async function orderProducts(env: Env, recordId: number, props: Record<st
       // mismo producto también avisa.
       if (!error) { await recalcularTallesPedidos(db, [recordId]); sync.talles_v = TALLES_VERSION; }
       // Recién ahora se sabe qué artículos del PDV son un servicio: si sin ellos el pedido queda en otra etapa (un adicional
-      // lo tenía en «Entregado parcial»), se pide volver a leer el PDV (servicios.ts).
-      if (!error && taskId) {
+      // lo tenía en «Entregado parcial»), se vuelve a calcular (servicios.ts). También con los PDV nacidos en el Hub, sin tarea de ClickUp.
+      // Uno ya entregado no se toca: releerlo no lo hace retroceder.
+      if (!error) {
         const s = await estadosSinServicios(db, recordId);
         const etapa = s.conServicios && s.estados.length ? generalStage(s.estados) : null;
-        if (etapa && etapa !== props.hs_pipeline_stage) await pedirRelectura(db, taskId);
+        if (etapa && etapa !== props.hs_pipeline_stage && props.hs_pipeline_stage !== STAGE.entregado) {
+          await recalcularPorServicios(env, { ...(await systemCtx(env)), source: 'crm', sourceDetail: 'Un renglón del pedido es un servicio' }, recordId, taskId)
+            .catch((e) => console.error('productos: etapa sin servicios', recordId, (e as Error).message));
+        }
       }
       // Si algún producto tiene notas de Producción («ojo», «no recomendado»), el aviso a la vendedora y a Producción
       // (notasproducto.ts; uno solo por persona, pedido y SKU).
@@ -323,15 +330,16 @@ export async function orderProducts(env: Env, recordId: number, props: Record<st
     // Un artículo de Producción que no está en el pedido de Finnegans (abajo).
     sin_renglon: false,
     quitado_fin: null as string | null,
+    boceto: null as Boceto | null,   // si Producción lo tiene en marcha sin boceto aprobado: falta o para_aprobar
   }));
   // Producción se maneja en el Hub (tabla `produccion`; ClickUp quedó congelado desde el 09/12/2026): el estado de cada
   // producto es el de Producción, no el que se leyó de ClickUp al traer los renglones (aviso de Rodrigo del 17/12/2026: la
   // B52 decía «Entregados» en el pedido y «Listo para entregar» en Producción). Y los artículos de Producción que no tienen
   // renglón en el pedido de Finnegans también van, sin precio: el pedido muestra todos sus productos, entregados incluidos.
-  const enProd = (await db.prepare(`SELECT p.task_id, p.nombre, p.codigo, p.cantidad, p.estado, p.quitado_fin, f.image_url, f.name AS ficha
+  const enProd = (await db.prepare(`SELECT p.task_id, p.pdv_task, p.nombre, p.codigo, p.cantidad, p.estado, p.quitado_fin, f.image_url, f.name AS ficha
       FROM produccion p LEFT JOIN products f ON f.code = p.codigo
       WHERE p.record_id = ? AND p.es_pdv = 0 AND p.kit_task IS NULL ORDER BY p.orden, p.task_id`).bind(recordId)
-    .all<{ task_id: string; nombre: string; codigo: string | null; cantidad: number | null; estado: string; quitado_fin: string | null; image_url: string | null; ficha: string | null }>()).results;
+    .all<{ task_id: string; pdv_task: string; nombre: string; codigo: string | null; cantidad: number | null; estado: string; quitado_fin: string | null; image_url: string | null; ficha: string | null }>()).results;
   const estadoProd = new Map(enProd.map((a) => [a.task_id, a.estado]));
   const colorDe = async (status: string | null) => {
     if (!status) return null;
@@ -356,10 +364,25 @@ export async function orderProducts(env: Env, recordId: number, props: Record<st
       quantity: a.cantidad, unit_price: null, discount: 0, tax_included: false, currency: items[0]?.currency ?? 'ARS', subtotal: null,
       talle: null, grupo: null, sin_renglon: true,
       // Se sacó del pedido en Finnegans y Producción todavía no lo anuló (cambiosFinnegans.ts).
-      quitado_fin: a.quitado_fin ?? null,
+      quitado_fin: a.quitado_fin ?? null, boceto: null,
     });
   }
+  // El boceto que falta, como en Producción: así la comercial ve en el pedido por qué producto le avisaron.
+  const abiertos = enProd.filter((a) => !/^(listo para|entregados|anulad|cancelad)/i.test(a.estado));
+  if (abiertos.length) {
+    const bocetos = await bocetosDePdvs(db, [...new Set(abiertos.map((a) => a.pdv_task))]);
+    const ids = new Set(abiertos.map((a) => a.task_id));
+    for (const it of items) {
+      const b = it.clickup_task && ids.has(it.clickup_task) ? bocetos.get(it.clickup_task)?.boceto : null;
+      if (b && b !== 'sin_dato' && sinBoceto(b)) it.boceto = b;
+    }
+  }
   // Los talles de cada producto juntos (donde va el primero), en el orden de los talles; y el nombre del producto sin el talle.
+  // Lo que Producción no movió se ve con el estado del pedido en ventas, como en la pantalla Producción (estadoVentas.ts).
+  for (const it of items) if (it.status) {
+    const e = estadoVisible(it.status, props.hs_pipeline_stage as string | null, props.unidad_de_negocio as string | null);
+    if (e !== it.status) { it.status = e; it.status_color = colorVisible(e, estados); }
+  }
   const pos = new Map<string, number>();
   items.forEach((it, i) => { if (it.grupo && !pos.has(it.grupo)) pos.set(it.grupo, i); });
   const ordenados = items.map((it, i) => ({ it, i })).sort((a, b) => (a.it.grupo ? pos.get(a.it.grupo)! : a.i) - (b.it.grupo ? pos.get(b.it.grupo)! : b.i)

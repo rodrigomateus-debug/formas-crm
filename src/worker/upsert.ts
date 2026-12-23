@@ -33,7 +33,7 @@ export async function findContact(db: D1Database, p: Props) {
 export async function findCompany(db: D1Database, p: Props) {
   const d = normDomain(p.domain || p.website);
   if (d) {
-    const r = await db.prepare("SELECT * FROM records WHERE object_type = 'company' AND archived = 0 AND domain = ? LIMIT 1").bind(d).first<RecordRow>();
+    const r = await db.prepare("SELECT * FROM records INDEXED BY records_domain WHERE object_type = 'company' AND archived = 0 AND domain = ? ORDER BY updated_at DESC LIMIT 1").bind(d).first<RecordRow>();
     if (r) return r;
   }
   if (p.name) {

@@ -715,11 +715,6 @@ th.numcol > .th-orden { justify-content: flex-end; }
 .assoc-card .panel-body { padding-inline: 16px; }
 .assoc-item { display: flex; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--ui-line); align-items: flex-start; }
 .assoc-item:last-child { border-bottom: 0; }
-.product-item { align-items: center; }
-/* Productos ya entregados (RecordPage.tsx): al final, plegados y en gris, con la marca «Entregado»; se despliegan con un toque. */
-.producto-entregado-cab { width: 100%; gap: 8px; align-items: center; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; color: var(--ui-ink-3); padding-top: 8px; padding-bottom: 8px; }
-.producto-entregado-cab:hover { background: var(--ui-line); color: var(--ui-ink-2); }
-.producto-entregado-cab:focus-visible { box-shadow: var(--ui-focus-ring); }
 .chip-entregado { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 11px; font-weight: 600; line-height: 18px; padding: 0 7px; border-radius: var(--r-pill); background: var(--ui-positive-soft); color: var(--ui-ink-2); }
 .chip-sin-renglon { background: var(--ui-warning-soft); color: var(--ui-ink-2); }
 /* Se sacó del pedido en Finnegans (cambiosFinnegans.ts): en el pedido y en Producción, con «Anular» y «Mantener» al lado. */
@@ -1206,6 +1201,20 @@ table.grid tr:hover td.name .peek { background: var(--ui-surface); box-shadow: -
   font-weight: 500; line-height: 16px; background: var(--ui-warning-soft); color: var(--ui-warning-ink); white-space: nowrap; }
 .prod-np { display: inline-flex; align-items: center; flex: none; margin-left: 6px; padding: 1px 6px; border-radius: var(--r-pill); font-size: 11px; font-weight: 600;
   background: var(--ui-warning-soft); color: var(--ui-warning-ink); font-variant-numeric: tabular-nums; white-space: nowrap; user-select: all; }
+.prod-mail { display: inline-flex; align-items: center; gap: 3px; flex: none; margin-left: 6px; font-size: 11px; line-height: 18px; color: var(--ui-ink-2); }
+.prod-mail.duda { color: var(--ui-negative-ink); }
+/* Cómo está el boceto (bocetoProduccion.tsx): texto solo, sin fondo, para no sumar otra pastilla a la fila. Color solo en lo pendiente. */
+.prod-boceto { flex: none; padding: 0; border: 0; background: none; font: inherit; font-size: 11.5px; line-height: 18px; color: var(--ui-ink-2); white-space: nowrap; }
+.prod-boceto.falta { color: var(--ui-negative-ink); font-weight: 600; }
+.prod-boceto.para_aprobar { color: var(--ui-ink); font-weight: 600; }
+.prod-boceto.sin_dato { color: var(--accent-ink); }
+button.prod-boceto { cursor: pointer; }
+button.prod-boceto:hover, button.prod-boceto:focus-visible { text-decoration: underline; }
+/* Se abre también desde la hoja del celular (.m-hoja-fondo, 70): va por encima. */
+.ventana-boceto > .overlay { z-index: 80; }
+.boceto-ops { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+.boceto-op { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--ui-line); border-radius: 8px; background: none; font: inherit; color: var(--ui-ink); text-align: left; cursor: pointer; }
+.boceto-op:hover, .boceto-op.on { border-color: var(--accent-ink); background: var(--row-sel); }
 .prod-logo-aviso.mal { background: var(--ui-negative-soft); color: var(--ui-negative-ink); }
 /* Lo que se tomó para el logo en la cotización (CostoLogoChip en Produccion.tsx); en $0, apagado. */
 .prod-costo-logo { display: inline-flex; align-items: center; flex: none; margin-left: 6px; padding: 1px 6px; border-radius: var(--r-pill); font-size: 11px;
@@ -1539,7 +1548,7 @@ table.prod-grid td.opcion-cell .input { width: 100%; }
   table.prod-grid { --sg: 54px; --sub: 82px; }
   /* Producto con talles: para que el logo y los talles entren en su renglón, la nota va al lado del nombre y el valor, sin la palabra. */
   table.prod-grid tr.prod-art-grupo .prod-art-acc { position: absolute; top: 0; bottom: 50%; right: 4px; margin: 0; padding: 0; }
-  table.prod-grid tr.prod-art-grupo .prod-art-txt:has(.prod-art-acc) > .ellipsis { padding-right: 24px; }
+  table.prod-grid tr.prod-art-grupo .prod-art-txt:has(.prod-art-acc) > .ellipsis { padding-right: 50px; }
   table.prod-grid tr.prod-art-grupo .prod-costo-pal { display: none; }
   .prod-wrap { max-height: none; }
 }
@@ -3727,15 +3736,11 @@ body.movil .chispin-zona .chispin-lugar { transform: scale(.8); transform-origin
 .que-ve-edita { border-top: 1px solid var(--ui-line); padding-top: 14px; }
 .usuarios-tabla td.acciones .btn.icon { width: 28px; min-width: 28px; height: 28px; padding: 0; flex: none; }
 
-/* Productos con talle en los productos del pedido (RecordPage.tsx, ProductoConTalles) y en la lista de Pedidos: el desglose
+/* Productos con talle en los productos del pedido (ProductosPedido.tsx) y en la lista de Pedidos: el desglose
    de talles abajo del nombre y, con «Ver talles», cada renglón. */
-.product-item .prod-talles, .ped-hijos .prod-talles { margin-top: 3px; }
+.ped-hijos .prod-talles { margin-top: 3px; }
 .ped-art-talles { padding-left: 68px; margin-top: 3px; }
 .ped-art-talles .prod-talles { flex-wrap: wrap; row-gap: 3px; }
-.product-talles-lista { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; padding: 6px 8px; border-radius: var(--r-control); background: var(--ui-surface-sunken); }
-.product-talle-fila { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.product-talle-fila .grow { min-width: 0; }
-.product-talle-fila .num { white-space: nowrap; flex: none; }
 
 /* Productos con talle en las tarjetas del cronograma (Cronograma.tsx): el producto con la suma y, abajo, cada talle con lo
    que va de ese talle; con permiso, un clic anota su demasía. */
@@ -4422,14 +4427,73 @@ span.np-chip { cursor: default; user-select: all; }
 button.np-chip:hover { border-color: var(--ui-warning); }
 .np-chip.general { background: var(--ui-surface-sunken); color: var(--ui-ink-2); }
 .np-chip-de { font-weight: 400; }
-/* Los botones de «Productos» del pedido (Ro, 22/12/2026): todos en el renglón del título si entran; en la tarjeta angosta, el
-   NP al lado del título y los dos de bocetos abajo, mitad y mitad. Nunca uno suelto en otro renglón. */
-.productos-cab { flex-wrap: wrap; container-type: inline-size; }
-.productos-cab h3 { flex: 1 1 0; min-width: 90px; }
-.productos-acciones { display: flex; gap: 8px; }
-@container (max-width: 520px) {
-  .productos-acciones { flex: 1 0 100%; }
-  .productos-acciones .btn { flex: 1 1 0; min-width: 0; }
+/* Productos del pedido. La ficha, la vista previa y la versión celular usan el mismo panel. */
+.productos-pedido { container: productos / inline-size; min-width: 0; max-width: 100%; }
+.productos-pedido .productos-cab { flex-wrap: wrap; padding-block: 10px; }
+.productos-cab h3 { flex: 1 1 110px; min-width: 0; font-size: 16px; }
+.productos-contador { display: inline-block; padding: 3px 7px; margin-left: 3px; border-radius: 7px; background: var(--ui-surface-sunken); color: var(--ui-ink-2); font-size: 12px; vertical-align: 1px; }
+.productos-cab .btn { min-height: 35px; font-size: 12.5px; }
+.productos-pedido .product-item { flex-direction: column; align-items: stretch; gap: 8px; padding-block: 14px; overflow-wrap: anywhere; }
+.producto-cabecera { display: flex; gap: 13px; align-items: flex-start; }
+.producto-cabecera .product-img { width: 78px; height: 86px; border-radius: 10px; }
+.product-img:not(.broken) img + svg { display: none; }
+.producto-info { flex: 1; min-width: 0; }
+.producto-titulo { display: flex; align-items: flex-start; gap: 4px; }
+.producto-titulo .product-name { min-width: 0; flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 4px; border: none; padding: 0;
+  font: inherit; font-weight: 600; font-size: 14.5px; letter-spacing: -.2px; line-height: 1.35; text-align: left; color: var(--ui-ink); background: none; }
+button.product-name { cursor: pointer; }
+button.product-name:hover, button.product-name:focus-visible { color: var(--accent-ink); }
+.producto-cantidad, .producto-asignados { font-size: 12.5px; color: var(--ui-ink-2); }
+.producto-cantidad { margin-top: 4px; }
+.producto-cantidad > span { font-weight: 500; color: var(--ui-ink); }
+.producto-subtotal { display: block; margin-top: 5px; font-size: 13px; }
+.product-item.plegado .product-img { width: 52px; height: 56px; }
+.product-item.plegado .product-name { font-size: 13px; }
+.product-item.plegado .producto-estado { margin-top: 0; }
+.product-item.producto-entregado.plegado { background: var(--ui-surface-sunken); }
+.producto-entregado.plegado .product-name { color: var(--ui-ink-2); }
+.producto-talles { display: flex; align-items: center; max-width: 100%; min-height: 32px; margin-top: 9px; padding: 4px 8px 4px 0; border: 1px solid var(--ui-line-strong);
+  border-radius: var(--r-control); background: var(--ui-surface); color: var(--accent-ink); cursor: pointer; font: inherit; }
+.producto-talles:hover, .producto-talles[aria-expanded="true"] { background: var(--accent-soft); border-color: var(--accent-ink); }
+.producto-talles[aria-expanded="true"] > svg { transform: rotate(180deg); }
+.producto-talles .prod-talles { gap: 6px 0; }
+.producto-talles .prod-talle { border: 0; border-radius: 0; background: none; padding: 0 10px; height: auto; gap: 6px; line-height: 15px; font-size: 12px; color: var(--ui-ink); font-weight: 600; }
+.producto-talles .prod-talle + .prod-talle { border-left: 1px solid var(--ui-line-strong); }
+.producto-talles .prod-talle b { color: var(--ui-ink-2); font-weight: 500; }
+.product-talles-lista { margin-top: 3px; border: 1px solid var(--ui-line); border-radius: var(--r-control); }
+.product-talle-fila { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 9px; padding: 8px 10px; }
+.product-talle-fila + .product-talle-fila { border-top: 1px solid var(--ui-line); }
+.product-talle-fila b.num { margin-left: auto; }
+.producto-talle-datos { display: flex; flex: 1 0 100%; gap: 6px; flex-wrap: wrap; justify-content: space-between; align-items: center; }
+.producto-estado, .producto-asignados, .producto-compra, .producto-ocs, .producto-acciones { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.producto-estado { margin-top: 5px; }
+.producto-asignados { margin-left: auto; gap: 6px 10px; }
+.producto-estado .user-inline { max-width: 100%; white-space: normal; }
+.product-item .st-pec { max-width: 100%; height: auto; min-height: 27px; padding-block: 3px; white-space: normal; }
+.producto-compra, .producto-acciones { justify-content: space-between; gap: 2px 5px; }
+.producto-compra { margin-block: -4px; }
+.productos-pedido .producto-compra .btn, .producto-acciones .btn.ghost, .producto-acciones .nota-prod-mas { padding: 0; min-height: 34px; height: auto; border: 0;
+  box-shadow: none; color: var(--accent-ink); font-weight: 500; font-size: 12.5px; }
+.producto-acciones .nota-prod-mas { color: var(--ui-ink-2); gap: 6px; }
+.producto-acciones .nota-prod-mas:hover { background: var(--ui-surface-sunken); }
+.producto-acciones:not(:empty) { border-top: 1px solid var(--ui-line); padding-block: 7px; margin-bottom: -14px; }
+.producto-acciones:empty { display: none; }
+.productos-pedido :is(.oc-boton, .np-chip, .np-boton) { max-width: 100%; height: auto; white-space: normal; overflow-wrap: anywhere; }
+.productos-pedido .product-total { align-items: center; flex-wrap: wrap; background: var(--ui-canvas); border-radius: 0 0 var(--r-panel) var(--r-panel); font-weight: 500; }
+.product-total .num { font-weight: 600; font-size: 17px; letter-spacing: -.4px; }
+@container productos (max-width: 345px) {
+  .productos-pedido .productos-cab, .productos-pedido .assoc-item { padding-inline: 12px; }
+  .producto-cabecera { gap: 10px; }
+  .producto-cabecera .product-img { width: 60px; height: 72px; }
+  .producto-titulo .product-name { font-size: 13.5px; }
+  .producto-talles .prod-talle { padding-inline: 7px; }
+  .producto-acciones .btn.ghost, .producto-acciones .nota-prod-mas { font-size: 12px; }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .productos-pedido :is(button, .oc-boton[href]), .productos-pedido .producto-compra .btn,
+  .productos-pedido .producto-acciones :is(button, .btn), .menu-mas-pop .opt { min-height: 44px; }
+  .producto-titulo .menu-mas-btn { width: 44px; }
+  .productos-pedido .product-item button.nota-prod-chip { min-height: 32px; padding-inline: 12px; }
 }
 .np-boton { font-variant-numeric: tabular-nums; }
 .np-form { display: flex; flex-direction: column; gap: 14px; }
@@ -4663,3 +4727,81 @@ table.grid td.mk-toco { max-width: 170px; overflow: hidden; text-overflow: ellip
 .dx-aviso { margin: 0; }
 .dx-incluida { margin-left: auto; font-size: 12px; }
 .dx-opt-sub { margin-left: 8px; color: var(--text-3); font-size: 12px; }
+
+/* Mail al impresor (mailImpresor.tsx) */
+.modal:has(.mi) { width: min(720px, calc(100% - 32px)); }
+/* Cuatro niveles: título de sección (15), producto (14, fuerte), archivo (13) y dato (12, gris). Entre secciones, línea y 24 px;
+   adentro, 16 entre productos y 4 entre renglones. El rótulo, el archivo y las acciones caen siempre en las mismas columnas. */
+.mi { --mi-foto: 56px; --mi-que: 60px; display: flex; flex-direction: column; gap: 12px; padding: 4px 0 8px; }
+.mi p, .mi ul { margin: 0; }
+.mi ul { list-style: none; padding: 0; }
+.mi ul.mi-faltan { list-style: disc; padding-left: 20px; }
+.mi-faltan li + li { margin-top: 4px; }
+.mi-meta, .mi-bloque > header p, .mi-nombre > span { font-size: 12px; line-height: 18px; color: var(--text-3); }
+.mi-datos { display: grid; gap: 8px; }
+.mi > :is(.aviso, .mi-nuevo) + .mi-datos { margin-top: 8px; }
+.mi-datos label { display: grid; grid-template-columns: var(--mi-que) 1fr; align-items: center; gap: 12px; font-size: 12px; font-weight: 500; color: var(--ui-ink-2); }
+.mi-datos .input { font-size: 13px; font-weight: 400; }
+.mi-bloque { margin-top: 12px; padding-top: 24px; border-top: 1px solid var(--ui-line); }
+.mi-bloque > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+.mi-bloque > header .btn { flex: none; }
+.mi-bloque h3 { font-size: 15px; line-height: 22px; }
+.mi textarea.input { display: block; width: 100%; height: auto; padding: 10px 12px; line-height: 1.5; resize: vertical; }
+.mi textarea.input + p { margin-top: 8px; }
+.mi-prods > li { display: flex; align-items: flex-start; gap: 16px; padding: 16px 0; }
+.mi-prods > li + li { border-top: 1px solid var(--ui-line); }
+.mi-prods > li:first-child { padding-top: 4px; }
+.mi-prods > li:last-child { padding-bottom: 0; }
+.mi-prods img, .mi-sin { width: var(--mi-foto); height: var(--mi-foto); flex: none; object-fit: contain; border-radius: var(--r-control); background: var(--image-well); }
+.mi-sin { display: grid; place-items: center; background: var(--ui-surface-sunken); color: var(--ui-ink-2); font-size: 11px; }
+.mi-prod { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.mi-nombre { display: flex; flex-direction: column; margin-bottom: 6px; }
+.mi-nombre strong { font-size: 14px; line-height: 20px; font-weight: 600; }
+/* El borde del texto de las acciones, no el del botón, coincide con el borde derecho de la ventana. */
+.mi-linea { display: grid; grid-template-columns: var(--mi-que) minmax(0, 1fr) auto 84px; align-items: start; min-height: 40px; margin-right: -10px; }
+.mi-linea:has(+ .mi-elegir) { min-height: 28px; }
+.mi-linea .btn { justify-self: end; margin-top: -5px; }
+.mi-linea .btn:last-child { grid-column: 4; font-weight: 400; color: var(--text-3); }
+.mi-linea .btn:last-child:hover { color: var(--ui-ink); }
+.mi-que { font-size: 12px; line-height: 19px; color: var(--ui-ink-2); }
+.mi-archivo { min-width: 0; display: flex; flex-direction: column; line-height: 19px; overflow-wrap: anywhere; }
+.mi-archivo a { font-weight: 500; }
+.mi-pendiente { font-weight: 500; color: var(--ui-warning-ink); }
+.mi-sin-mandar { color: var(--text-3); }
+.mi-marca { margin-left: 8px; padding: 1px 6px; border-radius: var(--r-pill); font-size: 11px; white-space: nowrap; background: var(--ui-warning-soft); color: var(--ui-warning-ink); }
+.mi-nuevo { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-radius: var(--r-control); background: var(--ui-surface-sunken); }
+.mi-nuevo .btn { flex: none; }
+.mi-sangria { margin: 2px 0 10px var(--mi-que); }
+.mi-pregunta { display: flex; flex-direction: column; gap: 8px; }
+.mi-pregunta strong { font-weight: 500; }
+.mi-botones { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mi-elegir { display: flex; flex-direction: column; gap: 12px; margin: 4px 0 12px; padding: 12px; border-radius: var(--r-control); background: var(--ui-surface-sunken); }
+.mi-elegir ul { margin: 0 -8px; }
+.mi-elegir li { display: flex; align-items: center; gap: 8px; }
+.mi-op { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 6px 8px; border: 0; border-radius: var(--r-control); background: none; color: inherit; font: inherit; line-height: 19px; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.mi-op > span:first-child { font-weight: 500; }
+.mi-op:hover:not(:disabled) { background: var(--ui-surface); }
+.mi-ver { padding: 6px 8px; font-size: 12px; }
+.mi-tambien { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); align-items: center; gap: 8px 16px; }
+.mi-tambien > span { grid-column: 1 / -1; }
+.mi-tambien > .btn { justify-self: start; margin-left: -10px; }
+.mi-tambien label { display: flex; align-items: flex-start; gap: 8px; line-height: 18px; cursor: pointer; }
+.mi-tambien input { flex: none; margin-top: 1px; }
+.mi-varios summary { font-weight: 500; cursor: pointer; }
+.mi-varios[open] summary { margin-bottom: 10px; }
+.mi-adj li { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 8px 0; line-height: 19px; overflow-wrap: anywhere; }
+.mi-adj li + li { border-top: 1px solid var(--ui-line); }
+.mi-adj li > span:first-child { font-weight: 500; }
+.mi-adj li > span:last-child { color: var(--ui-ink-2); }
+.mi-fechas { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.mi-fecha { width: 100%; font-size: 13px; text-align: left; }
+.mi-pie { flex: 1; min-width: 0; align-self: center; display: flex; align-items: center; gap: 8px; margin-right: 8px; }
+.mi-pie > div { min-width: 0; display: flex; flex-direction: column; }
+.mi-pie strong { font-weight: 600; line-height: 19px; }
+.mi-pie span { font-size: 12px; line-height: 17px; color: var(--text-3); }
+.mi-pie .btn { flex: none; color: var(--accent-ink); }
+.mi-pie.mal strong { color: var(--ui-negative-ink); }
+@media (max-width: 560px) {
+  .mi-fechas, .mi-adj li { grid-template-columns: 1fr; } .mi-adj li { gap: 0; }
+  .mi-linea { grid-template-columns: var(--mi-que) minmax(0, 1fr) auto; } .mi-linea .btn { grid-row: 2; grid-column: 2; justify-self: start; margin: 0 0 0 -10px; } .mi-linea .btn:last-child { grid-column: 3; }
+}

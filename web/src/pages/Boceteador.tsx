@@ -11,7 +11,7 @@ import { opcionesDeBoceto, type RenglonPedido } from '../talles';
 
 // El Boceteador de Formas adentro del Hub (Ro, 21/12/2026). «Nuevo boceto» lo abre entero con los datos del pedido; «Repetir con
 // cambios» muestra solo la ficha del boceto anterior al lado de lo poco que cambia (cantidad y observaciones; el PDV sale del
-// pedido), con el logo, la medida y el boceto fijos. Al guardar, el PDF queda en el pedido para aprobar, junto con sus datos
+// pedido), con el logo, la medida y el boceto fijos. Al guardar, el PDF queda en el pedido, aprobado, junto con sus datos
 // para volver a abrirlo. Uno nuevo se carga solo con lo que ya se sabe (Ro, 23/12/2026): el producto elegido, traído de
 // formas.shop por su código, y el logo que ese producto ya tiene elegido. El Boceteador es una página aparte (repo boceteador-de-logos) y se habla con mensajes.
 
@@ -216,7 +216,7 @@ function Cuadro({ type, recordId, repetir, corta, producto: prod0, cantidad: can
         datos: x.datos, nota: r && antes ? notaDe(r, antes, x.resumen, corta) : undefined, repite: r?.boceto_id ?? undefined,
       }, (pct) => setGuardando(pct >= 1 ? 'Guardando en Drive…' : `Subiendo… ${Math.round(pct * 100)} %`));
       window.dispatchEvent(new CustomEvent(EVENTO_ARCHIVOS, { detail: recordId }));
-      toast('Boceto guardado: queda para aprobar');
+      toast('Boceto guardado');
       onGuardado(b);
     } catch (e) { toast((e as Error).message, true); setGuardando(null); }
   };
@@ -247,7 +247,7 @@ function Cuadro({ type, recordId, repetir, corta, producto: prod0, cantidad: can
       {falla.ilegible && <span className="grow" />}
       <button className="btn" onClick={onClose}>Cerrar</button>
     </> : <>
-      <span className="small muted grow boceteador-pie">Queda en {donde}, para aprobar.</span>
+      <span className="small muted grow boceteador-pie">Queda en {donde}, aprobado.</span>
       <button className="btn" onClick={cerrar} disabled={!!guardando}>Cancelar</button>
       <button className="btn primary" onClick={guardar} disabled={!antes || !!guardando}>{guardando ? 'Guardando…' : `Guardar en ${donde}`}</button>
     </>}>

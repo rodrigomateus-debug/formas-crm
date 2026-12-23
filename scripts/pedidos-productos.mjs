@@ -8,6 +8,8 @@
 //   CRM_URL=https://formas-crm.rodrigo-mateus.workers.dev CRM_TOKEN=fcrm_… node scripts/pedidos-productos.mjs
 //
 // EL REPO ES PÚBLICO: solo imprime cantidades.
+import { fetchCrm } from './crm-reintentos.mjs';
+
 const base = (process.env.CRM_URL ?? '').replace(/\/$/, '');
 if (!base || !process.env.CRM_TOKEN) { console.error('Faltan CRM_URL y CRM_TOKEN.'); process.exit(1); }
 
@@ -17,10 +19,10 @@ async function tandas(path, minutos, campo, pausa = 0) {
   const suma = {};
   let vueltas = 0, quedan = null, fallas = 0;
   while (Date.now() < hasta) {
-    const res = await fetch(`${base}${path}`, { method: 'POST', redirect: 'manual',
+    const res = await fetchCrm(`${base}${path}`, { method: 'POST', redirect: 'manual',
       headers: { authorization: `Bearer ${process.env.CRM_TOKEN}`, 'content-type': 'application/json' }, body: '{}' });
     if (!res.ok) {
-      if (++fallas >= 3) { console.error(`CRM ${path}: HTTP ${res.status}`); process.exit(1); }
+      if (res.status === 429 || ++fallas >= 3) { console.error(`CRM ${path}: HTTP ${res.status}`); process.exit(1); }
       await new Promise((r) => setTimeout(r, 5000));
       continue;
     }

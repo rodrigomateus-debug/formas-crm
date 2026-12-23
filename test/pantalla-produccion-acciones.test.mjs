@@ -104,7 +104,7 @@ test('Producción: las acciones del artículo, a la derecha del nombre y solo al
   assert.ok(con.acc.x >= con.td.der - 1 && con.acc.der <= con.creado.der + 1, `entran en la celda de «Creado»: ${JSON.stringify(con)}`);
   assert.equal((await caja(p, `Botella ${RUN}`)).opacidad, '0', 'solo las de la fila del mouse');
   await fila(p, `Botella ${RUN}`).locator('.nota-prod-chip').waitFor();
-  assert.deepEqual((await caja(p, `Pieza ${RUN}`)).botones.map((x) => x.t.split(' ')[0]), ['Editar', 'Reportar']);
+  assert.deepEqual((await caja(p, `Pieza ${RUN}`)).botones.map((x) => x.t.split(' ')[0]), ['Editar', 'Boceto', 'Reportar']);
 
   // 2) La sangría: el PDV, el producto y, más adentro, el subartículo. Y la unidad, solo con el ícono.
   const pdv = p.locator('tr.prod-pdv', { hasText: npdv });
@@ -125,6 +125,39 @@ test('Producción: las acciones del artículo, a la derecha del nombre y solo al
   await pedidos.locator('.etapa').first().waitFor();
   assert.notEqual((await pinta(pedidos.locator('.etapa'))).fondo, 'rgba(0, 0, 0, 0)', 'en Pedidos, con color');
   await pedidos.close();
+
+  // El mail al impresor abre la ventana para revisarlo: sin fecha de retiro dice qué falta y no se puede enviar; con ella, sí.
+  const sobre = async () => { await encima(p, largo); await fila(p, largo).getByRole('button', { name: /^Mail al impresor/ }).click(); return p.getByRole('dialog', { name: /^Mail al impresor/ }); };
+  let mail = await sobre();
+  await mail.getByText(/falta esta fecha/).waitFor();
+  assert.equal(await mail.getByRole('button', { name: 'Enviar mail' }).count(), 0);
+  // La fecha se carga ahí mismo y sigue al mail, sin cerrar la ventana.
+  assert.equal(await mail.getByRole('button', { name: 'Guardar y seguir' }).isDisabled(), true);
+  await mail.getByRole('button', { name: /^Lo retiramos de/ }).click();
+  await p.locator('.cal-pop button:not([disabled])', { hasText: /^28$/ }).last().click();
+  await mail.getByRole('button', { name: 'Guardar y seguir' }).click();
+  await mail.getByLabel('Asunto').waitFor();
+  assert.match(await mail.getByLabel('Asunto').inputValue(), new RegExp(`^PDV - ${npdv}- 10 Porta tarjetas$`));
+  await mail.getByRole('textbox', { name: 'Para', exact: true }).fill('imprenta@ejemplo.com');
+  // Sin boceto ni logo pregunta cómo va. «Con» abre de dónde elegirlo; «Sin», el texto deja de nombrarlo y ya se puede enviar.
+  const enviar = mail.getByRole('button', { name: 'Enviar mail' }), texto = () => mail.getByLabel('Texto').inputValue();
+  assert.equal(await enviar.isDisabled(), true, 'hay que contestar');
+  await mail.getByRole('button', { name: 'Con boceto y logo' }).click();
+  await mail.getByRole('button', { name: 'Subir boceto' }).waitFor();
+  assert.equal(await enviar.isDisabled(), true, 'falta elegirlos');
+  await mail.getByRole('group', { name: /^Boceto de / }).getByRole('button', { name: 'No mandar' }).click();
+  assert.match(await texto(), /Comparto logo para aplicación en 10 Porta tarjetas\./);
+  await mail.getByRole('group', { name: /^Logo de / }).getByRole('button', { name: 'No mandar' }).click();
+  assert.match(await texto(), /Les encargamos la aplicación en 10 Porta tarjetas\./);
+  assert.equal(await enviar.isEnabled(), true);
+  // Lo escrito a mano queda si se cierra sin enviar.
+  await mail.getByLabel('Texto').fill(`${await texto()}\nOjo con el color.`);
+  await mail.getByRole('button', { name: 'Cancelar' }).click();
+  mail = await sobre();
+  assert.match(await mail.getByLabel('Texto').inputValue(), /Comparto logo y bocetos[^]*Ojo con el color\.$/);
+  await mail.getByRole('button', { name: 'Volver al original' }).click();
+  assert.doesNotMatch(await mail.getByLabel('Texto').inputValue(), /Ojo/);
+  await mail.getByRole('button', { name: 'Cancelar' }).click();
 
   // 3) La ventana se abre con el mouse afuera de la fila y no abre la vista previa del pedido.
   await encima(p, largo);
@@ -225,7 +258,7 @@ test('Producción: ninguna fila pasa de dos renglones; el logo, después los tal
     const globo = p.getByRole('dialog', { name: '9 talles' });
     await globo.waitFor();
     assert.deepEqual(await globo.locator('.prod-talle b').allInnerTexts(), TALLES);
-    assert.match(await globo.innerText(), /Ingreso de pedido/i);
+    assert.match(await globo.innerText(), /Pedido confirmado/i);
     assert.equal(await p.getByRole('dialog').count(), 1);
     await p.keyboard.press('Escape');
     await globo.waitFor({ state: 'detached' });

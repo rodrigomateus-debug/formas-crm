@@ -1,0 +1,40 @@
+// El boceto de cada artículo de Producción, sin importar nada: lo usan el servidor (bocetoProduccion.ts) y las pantallas.
+// Pedido de Producción del 23/12/2026: el producto avanza aunque falte el boceto (se manda al impresor y espera ahí). El
+// estado dice dónde está; el boceto va aparte y acompaña al producto en cualquier estado.
+
+// sin_dato: ya está en el impresor y nadie cargó ni dijo nada del boceto (se pregunta, no se afirma que falta).
+export type Boceto = 'falta' | 'para_aprobar' | 'aprobado' | 'no_lleva' | 'sin_dato';
+export type MarcaBoceto = 'falta' | 'aprobado' | 'no_lleva';
+export const MARCAS_BOCETO: readonly MarcaBoceto[] = ['aprobado', 'falta', 'no_lleva'];
+export const NOMBRE_BOCETO: Record<Boceto, string> = { falta: 'Falta boceto', para_aprobar: 'Boceto para aprobar', aprobado: 'Boceto aprobado', no_lleva: 'No lleva boceto', sin_dato: '¿Boceto?' };
+
+export const ESPERA_BOCETO = 'boceto pendiente';
+export const EN_IMPRESOR = 'en el impresor';
+const IMPRESO = ['impresión aprobada', 'articulo con logo'];
+const ANTES_DE_IMPRIMIR = ['ingreso de pedido', 'pdv', 'en espera de confirmación', 'personales', ESPERA_BOCETO, 'pedido al proveedor', 'ingreso proveedor/ stock',
+  'en control de depósito', EN_IMPRESOR];
+
+// Los que cuentan en «Sin boceto»: todo lo que todavía no tiene un boceto aprobado, según lo que se sabe.
+export const sinBoceto = (b: Boceto | null | undefined) => b === 'falta' || b === 'para_aprobar' || b === 'sin_dato';
+export const bocetoResuelto = (b: Boceto | null | undefined) => b === 'aprobado' || b === 'no_lleva';
+
+// Pasar de `de` a `a` da por aprobada la impresión: con el boceto sin resolver, hay que confirmarlo.
+export const apruebaImpresion = (de: string, a: string) => IMPRESO.includes(a) && ANTES_DE_IMPRIMIR.includes(de);
+// Sale de «boceto pendiente» y sigue adelante (al proveedor, al depósito, al impresor): si no se dice nada, queda que falta.
+export const sigueSinBoceto = (de: string, a: string) => de === ESPERA_BOCETO && ANTES_DE_IMPRIMIR.indexOf(a) > ANTES_DE_IMPRIMIR.indexOf(ESPERA_BOCETO);
+// Qué hay que preguntar antes de cambiar el estado: «imprimir», «avanza» o nada.
+export function preguntaBoceto(de: string, a: string, b: Boceto | null | undefined): 'imprimir' | 'avanza' | null {
+  if (bocetoResuelto(b)) return null;
+  return apruebaImpresion(de, a) ? 'imprimir' : sigueSinBoceto(de, a) ? 'avanza' : null;
+}
+
+// El boceto de un artículo. Manda el archivo aprobado; después, lo último que pasó: lo que marcó Producción o un archivo para
+// aprobar más nuevo que esa marca. Una «falta» con un archivo cargado ya no es «falta»: está para aprobar.
+export function bocetoDe(x: { estado: string; archivo: { aprobado: boolean; nuevo: string } | null; marca: { marca: MarcaBoceto; at: string } | null; sinLogo: boolean }): Boceto | null {
+  if (x.archivo?.aprobado) return 'aprobado';
+  if (x.marca && x.marca.marca !== 'falta' && (!x.archivo || x.marca.at >= x.archivo.nuevo)) return x.marca.marca;
+  if (x.archivo) return 'para_aprobar';
+  if (x.marca) return x.marca.marca;
+  if (x.sinLogo) return 'no_lleva';
+  return x.estado === ESPERA_BOCETO ? 'falta' : x.estado === EN_IMPRESOR ? 'sin_dato' : null;
+}

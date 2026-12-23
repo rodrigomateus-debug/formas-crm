@@ -11,6 +11,8 @@ import { BotonConversacion } from './VentasMovil';
 import { Fallo, useCarga, usePuedeEscribir } from './base';
 import { revisarFestejos } from '../Chispin';
 import { juntarTalles, textoTalles } from '../talles';
+import { ChipBoceto, quePreguntar, VentanaBoceto, type PreguntaDeBoceto } from '../bocetoProduccion';
+import { NOMBRE_BOCETO, type Boceto, type MarcaBoceto } from '../../../src/worker/bocetoRegla';
 import { DatosEmpresa, buscarEmpresasElegibles, type EmpresaElegible } from '../proveedores';
 
 // Producción en el celular (versión celular, docs/MOVIL.md): lo que hacen Ceci y Sole con el producto en la mano, en el
@@ -24,6 +26,7 @@ interface Articulo {
   ingreso_proveedor: string | null; retiro_proveedor: string | null; egreso_impresor: string | null; retiro_impresor: string | null; ingreso_impresor: string | null; asignados: number[];
   url: string | null; foto?: string | null; logo?: string | null;
   talle?: string | null; grupo?: string | null;   // una prenda en varios talles es un producto (talles.ts)
+  piezas?: number; boceto?: Boceto | null; boceto_por?: { quien: string | null; at: string };   // cómo está el boceto, aparte del estado (bocetoProduccion.tsx)
   quitado_fin?: string | null;   // se sacó del pedido en Finnegans (cambiosFinnegans.ts): en el celular se anula eligiendo «Anulado»
   cantidad_fin?: number | null;  // cambió la cantidad en Finnegans con el artículo ya arrancado: se usa o se mantiene en la computadora
 }
@@ -38,7 +41,7 @@ interface Opcion { campo: 'proveedor' | 'impresor'; option_id: string; nombre: s
 interface Estado { status: string; color: string; type: string }
 interface Vista { pdvs: Pdv[]; personas: Persona[]; opciones: Opcion[]; estados: Estado[]; puede_editar: boolean; config?: { replica_clickup?: boolean } }
 type CrearOpcion = (campo: 'proveedor' | 'impresor', nombre: string, companyId?: number) => Promise<string | null>;
-type Campo = 'estado' | 'asignados' | 'entrega_real' | 'ingreso_proveedor' | 'retiro_proveedor' | 'egreso_impresor' | 'retiro_impresor' | 'ingreso_impresor' | 'proveedor' | 'impresor';
+type Campo = 'boceto' | 'estado' | 'asignados' | 'entrega_real' | 'ingreso_proveedor' | 'retiro_proveedor' | 'egreso_impresor' | 'retiro_impresor' | 'ingreso_impresor' | 'proveedor' | 'impresor';
 
 const CERRADOS = ['entregados', 'anulado'];
 const LISTOS = ['listo para entergar', 'entregados'];
@@ -84,11 +87,28 @@ function aplicar(p: Pdv, taskId: string, campo: Campo, valor: unknown): Pdv {
 function useProduccion() {
   const toast = useToast();
   const carga = useCarga(() => http<Vista>('GET', '/produccion'), []);
-  const editar = async (pdv: Pdv, taskId: string, campo: Campo, valor: unknown, aviso = 'Guardado en ClickUp') => {
+  // Cómo está el boceto: al tocarlo o cuando el cambio de estado lo necesita, como en la computadora.
+  const [pregunta, setPregunta] = useState<PreguntaDeBoceto | null>(null);
+  const preguntar = (pdv: Pdv, tareas: string[], campo: Campo, valor: unknown, seguir: (b: MarcaBoceto) => void) => {
+    const arts = pdv.articulos.filter((a) => tareas.includes(a.task_id));
+    const texto = arts.length > 1 ? pdv.grupos?.[arts[0].grupo ?? '']?.nombre ?? `${arts.length} productos` : arts[0]?.nombre ?? '';
+    const motivo = campo === 'boceto' ? 'marcar' : campo === 'estado' ? quePreguntar(arts, String(valor)) : null;
+    if (motivo) setPregunta({ motivo, texto, estado: String(valor), actual: arts[0]?.boceto, responder: (b) => { if (motivo === 'marcar') marcar(tareas, b); else if (b) seguir(b); } });
+    return !!motivo;
+  };
+  const marcar = async (tareas: string[], boceto: MarcaBoceto | null) => {
+    try {
+      const r = await http<{ pdvs: Pdv[] }>('POST', '/produccion/boceto', { tareas, boceto });
+      carga.setDatos((v) => v && { ...v, pdvs: v.pdvs.map((p) => r.pdvs.find((x) => x.task_id === p.task_id) ?? p) });
+      toast('Guardado');
+    } catch (e) { toast((e as Error).message, true); }
+  };
+  const editar = async (pdv: Pdv, taskId: string, campo: Campo, valor: unknown, aviso = 'Guardado en ClickUp', boceto?: MarcaBoceto): Promise<void> => {
+    if (!boceto && preguntar(pdv, [taskId], campo, valor, (b) => { editar(pdv, taskId, campo, valor, aviso, b); })) return;
     const antes = carga.datos;
     carga.setDatos((v) => v && { ...v, pdvs: v.pdvs.map((p) => (p.task_id === pdv.task_id ? aplicar(p, taskId, campo, valor) : p)) });
     try {
-      const r = await http<{ pdv: Pdv | null }>('PATCH', `/produccion/${encodeURIComponent(taskId)}`, { campo, valor });
+      const r = await http<{ pdv: Pdv | null }>('PATCH', `/produccion/${encodeURIComponent(taskId)}`, { campo, valor, boceto });
       revisarFestejos();   // si el pedido pasó a listo para entregar o entregado, Chispín lo festeja (Chispin.tsx)
       if (r.pdv) carga.setDatos((v) => v && { ...v, pdvs: v.pdvs.map((p) => (p.task_id === r.pdv!.task_id ? r.pdv! : p)) });
       toast(aviso);
@@ -99,11 +119,12 @@ function useProduccion() {
     }
   };
   // Una prenda con talles: el mismo cambio en todos sus talles (PATCH /produccion/grupo). Si alguno no se pudo, se avisa.
-  const editarGrupo = async (pdv: Pdv, tareas: string[], campo: Campo, valor: unknown, aviso = 'Guardado en ClickUp, en todos los talles') => {
+  const editarGrupo = async (pdv: Pdv, tareas: string[], campo: Campo, valor: unknown, aviso = 'Guardado en ClickUp, en todos los talles', boceto?: MarcaBoceto): Promise<void> => {
+    if (!boceto && preguntar(pdv, tareas, campo, valor, (b) => { editarGrupo(pdv, tareas, campo, valor, aviso, b); })) return;
     const antes = carga.datos;
     carga.setDatos((v) => v && { ...v, pdvs: v.pdvs.map((p) => (p.task_id === pdv.task_id ? tareas.reduce((x, t) => aplicar(x, t, campo, valor), p) : p)) });
     try {
-      const r = await http<{ pdv: Pdv | null; error: string | null }>('PATCH', '/produccion/grupo', { tareas, campo, valor });
+      const r = await http<{ pdv: Pdv | null; error: string | null }>('PATCH', '/produccion/grupo', { tareas, campo, valor, boceto });
       revisarFestejos();
       if (r.pdv) carga.setDatos((v) => v && { ...v, pdvs: v.pdvs.map((p) => (p.task_id === r.pdv!.task_id ? r.pdv! : p)) });
       toast(r.error ?? aviso, !!r.error);
@@ -123,7 +144,7 @@ function useProduccion() {
     } catch (e) { toast((e as Error).message, true); return null; }
   };
   const puedeCrear = !!carga.datos?.puede_editar && carga.datos.config?.replica_clickup === false;
-  return { ...carga, editar, editarGrupo, crearOpcion: puedeCrear ? crearOpcion : undefined };
+  return { ...carga, pregunta, cerrarPregunta: () => setPregunta(null), editar, editarGrupo, crearOpcion: puedeCrear ? crearOpcion : undefined };
 }
 const yoEn = (v: Vista | null, userId: number) => v?.personas.find((p) => p.user_id === userId)?.clickup_id ?? null;
 
@@ -384,6 +405,7 @@ export function FichaPdv() {
                   <small className="m-art-talles">{textoTalles(ts)}</small>
                   <span className="m-art-pie">
                     {est ? <EstadoClickup estado={a.estado} color={est.color} /> : <span className="small muted">Varios estados</span>}
+                    <ChipBoceto a={ts.find((x) => x.boceto) ?? a} />
                     {real && <span className="small muted">Real {dia(real)}</span>}
                   </span>
                 </span>
@@ -402,6 +424,7 @@ export function FichaPdv() {
                 <small className="muted">{[a.cantidad != null ? `${a.cantidad.toLocaleString('es-AR')} u.` : null, nombreOpcion(v, 'proveedor', a.proveedor), nombreOpcion(v, 'impresor', a.impresor) && `imp. ${nombreOpcion(v, 'impresor', a.impresor)}`].filter(Boolean).join(' · ')}</small>
                 <span className="m-art-pie">
                   <EstadoClickup estado={a.estado} color={estado?.color} />
+                  <ChipBoceto a={a} />
                   {a.entrega_real && <span className={`small${atr ? ' overdue' : ' muted'}`}>Real {dia(a.entrega_real)}</span>}
                 </span>
                 {fechas.length > 0 && <small className="muted m-art-fechas">{fechas.map(([l, f]) => `${l} ${dia(f)}`).join(' · ')}</small>}
@@ -417,6 +440,7 @@ export function FichaPdv() {
       {hoja === 'real' && <HojaFecha titulo={`Entrega real del PDV ${p.npdv}`} valor={p.entrega_real} onClose={() => setHoja(null)} onElegir={(f) => prod.editar(p, p.task_id, 'entrega_real', f)} />}
       {hoja === 'asignados' && <HojaAsignados v={v} ids={p.asignados} nota="Pasa también a sus artículos abiertos." onClose={() => setHoja(null)} onCambio={(ids) => prod.editar(p, p.task_id, 'asignados', ids, 'Reasignado en ClickUp')} />}
       {art && <HojaArticulo a={art} v={v} ed={ed} puedeAsignar={v.puede_editar} crearOpcion={prod.crearOpcion} onClose={() => setHoja(null)} editar={(campo, valor, aviso) => prod.editar(p, art.task_id, campo, valor, aviso)} />}
+      {prod.pregunta && <VentanaBoceto p={prod.pregunta} onCerrar={prod.cerrarPregunta} />}
       {grupoArt && <HojaArticulo a={grupoArt} v={v} ed={ed} puedeAsignar={v.puede_editar} crearOpcion={prod.crearOpcion} onClose={() => setHoja(null)} talles={talles} onTalle={(id) => setHoja({ articulo: id })}
         editar={(campo, valor) => prod.editarGrupo(p, talles.map((a) => a.task_id), campo, valor)} />}
     </div>
@@ -504,6 +528,9 @@ function HojaArticulo({ a, v, ed, puedeAsignar, editar, onClose, talles, onTalle
               <span className="m-dato-et">{c === 'proveedor' ? 'Proveedor' : 'Impresor'}</span><span className={`m-dato-val${a[c] ? '' : ' vacio'}`}>{nombreOpcion(v, c, a[c]) ?? (ed ? 'Elegir' : '—')}</span>
             </button>
           ))}
+          {!a.piezas && !LISTOS.includes(a.estado) && !CERRADOS.includes(a.estado) && <button type="button" className="m-dato" disabled={!ed} onClick={() => editar('boceto', null)}>
+            <span className="m-dato-et">Boceto</span><span className={`m-dato-val${a.boceto ? '' : ' vacio'}`}>{a.boceto ? a.boceto === 'sin_dato' ? 'No se sabe' : NOMBRE_BOCETO[a.boceto] : ed ? 'Decir cómo está' : '—'}</span>
+          </button>}
           <button type="button" className="m-dato" disabled={!puedeAsignar} onClick={() => setSub('asignados')}>
             <span className="m-dato-et">Lo tiene</span><span className="m-dato-val"><Personas ids={a.asignados} v={v} /></span>
           </button>

@@ -1,5 +1,6 @@
 import type { Ctx, Env } from './env';
 import { HttpError } from './env';
+import { sinBoceto, type Boceto } from './bocetoRegla';
 import { llamarApi, type Exec } from './mcpPuente';
 
 // Producción desde Claude (produccion.ts). Pasa por las mismas rutas que la pantalla (mcpPuente.ts), así que valen los
@@ -11,6 +12,8 @@ interface Tool {
   name: string; description: string; inputSchema: Record<string, unknown>; readOnly?: boolean;
   run: (args: Record<string, any>, ctx: Ctx, env: Env, base: string, exec?: Exec) => Promise<unknown>;
 }
+
+const BOCETO = { type: 'string', enum: ['aprobado', 'falta', 'no_lleva'], description: 'Cómo está el boceto, si el cambio de estado lo necesita.' };
 
 export const PRODUCCION_TOOLS: Tool[] = [
   {
@@ -28,6 +31,8 @@ export const PRODUCCION_TOOLS: Tool[] = [
       + '`para_avanzar` (true si el comercial lo pasó a «Listo para producción» y Producción todavía no movió ningún producto de «pdv»: la etiqueta «Para avanzar» de la pantalla; '
       + 'deja de serlo cuando un producto pasa a otro estado, asignarse no alcanza), `listo_desde` (desde cuándo espera) y `mensajes` (el «💬 N» de la pantalla: `total`, `conversacion`, `interno` y `ultimo`, la fecha del último; '
       + 'el chat interno solo se cuenta para Producción, Logística, Depósito y admin; sin mensajes, null). Los listos para avanzar vienen primero. '
+      + 'Cada artículo trae `boceto`, aparte del estado: falta, para_aprobar (hay uno cargado en el pedido sin aprobar), aprobado, no_lleva, sin_dato (ya está en el impresor y nadie dijo nada) '
+      + 'o null (todavía no importa); con `boceto_por` si lo marcó alguien en Producción. Un producto puede avanzar sin boceto; `sin_boceto: true` deja solo los que no lo tienen aprobado. Se marca con produccion_boceto. '
       + 'Con `agrupar: "estado_producto"` devuelve en cambio `grupos`: los productos por su estado (como el tablero «Agrupar por: Estado del producto»), '
       + 'y dentro de cada estado juntos los del mismo proveedor (pedido al proveedor, ingreso proveedor) o impresor (en control de depósito, en el impresor, '
       + 'impresión aprobada); cada producto dice su PDV, cliente, si es evento y «2 de 3» (cuántos productos tiene el PDV). `limite` cuenta productos (default 200). '
@@ -39,6 +44,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
         creado_desde: { type: 'string', description: 'AAAA-MM-DD: PDV creados desde ese día.' }, creado_hasta: { type: 'string', description: 'AAAA-MM-DD: PDV creados hasta ese día.' }, eventos: { type: 'boolean', description: 'Solo los PDV de pedidos que son evento.' },
         con_mensajes: { type: 'boolean', description: 'Solo los PDV cuyo pedido tiene mensajes (conversación o, para el equipo, chat interno), los de más mensajes primero.' },
         fechas_estado: { type: 'boolean', description: 'Suma desde cuándo está cada artículo en su estado (estado_desde; null si no cambió desde noviembre de 2026) y el «Entregado el» del pedido (entregado_el).' },
+        sin_boceto: { type: 'boolean', description: 'Solo los productos sin un boceto aprobado, en el estado que estén (falta, para_aprobar o sin_dato): el botón «Sin boceto».' },
         para_avanzar: { type: 'boolean', description: 'Solo los PDV listos para avanzar, que Producción todavía no arrancó (pedido en «Listo para producción» y ningún producto movido de «pdv»).' },
         entrega_desde: { type: 'string', description: 'AAAA-MM-DD: PDV con entrega (real o, si no tiene, pactada) desde ese día.' }, entrega_hasta: { type: 'string', description: 'AAAA-MM-DD: PDV con entrega hasta ese día.' },
         comercial: { type: 'integer', description: 'id de usuario del comercial (dueño del pedido).' }, asignado: { type: 'integer', description: 'id de usuario de quien lo produce (asignado).' }, limite: { type: 'integer' },
@@ -55,6 +61,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
       if (texto) pdvs = pdvs.filter((p) => JSON.stringify(p).toLowerCase().includes(texto));
       if (a.eventos) pdvs = pdvs.filter((p) => p.evento === true);
       if (a.para_avanzar) pdvs = pdvs.filter((p) => p.para_avanzar === true);
+      if (a.sin_boceto) pdvs = pdvs.map((p) => ({ ...p, articulos: ((p.articulos ?? []) as Array<{ boceto?: Boceto | null }>).filter((x) => sinBoceto(x.boceto)) })).filter((p) => p.articulos.length);
       const charla = (p: Record<string, unknown>) => Number((p.mensajes as { total?: number } | null)?.total ?? 0);
       if (a.con_mensajes) pdvs = pdvs.filter((p) => charla(p) > 0);
       if (a.comercial != null) pdvs = pdvs.filter((p) => Number(p.owner_id) === Number(a.comercial));
@@ -94,16 +101,18 @@ export const PRODUCCION_TOOLS: Tool[] = [
     description: 'Cambia un artículo (o el PDV) en Producción, como en el tablero; el cambio sale a ClickUp. Cambiar entrega_real actualiza la «Fecha real de entrega» del pedido, la deja en su historial y le avisa al comercial y su back office (vuelve en entrega_real). `tarea`: el task_id del artículo (de la herramienta produccion). '
       + 'campo: estado (uno de los estados del tablero), asignados (lista de ids de personas del tablero), proveedor o impresor (option_id; uno nuevo se agrega antes con produccion_agregar_opcion), cantidad_controlada, '
       + 'o una fecha (ingreso_proveedor, retiro_proveedor, egreso_impresor, retiro_impresor, ingreso_impresor o entrega_real; AAAA-MM-DD o null). La entrega_real del PDV se calcula sola: es la más alta de sus artículos sin entregar. Se cambia en cada artículo; en el PDV solo si tiene un único producto (`entrega_editable` en la herramienta produccion), y va a ese producto. '
-      + 'Con `tareas` (lista) cambia todos los talles de un producto a la vez. Solo Producción y administradores.',
+      + 'Con `tareas` (lista) cambia todos los talles de un producto a la vez. '
+      + 'Al pasar un producto a «impresión aprobada» (o «articulo con logo») sin un boceto aprobado, el Hub pide decir cómo está: preguntáselo a la persona y mandá `boceto` (aprobado, no_lleva o falta: pasarlo igual). '
+      + 'Al sacarlo de «boceto pendiente» para que siga, `boceto` dice si ya está; sin decirlo queda que falta. Solo Producción y administradores.',
     inputSchema: {
       type: 'object',
-      properties: { tarea: { type: 'string' }, tareas: { type: 'array', items: { type: 'string' } }, campo: { type: 'string' }, valor: {} },
+      properties: { tarea: { type: 'string' }, tareas: { type: 'array', items: { type: 'string' } }, campo: { type: 'string' }, valor: {}, boceto: BOCETO },
       required: ['campo'],
     },
     run: (a, ctx, env, _base, exec) => {
-      if (Array.isArray(a.tareas) && a.tareas.length) return llamarApi(env, ctx, exec, 'PATCH', '/produccion/grupo', { body: { tareas: a.tareas, campo: a.campo, valor: a.valor ?? null } });
+      if (Array.isArray(a.tareas) && a.tareas.length) return llamarApi(env, ctx, exec, 'PATCH', '/produccion/grupo', { body: { tareas: a.tareas, campo: a.campo, valor: a.valor ?? null, boceto: a.boceto } });
       if (!a.tarea) throw new HttpError(400, 'Falta `tarea` (o `tareas` para todos los talles de un producto).');
-      return llamarApi(env, ctx, exec, 'PATCH', `/produccion/${encodeURIComponent(String(a.tarea))}`, { body: { campo: a.campo, valor: a.valor ?? null } });
+      return llamarApi(env, ctx, exec, 'PATCH', `/produccion/${encodeURIComponent(String(a.tarea))}`, { body: { campo: a.campo, valor: a.valor ?? null, boceto: a.boceto } });
     },
   },
   {
@@ -119,10 +128,29 @@ export const PRODUCCION_TOOLS: Tool[] = [
       type: 'object',
       properties: { tareas: { type: 'array', items: { type: 'string' } }, campo: { type: 'string' }, valor: {},
         modo: { type: 'string', enum: ['reemplazar', 'sumar', 'sacar'], description: 'Solo asignados.' },
-        con_articulos: { type: 'boolean', description: 'Un PDV de la lista suma sus artículos abiertos (default true).' } },
+        con_articulos: { type: 'boolean', description: 'Un PDV de la lista suma sus artículos abiertos (default true).' }, boceto: BOCETO },
       required: ['tareas', 'campo'],
     },
-    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/produccion/lote', { body: { tareas: a.tareas, campo: a.campo, valor: a.valor ?? null, modo: a.modo, con_articulos: a.con_articulos } }),
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/produccion/lote', { body: { tareas: a.tareas, campo: a.campo, valor: a.valor ?? null, modo: a.modo, con_articulos: a.con_articulos, boceto: a.boceto } }),
+  },
+  {
+    name: 'produccion_boceto',
+    description: 'Dice cómo está el boceto de uno o varios productos de Producción, sin cambiar su estado (como tocar la marca del boceto en la tabla): `tareas` (task_id de artículos; en una prenda vale '
+      + 'para todos sus talles y en un kit para sus piezas) y `boceto`: aprobado (aunque el archivo no esté cargado; si hay uno para aprobar en el pedido, lo aprueba), falta, no_lleva o null (saca lo marcado y '
+      + 'queda lo que digan los archivos). Con «falta», cuando el producto está en el impresor le llega un aviso a la comercial. Lo cargado en el pedido manda: con un boceto aprobado ahí no se puede marcar falta. '
+      + 'Devuelve `cambiados`, `fallas` y cómo quedaron los PDV. Solo Producción y administradores.',
+    inputSchema: { type: 'object', properties: { tareas: { type: 'array', items: { type: 'string' } }, boceto: { type: ['string', 'null'], enum: ['aprobado', 'falta', 'no_lleva', null] } }, required: ['tareas', 'boceto'] },
+    run: (a, ctx, env, _base, exec) => {
+      if (a.boceto === undefined) throw new HttpError(400, 'Falta `boceto`: aprobado, falta, no_lleva o null.');
+      return llamarApi(env, ctx, exec, 'POST', '/produccion/boceto', { body: { tareas: a.tareas, boceto: a.boceto } });
+    },
+  },
+  {
+    name: 'produccion_avisos_boceto',
+    description: 'El aviso a las comerciales (y su back office) de los productos que ya están en el impresor y Producción marcó que les falta el boceto (administradores): campanita y, a quien tiene '
+      + '«Avisos por mail», mail. Una vez por producto. Sale solo cada 10 minutos; esto lo manda ya (cuidado: avisa a gente de verdad). Devuelve cuántos pedidos y avisos.',
+    inputSchema: { type: 'object', properties: {} },
+    run: (_a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/produccion/avisos-boceto', { body: {} }),
   },
   {
     name: 'produccion_agregar_pieza',
@@ -311,7 +339,7 @@ export const juntarPor = (estado: string): 'proveedor' | 'impresor' | null => {
   const e = sinTilde(estado);
   return POR_PROVEEDOR.includes(e) ? 'proveedor' : POR_IMPRESOR.includes(e) ? 'impresor' : null;
 };
-interface ArtMcp { task_id: string; nombre: string; estado: string; cantidad: number | null; proveedor: string | null; impresor: string | null; entrega_real: string | null; asignados: number[]; grupo?: string | null; talle?: string | null }
+interface ArtMcp { task_id: string; boceto?: Boceto | null; nombre: string; estado: string; cantidad: number | null; proveedor: string | null; impresor: string | null; entrega_real: string | null; asignados: number[]; grupo?: string | null; talle?: string | null }
 interface PdvMcp { task_id: string; npdv: string | null; cliente: string | null; record_id: number | null; evento?: boolean; articulos: ArtMcp[] }
 interface OpMcp { campo: string; option_id: string; nombre: string; empresa: string | null; company_id: number | null }
 export function porEstadoDeProducto(pdvs: PdvMcp[], opciones: OpMcp[], estados: Array<{ status: string }>, limite: number) {
@@ -329,7 +357,7 @@ export function porEstadoDeProducto(pdvs: PdvMcp[], opciones: OpMcp[], estados: 
       grupos.set(k, g);
       total++;
       if (total > limite) continue;
-      g.productos.push({ task_id: x.task_id, nombre: x.nombre, talle: x.talle ?? null, cantidad: x.cantidad, entrega_real: x.entrega_real, asignados: x.asignados,
+      g.productos.push({ task_id: x.task_id, nombre: x.nombre, talle: x.talle ?? null, cantidad: x.cantidad, entrega_real: x.entrega_real, asignados: x.asignados, boceto: x.boceto ?? null,
         pdv: p.npdv, pdv_task: p.task_id, pedido: p.record_id, cliente: p.cliente, evento: !!p.evento, del_pdv: `${claves.indexOf(x.grupo || x.task_id) + 1} de ${claves.length}` });
     }
   }

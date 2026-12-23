@@ -193,6 +193,41 @@ Al lado, cuántos artículos están listos («2/3»; los anulados no cuentan). C
 artículo desde el CRM, el CRM relee el PDV y el pedido cambia de etapa en el momento, sin esperar la sincronización.
 En el historial del pedido el cambio queda a nombre de quien lo hizo.
 
+## El boceto va aparte del estado (pedido de Producción del 23/12/2026)
+
+Un producto puede avanzar sin boceto (por ejemplo, ir al impresor y esperar ahí hasta que se imprima). El **estado** dice
+solo dónde está; el **boceto** es una marca aparte que lo acompaña en cualquier estado. «Boceto pendiente» queda para lo que
+está frenado esperando el boceto. No hay estados nuevos, y el estado del PDV y la etapa del pedido salen de los artículos
+como siempre.
+
+La marca (`src/worker/bocetoRegla.ts`, la misma regla en el servidor y en la pantalla):
+
+| Marca | Cuándo |
+| --- | --- |
+| Falta boceto | Está en «boceto pendiente», salió de ahí sin boceto o Producción lo marcó |
+| Boceto para aprobar | Hay uno cargado en el pedido para ese producto, sin aprobar |
+| Boceto aprobado | El cargado está aprobado, o Producción marcó que lo está aunque no esté en el Hub |
+| No lleva boceto | Producción lo marcó, o el impresor es «SIN LOGO» |
+| ¿Boceto? | Está en el impresor y no hay ningún dato: se pregunta, no se afirma que falta |
+| (nada) | Todavía no hace falta saberlo |
+
+- Un archivo aprobado manda siempre. Uno sin aprobar gana a «falta», y a un «aprobado» marcado antes de cargarlo.
+- **Al salir de «boceto pendiente»** pregunta si ya está. Desde el conector, sin contestar, queda «Falta boceto».
+- **Al aprobar la impresión** (o pasar directo a un estado de después) sin boceto aprobado, avisa y pide decir: está
+  aprobado, pasarlo igual o no lleva. Es un aviso, no un bloqueo. El servidor contesta 409 con `falta_boceto` si no se dijo.
+- Los talles van juntos y en un kit el boceto es de cada pieza. En lote se pregunta una sola vez, y la respuesta no toca a los
+  que ya lo tenían resuelto.
+- Marcar «está aprobado» un producto con un boceto cargado sin aprobar aprueba ese archivo.
+- Volver a «boceto pendiente» borra el «aprobado» o «no lleva» que se había marcado a mano.
+- **Sin boceto (N)**, arriba de la tabla, deja solo los que faltan, están para aprobar o no se sabe. Se guarda con la vista.
+- **Aviso a la comercial** y a su back office (campanita y mail, tipo `pdv_sin_boceto`): cuando un producto marcado «falta»
+  está en el impresor, unos 10 minutos después de marcarlo, una vez por producto y juntos por pedido. Los que ya estaban en
+  el impresor cuando se publicó esto no avisan: nadie dijo que les falte.
+
+Marca Producción y los administradores. La comercial lo ve en los productos de su pedido, cuando falta o está para aprobar.
+Lo guardado va en `produccion_boceto` (migración 0220), por artículo y con quién y cuándo. Pruebas:
+`test/boceto-produccion.test.mjs` y `test/pantalla-boceto-produccion.test.mjs`.
+
 ## Servicios: los renglones que no se producen
 
 Pedido de Rodrigo del 13/11/2026. Un pedido puede traer cobros que no son productos: el envío, el setup de logo, un

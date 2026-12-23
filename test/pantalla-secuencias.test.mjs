@@ -66,7 +66,8 @@ test('secuencias: se arma, se revisa y se programa desde la pantalla', opciones,
   await p.reload();
   await p.getByRole('button', { name: 'Agregar catálogo' }).waitFor();
 
-  await p.getByRole('button', { name: 'Escribir', exact: true }).last().click();
+  // La pestaña del mail también dice «Escribir»: el de la firma recién está cuando termina de cargar su panel.
+  await p.locator('.panel', { has: p.getByRole('heading', { name: 'Tu firma' }) }).last().getByRole('button', { name: 'Escribir', exact: true }).click();
   await p.getByLabel('Tu firma').fill('Vera Ejemplo\nFormas Publicitarias');
   await p.getByRole('button', { name: 'Guardar firma' }).click();
   await p.getByText('Firma guardada').waitFor();

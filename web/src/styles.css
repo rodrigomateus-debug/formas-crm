@@ -1497,6 +1497,9 @@ table.prod-grid td.opcion-cell .input { width: 100%; }
 .card-prod { display: flex; min-width: 0; margin-top: 2px; }
 .fecha-btn { border: 1px solid transparent; background: none; border-radius: var(--r-control); height: 30px; padding: 0 8px; min-width: 84px; text-align: left; font: inherit; font-size: 13px;
   color: var(--ui-ink); cursor: pointer; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* La entrega real del PDV con varios artículos: texto, alineado con las fechas que se cambian. */
+.fecha-calculada { display: inline-flex; align-items: center; height: 30px; padding: 0 8px; border: 1px solid transparent; min-width: 84px; font-size: 13px; }
+.fecha-calculada.fecha-alerta { color: var(--ui-negative-ink); }
 .fecha-btn.vacia { color: var(--ui-ink-3); }
 .fecha-btn:hover, .fecha-btn:focus-visible { border-color: var(--ui-line-strong); background: var(--ui-surface); }
 .fecha-btn.fecha-alerta { color: var(--ui-negative-ink); }

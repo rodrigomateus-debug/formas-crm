@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import {
   http, qs, useMeta, useToast, useDebounced, propsOf, propOf, recordUrl, OBJECTS, initials, Icon, type CrmRecord, type Filter, type ObjectType, type Property, type Meta, defaultPipeline, faltanObligatorias, UNIDADES, type UnidadKey,
-  userOf, userName, type User, safeUrl, whatsappUrl, fmtMoney, propietariosPosibles,
+  userOf, userName, type User, safeUrl, whatsappUrl, fmtMoney, propietariosPosibles, esMarketing, canSeePipeline, userTeams,
 } from './lib';
 import { Select, useFloating } from './Select';
 import { BotonRango, SelectorFecha, fechaCorta } from './Fecha';
@@ -624,6 +624,14 @@ export function CreateRecord({ type, onClose, onCreated, associateWith, defaults
   const set = (k: string, v: any) => setForm((f) => {
     const next = { ...f, [k]: v };
     if (k === 'pipeline') next.dealstage = firstStage(v);
+    // Marketing carga un negocio para una comercial de otra unidad (o que no ve el pipeline elegido): pasa al de ella. Después
+    // lo puede cambiar; el servidor exige que ella lo vea.
+    const para = k === 'owner_id' && type === 'deal' && esMarketing(meta.me) ? userOf(meta, v) : undefined;
+    const actual = meta.pipelines.find((p) => p.id === next.pipeline);
+    if (para && para.id !== meta.me.id && actual && (!canSeePipeline(para, actual) || (actual.team_id != null && !userTeams(para).has(Number(actual.team_id))))) {
+      const suyo = defaultPipeline({ ...meta, me: para, pipelines: meta.pipelines.filter((p) => canSeePipeline(para, p)) });
+      if (suyo) { next.pipeline = suyo.id; next.dealstage = firstStage(suyo.id); }
+    }
     return next;
   });
   // Un pedido va en un solo negocio: un pedido nuevo admite uno, y a un negocio nuevo no se le suma un pedido que ya está en otro.
@@ -677,7 +685,8 @@ export function CreateRecord({ type, onClose, onCreated, associateWith, defaults
       ))}
       <div className="create-assoc">
         <div className="create-assoc-title">Asociar con</div>
-        {ASOCIABLES[type].map((t) => {
+        {/* Marketing no ve pedidos: no se le ofrece asociarlos. */}
+        {ASOCIABLES[type].filter((t) => t !== 'order' || !esMarketing(meta.me)).map((t) => {
           const lista = elegidos(t);
           const obligatoria = t === 'company' && needsCompany;
           return (

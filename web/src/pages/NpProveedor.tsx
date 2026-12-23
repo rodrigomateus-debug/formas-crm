@@ -1,6 +1,6 @@
 // NP del proveedor (pedido de Rodrigo del 16/12/2026; npproveedor.ts en el servidor): el número de pedido o de retiro que da
 // el proveedor, para que Producción, Logística y Depósito sepan qué pedido ir a buscar. En los productos del pedido:
-// «+ NP proveedor» al lado de «+ Bocetos» abre un cuadro con uno general (vale para todos los productos) y uno por producto
+// «NP proveedor» al lado de «Nuevo boceto» y «Subir bocetos» abre un cuadro con uno general (vale para todos los productos) y uno por producto
 // (si un producto viene de otro proveedor). El de un producto le gana al general. Cada producto muestra el suyo.
 import { useEffect, useRef, useState } from 'react';
 import { http, Icon, useAsync, useToast } from '../lib';
@@ -22,17 +22,17 @@ export function npDeProducto(np: NpPedido | undefined, claves: string[]): { np: 
   return np.general ? { np: np.general, propio: false } : null;
 }
 
-// El botón de la cabecera de Productos. Sin NP, «+ NP proveedor»; con el general cargado, lo muestra.
+// El botón de la cabecera de Productos. Sin NP, «NP proveedor»; con el general cargado, lo muestra.
 export function BotonNp({ np, onAbrir }: { np: NpPedido | undefined; onAbrir: () => void }) {
   if (!np) return null;
   const hay = !!np.general || Object.keys(np.productos).length > 0;
   if (!np.puede_cargar && !hay) return null;
-  const texto = np.general ? `NP ${np.general}` : hay ? 'NP por producto' : '+ NP proveedor';
+  const texto = np.general ? `NP ${np.general}` : hay ? 'NP por producto' : 'NP proveedor';
   if (!np.puede_cargar) return np.general ? <span className="np-chip" title="NP del proveedor de todo el pedido">{texto}</span> : null;
   return (
     <button type="button" className={`btn sm${hay ? ' np-boton' : ''}`} onClick={onAbrir}
       title={hay ? 'NP del proveedor: cambiarlo, o cargar uno distinto por producto' : 'El número de pedido o de retiro del proveedor: uno para todo el pedido o uno por producto'}>
-      {texto}
+      <Icon name="receipt" size={14} />{texto}
     </button>
   );
 }

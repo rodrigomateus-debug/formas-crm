@@ -1,16 +1,17 @@
 import { esGenerico as esGenericoSku, nombreDeRenglon, tipoGenerico } from './genericos';
+import { atarPorOrden, conservarAtados, type RenglonAtado } from './atarRenglones';
 import type { Env } from './env';
 import { revisarCambiosFinnegans, type RenglonAntes } from './cambiosFinnegans';
 import { Budget, OutOfBudget } from './budget';
 import { fechaEntregaDeFinnegans, finnegansPedidoVenta, finnegansProducto, finnegansToken } from './finnegans';
 import { updateRecord } from './records';
-import { articulosDelPdv, articulosLivianos, generalStage, systemCtx, type Articulo } from './clickup';
+import { articulosDelPdv, articulosLivianos, generalStage, STAGE, systemCtx, type Articulo } from './clickup';
 import { colorVisible, estadoVisible } from './estadoVentas';
-import { estadosPec, PRODUCCION_TARJETA_SQL, produccionDePedido, type Persona } from './produccion';
+import { estadosPec, PRODUCCION_TARJETA_SQL, produccionDePedido, recalcularPorServicios, type Persona } from './produccion';
 import { clavePedido } from './totales';
 import { HttpError } from './env';
 import { esSobrecargaD1, Sobrecarga } from './sobrecarga';
-import { estadosSinServicios, pedirRelectura, TIPO_SQL, tipoPorDefecto } from './servicios';
+import { estadosSinServicios, TIPO_SQL, tipoPorDefecto } from './servicios';
 import { admiteNotas, avisarNotasDelPedido, resumenNotas, skuDe } from './notasproducto';
 import { ocsDeCodigo, ocsDePedidos } from './ordenescompra';
 import { recalcularTallesPdvs, recalcularTallesPedidos } from './tallesdb';
@@ -71,12 +72,21 @@ async function refresh(env: Env, recordId: number, pedido: string | null, taskId
   // Las fichas antes que los renglones: el nombre del producto sirve para encontrar su artículo.
   await fichas(env, token, items.map((it) => it.ProductoCodigo), b);
   const asignados = await articulosDeRenglones(db, items.map((it) => ({ code: it.ProductoCodigo, desc: it.Descripcion, cantidad: it.Cantidad })), arts, taskId);
+  // Los renglones se borran y se vuelven a escribir: cada uno conserva el artículo que ya tenía (atarRenglones.ts). Sin esto,
+  // dos renglones con el mismo SKU y la misma cantidad lo perdían en la primera relectura y no se volvían a atar (22/12/2026).
+  const viejos = (await db.prepare(`SELECT li.code, li.description, li.quantity, li.clickup_task, p.estado FROM line_items li
+      LEFT JOIN produccion p ON p.task_id = li.clickup_task WHERE li.record_id = ? ORDER BY li.position`).bind(recordId).all<RenglonAtado & { estado: string | null }>()).results;
+  // Un artículo que ya no está o que se anuló no se conserva (se busca otro, como antes), pero su renglón ocupa su lugar.
+  const estadoDe = new Map(viejos.filter((v) => v.clickup_task && v.estado && !ANULADOS.includes(v.estado)).map((v) => [v.clickup_task!, v.estado!]));
+  const conservados = conservarAtados(viejos.map((v) => ({ ...v, clickup_task: v.clickup_task && estadoDe.has(v.clickup_task) ? v.clickup_task : null })),
+    items.map((it) => ({ code: it.ProductoCodigo ?? null, description: limpiarTextoWeb(it.Descripcion), quantity: it.Cantidad ?? null })),
+    asignados.map((a) => a?.task_id ?? null));
   await db.batch([
     db.prepare('DELETE FROM line_items WHERE record_id = ?').bind(recordId),
     ...items.map((it, i) => {
       // Los dos descuentos de Finnegans van uno sobre otro.
       const discount = 1 - (1 - (it.Descuento1 ?? 0) / 100) * (1 - (it.Descuento2 ?? 0) / 100);
-      const art = asignados[i];
+      const art = asignados[i] ?? (conservados[i] ? { task_id: conservados[i]!, status: estadoDe.get(conservados[i]!) ?? null } : undefined);
       return db.prepare(`INSERT INTO line_items (record_id, position, code, description, quantity, unit_price, discount, tax_included, currency, status, clickup_task)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(recordId, i, it.ProductoCodigo ?? null, limpiarTextoWeb(it.Descripcion), it.Cantidad ?? null,
         it.Precio ?? null, Math.round(discount * 10000) / 100, it.IncluyeImpuesto ? 1 : 0, currency, art?.status || null, art?.task_id ?? null);
@@ -143,7 +153,7 @@ async function articulosDeRenglones(db: D1Database, renglones: Array<{ code?: st
 export async function reatarRenglones(db: D1Database, recordId: number) {
   const [lis, prod] = await db.batch([
     db.prepare(`SELECT li.id, li.code, li.description, li.quantity, li.clickup_task FROM line_items li WHERE li.record_id = ? ORDER BY li.position`).bind(recordId),
-    db.prepare(`SELECT task_id, pdv_task, nombre, codigo, cantidad, estado FROM produccion WHERE es_pdv = 0 AND record_id = ?`).bind(recordId),
+    db.prepare(`SELECT task_id, pdv_task, nombre, codigo, cantidad, estado FROM produccion WHERE es_pdv = 0 AND record_id = ? ORDER BY rowid`).bind(recordId),
   ]);
   const renglones = lis.results as Array<{ id: number; code: string | null; description: string | null; quantity: number | null; clickup_task: string | null }>;
   const sueltos = renglones.filter((r) => !r.clickup_task);
@@ -154,6 +164,9 @@ export async function reatarRenglones(db: D1Database, recordId: number) {
   if (!filas.length) return 0;
   const arts: Articulo[] = filas.map((a) => ({ task_id: a.task_id, name: a.nombre, code: a.codigo, quantity: a.cantidad, status: a.estado }));
   const asignados = await articulosDeRenglones(db, sueltos.map((r) => ({ code: r.code ?? undefined, desc: r.description ?? undefined, cantidad: r.quantity ?? undefined })), arts, filas[0].pdv_task);
+  // Los que siguen sin atar por ser iguales entre sí (mismo SKU, cantidad y nombre): en el orden en que se armaron.
+  const porOrden = atarPorOrden(sueltos.map((r, i) => ({ ...r, clickup_task: asignados[i]?.task_id ?? null })), filas);
+  for (const [i, task] of porOrden) asignados[i] = arts.find((a) => a.task_id === task);
   const cambios = sueltos.flatMap((r, i) => (asignados[i] ? [db.prepare('UPDATE line_items SET clickup_task = ?, status = ? WHERE id = ? AND clickup_task IS NULL')
     .bind(asignados[i]!.task_id, asignados[i]!.status || null, r.id)] : []));
   if (cambios.length) await db.batch(cambios);
@@ -227,11 +240,11 @@ export async function orderProducts(env: Env, recordId: number, props: Record<st
   // Si la última vez falló, se reintenta a los 10 minutos.
   const stale = !sync || opts.refresh || Date.now() - Date.parse(sync.fetched_at) > (sync.error ? 10 * 60_000 : RENGLONES_HORAS * 3600_000);
   // Cómo estaban los renglones (con su artículo) antes de releerlos: para ver qué se sacó o se sumó en Finnegans
-  // (cambiosFinnegans.ts). La primera lectura no compara con nada.
+  // (cambiosFinnegans.ts). La primera lectura no compara con nada; si la anterior falló, quedaron los de antes y se comparan.
   let antes: RenglonAntes[] = [];
   let releido: string | null = null;
   if (canRead && stale) {
-    if (sync && !sync.error) antes = (await db.prepare('SELECT code, description, quantity, clickup_task FROM line_items WHERE record_id = ?').bind(recordId).all<RenglonAntes>()).results;
+    if (sync) antes = (await db.prepare('SELECT code, description, quantity, clickup_task FROM line_items WHERE record_id = ?').bind(recordId).all<RenglonAntes>()).results;
     let error: string | null = null;
     let source: string | null = null;
     let cortado = false;
@@ -248,11 +261,15 @@ export async function orderProducts(env: Env, recordId: number, props: Record<st
       // mismo producto también avisa.
       if (!error) { await recalcularTallesPedidos(db, [recordId]); sync.talles_v = TALLES_VERSION; }
       // Recién ahora se sabe qué artículos del PDV son un servicio: si sin ellos el pedido queda en otra etapa (un adicional
-      // lo tenía en «Entregado parcial»), se pide volver a leer el PDV (servicios.ts).
-      if (!error && taskId) {
+      // lo tenía en «Entregado parcial»), se vuelve a calcular (servicios.ts). También con los PDV nacidos en el Hub, sin tarea de ClickUp.
+      // Uno ya entregado no se toca: releerlo no lo hace retroceder.
+      if (!error) {
         const s = await estadosSinServicios(db, recordId);
         const etapa = s.conServicios && s.estados.length ? generalStage(s.estados) : null;
-        if (etapa && etapa !== props.hs_pipeline_stage) await pedirRelectura(db, taskId);
+        if (etapa && etapa !== props.hs_pipeline_stage && props.hs_pipeline_stage !== STAGE.entregado) {
+          await recalcularPorServicios(env, { ...(await systemCtx(env)), source: 'crm', sourceDetail: 'Un renglón del pedido es un servicio' }, recordId, taskId)
+            .catch((e) => console.error('productos: etapa sin servicios', recordId, (e as Error).message));
+        }
       }
       // Si algún producto tiene notas de Producción («ojo», «no recomendado»), el aviso a la vendedora y a Producción
       // (notasproducto.ts; uno solo por persona, pedido y SKU).

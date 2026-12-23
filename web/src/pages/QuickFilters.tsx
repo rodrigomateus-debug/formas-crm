@@ -1,3 +1,4 @@
+import { tieneSeccion } from '../../../src/empresa';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMeta, propOf, UNIDADES, Icon, esOperaciones, type Filter, type ObjectType } from '../lib';
 import { Avatar, UnidadBadge } from '../components';
@@ -148,6 +149,7 @@ export function CobroFilter({ value, onChange }: { value: Cobro[]; onChange: (v:
 // Unidad de negocio (Formas Shop, Corporate, NoEstres): varias a la vez, con su ícono y color. Se usa también en Tareas.
 export function UnidadFilter({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
   const sel = UNIDADES.filter((u) => value.includes(u.key));
+  if (!tieneSeccion('deals')) return null;   // las unidades son de Formas
   return (
     <Pop label={sel.length ? <>Unidad{sel.map((u) => <UnidadBadge key={u.key} k={u.key} compact />)}</> : 'Unidad de negocio'} on={sel.length > 0}>
       {() => (

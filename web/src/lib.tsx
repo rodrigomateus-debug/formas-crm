@@ -1,3 +1,4 @@
+import { EMPRESA, tieneSeccion, type ClaveSeccion } from '../../src/empresa';
 import { coordinarLecturas } from './lecturas';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ETAPA_ANTICIPO, nombreEtapaPedido } from './etapasPedido';
@@ -23,7 +24,7 @@ export interface Pipeline { id: string; label: string; display_order: number; te
 // photo_url: la foto de su cuenta de Google (la trae el CRM, src/worker/fotos.ts); sin foto, se ven sus iniciales.
 // perfiles: todos sus perfiles (JSON), el primero el principal; profile, por compatibilidad. ve / ve_usuarios / gerencia_team: Qué ve y
 // la gerencia (src/worker/alcance.ts); vienen en el usuario de la sesión (meta.me) y en Configuración → Usuarios.
-export interface User { id: number; email: string; name: string; role: string; profile: string; perfiles?: string | null; team_id: number | null; extra_teams?: string; pipelines?: string | null; active: number; photo_url?: string | null; deleted_at?: string | null; superadmin?: number; direccion?: number;
+export interface User { id: number; email: string; name: string; role: string; profile: string; perfiles?: string | null; team_id: number | null; extra_teams?: string; pipelines?: string | null; active: number; photo_url?: string | null; deleted_at?: string | null; superadmin?: number; direccion?: number; agente_facturacion?: number;
   ve?: string; ve_usuarios?: string; gerencia_team?: number | null; apodo?: string | null }
 // Con qué se saluda a la persona («Hola, …»; pedido de Rodrigo del 17/12/2026): su apodo o, si no tiene, su primer nombre
 // (src/worker/apodo.ts). Solo en los saludos: en fichas, listas e historial cada uno sigue con su nombre.
@@ -63,6 +64,8 @@ export const esVentas = (u: ConPerfil) => ladoComercial(u) && !ladoOperaciones(u
 // atiende como back office y, si es gerenta, las de su equipo. null: a cualquiera.
 export function propietariosPosibles(meta: Pick<Meta, 'me' | 'users'>): Set<number> | null {
   const me = meta.me;
+  // Marketing reparte leads (23/12/2026): a sí mismo o a un comercial activo (alcance.ts, marketingPuedeAsignar).
+  if (esMarketing(me)) return new Set([me.id, ...meta.users.filter((u) => u.active && !u.deleted_at && u.role !== 'admin' && u.role !== 'viewer' && !u.agente_facturacion && tienePerfil(u, 'comercial')).map((u) => u.id)]);
   if (!ladoComercial(me)) return null;
   const ids = new Set([me.id, ...atiende(me)]);
   if (me.gerencia_team) for (const u of meta.users) if (teamsOf(u).includes(Number(me.gerencia_team))) ids.add(u.id);
@@ -77,7 +80,7 @@ export const esOperaciones = (u: ConPerfil) => ladoOperaciones(u) && !ladoComerc
 // Solo Logística (pedido de Rodrigo del 10/12/2026: «no necesitan ver pedidos si ya ven producción»): sin la pantalla Pedidos.
 // Los pedidos los abre desde Producción, Cronograma, Entregas y Recorridos. Lo controla el servidor (alcance.ts, soloLogistica).
 export const soloLogistica = (u: ConPerfil) => !ladoComercial(u) && u.role !== 'admin' && tienePerfil(u, 'logistica') && !tienePerfil(u, 'produccion');
-// Marketing (pedido de Rodrigo del 01/12/2026): contactos, empresas y negocios de todos (los negocios, para mirar), Documentos y
+// Marketing (pedido de Rodrigo del 01/12/2026): contactos, empresas y negocios de todos (crea leads y los asigna; lo de una comercial, para mirar), Documentos y
 // las consultas por WhatsApp; sin pedidos ni operaciones. Va solo. Lo controla el servidor (src/worker/alcance.ts, esMarketing).
 export const esMarketing = (u: ConPerfil) => u.role !== 'admin' && tienePerfil(u, 'marketing');
 // Depósito (pedido de Rodrigo del 15/12/2026): la mesa de producción y depósito. Ve solo «Hoy en el depósito» (web/src/deposito),
@@ -95,7 +98,9 @@ export interface Meta {
   // El menú lateral a gusto de cada uno (MenuLateral.tsx): orden y secciones ocultas por grupo.
   menu?: Record<string, { orden: string[]; ocultos: string[] }>;
   // Los pedidos vienen de Finnegans (src/worker/pedidosAMano.ts): solo con la llave de Configuración, y solo administradores.
-  crea_pedidos?: boolean }
+  crea_pedidos?: boolean;
+  // Los Hubs de las otras empresas del grupo (src/worker/otrosHubs.ts).
+  otros_hubs?: Array<{ clave: string; empresa: string; nombre: string; icono: string; url: string }> }
 // Por qué no hay «Crear pedido» (el mismo texto que devuelve el servidor).
 export const SIN_CREAR_PEDIDOS = 'Los pedidos vienen de Finnegans: no se crean a mano en el Hub. Cargalo en Finnegans y entra solo (en Producción, «Traer pedidos nuevos» lo trae ya). Acá se pueden mover y editar.';
 // unidad: la unidad de negocio de un contacto (la de su empresa), que manda el servidor en las listas.
@@ -116,6 +121,8 @@ export const OBJECTS: Record<ObjectType, { path: string; plural: string; single:
   deal: { path: 'deals', plural: 'Negocios', single: 'Negocio', nameProp: 'dealname', create: 'Crear negocio' },
   order: { path: 'orders', plural: 'Pedidos', single: 'Pedido', nameProp: 'hs_order_name', create: 'Crear pedido' },
 };
+// Negocios y Pedidos son opcionales por empresa (src/empresa.ts).
+export const usaTipo = (t: ObjectType) => tieneSeccion(OBJECTS[t].path as ClaveSeccion);
 export const typeFromPath = (p: string) => (Object.entries(OBJECTS).find(([, v]) => v.path === p)?.[0] ?? 'contact') as ObjectType;
 export const recordUrl = (type: ObjectType, id: number) => `/${OBJECTS[type].path}/${id}`;
 
@@ -373,7 +380,7 @@ export function MetaProvider({ children }: { children: ReactNode }) {
       <div><button type="button" className="btn" onClick={() => { setError(null); reload(); }}>Reintentar</button></div>
     </div>
   );
-  if (!meta) return <Cargando pantalla texto="Abriendo Formas Hub…" />;
+  if (!meta) return <Cargando pantalla texto={`Abriendo ${EMPRESA.hub}…`} />;
   return <MetaCtx.Provider value={{ meta, reload }}>{children}</MetaCtx.Provider>;
 }
 
@@ -742,7 +749,7 @@ const paths: Record<string, string> = {
   refresh: 'M20 11a8 8 0 0 0-14.6-4.5M4 4v4h4M4 13a8 8 0 0 0 14.6 4.5M20 20v-4h-4',
   undo: 'M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3',
   copy: 'M9 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1zM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1',
-  upload: 'M12 21V9M7 14l5-5 5 5M4 3h16',
+  upload: 'M12 15.5V4M7 8.5L12 3.5l5 5M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15',
   menu: 'M4 6h16M4 12h16M4 18h16',
   dots: 'M5 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2ZM12 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2ZM19 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2Z',
   history: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2',

@@ -1,6 +1,7 @@
 // «Propietarios anteriores» de contactos y empresas (pedido de Rodrigo del 17/12/2026; src/worker/propietarios.ts): quiénes
 // tuvieron el registro antes que el propietario de hoy, al menos un mes, con su foto. Es una propiedad de solo lectura que
 // se calcula sola. Tiene su propio filtro («Propietarios anteriores») y NO entra en el de «Propietario» ni en «Míos».
+import { EMPRESA } from '../../src/empresa';
 import { useState } from 'react';
 import { http, useAsync, useMeta, fmtDate, type Filter, type Meta, type ObjectType } from './lib';
 import { Avatar, UserChip } from './components';
@@ -51,7 +52,7 @@ export function AnterioresFicha({ type, id, value }: { type: ObjectType; id: num
         return (
           <div key={uid} className="anterior">
             <UserChip id={Number(uid)} name={t?.nombre} />
-            {t && <span className="small muted">{tiempo(t.dias)} · hasta {fmtDate(t.hasta)}{t.sigue_en_formas ? '' : ' · ya no está en Formas'}</span>}
+            {t && <span className="small muted">{tiempo(t.dias)} · hasta {fmtDate(t.hasta)}{t.sigue_en_formas ? '' : ` · ya no está en ${EMPRESA.nombre}`}</span>}
           </div>
         );
       })}

@@ -1719,7 +1719,7 @@ function KitChip({ a }: { a: Articulo }) {
 }
 
 // NP del proveedor (pedido de Rodrigo del 16/12/2026): el número de pedido o de retiro que hay que pedirle al proveedor. Se
-// carga en los productos del pedido («+ NP proveedor»); se puede seleccionar para copiar.
+// carga en los productos del pedido («NP proveedor»); se puede seleccionar para copiar.
 function ChipNp({ np }: { np?: string | null }) {
   if (!np) return null;
   return <span className="prod-np" title={`NP del proveedor: ${np}`}>NP {np}</span>;

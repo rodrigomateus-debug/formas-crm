@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { http, qs, useMeta, useToast, soloMira, propsOf, propOf, stageOf, faltanObligatorias, OBJECTS, Icon, type Filter, type ObjectType, type Property } from '../lib';
+import { http, qs, useMeta, useToast, soloMira, propsOf, propOf, stageOf, faltanObligatorias, OBJECTS, Icon, esMarketing, propietariosPosibles, type Filter, type ObjectType, type Property } from '../lib';
 import { Modal, PropertyInput, StageSelect, userOption } from '../components';
 import { Select } from '../Select';
 import { AgregarALista } from './Segmentos';
@@ -141,7 +141,7 @@ function AssignModal({ label, count, onClose, onSave }: { label: string; count: 
       <label className="field">{label}
         <Select className="input" value={owner} onChange={(e) => setOwner(e.target.value)} autoFocus>
           <option value="">Sin asignar</option>
-          {meta.users.filter((u) => u.active).map((u) => <option key={u.id} value={u.id}>{userOption(u, u.id === meta.me.id ? ' (yo)' : '')}</option>)}
+          {meta.users.filter((u) => u.active && (!esMarketing(meta.me) || propietariosPosibles(meta)!.has(u.id))).map((u) => <option key={u.id} value={u.id}>{userOption(u, u.id === meta.me.id ? ' (yo)' : '')}</option>)}
         </Select>
       </label>
     </Modal>

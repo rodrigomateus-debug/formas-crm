@@ -1,3 +1,4 @@
+import { tieneSeccion } from '../../../src/empresa';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
@@ -26,9 +27,10 @@ import { type AdjuntosPedido, type ProduccionPedido, CeldaOc, CeldaProduccion, C
 
 const PIPE_KEY = 'crm.deals.pipeline';
 
+const UNIDAD = tieneSeccion('deals') ? ['__unidad'] : [];   // las unidades de negocio son de Formas
 const DEFAULT_COLUMNS: Record<ObjectType, string[]> = {
-  contact: ['email', 'phone', '__company', 'owner_id', '__unidad', 'lifecyclestage', 'notes_last_updated', 'createdate'],
-  company: ['domain', 'owner_id', '__unidad', 'estado_cliente', 'fecha_ultima_compra', 'compra_12m_usd', 'saldo_vencido', 'notes_last_updated'],
+  contact: ['email', 'phone', '__company', 'owner_id', ...UNIDAD, 'lifecyclestage', 'notes_last_updated', 'createdate'],
+  company: ['domain', 'owner_id', ...UNIDAD, 'estado_cliente', 'fecha_ultima_compra', 'compra_12m_usd', 'saldo_vencido', 'notes_last_updated'],
   deal: ['dealstage', 'amount', '__company', 'closedate', 'owner_id', '__unidad', 'notes_last_updated', 'createdate'],
   order: ['pdv_finnegans', 'fecha_pedido', 'hs_pipeline_stage', '__produccion', '__responsable', '__oc', 'unidad_de_negocio', 'hs_total_price', 'owner_id'],
 };
@@ -634,11 +636,11 @@ function IndexFor({ type }: { type: ObjectType }) {
           </div>
         )}
         {/* Perfil Ventas: no importa ni exporta listas (cuida la base de clientes). Exportar está en la barra de abajo. */}
-        {/* Perfil Marketing: importa y crea contactos y empresas; los negocios los mira (src/worker/alcance.ts). */}
+        {/* Perfil Marketing: importa contactos y empresas; crea también negocios (src/worker/alcance.ts). */}
         {/* Producción y Logística: en Empresas solo miran los proveedores e impresores; los nuevos se agregan desde Producción (17/12/2026). */}
         {/* Pedidos (18/12/2026): vienen de Finnegans; sin la llave de Configuración nadie los crea ni los importa (pedidosAMano.ts). */}
         {!esVentas(meta.me) && !(esMarketing(meta.me) && type !== 'contact' && type !== 'company') && !(soloMiraEmpresas && type === 'company') && !sinCrearPedidos && <button className="btn" onClick={() => setShow('import')}><Icon name="upload" size={16} />Importar</button>}
-        {!(esMarketing(meta.me) && type !== 'contact' && type !== 'company') && !(soloMiraEmpresas && type === 'company') && !sinCrearPedidos && <button className="btn primary" onClick={() => setShow('create')}><Icon name="plus" size={16} />{OBJECTS[type].create}</button>}
+        {!(esMarketing(meta.me) && type === 'order') && !(soloMiraEmpresas && type === 'company') && !sinCrearPedidos && <button className="btn primary" onClick={() => setShow('create')}><Icon name="plus" size={16} />{OBJECTS[type].create}</button>}
         {sinCrearPedidos && <span className="muted small sin-crear-pedidos" title={SIN_CREAR_PEDIDOS}><Icon name="order" size={14} /> Los pedidos vienen de Finnegans</span>}
       </div>
 
@@ -947,7 +949,7 @@ function ColumnsModal({ type, columns, onClose, onApply }: { type: ObjectType; c
   const options = [
     ...(type === 'contact' || type === 'deal' ? [{ name: '__company', label: 'Empresa asociada' }] : []),
     ...(meta.tags?.some((t) => t.object_type === type) ? [{ name: '__tags', label: 'Etiquetas' }] : []),
-    ...(type !== 'order' ? [{ name: '__unidad', label: 'Unidad de negocio' }] : []),
+    ...(type !== 'order' && tieneSeccion('deals') ? [{ name: '__unidad', label: 'Unidad de negocio' }] : []),
     ...(type === 'order' ? [{ name: '__produccion', label: 'Producción (lo que te toca, listos y la entrega)' }, { name: '__responsable', label: 'Responsable (quién lo tiene en Producción)' }, { name: '__cobro', label: 'Cobro y papeles (saldo, factura, remito, bocetos)' }, { name: '__oc', label: 'OC (órdenes de compra de Finnegans)' }] : []),
     ...propsOf(meta, type).filter((p) => !['name', 'dealname', 'hs_order_name'].includes(p.name)),
   ];

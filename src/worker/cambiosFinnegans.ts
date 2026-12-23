@@ -1,4 +1,5 @@
-import { esGenerico, nombreDeRenglon } from './genericos';
+import { descripcionUtil, esGenerico, nombreDeRenglon } from './genericos';
+import { recalcularTallesPdvs } from './tallesdb';
 import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { conPerfilSql } from './alcance';
@@ -27,6 +28,9 @@ import { aprobadores } from './facturacion';
 // - Cambió la cantidad de un producto (el mismo renglón, atado al mismo artículo): si el artículo no había arrancado, toma la
 //   cantidad nueva solo; si ya había arrancado, queda la de antes con la nueva al lado (produccion.cantidad_fin) y Producción
 //   la usa o mantiene la de antes.
+// - Se completó o cambió la descripción de un producto genérico (22/12/2026): el artículo toma el nombre nuevo solo, aunque ya
+//   haya arrancado, si todavía tiene el nombre de la ficha genérica o el de la descripción de antes. Uno que Producción puso a
+//   mano no se pisa.
 //
 // Un artículo sin renglón no alcanza para decir que se sacó: hay artículos que están bien sin renglón (kits que Producción
 // desglosa, un renglón genérico que se divide en varios). Solo cuenta el que tenía renglón y lo perdió, y solo si todos los
@@ -64,14 +68,38 @@ export async function revisarCambiosFinnegans(env: Env, recordId: number, antes:
   const [rs, as] = await db.batch([
     db.prepare(`SELECT li.id, li.code, li.description, li.quantity, li.clickup_task, COALESCE(p.name, li.name, li.description, li.code, 'Producto') AS nombre
         FROM line_items li LEFT JOIN products p ON p.code = li.code WHERE li.record_id = ? AND ${TIPO_SQL()} = 'producto' ORDER BY li.position`).bind(recordId),
-    db.prepare(`SELECT task_id, pdv_task, nombre, estado, proveedor, impresor, asignados, codigo, quitado_fin, cantidad, cantidad_fin FROM produccion
+    db.prepare(`SELECT task_id, pdv_task, nombre, estado, proveedor, proveedor_auto, impresor, asignados, codigo, quitado_fin, cantidad, cantidad_fin FROM produccion
         WHERE es_pdv = 0 AND kit_task IS NULL AND pdv_task IN (SELECT task_id FROM produccion WHERE es_pdv = 1 AND record_id = ?)`).bind(recordId),
   ]);
   const renglones = rs.results as Array<{ id: number; code: string | null; description: string | null; quantity: number | null; clickup_task: string | null; nombre: string }>;
-  const arts = as.results as Array<{ task_id: string; pdv_task: string; nombre: string; estado: string; proveedor: string | null; impresor: string | null; asignados: string; codigo: string | null; quitado_fin: string | null; cantidad: number | null; cantidad_fin: number | null }>;
+  const arts = as.results as Array<{ task_id: string; pdv_task: string; nombre: string; estado: string; proveedor: string | null; proveedor_auto: string | null; impresor: string | null; asignados: string; codigo: string | null; quitado_fin: string | null; cantidad: number | null; cantidad_fin: number | null }>;
   const atadasAhora = new Set(renglones.map((r) => r.clickup_task).filter(Boolean));
   const antesDe = new Map(antes.filter((r) => r.clickup_task).map((r) => [r.clickup_task!, r]));
   const clavesAntes = new Set(antes.map(clave));
+
+  // El nombre de los genéricos: la descripción del renglón de ahora. Va antes que lo demás, así los avisos ya lo dicen bien.
+  const nombresNuevos: string[] = [];
+  const renombrados: typeof arts = [];
+  const mismo = (x: string | null, y: string | null) => !!x && !!y && x.replace(/\s+/g, ' ').trim() === y.replace(/\s+/g, ' ').trim();
+  for (const a of arts) {
+    const suyos = renglones.filter((r) => r.clickup_task === a.task_id);
+    if (suyos.length !== 1 || !esGenerico(suyos[0].code) || CERRADOS.includes(a.estado)) continue;
+    const nuevo = descripcionUtil(suyos[0].description, suyos[0].nombre);
+    if (!nuevo || mismo(nuevo, a.nombre)) continue;
+    const eraGenerico = /GENERIC/i.test(a.nombre);
+    if (!eraGenerico && !mismo(descripcionUtil(antesDe.get(a.task_id)?.description), a.nombre)) continue;
+    const viejo = a.nombre;
+    // El boceto guarda el nombre del producto: lo sigue, salvo que otro artículo se llame igual (no se sabría de cuál es).
+    const unico = arts.filter((x) => mismo(x.nombre, viejo)).length === 1;
+    await db.batch([
+      db.prepare('UPDATE produccion SET nombre = ?, leido_at = ? WHERE task_id = ? AND nombre = ?').bind(nuevo, now(), a.task_id, viejo),
+      ...(unico ? [db.prepare('UPDATE bocetos SET producto_nombre = ? WHERE record_id = ? AND producto_nombre = ?').bind(nuevo, recordId, viejo)] : []),
+    ]);
+    a.nombre = nuevo;
+    if (!eraGenerico) nombresNuevos.push(`${viejo} ahora es ${nuevo}`);
+    renombrados.push(a);
+  }
+  if (renombrados.length) await recalcularTallesPdvs(db, [...new Set(renombrados.map((a) => a.pdv_task))]);
 
   // Se sumaron: renglones de producto que no estaban antes y siguen sin artículo.
   const nuevos = renglones.filter((r) => !r.clickup_task && !clavesAntes.has(clave(r)));
@@ -98,10 +126,11 @@ export async function revisarCambiosFinnegans(env: Env, recordId: number, antes:
   const revisar = [...perdidos, ...cambiaron.map((c) => c.a)];
   const ocs = revisar.length ? (await ocsDePedidos(db, [recordId])).get(recordId) : undefined;
   const nps = revisar.length ? await npDeArticulos(db, revisar.map((a) => ({ task_id: a.task_id, record_id: recordId, nombre: a.nombre, codigo: antesDe.get(a.task_id)?.code ?? a.codigo }))) : new Map();
-  // Por qué un artículo ya arrancó (vacío: no arrancó): un estado avanzado, proveedor, impresor, OC o NP.
+  // Por qué un artículo ya arrancó (vacío: no arrancó): un estado avanzado, proveedor, impresor, OC o NP. El proveedor que puso
+  // el Hub por el SKU no cuenta: nadie lo trabajó todavía.
   const arranco = (a: (typeof arts)[number]) => {
     const codigo = antesDe.get(a.task_id)?.code ?? a.codigo;
-    return [!SIN_ARRANCAR.includes(a.estado) && a.estado, a.proveedor && 'con proveedor', a.impresor && 'con impresor', ocsDeCodigo(ocs, codigo).length > 0 && 'con OC',
+    return [!SIN_ARRANCAR.includes(a.estado) && a.estado, a.proveedor && a.proveedor !== a.proveedor_auto && 'con proveedor', a.impresor && 'con impresor', ocsDeCodigo(ocs, codigo).length > 0 && 'con OC',
       nps.get(a.task_id) && 'con NP'].filter(Boolean).join(', ');
   };
   const ctx = await ctxSistema(db, env);
@@ -129,7 +158,7 @@ export async function revisarCambiosFinnegans(env: Env, recordId: number, antes:
       cantidadesMarcadas.push(`${texto} (${motivo})`);
     }
   }
-  if (!sumados.length && !perdidos.length && !cambiaron.length) return null;
+  if (!sumados.length && !perdidos.length && !cambiaron.length && !nombresNuevos.length) return null;
   await refrescarPdv(env, ctx, pdv.task_id).catch((e) => console.error('cambios finnegans: refrescar', pdv.task_id, (e as Error).message));
 
   // El aviso, uno por cambio y persona.
@@ -137,12 +166,13 @@ export async function revisarCambiosFinnegans(env: Env, recordId: number, antes:
     pdv.npdv ? `PDV ${pdv.npdv}` : null,
     marcados.length ? `Se sacó en Finnegans, anulalo o mantenelo: ${marcados.map((m) => `${m.nombre} (${m.por})`).join('; ')}` : null,
     cantidadesMarcadas.length ? `Cambió la cantidad en Finnegans, usala o mantené la de antes: ${cantidadesMarcadas.join('; ')}` : null,
+    nombresNuevos.length ? `Cambió el producto en Finnegans: ${nombresNuevos.join('; ')}` : null,
     sumados.length ? `Se sumó en Finnegans: ${sumados.map((x) => x.nombre).join('; ')}` : null,
     anulados.length ? `Se sacó y se anuló solo (no había arrancado): ${anulados.join('; ')}` : null,
     cantidadesSolas.length ? `Cambió la cantidad y se actualizó sola: ${cantidadesSolas.join('; ')}` : null,
   ].filter(Boolean).join(' · ').slice(0, 300);
   const cu = new Set<number>(lista(pdv.asignados).map(Number));
-  for (const a of revisar) for (const x of lista(a.asignados)) cu.add(Number(x));
+  for (const a of [...revisar, ...renombrados]) for (const x of lista(a.asignados)) cu.add(Number(x));
   let para = cu.size ? (await db.prepare(`SELECT DISTINCT cp.user_id AS id FROM clickup_personas cp JOIN users u ON u.id = cp.user_id AND u.active = 1 AND u.deleted_at IS NULL
       WHERE cp.clickup_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify([...cu])).all<{ id: number }>()).results.map((u) => u.id) : [];
   if (!para.length) para = (await db.prepare(`SELECT id FROM users WHERE active = 1 AND deleted_at IS NULL AND role != 'viewer' AND ${conPerfilSql('produccion')}`).all<{ id: number }>()).results.map((u) => u.id);

@@ -72,6 +72,7 @@ export const NC_TOOLS: Tool[] = [
     description: 'Las no conformidades (reclamos de clientes) que ve el usuario, como en la lista «No conformidades» del Hub: número NC-0001, pedido y PDV, cliente, '
       + 'causa, severidad, estado, área, responsable, plazo (vence) y si está vencida. Filtros: estado, abiertas (todas las no cerradas), severidad, area, record_id (pedido), '
       + 'company_id, responsable_id, mias (las que cargó, tiene de responsable o son de su cuenta), vencidas (pasaron el plazo del paso en que están) y q (número, PDV, cliente, producto o texto). '
+      + 'Logística ve también las que lleva Producción, solo para mirar. '
       + 'Cada una trae etapa (tomar, proponer, resolver o verificar), vence (plazo de ese paso, en días hábiles), vencida, atraso (días hábiles) y vence_cliente.',
     readOnly: true, ver: conNc,
     inputSchema: { type: 'object', properties: {
@@ -109,7 +110,7 @@ export const NC_TOOLS: Tool[] = [
   },
   {
     name: 'no_conformidad_editar',
-    description: 'Cambia una no conformidad. Solo los campos que se pasan. El reclamo lo cambia quien la ve; el tratamiento (acción, área, responsable, estado, cierre, '
+    description: 'Cambia una no conformidad. Solo los campos que se pasan. El reclamo lo cambia quien la ve (Logística no, en las que lleva Producción); el tratamiento (acción, área, responsable, estado, cierre, '
       + 'verificación, costo), quien la gestiona, su responsable o el área a la que le toca. items reemplaza la lista de productos afectados. '
       + 'Resuelta para el cliente pasa a «En verificación» y, cuando se comprobó que no se repite, a «Cerrada» con verificacion «Eficaz». Para pasar a cualquiera de los dos '
       + 'hace falta accion, origen_falla y correctiva (o correctiva_motivo); si es Grave o Crítica, además tres porques y no_detectado; para «En verificación» con acción '
@@ -123,7 +124,7 @@ export const NC_TOOLS: Tool[] = [
   {
     name: 'no_conformidad_nota',
     description: 'Suma una nota a la bitácora de una no conformidad («llamé al proveedor», «el cliente pide reposición antes del jueves»). Queda con fecha y autor, '
-      + 'y se ve también en la conversación del pedido. Para nombrar a alguien: @[Nombre](id del usuario) (list_users); le llega el aviso. La escribe quien ve la no conformidad.',
+      + 'y se ve también en la conversación del pedido. Para nombrar a alguien: @[Nombre](id del usuario) (list_users); le llega el aviso. La escribe quien ve la no conformidad (Logística no, en las que lleva Producción).',
     ver: conNc,
     inputSchema: { type: 'object', properties: { id: { type: 'integer' }, texto: { type: 'string' } }, required: ['id', 'texto'] },
     run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'POST', `/no-conformidades/${Number(a.id)}/notas`, { body: { texto: a.texto } }),

@@ -150,7 +150,7 @@ export const PEDIDOS_TOOLS: Tool[] = [
   {
     name: 'pedido_np_proveedor',
     description: 'Carga el NP del proveedor de un pedido: el número de pedido o de retiro que da el proveedor, para que Producción, Logística y Depósito '
-      + 'sepan qué pedido ir a buscar (lo ven en Producción, en el Cronograma y en Hoy en el depósito). Es el «+ NP proveedor» de los productos del pedido. '
+      + 'sepan qué pedido ir a buscar (lo ven en Producción, en el Cronograma y en Hoy en el depósito). Es el «NP proveedor» de los productos del pedido. '
       + '`general`: el de todo el pedido (vale para todos los productos). `productos`: {clave: NP} para un producto que viene de otro proveedor; le gana al '
       + 'general. La clave es el código del renglón (o su nombre si no tiene código; pedido_detalle → productos); en una prenda con talles, mandá el '
       + 'código de cada talle. Lo que no se manda queda como está; null o "" lo saca (un producto sin el suyo vuelve a usar el general). '
@@ -179,9 +179,33 @@ export const PEDIDOS_TOOLS: Tool[] = [
     description: 'Sincroniza ahora un pedido con Finnegans (el botón «Sincronizar ahora» del Cronograma y de la ficha): trae solo ese pedido y dice si está pago '
       + '(pago.v: ok = pagó, parcial = pagó una parte, no = no pagó nada), con saldo, cobrado, por facturar y total sin IVA, facturas nuevas y remito. '
       + 'Si el pedido está anulado en Finnegans, lo anula también en el Hub con sus productos y contesta que quedó anulado. '
+      + 'Si está en «$ Pendiente de Anticipo» y entró un pago, lo pasa a «Pendiente Boceto Digital»; en cualquier otra etapa no la toca. '
       + 'Sin esto, esos datos se actualizan solos una vez por hora en horario de trabajo. Un pedido se puede sincronizar una vez cada 5 minutos '
       + '(y entre todos hasta 30 por hora: Finnegans cobra por consulta). Con `solo_ver: true` dice la última sincronización sin consultar Finnegans.',
     inputSchema: { type: 'object', properties: { id: ID, solo_ver: { type: 'boolean' } }, required: ['id'] },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, a.solo_ver ? 'GET' : 'POST', `/records/order/${Number(a.id)}/sincronizar`, a.solo_ver ? {} : { body: {} }),
+  },
+  {
+    name: 'pedidos_control_finnegans',
+    description: 'Solo administradores. Control 1 a 1 de los pedidos del Hub contra los de Finnegans (Formas Publicitarias y FP DEMO) de un período de hasta 31 días, por '
+      + 'fecha del pedido. Solo mira. Devuelve `en_finnegans` y `enlazados` (cuántos), `sin_enlace` (están en el Hub sin su pedido de Finnegans, con los dos totales), `faltan` '
+      + '(no están en el Hub; `reciente`: entran solos), `monto_distinto`, `anulados_solo_en_hub`, `de_soutex` (los maneja Soutex y no van al Hub de Formas; con `id`, los que ya están) y `sobran` (están en el Hub y no en Finnegans; los anulados allá no salen en el '
+      + 'informe). Finnegans cobra por consulta: cada control son 3. Para corregir: pedidos_control_aplicar.',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: { desde: { type: 'string', description: 'AAAA-MM-DD' }, hasta: { type: 'string', description: 'AAAA-MM-DD' } }, required: ['desde', 'hasta'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', `/pedidos/control?${new URLSearchParams({ desde: String(a.desde), hasta: String(a.hasta) })}`),
+  },
+  {
+    name: 'pedidos_control_aplicar',
+    description: 'Solo administradores, y solo con el OK de la persona después de mostrarle pedidos_control_finnegans. `enlazar`: [{id, pedido}] le pone su pedido de Finnegans a '
+      + 'un pedido del Hub que no lo tiene; quedan el número, el total, la fecha y la razón social de Finnegans, sin cambiar la etapa. Ojo con los que tienen `monto_distinto`: '
+      + 'confirmá que sea la misma venta. `traer`: ["PEDVTAFP - 123"] da de alta pedidos viejos que nunca entraron, ya entregados: no pasan por Producción ni crean tareas o avisos; '
+      + 'los de los últimos 30 días no, entran solos. Mismo período que el control, hasta 40 pedidos por vez. Devuelve `enlazados`, `traidos` y `no` (cuáles no y por qué).',
+    inputSchema: { type: 'object', properties: {
+      desde: { type: 'string', description: 'AAAA-MM-DD' }, hasta: { type: 'string', description: 'AAAA-MM-DD' },
+      enlazar: { type: 'array', items: { type: 'object', properties: { id: ID, pedido: { type: 'string', description: 'El pedido de Finnegans, como «PEDVTASTP - 123».' } }, required: ['id', 'pedido'] } },
+      traer: { type: 'array', items: { type: 'string' } },
+    }, required: ['desde', 'hasta'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/pedidos/control', { body: { desde: a.desde, hasta: a.hasta, enlazar: a.enlazar, traer: a.traer } }),
   },
 ];

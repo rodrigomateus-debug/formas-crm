@@ -13,6 +13,8 @@ import { RELACIONES, esProveedorSql, propagarRelacion, relacionSola, tieneRelaci
 import { PROP_ANTERIORES, recalcularPropietarios } from './propietarios';
 import { likeContiene } from './like';
 import { assertCrearPedido } from './pedidosAMano';
+import { FACTURACION_ABIERTA, pasarSql } from './combinar';
+import { grupoAEmpresa } from './grupos';
 
 // Los registros nuevos arrancan en este id para no chocar con los ids de HubSpot que trae la migración
 // (los migrados conservan su id de HubSpot, así los links y los tableros siguen andando).
@@ -613,6 +615,12 @@ function logosAEmpresaSql(db: D1Database, de: number, a: number) {
   ];
 }
 
+// Un pedido tiene una sola facturación abierta. Si los dos tienen una, hay que cerrar la que sobra antes de combinarlos.
+async function assertUnaFacturacionAbierta(db: D1Database, a: number, b: number) {
+  const { results } = await db.prepare(`SELECT DISTINCT record_id FROM facturaciones WHERE record_id IN (?, ?) AND ${FACTURACION_ABIERTA}`).bind(a, b).all();
+  if (results.length > 1) throw new HttpError(409, 'Los dos pedidos tienen una facturación en curso. Cancelá la que sobra en Facturación y volvé a combinarlos.');
+}
+
 // Combinar: el registro `loserId` se archiva y todo lo suyo (asociaciones, actividades, propiedades vacías) pasa al primario.
 export async function mergeRecords(db: D1Database, ctx: Ctx, type: ObjectType, primaryId: number, loserId: number) {
   if (primaryId === loserId) throw new HttpError(400, 'No se puede combinar un registro consigo mismo.');
@@ -632,6 +640,7 @@ export async function mergeRecords(db: D1Database, ctx: Ctx, type: ObjectType, p
   if (type === 'order' && lp.url_clickup && !pp.url_clickup) {
     for (const k of ['hs_pipeline_stage', 'detalle_produccion', 'entregado_el']) if (lp[k] != null && lp[k] !== '') fill[k] = lp[k];
   }
+  if (type === 'order') await assertUnaFacturacionAbierta(db, primaryId, loserId);
   const ts = now();
   await db.batch([
     db.prepare(`INSERT OR IGNORE INTO associations (from_type, from_id, to_type, to_id, label, is_primary, created_at)
@@ -641,26 +650,13 @@ export async function mergeRecords(db: D1Database, ctx: Ctx, type: ObjectType, p
     db.prepare('DELETE FROM associations WHERE from_id = ? OR to_id = ?').bind(loserId, loserId),
     db.prepare('INSERT OR IGNORE INTO activity_links (activity_id, record_id, object_type) SELECT activity_id, ?, object_type FROM activity_links WHERE record_id = ?').bind(primaryId, loserId),
     db.prepare('DELETE FROM activity_links WHERE record_id = ?').bind(loserId),
-    db.prepare('UPDATE OR IGNORE files SET record_id = ? WHERE record_id = ?').bind(primaryId, loserId),
-    // La conversación (mensajes, sus archivos, quiénes la siguen y los avisos de menciones) pasa al que queda: si no, el
-    // mail de una mención llevaba a un pedido sin mensajes.
-    db.prepare('UPDATE mensajes SET record_id = ? WHERE record_id = ?').bind(primaryId, loserId),
-    db.prepare('UPDATE mensaje_adjuntos SET record_id = ? WHERE record_id = ?').bind(primaryId, loserId),
-    db.prepare('UPDATE OR IGNORE conversacion_participantes SET record_id = ? WHERE record_id = ?').bind(primaryId, loserId),
-    db.prepare('DELETE FROM conversacion_participantes WHERE record_id = ?').bind(loserId),
-    db.prepare('UPDATE avisos SET record_id = ? WHERE record_id = ?').bind(primaryId, loserId),
-    // Lo de producción y entrega también: el PDV de ClickUp (si no, dejaba de verse en Producción, que no muestra los PDV
-    // de un pedido archivado), los cambios de estado de sus artículos, bocetos, remitos, logos y lo pendiente para ClickUp.
-    ...['produccion', 'produccion_cambios', 'bocetos', 'remitos', 'logos', 'clickup_salida', 'producto_notas']
-      .map((t) => db.prepare(`UPDATE ${t} SET record_id = ? WHERE record_id = ?`).bind(primaryId, loserId)),
+    // Todo lo demás que apunta al registro, tabla por tabla (combinar.ts): conversación, producción, entrega, muestras…
+    ...pasarSql(type, loserId, primaryId).map((q) => db.prepare(q.sql).bind(...q.binds)),
     // Los logos guardados en la empresa que se va: si no, dejaban de ofrecerse en la que queda y en sus pedidos (21/12/2026).
     ...(type === 'company' ? logosAEmpresaSql(db, loserId, primaryId) : []),
-    ...['remito_pedidos', 'producto_logos', 'pedido_np'].map((t) => db.prepare(`UPDATE OR IGNORE ${t} SET record_id = ? WHERE record_id = ?`).bind(primaryId, loserId)),
     // Al combinar contactos solo se puede trasladar un permiso a la misma casilla.
     db.prepare(`UPDATE OR IGNORE mk_estado SET contact_id = ?1 WHERE contact_id = ?2 AND
       (SELECT lower(trim(email)) FROM records WHERE id = ?1) = (SELECT lower(trim(email)) FROM records WHERE id = ?2)`).bind(primaryId, loserId),
-    ...['mk_segmento_contactos', 'mk_historial', 'mk_envios'].map((t) => db.prepare(`UPDATE OR IGNORE ${t} SET contact_id = ? WHERE contact_id = ?`).bind(primaryId, loserId)),
-    db.prepare('DELETE FROM mk_segmento_contactos WHERE contact_id = ?').bind(loserId),
     // Los productos (de Finnegans) se vuelven a leer en el registro que queda.
     db.prepare('DELETE FROM line_items WHERE record_id = ?').bind(loserId),
     db.prepare('DELETE FROM line_item_sync WHERE record_id IN (?, ?)').bind(loserId, primaryId),
@@ -675,6 +671,12 @@ export async function mergeRecords(db: D1Database, ctx: Ctx, type: ObjectType, p
     // `system`: también las de solo lectura (pedido de Finnegans, razón social, CUIT, link de ClickUp…), que el duplicado ya
     // tenía; sin eso, al combinar un pedido de HubSpot con su PDV de Finnegans se perdían y Finnegans no lo reconocía más.
     if (Object.keys(known).length) await updateRecord(db, ctx, type, primaryId, known, { strict: false, system: true });
+  }
+  if (type === 'company') {
+    // Sus opciones de proveedor o impresor ya pasaron: se llaman como la empresa que queda (produccion.ts). Y toma el lugar
+    // de la otra en su grupo (grupos.ts).
+    await nombresDeEmpresa(db);
+    await grupoAEmpresa(db, ctx, loserId, primaryId);
   }
   await refreshActivityDates(db, [primaryId]);
   if (type === 'contact' || type === 'company') await recalcularPropietarios(db, [primaryId]);
@@ -886,6 +888,9 @@ export async function unidadesDeContactos(db: D1Database, rows: Array<{ id: numb
   return out;
 }
 
+// Hasta cuántos valores de un filtro «es alguno de» van cada uno en su parámetro.
+const LISTA_MAX = 10;
+
 async function filterSql(meta: Meta, ctx: Ctx, type: ObjectType, f: Filter, binds: unknown[]): Promise<string> {
   // Tipo de relación de contactos y empresas: vacío cuenta como «cliente» (relacion.ts).
   if (f.prop === '__relacion') {
@@ -968,8 +973,10 @@ async function filterSql(meta: Meta, ctx: Ctx, type: ObjectType, f: Filter, bind
       const vs = raw.filter((v) => !(withNull && v === 'none')).map(val);
       const empty = `(${expr} IS NULL OR ${expr} = '')`;
       if (!vs.length) return f.op === 'in' ? (withNull ? empty : '0') : '1';
-      binds.push(...vs);
-      const list = vs.map(() => '?').join(', ');
+      // D1 acepta hasta 100 parámetros por consulta: una lista larga va entera en uno solo (guardia del 23/12/2026).
+      const larga = vs.length > LISTA_MAX;
+      binds.push(...(larga ? [JSON.stringify(vs)] : vs));
+      const list = larga ? 'SELECT value FROM json_each(?)' : vs.map(() => '?').join(', ');
       return f.op === 'in' ? (withNull ? `(${expr} IN (${list}) OR ${empty})` : `${expr} IN (${list})`) : `(${expr} IS NULL OR ${expr} NOT IN (${list}))`;
     }
     case 'gt': binds.push(val(f.value)); return `${expr} > ?`;

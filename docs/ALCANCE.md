@@ -131,11 +131,12 @@ Recorrido con el navegador (solo lectura) más documentación de HubSpot. Lo que
 - **Pedidos:** los crea el workflow «Formas Shop – Pedido confirmado a Operaciones» en «Pedido Confirmado» y los mueve Elizabeth Reynoso a mano (412 de 425). Tarjeta: propietario, PDV, Tipo de pedido, Fecha de entrega. Hecho en el CRM.
 - **Adjuntos:** casi no se usa el objeto Cotización (3); se marca «Cotización adjuntada al negocio» (Sí 2.590) y el PDF va como archivo. ⏳ Adjuntos en la ficha (necesita un bucket R2).
 - **LinkedIn:** las vistas «Reply Heyreach» confirman que la herramienta es HeyReach.
-- **Deal Score (IA)**, segmentos, secuencias, marcador automático y «Rellenar propiedades inteligentes»: no se replican.
+- **Secuencias:** al final sí, desde el 22/12/2026 ([SECUENCIAS.md](SECUENCIAS.md)).
+- **Deal Score (IA)**, segmentos, marcador automático y «Rellenar propiedades inteligentes»: no se replican.
 
 ### Fuera de alcance (sin uso real)
 Tickets (5), cotizaciones de HubSpot (10, se cotiza en formas.shop), productos y líneas de pedido, marketing
-(mails masivos, landing pages, blog, campañas, AEO), secuencias, chat del sitio, app móvil (el CRM se usa desde el
+(mails masivos, landing pages, blog, campañas, AEO), chat del sitio, app móvil (el CRM se usa desde el
 celular en el navegador).
 
 ## Criterio de «terminado»

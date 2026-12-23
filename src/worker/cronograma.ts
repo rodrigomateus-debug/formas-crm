@@ -2491,9 +2491,10 @@ async function marcarInterior(db: D1Database, paradas: Parada[], cfg: Cronograma
 
 // Los expresos de la libreta de direcciones (lugares de tipo expreso), con su dirección: se pueden elegir en «Elegir
 // expreso» aunque no estén en la lista de choferes y expresos. Al elegirlo, la parada va a esa dirección (rutaDelDia la
-// busca en la libreta por el nombre).
+// busca en la libreta por el nombre). Van todos: con un tope de 80, los últimos por orden alfabético no se podían elegir
+// ni proponer (visto el 22/12/2026 con la libreta real). El 1000 es solo una red.
 async function expresosDeLibreta(db: D1Database): Promise<ExpresoLibreta[]> {
-  const { results } = await db.prepare("SELECT id, nombre, direccion, localidad, zona, provincia, horario, destinos FROM lugares WHERE activo = 1 AND tipo = 'expreso' ORDER BY nombre LIMIT 80")
+  const { results } = await db.prepare("SELECT id, nombre, direccion, localidad, zona, provincia, horario, destinos FROM lugares WHERE activo = 1 AND tipo = 'expreso' ORDER BY nombre LIMIT 1000")
     .all<{ id: number; nombre: string; direccion: string | null; localidad: string | null; zona: string | null; provincia: string | null; horario: string | null; destinos: string | null }>();
   return results.map((l) => ({ id: l.id, nombre: l.nombre, direccion: l.direccion ? direccionLugar(l) : null, horario: l.horario, destinos: leerDestinos(l.destinos) }));
 }

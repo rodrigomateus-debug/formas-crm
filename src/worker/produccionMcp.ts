@@ -26,6 +26,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
       + 'Un artículo con `generico` ({ sku, tipo, color }) es un SKU genérico de Finnegans («Producción simple», «Desarrollo», «Importación»): su nombre es lo que '
       + 'la vendedora escribió en el renglón del pedido; con `sin_detalle` el renglón no decía qué producto es y se le pone nombre con produccion_subarticulo (renombrar). '
       + 'Uno con `cantidad_fin` (número) es uno cuya cantidad cambió en Finnegans cuando ya había arrancado: `cantidad` sigue siendo la de antes; se resuelve con produccion_cantidad_finnegans. '
+      + '`proveedor_sku` es el SKU por el que el Hub completó solo el proveedor (ZEC Zecat, IMP Promoproductos, CDO Stocksur, ZOM Irion, NFM Nuevas Formas, XTR X-Trade, MYA Maya); null si lo eligió una persona. '
       + 'Cada PDV trae `evento` (true si el pedido es un evento: el dato clave que Producción ve marcado con «★ Evento»), '
       + '`para_avanzar` (true si el comercial lo pasó a «Listo para producción» y Producción todavía no movió ningún producto: la etiqueta «Para avanzar» de la pantalla; '
       + 'deja de serlo cuando un producto pasa a otro estado, asignarse no alcanza), `listo_desde` (desde cuándo espera) y `mensajes` (el «💬 N» de la pantalla: `total`, `conversacion`, `interno` y `ultimo`, la fecha del último; '

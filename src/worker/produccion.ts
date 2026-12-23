@@ -7,7 +7,7 @@ import { createRecord, updateRecord, ORDER_ANULADO, ORDER_READY } from './record
 import { anuladoComoPedido } from './anuladosFin';
 import { API, cu, generalStage, leerArticulo, LIST, norm, STAGE, upsertPdv, usuarioPorNombre, type CuTask } from './clickup';
 import { fotosDeArticulos } from './productos';
-import { TAREAS_SERVICIO_SQL, tareasServicio } from './servicios';
+import { pedirRelectura, TAREAS_SERVICIO_SQL, tareasServicio } from './servicios';
 import { admiteNotas, resumenNotas, skusDeArticulos, type ResumenNotas } from './notasproducto';
 import { costosLogoDeArticulos, type CostoLogo } from './costoslogo';
 import { ocsDeCodigo, ocsDePedidos, sinCodigos, type OcRef } from './ordenescompra';
@@ -34,7 +34,7 @@ import { actualizarEntregaReal } from './entregaReal';
 // - El estado del PDV sale de la combinación de sus artículos (generalStage, la misma regla que el estado del pedido).
 // - Los desplegables PROVEEDOR e IMPRESOR de ClickUp quedan atados a empresas del CRM con tipo de relación «Proveedor»,
 //   con las opciones repetidas («FYR SA» y «FYRSA») en la misma empresa.
-// - El proveedor que falta sale del SKU del artículo (completarProveedores): ZEC Zecat, IMP Promoproductos…
+// - El proveedor que falta sale del SKU del artículo (completarProveedoresHub): ZEC Zecat, IMP Promoproductos…
 
 // Los campos de la lista PEC que se ven y se editan (id del campo personalizado en ClickUp).
 export const CAMPOS = {
@@ -550,7 +550,9 @@ export async function combinarOpciones(db: D1Database, ctx: Ctx, campo: unknown,
   const movidos = (await db.prepare(`SELECT COUNT(*) AS n FROM produccion WHERE ${col} IN (SELECT value FROM json_each(?))`).bind(j).first<{ n: number }>())?.n ?? 0;
   const ts = now();
   await db.batch([
-    db.prepare(`UPDATE produccion SET ${col} = ? WHERE ${col} IN (SELECT value FROM json_each(?))`).bind(destino, j),
+    // El que puso el Hub por el SKU lo sigue siendo con la opción que queda.
+    db.prepare(`UPDATE produccion SET ${campo === 'proveedor' ? 'proveedor_auto = CASE WHEN proveedor_auto = proveedor THEN ?1 ELSE proveedor_auto END, ' : ''}${col} = ?1
+      WHERE ${col} IN (SELECT value FROM json_each(?2))`).bind(destino, j),
     db.prepare(`UPDATE produccion_opciones SET combinada_en = ?, combinada_at = ?, combinada_por = ? WHERE campo = ? AND option_id IN (SELECT value FROM json_each(?))`)
       .bind(destino, ts, ctx.user.id, campo, j),
     // Las que ya se habían combinado en alguna de estas pasan directo a la que queda.
@@ -561,12 +563,6 @@ export async function combinarOpciones(db: D1Database, ctx: Ctx, campo: unknown,
     combinadas: todas.filter((o) => ids.includes(o.option_id)).map((o) => ({ option_id: o.option_id, nombre: o.nombre })),
     productos_movidos: movidos, ...(await listaOpciones(db)),
   };
-}
-
-// Si se combinan dos empresas proveedoras en el CRM, sus opciones pasan a la que queda (con su nombre).
-export async function opcionesAEmpresa(db: D1Database, de: number[], a: number) {
-  await db.prepare('UPDATE produccion_opciones SET company_id = ? WHERE company_id IN (SELECT value FROM json_each(?))').bind(a, JSON.stringify(de)).run();
-  await nombresDeEmpresa(db);
 }
 
 // Un solo nombre (pedido de Rodrigo del 17/12/2026: «el nombre en producción debería ser el mismo que la empresa, no
@@ -620,7 +616,7 @@ export async function guardarMailProduccion(db: D1Database, ctx: Ctx, companyId:
 
 // ---------- El proveedor por el SKU ----------
 
-// Pedido de Rodrigo del 13/11/2026: si un artículo no tiene PROVEEDOR en ClickUp y su SKU empieza con el prefijo de un
+// Pedido de Rodrigo del 13/11/2026: si un artículo no tiene PROVEEDOR y su SKU empieza con el prefijo de un
 // importador, se le pone ese. `claves`: cómo puede llamarse en el desplegable de ClickUp o su empresa en el CRM, como las
 // compara claveProveedor (los mismos nombres que web/src/proveedores.tsx).
 export const PROVEEDOR_POR_SKU: Record<string, { nombre: string; claves: string[] }> = {
@@ -654,36 +650,69 @@ async function opcionesPorPrefijo(db: D1Database) {
   return out;
 }
 
-// En cada sincronización de ClickUp, de a pocos (cada uno es una escritura en ClickUp): los artículos abiertos de las
-// unidades que se trabajan desde el CRM, sin proveedor y que el CRM todavía no completó. El SKU es el de la subtarea
-// («Código:») o, si no lo tiene, el del renglón del pedido atado a ese artículo. Se escribe en ClickUp, así se ve igual
-// en los dos lados; lo que eligió una persona no se toca, y si después lo cambian o lo vacían, el CRM no lo vuelve a
-// poner. Si el desplegable no tiene opción para ese importador, no se hace nada. `reserva`: consultas que deja libres.
+// Los artículos abiertos sin proveedor que el Hub todavía no completó, de los importadores que tienen opción en el
+// desplegable. El SKU es el del artículo («Código:») o, si no lo tiene, el del renglón del pedido atado a ese artículo. Una
+// sola vez por artículo: `proveedor_auto` guarda la opción que puso el Hub, 'persona' si el proveedor lo eligió o lo vació
+// alguien (editarProduccion) o 'error' si ClickUp no lo aceptó. Con los dos primeros no se vuelve a poner; el error de
+// ClickUp solo cuenta con la réplica prendida (?4 = 0).
+export const SIN_PROVEEDOR_SQL = `SELECT task_id, sku, nombre, npdv, record_id FROM (
+      SELECT a.task_id, a.actualizado, a.nombre, COALESCE(a.npdv, p.npdv) AS npdv, a.record_id, COALESCE(a.codigo,
+          (SELECT TRIM(li.code) FROM line_items li WHERE li.clickup_task = a.task_id AND TRIM(COALESCE(li.code, '')) != '' LIMIT 1)) AS sku
+        FROM produccion a LEFT JOIN produccion p ON p.task_id = a.pdv_task
+        WHERE a.es_pdv = 0 AND a.proveedor IS NULL AND (a.proveedor_auto IS NULL OR (?4 = 1 AND a.proveedor_auto = 'error'))
+          AND a.estado NOT IN (SELECT value FROM json_each(?1))
+          AND COALESCE(p.estado, '') NOT IN (SELECT value FROM json_each(?1))
+          AND COALESCE(p.unidad, a.unidad, '') IN (SELECT value FROM json_each(?2)))
+      WHERE UPPER(SUBSTR(sku, 1, 3)) IN (SELECT value FROM json_each(?3)) ORDER BY actualizado DESC`;
+const sinProveedorDe = async (db: D1Database, cfg: ProduccionConfig, prefijos: string[], tope: string) => (await db.prepare(SIN_PROVEEDOR_SQL + tope)
+  .bind(JSON.stringify(CERRADOS), JSON.stringify(cfg.unidades), JSON.stringify(prefijos), cfg.replica_clickup ? 0 : 1)
+  .all<{ task_id: string; sku: string; nombre: string; npdv: string | null; record_id: number | null }>()).results;
+// Solo los prefijos con opción: si no, los de un importador sin opción llenarían el tope y taparían a los demás.
+async function sinProveedor(db: D1Database, cfg: ProduccionConfig) {
+  const porPrefijo = await opcionesPorPrefijo(db);
+  if (!porPrefijo.size) return [];
+  return (await sinProveedorDe(db, cfg, [...porPrefijo.keys()], ' LIMIT 100')).map((c) => ({ task_id: c.task_id, op: porPrefijo.get(prefijoSku(c.sku)!)! }));
+}
+// Los que siguen sin proveedor teniendo el SKU de un importador conocido, para Salud del Hub (chequeos.ts). Los que alguien
+// vació a propósito no cuentan. Tendría que dar cero: si no, falta la opción en el desplegable o la tarea no está corriendo.
+export async function quedaronSinProveedor(db: D1Database) {
+  const porPrefijo = await opcionesPorPrefijo(db);
+  const filas = await sinProveedorDe(db, await produccionConfig(db), Object.keys(PROVEEDOR_POR_SKU), '');
+  return { n: filas.length, muestra: filas.slice(0, 10).map((f) => {
+    const pre = prefijoSku(f.sku)!, nombre = PROVEEDOR_POR_SKU[pre].nombre;
+    return { texto: `PDV ${f.npdv ?? '?'} · ${f.nombre} (${f.sku}) — ${porPrefijo.has(pre) ? `falta poner ${nombre}` : `${nombre} no está en la lista de proveedores`}`,
+      ...(f.record_id ? { link: `/orders/${f.record_id}` } : {}) };
+  }) };
+}
+
+// Sin réplica a ClickUp (desde el 10/12/2026): se escribe solo en el Hub. Corre al armar el PDV (crearPdvsDelHub), al
+// sumarse un producto (cambiosFinnegans.ts) y cada 10 minutos (syncClickup), por si el SKU llegó después. No cambia el
+// estado ni las fechas, y no avisa a nadie. Las piezas de un kit no tienen SKU: el proveedor queda en el artículo del kit.
+export async function completarProveedoresHub(db: D1Database) {
+  const cfg = await produccionConfig(db);
+  if (cfg.replica_clickup) return { completados: 0 };
+  const porOpcion = new Map<string, string[]>();
+  for (const c of await sinProveedor(db, cfg)) porOpcion.set(c.op, [...(porOpcion.get(c.op) ?? []), c.task_id]);
+  if (!porOpcion.size) return { completados: 0 };
+  const rs = await db.batch([...porOpcion].map(([op, ids]) => db.prepare(`UPDATE produccion SET proveedor = ?1, proveedor_auto = ?1, leido_at = ?2
+      WHERE task_id IN (SELECT value FROM json_each(?3)) AND proveedor IS NULL AND (proveedor_auto IS NULL OR proveedor_auto = 'error')`).bind(op, now(), JSON.stringify(ids))));
+  return { completados: rs.reduce((n, r) => n + (r.meta.changes ?? 0), 0) };
+}
+
+// Con la réplica prendida: en cada sincronización, de a pocos (cada uno es una escritura en ClickUp), así se ve igual en los
+// dos lados. `reserva`: consultas que deja libres.
 export async function completarProveedores(env: Env, b: Budget, opts: { max?: number; reserva?: number } = {}) {
   const db = env.DB;
   const max = opts.max ?? 5, reserva = opts.reserva ?? 0;
   if (!env.CLICKUP_TOKEN || b.left() <= reserva) return { completados: 0 };
-  const { unidades } = await produccionConfig(db);
-  const candidatos = (await db.prepare(`SELECT task_id, sku FROM (
-      SELECT a.task_id, a.actualizado, COALESCE(a.codigo,
-          (SELECT TRIM(li.code) FROM line_items li WHERE li.clickup_task = a.task_id AND TRIM(COALESCE(li.code, '')) != '' LIMIT 1)) AS sku
-        FROM produccion a LEFT JOIN produccion p ON p.task_id = a.pdv_task
-        WHERE a.es_pdv = 0 AND a.proveedor IS NULL AND a.proveedor_auto IS NULL AND a.estado NOT IN (SELECT value FROM json_each(?1))
-          AND COALESCE(p.unidad, a.unidad, '') IN (SELECT value FROM json_each(?2)))
-      WHERE UPPER(SUBSTR(sku, 1, 3)) IN (SELECT value FROM json_each(?3)) ORDER BY actualizado DESC LIMIT 100`)
-    .bind(JSON.stringify(CERRADOS), JSON.stringify(unidades), JSON.stringify(Object.keys(PROVEEDOR_POR_SKU)))
-    .all<{ task_id: string; sku: string }>()).results;
-  if (!candidatos.length) return { completados: 0 };
-  const porPrefijo = await opcionesPorPrefijo(db);
+  const cfg = await produccionConfig(db);
   let completados = 0, intentos = 0;
-  for (const c of candidatos) {
-    const op = porPrefijo.get(prefijoSku(c.sku) ?? '');
-    if (!op) continue;
+  for (const c of await sinProveedor(db, cfg)) {
     if (intentos >= max || b.left() <= reserva) break;
     intentos++;
     b.take();
     try {
-      await escribir(env, 'POST', `/task/${encodeURIComponent(c.task_id)}/field/${CAMPOS.proveedor.id}`, { value: op });
+      await escribir(env, 'POST', `/task/${encodeURIComponent(c.task_id)}/field/${CAMPOS.proveedor.id}`, { value: c.op });
     } catch (e) {
       const msg = (e as Error).message;
       console.error('proveedor por SKU', c.task_id, msg);
@@ -692,7 +721,7 @@ export async function completarProveedores(env: Env, b: Budget, opts: { max?: nu
       if (/HTTP 4\d\d/.test(msg) && !/HTTP 429/.test(msg)) await db.prepare("UPDATE produccion SET proveedor_auto = 'error' WHERE task_id = ?").bind(c.task_id).run();
       continue;
     }
-    await db.prepare('UPDATE produccion SET proveedor = COALESCE(proveedor, ?1), proveedor_auto = ?1 WHERE task_id = ?2').bind(op, c.task_id).run();
+    await db.prepare('UPDATE produccion SET proveedor = COALESCE(proveedor, ?1), proveedor_auto = ?1 WHERE task_id = ?2').bind(c.op, c.task_id).run();
     completados++;
   }
   return { completados };
@@ -1100,6 +1129,27 @@ export async function vistaProduccion(db: D1Database, user: User, q: { unidades?
 // A quién se le asigna en Producción (pedido de Rodrigo del 17/11/2026): a las usuarias con perfil Producción que
 // tienen usuario en ClickUp (Ceci, Sole y quien entre después). Sobre `u`, el usuario del CRM de la persona de ClickUp.
 const ES_PRODUCCION_SQL = `u.id IS NOT NULL AND u.active = 1 AND u.role != 'viewer' AND ${conPerfilSql('produccion', 'u')}`;
+// El «Asignado» sale de clickup_personas, que se llenaba al leer las tareas de ClickUp (guardarPersonas): sin la réplica, a
+// quien entraba a Producción no se le podía asignar nada. Acá se suma, con el Hub como fuente, a cada usuario activo con
+// perfil Producción que todavía no está: si ya figuraba sin usuario (mismo mail o mismo nombre), se ata; si no, entra con el
+// id de su usuario en negativo, que no choca con los de ClickUp. Al crear o editar un usuario y en la corrida de cada 10
+// minutos. No saca a nadie: quien deja el perfil deja de poder elegirse solo (ES_PRODUCCION_SQL).
+export async function sumarPersonasProduccion(db: D1Database) {
+  if (await replicaClickup(db)) return 0;
+  const faltan = (await db.prepare(`SELECT u.id, u.name, u.email FROM users u WHERE u.deleted_at IS NULL AND ${ES_PRODUCCION_SQL}
+      AND NOT EXISTS (SELECT 1 FROM clickup_personas cp WHERE cp.user_id = u.id)`).all<{ id: number; name: string; email: string }>()).results;
+  if (!faltan.length) return 0;
+  const sueltas = (await db.prepare('SELECT clickup_id, nombre, email FROM clickup_personas WHERE user_id IS NULL').all<{ clickup_id: number; nombre: string; email: string | null }>()).results;
+  const plano = (x: string | null) => String(x ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  await db.batch(faltan.map((u) => {
+    const i = sueltas.findIndex((p) => (p.email ? plano(p.email) === plano(u.email) : plano(p.nombre) === plano(u.name)));
+    if (i >= 0) return db.prepare('UPDATE clickup_personas SET user_id = ? WHERE clickup_id = ? AND user_id IS NULL').bind(u.id, sueltas.splice(i, 1)[0].clickup_id);
+    const iniciales = u.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
+    return db.prepare('INSERT OR IGNORE INTO clickup_personas (clickup_id, nombre, email, iniciales, user_id) VALUES (?, ?, ?, ?, ?)').bind(-u.id, u.name, u.email, iniciales, u.id);
+  }));
+  return faltan.length;
+}
+
 async function personasProduccion(db: D1Database) {
   const { results } = await db.prepare(`SELECT cp.clickup_id FROM clickup_personas cp JOIN users u ON u.id = cp.user_id AND u.deleted_at IS NULL WHERE ${ES_PRODUCCION_SQL}`)
     .all<{ clickup_id: number }>();
@@ -1224,7 +1274,7 @@ export async function editarProduccion(env: Env, ctx: Ctx, taskId: string, campo
     const nuevos = [...new Set((Array.isArray(valor) ? valor : []).map(Number).filter(Number.isFinite))];
     const conocidos = new Set((await db.prepare('SELECT clickup_id FROM clickup_personas').all<{ clickup_id: number }>()).results.map((p) => p.clickup_id));
     const raro = nuevos.find((n) => !conocidos.has(n));
-    if (raro != null) throw new HttpError(400, 'Esa persona no está en ClickUp.');
+    if (raro != null) throw new HttpError(400, 'Esa persona no está en la lista del «Asignado» de Producción.');
     const antes = lista(fila.asignados).map(Number);
     // Se suma solo a quien tiene perfil Producción (los que ya estaban se pueden dejar o sacar). Si todavía no hay nadie
     // de Producción con usuario de ClickUp, vale cualquiera de ClickUp, como antes.
@@ -1258,6 +1308,8 @@ export async function editarProduccion(env: Env, ctx: Ctx, taskId: string, campo
     if (v) await escribir(env, 'POST', `${path}/field/${CAMPOS[c].id}`, { value: v });
     else await escribir(env, 'DELETE', `${path}/field/${CAMPOS[c].id}`);
     local = { [c]: v || null };
+    // Lo eligió (o lo vació) una persona: el Hub no lo vuelve a completar por el SKU (completarProveedoresHub).
+    if (c === 'proveedor') local.proveedor_auto = 'persona';
   } else if (c === 'cantidad_controlada') {
     const v = valor == null || valor === '' ? null : Number(valor);
     if (v != null && !Number.isFinite(v)) throw new HttpError(400, 'La cantidad tiene que ser un número.');
@@ -1567,6 +1619,14 @@ export async function refrescarPdv(env: Env, ctx: Ctx, pdvTask: string) {
   await guardarTareas(env.DB, [t, ...(await articulosDePdv(env, t, b))]);
   await sincronizarKitsDePdv(env, t.id);
   await upsertPdv(env, { ...ctx, source: 'clickup', sourceDetail: 'Producción (CRM)' }, t, null, b, ctx.actor ?? { name: ctx.user.name, userId: ctx.user.id });
+}
+
+// Cambió qué renglones del pedido son un servicio (servicios.ts), y los servicios no pesan en su estado: se vuelve a calcular
+// con lo que hay en Producción. Con la réplica prendida, se anota para que la sincronización relea el PDV.
+export async function recalcularPorServicios(env: Env, ctx: Ctx, recordId: number, tareaClickup?: string | null) {
+  if (await replicaClickup(env.DB)) { await pedirRelectura(env.DB, tareaClickup); return; }
+  const { results } = await env.DB.prepare('SELECT task_id FROM produccion WHERE es_pdv = 1 AND record_id = ?').bind(recordId).all<{ task_id: string }>();
+  for (const p of results) await refrescarPdv(env, ctx, p.task_id);
 }
 
 // ---------- En otras pantallas ----------

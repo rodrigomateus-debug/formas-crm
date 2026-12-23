@@ -158,6 +158,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent-ink); w
 .me-menu .opt .check { margin-left: auto; color: var(--accent-ink); }
 .me-menu .sep { height: 1px; background: var(--ui-line); margin: 6px 4px; }
 .me-menu a.opt { color: inherit; text-decoration: none; }
+.me-menu .opt.empresa img { width: 20px; height: 20px; object-fit: contain; border-radius: 4px; flex: none; }
+.me-menu .opt.empresa.actual { font-weight: 500; cursor: default; }
+.me-menu .opt.empresa.actual:hover { background: none; }
 .me-menu a.opt.salir { color: var(--ui-negative-ink); font-weight: 500; }
 .me-menu a.opt.salir:hover { background: var(--ui-negative-soft); }
 .main { display: flex; flex-direction: column; min-width: 0; height: 100%; overflow: hidden; }
@@ -4400,6 +4403,8 @@ body.movil .llamada-chica { right: 10px; left: 10px; width: auto; bottom: calc(7
 /* El código de ingreso bajo el nombre de alguien de Depósito (Configuración → Usuarios). */
 .codigo-link { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; font: 500 12px var(--font); color: var(--accent-ink); cursor: pointer; text-align: left; }
 .codigo-link:hover { text-decoration: underline; }
+.mail-link { display: block; max-width: 100%; padding: 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
+.mail-link:hover, .mail-link:focus-visible { text-decoration: underline; }
 .codigo-link.falta { color: var(--ui-warning-ink); font-weight: 600; }
 
 /* NP del proveedor en los productos del pedido (NpProveedor.tsx). */
@@ -4409,6 +4414,15 @@ span.np-chip { cursor: default; user-select: all; }
 button.np-chip:hover { border-color: var(--ui-warning); }
 .np-chip.general { background: var(--ui-surface-sunken); color: var(--ui-ink-2); }
 .np-chip-de { font-weight: 400; }
+/* Los botones de «Productos» del pedido (Ro, 22/12/2026): todos en el renglón del título si entran; en la tarjeta angosta, el
+   NP al lado del título y los dos de bocetos abajo, mitad y mitad. Nunca uno suelto en otro renglón. */
+.productos-cab { flex-wrap: wrap; container-type: inline-size; }
+.productos-cab h3 { flex: 1 1 0; min-width: 90px; }
+.productos-acciones { display: flex; gap: 8px; }
+@container (max-width: 520px) {
+  .productos-acciones { flex: 1 0 100%; }
+  .productos-acciones .btn { flex: 1 1 0; min-width: 0; }
+}
 .np-boton { font-variant-numeric: tabular-nums; }
 .np-form { display: flex; flex-direction: column; gap: 14px; }
 .np-productos { display: flex; flex-direction: column; gap: 8px; }
@@ -4593,12 +4607,22 @@ body:has(.barra-vista) .aviso-guardando { bottom: 72px; }
 
 /* Email marketing, parte 7: resultados de la campaña (CampanaMetricas.tsx). */
 .mk-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
-.mk-kpi { padding: 12px 16px; border-right: 1px solid var(--ui-line); min-width: 0; }
+.mk-kpi { padding: 12px 16px 12px 20px; border-right: 1px solid var(--ui-line); min-width: 0; }
 .mk-kpi:last-child { border-right: 0; }
 .mk-kpi-l { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); }
 .mk-kpi-v { font-size: 24px; font-weight: 600; margin-top: 4px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .mk-kpi-v.mk-kpi-neg { color: var(--ui-negative-ink); }
 .mk-kpi-s { font-size: 12px; color: var(--text-3); margin-top: 2px; }
+.mk-num { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: var(--ui-line-strong); text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.mk-num:hover { color: var(--accent-ink); text-decoration-color: currentColor; }
+.mk-num:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+.mk-por-estado .mk-num { font-weight: 600; padding: 4px 0; }
+/* La flecha de orden va antes del título, así el título termina justo sobre sus números. */
+.mk-por-estado th.numcol > .th-orden, .mk-quienes th.numcol > .th-orden { flex-direction: row-reverse; justify-content: flex-start; }
+.mk-quienes .table-wrap.tabla-alta { min-height: 0; }
+.mk-pct { margin-right: 8px; font-weight: 400; }
+.mk-quienes { scroll-margin-top: 72px; }
+table.grid td.mk-toco { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mk-ley { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
 .mk-link-fila { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(80px, 1fr) auto; gap: 12px; align-items: center; }
 .mk-link-nombre { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }

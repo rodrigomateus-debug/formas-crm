@@ -10,6 +10,8 @@ import { montosDesdePedidos } from './montos';
 import { finnegansToken, type PedidoVenta } from './finnegans';
 import { Budget } from './budget';
 import { anularPedidos } from './anuladosFin';
+import { esDeSoutex } from '../../scripts/pedidos-totales.mjs';
+import { EMPRESA } from '../empresa';
 
 // Pedidos desde Finnegans (pedido de Rodrigo del 13/11/2026). El pedido se carga desde el cotizador, queda en Finnegans y
 // de ahí va a ClickUp; el CRM se enteraba recién cuando ClickUp creaba el PDV. Ahora el pedido se da de alta con lo que
@@ -21,7 +23,8 @@ import { anularPedidos } from './anuladosFin';
 // completa (la sincronización de ClickUp busca por número de PDV y le suma el link del PDV y el estado de producción).
 
 // La unidad sale del tipo de documento. Mercado Libre, MarketShell y los objetivos de venta no son pedidos del CRM.
-const UNIDAD: Record<string, string> = { PEDVTASTP: 'FORMAS SHOP', PEDVTAFP: 'CORPORATE', PEDVTANE: 'NO ESTRÉS' };
+// PEDVTAST tampoco: son pedidos que maneja Soutex y factura Formas (Rodrigo, 23/12/2026); van al Hub de Soutex.
+export const UNIDAD: Record<string, string> = { PEDVTASTP: 'FORMAS SHOP', PEDVTAFP: 'CORPORATE', PEDVTANE: 'NO ESTRÉS' };
 // FP DEMO (la empresa '7' de Finnegans) es donde se factura lo que no lleva IVA: es el mismo negocio que Formas
 // Publicitarias (Rodrigo, 20/11/2026: «fp demo y formas es lo mismo, solo cambia que en demo va lo que no lleva IVA»).
 // Comparte la numeración de pedidos y de facturas: desde 2023 ningún número se repite entre las dos (revisado en
@@ -36,7 +39,10 @@ export function llavePedido(pedido: unknown) {
   return clavePedido(sinDemo(pedido));
 }
 
-export interface PedidoFin { cliente?: string; cuit?: string; vendedor?: string; fecha?: string; entrega?: string; evento?: boolean }
+// Un pedido que maneja Soutex y factura Formas: no va al Hub de Formas. En el Hub de Soutex, que usa este mismo código, sí.
+export const vaAlHubDeSoutex = (p: { cliente?: unknown; soutex?: boolean }) => EMPRESA.clave === 'formas' && (!!p.soutex || esDeSoutex(p.cliente));
+
+export interface PedidoFin { cliente?: string; cuit?: string; vendedor?: string; fecha?: string; entrega?: string; evento?: boolean; soutex?: boolean }
 export interface PedidosEstado { recibidos: number; creados: number; completados: number; con_negocio: number; duplicados: number; at: string }
 
 const fecha = (s: unknown) => { const m = String(s ?? '').match(/^(\d{4})-(\d{2})-(\d{2})/) ?? null; return m ? `${m[1]}-${m[2]}-${m[3]}` : null; };
@@ -103,6 +109,8 @@ export async function aplicarPedidos(env: Env, pedidos: Record<string, PedidoFin
         continue;
       }
       const cliente = String(p.cliente ?? '').trim();
+      // Los de Soutex no entran (los que ya estaban se siguen completando como siempre).
+      if (vaAlHubDeSoutex(p)) continue;
       const row = await createRecord(db, ctx, 'order', {
         hs_order_name: `PDV ${n}${cliente ? ` · ${cliente}` : ''}`, pdv_finnegans: String(n), pedido_finnegans: pedidoFin, unidad_de_negocio: unidad,
         cliente_clickup: cliente || null, ...facturacion(p), hs_pipeline_stage: STAGE.confirmado, hs_pipeline: pipeline ?? null, tipo_de_pedido: p.evento ? 'EVENTO' : 'PEDIDO NORMAL',

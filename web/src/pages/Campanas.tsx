@@ -1,3 +1,4 @@
+import { EMPRESA, NOMBRE_INTERNOS } from '../../../src/empresa';
 import { useEffect, useRef, useState } from 'react';
 import { useSalidaMarketing } from './useSalidaMarketing';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -35,7 +36,7 @@ const ACCION: Record<string, string> = {
 };
 const n = (x: number) => (x ?? 0).toLocaleString('es-AR');
 const ZONA = 'America/Argentina/Buenos_Aires';
-const horaAr = (iso: string | null) => (iso ? new Date(iso).toLocaleString('es-AR', { timeZone: ZONA, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+const horaAr = (iso: string | null) => (iso ? new Date(iso).toLocaleString('es-AR', { timeZone: ZONA, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : '');
 
 export function EstadoCampana({ estado }: { estado: Estado }) {
   const e = ESTADO[estado] ?? ESTADO.borrador;
@@ -301,7 +302,7 @@ function Detalle({ c, recargar }: { c: Campana; recargar: () => void }) {
         <button className="btn sm" disabled={procesando} onClick={recargar}>Descartar cambios</button>
       </div>}
 
-      {c.modo === 'real' && ['enviando', 'enviada', 'pausada', 'cancelada'].includes(c.estado) && <MetricasCampana id={c.id} iniciada={c.iniciada_at ?? null} />}
+      {c.modo === 'real' && ['enviando', 'enviada', 'pausada', 'cancelada'].includes(c.estado) && <MetricasCampana id={c.id} nombre={c.nombre} iniciada={c.iniciada_at ?? null} />}
       <div className="mk-editor" style={{ marginTop: 16 }}>
         <div className="stack" style={{ gap: 12 }}>
           <div className="panel"><div className="panel-head"><h3>Qué y a quién</h3></div>
@@ -321,8 +322,8 @@ function Detalle({ c, recargar }: { c: Campana; recargar: () => void }) {
               </label>
               <label className="field">Remitente (el nombre que ve en la bandeja)
                 <Select className="input" disabled={!editar} value={String(f.remitente_user_id)} onChange={(e) => setF({ ...f, remitente_user_id: e.target.value })}>
-                  <option value="">Formas</option>
-                  {personas.map((u) => <option key={u.id} value={u.id}>{u.name.split(/\s+/)[0]} de Formas ({u.name})</option>)}
+                  <option value="">{EMPRESA.nombre}</option>
+                  {personas.map((u) => <option key={u.id} value={u.id}>{u.name.split(/\s+/)[0]} de {EMPRESA.nombre} ({u.name})</option>)}
                 </Select>
               </label>
               <label className="field">Asunto<input className="input" disabled={!editar} value={f.asunto} onChange={(e) => setF({ ...f, asunto: e.target.value })} /></label>
@@ -575,12 +576,12 @@ function Prueba({ c, onClose }: { c: Campana; onClose: () => void }) {
   return (
     <Modal title="Mandar una prueba" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancelar</button><button className="btn primary" disabled={mandando || !emails.trim()} onClick={ir}>{mandando ? 'Mandando…' : 'Mandar'}</button></>}>
       <div className="stack" style={{ gap: 10 }}>
-        <label className="field">A qué casillas (solo de Formas, hasta 10)<textarea className="input" rows={2} value={emails} onChange={(e) => setEmails(e.target.value)} /></label>
+        <label className="field">A qué casillas (solo de {NOMBRE_INTERNOS}, hasta 10)<textarea className="input" rows={2} value={emails} onChange={(e) => setEmails(e.target.value)} /></label>
         <div className="field">Con los datos de
           {contacto ? <div className="row" style={{ gap: 6 }}><b>{contacto.name}</b><button className="btn sm ghost" onClick={() => setContacto(null)}>Cambiar</button></div>
             : <RecordPicker type="contact" placeholder="Un contacto real (si no, datos de ejemplo)" onPick={(r) => setContacto({ id: r.id, name: r.name })} />}
         </div>
-        <p className="small muted" style={{ margin: 0 }}>Sale desde tu casilla, con «[Prueba]» en el asunto. Es el mismo mail que va a salir, con los links y el pie.</p>
+        <p className="small muted" style={{ margin: 0 }}>Sale desde tu casilla (si el Hub no puede usarla, desde la dirección de los newsletters), con «[Prueba]» en el asunto. Es el mismo mail que va a salir, con los links y el pie.</p>
       </div>
     </Modal>
   );

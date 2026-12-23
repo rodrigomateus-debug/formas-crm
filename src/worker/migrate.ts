@@ -6,6 +6,7 @@ import { Meta, type Property } from './meta';
 import { displayName, emailDomain, mergeRecords, normDomain, normPhone, splitName, ultimaActividadSql, updateRecord, NATIVE_ID_START, type Props } from './records';
 import { ORDER_STAGE_ALIAS } from './seed';
 import { encolar } from './propietarios';
+import { destinosDe } from './combinados';
 import { soloHubIds } from './soloHub';
 
 // Carga masiva desde HubSpot (la usa scripts/migrate-hubspot.mjs). Conserva los ids de HubSpot en registros,
@@ -144,13 +145,20 @@ migrate.post('/', async (c) => {
       // pierde lo que es solo del CRM (tipo de relación, compras de Finnegans, lo de ClickUp…).
       const prev = new Map<number, Props>();
       const prevOwner = new Map<number, number | null>();
+      const sacados = new Set<number>();
       const ids = items.map((r) => Number(r.hs_id));
       if (ids.length) {
-        const { results } = await db.prepare('SELECT id, props, owner_id FROM records WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).all<{ id: number; props: string; owner_id: number | null }>();
+        const { results } = await db.prepare(`SELECT id, props, owner_id, (merged_into IS NOT NULL OR (archived = 1 AND COALESCE((SELECT c.source FROM changes c
+            WHERE c.record_id = records.id AND c.prop = 'archived' ORDER BY c.changed_at DESC, c.id DESC LIMIT 1), 'hubspot') != 'hubspot')) AS sacado
+          FROM records WHERE id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(ids)).all<{ id: number; props: string; owner_id: number | null; sacado: number }>();
+        // Lo que se borró o se combinó en el Hub no vuelve con la carga (23/12/2026): si no, un pedido borrado reaparecía, y el
+        // que quedó de una combinación se combinaba con el archivado y desaparecía de la lista.
+        for (const row of results) if (row.sacado) sacados.add(row.id);
         for (const row of results) { prev.set(row.id, JSON.parse(row.props || '{}')); prevOwner.set(row.id, row.owner_id); }
       }
       const guard = body.force ? '' : 'WHERE records.updated_at <= excluded.updated_at';
       for (const r of items) {
+        if (sacados.has(Number(r.hs_id))) { salteados++; continue; }
         const type = HS_TYPES[r.type] ?? r.type as ObjectType;
         const defs = await meta.properties(type);
         const props: Props = {};
@@ -231,20 +239,29 @@ migrate.post('/', async (c) => {
       // Con `replace`, las asociaciones de esos registros con otros de HubSpot quedan exactamente como las manda (sin las
       // que se sacaron allá). Las que tienen con registros propios del CRM (pedidos de ClickUp/Finnegans…) no se tocan.
       const scope = (body.replace ?? []).map(Number);
+      // HubSpot no sabe qué se combinó en el Hub y sigue mandando el id viejo: va al que quedó (guardia del 23/12/2026).
+      const destino = await destinosDe(db, items.flatMap((a) => [a.from, a.to]));
       if (scope.length) {
-        const j = JSON.stringify(scope);
+        // El que absorbió a otro tiene, además de lo suyo, lo del que se combinó: HubSpot no lo sabe, así que no se le saca nada.
+        const { results: absorben } = await db.prepare('SELECT DISTINCT merged_into AS id FROM records WHERE merged_into IN (SELECT value FROM json_each(?))')
+          .bind(JSON.stringify(scope)).all<{ id: number }>();
+        const j = JSON.stringify(scope.filter((id) => !absorben.some((r) => r.id === id)));
         // Las que tienen con registros de quien trabaja solo en el Hub tampoco: esas las maneja esa persona.
         stmts.push(db.prepare(`DELETE FROM associations WHERE ((from_id IN (SELECT value FROM json_each(?1)) AND to_id < ?2)
           OR (to_id IN (SELECT value FROM json_each(?1)) AND from_id < ?2))
           AND NOT EXISTS (SELECT 1 FROM records x WHERE x.id IN (associations.from_id, associations.to_id) AND x.owner_id IN (SELECT value FROM json_each(?3)))`).bind(j, NATIVE_ID_START, soloHubJ));
       }
-      for (const a of items) {
+      const cambia = (a: { from: string; to: string }) => destino(a.from) !== Number(a.from) || destino(a.to) !== Number(a.to);
+      // Los que cambian de destino van al final: si el que quedó ya venía asociado, sigue siendo el principal si lo era.
+      for (const a of [...items.filter((x) => !cambia(x)), ...items.filter(cambia)]) {
+        const from = destino(a.from), to = destino(a.to);
+        if (from === to) continue;
         const sql = `INSERT INTO associations (from_type, from_id, to_type, to_id, label, is_primary)
           SELECT f.object_type, f.id, t.object_type, t.id, ?, ? FROM records f, records t WHERE f.id = ? AND t.id = ?
             AND COALESCE(f.owner_id, 0) NOT IN (SELECT value FROM json_each(?)) AND COALESCE(t.owner_id, 0) NOT IN (SELECT value FROM json_each(?))
-          ON CONFLICT (from_id, to_id) DO UPDATE SET is_primary = ${scope.length ? 'excluded.is_primary' : 'MAX(is_primary, excluded.is_primary)'}`;
-        stmts.push(db.prepare(sql).bind(a.label ?? null, a.primary ? 1 : 0, Number(a.from), Number(a.to), soloHubJ, soloHubJ));
-        stmts.push(db.prepare(sql).bind(a.label ?? null, a.primary ? 1 : 0, Number(a.to), Number(a.from), soloHubJ, soloHubJ));
+          ON CONFLICT (from_id, to_id) DO UPDATE SET is_primary = ${scope.length && !cambia(a) ? 'excluded.is_primary' : 'MAX(is_primary, excluded.is_primary)'}`;
+        stmts.push(db.prepare(sql).bind(a.label ?? null, a.primary ? 1 : 0, from, to, soloHubJ, soloHubJ));
+        stmts.push(db.prepare(sql).bind(a.label ?? null, a.primary ? 1 : 0, to, from, soloHubJ, soloHubJ));
       }
       break;
     }
@@ -253,6 +270,7 @@ migrate.post('/', async (c) => {
       const guard = body.force ? '' : 'WHERE activities.updated_at <= excluded.updated_at';
       const actIds = items.map((a) => Number(a.hs_id));
       const actOwner = new Map<number, number | null>();
+      const destino = await destinosDe(db, items.flatMap((a) => a.links ?? []));   // lo combinado en el Hub, al que quedó
       if (actIds.length) {
         const { results } = await db.prepare('SELECT id, owner_id FROM activities WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(actIds)).all<{ id: number; owner_id: number | null }>();
         for (const row of results) actOwner.set(row.id, row.owner_id);
@@ -278,7 +296,7 @@ migrate.post('/', async (c) => {
             a.priority ?? null, a.task_type ?? null, JSON.stringify(a.meta ?? {}), a.thread_id ?? null, a.created_at ?? now(), a.updated_at ?? a.created_at ?? now(), String(a.hs_id)));
         for (const rid of a.links ?? []) {
           stmts.push(db.prepare(`INSERT OR IGNORE INTO activity_links (activity_id, record_id, object_type) SELECT ?, id, object_type FROM records WHERE id = ?
-            AND COALESCE(owner_id, 0) NOT IN (SELECT value FROM json_each(?))`).bind(id, Number(rid), soloHubJ));
+            AND COALESCE(owner_id, 0) NOT IN (SELECT value FROM json_each(?))`).bind(id, destino(rid), soloHubJ));
         }
       }
       break;
@@ -380,7 +398,8 @@ migrate.post('/', async (c) => {
         .bind(NATIVE_ID_START, o.id, o.pdv, soloHubJ).first<{ id: number; props: string }>();
       if (!dup) continue;
       const p = JSON.parse(dup.props) as Props;
-      await mergeRecords(db, ctx, 'order', o.id, dup.id);
+      // Si no se pueden combinar (los dos con una facturación en curso), quedan los dos y sigue con el resto.
+      try { await mergeRecords(db, ctx, 'order', o.id, dup.id); } catch (e) { if (e instanceof HttpError && e.status === 409) continue; throw e; }
       const keep = Object.fromEntries(CLICKUP_PROPS.filter((k) => p[k] != null && p[k] !== '').map((k) => [k, p[k]]));
       if (Object.keys(keep).length) await updateRecord(db, ctx, 'order', o.id, keep, { system: true, strict: false });
       merged++;

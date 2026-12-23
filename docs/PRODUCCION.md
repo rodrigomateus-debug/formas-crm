@@ -228,15 +228,15 @@ contaban como artículo y dejaban el PDV en «Entregado parcial» por un adicion
   Claude con `pedido_producto_tipo`.
   Vale para ese código en ese pedido (tabla `line_item_tipos`): «Artículos varios» casi siempre es un adicional, pero a
   veces es mercadería, y cambiarlo en un pedido no lo cambia en los demás.
-- **El estado del pedido** se calcula al leer el PDV de ClickUp (`readPdv`), sin sus artículos de servicio (por el renglón
-  del pedido atado al artículo o por el «Código:» del artículo). Si se sabe que un renglón es un servicio después (al
-  leer los productos de Finnegans, o porque lo cambió un administrador), el CRM pide volver a leer ese PDV y la
-  sincronización de cada 10 minutos lo actualiza.
+- **El estado del pedido** se calcula sin sus artículos de servicio (por el renglón del pedido atado al artículo o por su
+  código). Si se sabe que un renglón es un servicio después (al leer los productos de Finnegans, o porque lo cambió un
+  administrador), el Hub lo vuelve a calcular en el momento (`recalcularPorServicios`). Si todavía no arrancó ningún
+  producto, la etapa del pedido no se toca.
 
 | Qué | Dónde |
 |---|---|
 | Tipo de cada código (`products.tipo` y `rubro`) y excepciones por pedido (`line_item_tipos`) | `migrations/0056_servicios.sql` |
-| Reglas, cambio de tipo y relectura del PDV | `src/worker/servicios.ts` |
+| Reglas y cambio de tipo | `src/worker/servicios.ts` |
 | API: `PUT /api/records/order/:id/products/tipo` con `{ code, tipo }` (administrador) | `src/worker/api.ts` |
 | Prueba de punta a punta | `test/servicios.test.mjs` |
 
@@ -293,8 +293,8 @@ la tarjeta del tablero (pedido de Rodrigo del 12/11/2026). Se reconocen por el n
 
 ### El proveedor que falta sale del SKU
 
-Pedido de Rodrigo del 13/11/2026. Si un artículo no tiene PROVEEDOR en ClickUp y su SKU empieza con el prefijo de un
-importador, el CRM le pone ese proveedor y lo escribe en ClickUp, así se ve igual en los dos lados:
+Pedido de Rodrigo del 13/11/2026. Si un artículo no tiene proveedor y su SKU empieza con el prefijo de un importador,
+el Hub le pone ese proveedor:
 
 | Prefijo | Proveedor |
 |---|---|
@@ -308,16 +308,19 @@ importador, el CRM le pone ese proveedor y lo escribe en ClickUp, así se ve igu
 
 - **El SKU** es la línea «Código:» de la subtarea del artículo en ClickUp (columna `codigo`) o, si no la tiene, el
   código del renglón del pedido atado a ese artículo.
-- **Cuándo:** en cada sincronización de ClickUp, de a 5 artículos por corrida (cada uno es una escritura en ClickUp y
-  deja lugar para revisar PDV). Solo los artículos abiertos (no entregados ni anulados) de las unidades que se editan
-  desde el CRM («Qué se edita acá»); los de las otras unidades se siguen completando en ClickUp.
-- **No pisa nada:** solo se completa si está vacío, y una sola vez por artículo (`proveedor_auto` guarda la opción que
-  puso el CRM). Si después lo cambian o lo vacían, el CRM no lo vuelve a poner.
-- **La opción:** la del desplegable PROVEEDOR con ese nombre o, si no, la atada a esa empresa del CRM
-  (`PROVEEDOR_POR_SKU` en `produccion.ts`, con los nombres con que puede aparecer). Si el desplegable no tiene opción
-  para ese importador, no se hace nada: hay que agregar la opción en ClickUp.
-- En la lista, al pasar por la celda del proveedor se ve «Por el SKU ZEC-…» mientras siga el que puso el CRM.
-- Migración `0058_proveedor_por_sku.sql`; prueba en `test/produccion.test.mjs`.
+- **Cuándo:** al armar el PDV, al sumarse un producto en Finnegans y cada 10 minutos, por si el SKU o la opción llegaron
+  después (`completarProveedoresHub`). Solo artículos abiertos, de un PDV abierto. No cambia estados ni fechas y no avisa
+  a nadie. Con la réplica a ClickUp prendida, en cambio, se escribe allá de a 5 por corrida (`completarProveedores`).
+- **No pisa nada:** solo se completa si está vacío, y una sola vez por artículo. `proveedor_auto` guarda la opción que puso
+  el Hub, o `persona` si alguien eligió o vació el proveedor: desde ahí el Hub no lo toca más.
+- **No cuenta como arrancado:** si el producto se saca o cambia de cantidad en Finnegans, un proveedor que puso el Hub no
+  frena el cambio automático (`cambiosFinnegans.ts`); uno que eligió una persona, sí.
+- **Los subartículos** no tienen SKU: el proveedor queda en el artículo del kit. Cada talle tiene el suyo.
+- **La opción:** la del desplegable con ese nombre o, si no, la atada a esa empresa del CRM (`PROVEEDOR_POR_SKU` en
+  `produccion.ts`). Si no hay, no se hace nada hasta que se agregue. Las combinadas en otra no se usan.
+- **Si algo falla:** el chequeo `sku_sin_proveedor` de Salud del Hub cuenta los que siguen vacíos.
+- En la lista, al pasar por la celda del proveedor se ve «Por el SKU ZEC-…» mientras siga el que puso el Hub.
+- Migración `0058_proveedor_por_sku.sql`; pruebas en `test/proveedor-sku-hub.test.mjs` y, con réplica, `test/produccion.test.mjs`.
 
 ### Notas de producto
 
@@ -387,6 +390,9 @@ Pedido de Rodrigo: que ningún pedido listo para producción quede sin responsab
 - **Quién**: ver y cambiar a quién va cada unidad, Producción y administradores (en la pantalla, solo administradores
   porque Configuración es de ellos; Producción por Claude). Completar los de antes, solo administradores. El
   responsable tiene que tener perfil Producción y estar en la lista del «Asignado».
+- **La lista del «Asignado»** suma sola a cada usuario activo con perfil Producción: al crearlo, al cambiarle el perfil y en
+  la corrida de cada 10 minutos (`sumarPersonasProduccion`). Quien deja el perfil deja de poder elegirse, y lo que ya
+  tenía asignado queda como estaba.
 - **Conector**: `produccion_asignar` (mirar), `produccion_asignar_guardar` y `produccion_asignar_completar` (administradores).
 
 ## Cómo está hecho
@@ -503,6 +509,29 @@ TIEMPO LIBRE GENERICO») y el producto real va en la **descripción del renglón
 - Producción y administradores le cambian el nombre a un genérico con el lápiz («Cambiar nombre») o con el conector
   (`produccion_subarticulo`, `accion: "renombrar"`). Foto y borrar siguen siendo solo de subartículos.
 - La migración 0191 renombró los artículos que ya tenían el nombre genérico y cuyo renglón decía el producto.
+
+### Qué pasó el 22/12/2026 y cómo se evita
+
+Un PDV con cuatro genéricos seguía con «PRODUCCION SIMPLE … GENERICO» aunque el pedido ya decía qué eran. Se había armado
+antes del arreglo del 21/12, y la migración 0191 no lo encontró. Dos causas juntas:
+
+1. Al releer el pedido (una vez por día, al abrirlo o con «Sincronizar ahora»), los renglones se borran y se escriben de
+   nuevo, y su artículo se volvía a buscar por código, nombre o cantidad. Había **dos productos con el mismo SKU genérico y
+   la misma cantidad**, con el mismo nombre genérico en Producción: imposible distinguirlos, así que quedaban sin atar.
+2. La 0191 corregía el nombre siguiendo ese vínculo. Sin vínculo, no había qué corregir, y nada lo volvía a intentar: el
+   nombre se tomaba una sola vez, al armar el PDV.
+
+Ahora:
+
+- Cada renglón **conserva su artículo** al releer (`conservarAtados`, `src/worker/atarRenglones.ts`). Los que ya lo habían
+  perdido se atan en el orden del pedido, solo si los artículos son iguales entre sí y hay uno por renglón (`atarPorOrden`).
+- El nombre **sigue al renglón** en cada relectura (`cambiosFinnegans.ts`): si el artículo tiene el nombre genérico o el de la
+  descripción de antes, toma la de ahora, aunque ya haya arrancado. **Uno puesto a mano no se pisa**, y si borran la
+  descripción no se vuelve al genérico. Si cambia un nombre que ya decía el producto, avisa (`pdv_cambio_fin`).
+- Salud del Hub tiene el chequeo `generico_sin_nombre`: artículos abiertos con nombre genérico cuyo pedido ya dice qué son.
+
+Para tener en cuenta: **el SKU no identifica un producto genérico**. Lo que corrija artículos a partir del pedido tiene que
+andar con dos renglones del mismo SKU y la misma cantidad (`test/genericos-nombre-finnegans.test.mjs`).
 
 ## Acciones de cada artículo, al pasar el mouse (22/12/2026)
 

@@ -81,9 +81,10 @@ export async function cambiarTipo(db: D1Database, user: User, recordId: number, 
 }
 
 // ---------- El estado del pedido, cuando cambia qué es un servicio ----------
-// El estado del pedido sale de sus artículos de ClickUp sin los servicios (readPdv en clickup.ts), y se calcula al leer el
-// PDV. Si un renglón pasa a ser servicio (o deja de serlo) sin que el PDV cambie en ClickUp, se pide volver a leerlo: la
-// sincronización lo toma en su próxima corrida y actualiza el pedido como siempre (historial, tarea post-entrega, entrega).
+// El estado del pedido sale de sus artículos sin los servicios. Si un renglón pasa a ser servicio (o deja de serlo), con el
+// Hub como fuente se vuelve a calcular en el momento (recalcularPorServicios, produccion.ts). Lo que sigue es para la réplica
+// a ClickUp prendida: se pide volver a leer el PDV y la sincronización lo toma en su próxima corrida (hasta el 23/12/2026
+// era el único camino, y con la réplica apagada nadie leía esta lista).
 
 export async function pedirRelectura(db: D1Database, pdvTask: string | null | undefined) {
   if (!pdvTask) return;

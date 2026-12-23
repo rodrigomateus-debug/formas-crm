@@ -214,15 +214,15 @@ contaban como artículo y dejaban el PDV en «Entregado parcial» por un adicion
   Claude con `pedido_producto_tipo`.
   Vale para ese código en ese pedido (tabla `line_item_tipos`): «Artículos varios» casi siempre es un adicional, pero a
   veces es mercadería, y cambiarlo en un pedido no lo cambia en los demás.
-- **El estado del pedido** se calcula al leer el PDV de ClickUp (`readPdv`), sin sus artículos de servicio (por el renglón
-  del pedido atado al artículo o por el «Código:» del artículo). Si se sabe que un renglón es un servicio después (al
-  leer los productos de Finnegans, o porque lo cambió un administrador), el CRM pide volver a leer ese PDV y la
-  sincronización de cada 10 minutos lo actualiza.
+- **El estado del pedido** se calcula sin sus artículos de servicio (por el renglón del pedido atado al artículo o por su
+  código). Si se sabe que un renglón es un servicio después (al leer los productos de Finnegans, o porque lo cambió un
+  administrador), el Hub lo vuelve a calcular en el momento (`recalcularPorServicios`). Si todavía no arrancó ningún
+  producto, la etapa del pedido no se toca.
 
 | Qué | Dónde |
 |---|---|
 | Tipo de cada código (`products.tipo` y `rubro`) y excepciones por pedido (`line_item_tipos`) | `migrations/0056_servicios.sql` |
-| Reglas, cambio de tipo y relectura del PDV | `src/worker/servicios.ts` |
+| Reglas y cambio de tipo | `src/worker/servicios.ts` |
 | API: `PUT /api/records/order/:id/products/tipo` con `{ code, tipo }` (administrador) | `src/worker/api.ts` |
 | Prueba de punta a punta | `test/servicios.test.mjs` |
 
@@ -376,6 +376,9 @@ Pedido de Rodrigo: que ningún pedido listo para producción quede sin responsab
 - **Quién**: ver y cambiar a quién va cada unidad, Producción y administradores (en la pantalla, solo administradores
   porque Configuración es de ellos; Producción por Claude). Completar los de antes, solo administradores. El
   responsable tiene que tener perfil Producción y estar en la lista del «Asignado».
+- **La lista del «Asignado»** suma sola a cada usuario activo con perfil Producción: al crearlo, al cambiarle el perfil y en
+  la corrida de cada 10 minutos (`sumarPersonasProduccion`). Quien deja el perfil deja de poder elegirse, y lo que ya
+  tenía asignado queda como estaba.
 - **Conector**: `produccion_asignar` (mirar), `produccion_asignar_guardar` y `produccion_asignar_completar` (administradores).
 
 ## Cómo está hecho

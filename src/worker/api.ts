@@ -38,9 +38,9 @@ import { itemsAntesDe } from './itemsPedido';
 import { asignarChofer, esDia, colgarMovimiento, revisarColgados, guardarEnviado, guardarBultos, direccionesSemana, guardarHora, guardarExpreso, guardarInterior, guardarTransportista, quitarTransportista, soltarPunto, actualizarLugares, buscarLugares, guardarLugaresConfig, lugaresConfig, puedeEditarCronograma, borrarNota, cronogramaConfig, dividirEntrega, fijarPunto, guardarCronogramaConfig, guardarDireccion, guardarFeriado, guardarNota, guardarRutas, marcarHecho, moverMovimiento, resolverSugerencia, rutaDelDia, vistaCronograma, filtrarPorComercial } from './cronograma';
 import { cronogramaVentas, diasVentas, direccionesVentas } from './cronogramaVentas';
 import { resolverCantidad, resolverQuitado } from './cambiosFinnegans';
-import { agregarOpcion, combinarOpciones, guardarMailProduccion, buscarEmpresasParaOpcion, listaOpciones, agregarPieza, borrarPieza, fotoPieza, renombrarPieza, servirFotoPieza, editarProduccion, editarProduccionGrupo, editarProduccionLote, guardarProduccionConfig, produccionConfig, produccionDeEmpresa, produccionDePedido, puedeEditarProduccion, replicaClickup, vistaProduccion } from './produccion';
+import { agregarOpcion, combinarOpciones, guardarMailProduccion, buscarEmpresasParaOpcion, listaOpciones, agregarPieza, borrarPieza, fotoPieza, renombrarPieza, servirFotoPieza, editarProduccion, editarProduccionGrupo, editarProduccionLote, guardarProduccionConfig, produccionConfig, produccionDeEmpresa, produccionDePedido, puedeEditarProduccion, recalcularPorServicios, replicaClickup, sumarPersonasProduccion, vistaProduccion } from './produccion';
 import { adjuntosSql, armarAdjuntos, armarFotos, extrasDePedidos, fotosSql, orderProducts, type Adjuntos } from './productos';
-import { cambiarTipo, pedirRelectura } from './servicios';
+import { cambiarTipo } from './servicios';
 import { numeroPdv, vincularNegocio } from './vinculos';
 import { pedidosParaNegocio } from './pdvNegocio';
 import { pedidosDuplicados } from './pedidosfin';
@@ -1800,13 +1800,13 @@ api.get('/records/order/:id/sincronizar', async (c) => {
 });
 
 // Un administrador cambia el tipo de un renglón del pedido: producto o servicio (servicios.ts). El estado del pedido se
-// vuelve a calcular en la próxima sincronización con ClickUp.
+// vuelve a calcular en el momento.
 api.put('/records/order/:id/products/tipo', async (c) => {
   const rec = await getRow(c.env.DB, Number(c.req.param('id')));
   if (rec.object_type !== 'order') throw new HttpError(404, 'No es un pedido.');
   const b = await c.req.json<{ code?: string; tipo?: string }>();
   const out = await cambiarTipo(c.env.DB, c.get('ctx').user, rec.id, String(b.code ?? ''), String(b.tipo ?? ''));
-  await pedirRelectura(c.env.DB, String(JSON.parse(rec.props).url_clickup ?? '').match(/\/t\/([A-Za-z0-9]+)/)?.[1]);
+  await recalcularPorServicios(c.env, { ...c.get('ctx'), sourceDetail: 'Cambio de producto a servicio (o al revés)' }, rec.id, String(JSON.parse(rec.props).url_clickup ?? '').match(/\/t\/([A-Za-z0-9]+)/)?.[1]);
   return c.json(out);
 });
 
@@ -3331,6 +3331,8 @@ api.post('/users', async (c) => {
         WHERE id = ? RETURNING *`).bind(name, role, profile, perfiles, team_id, extra_teams, avisos, prev.id).first<{ id: number }>()
     : await c.env.DB.prepare('INSERT INTO users (email, name, role, profile, perfiles, team_id, extra_teams, avisos_mail) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING *')
       .bind(email, name, role, profile, perfiles, team_id, extra_teams, avisos).first<{ id: number }>();
+  // Con perfil Producción, ya se le pueden asignar pedidos. Si falla, lo completa la corrida de cada 10 minutos.
+  await sumarPersonasProduccion(c.env.DB).catch((e) => console.error('produccion: personas', (e as Error).message));
   // Su foto de Google, ya (si no se puede, la trae el cron).
   if (c.env.GOOGLE_SA_JSON) c.executionCtx.waitUntil(actualizarFotos(c.env, Budget.of(c.env), { ids: [row!.id] }).catch((e) => console.error((e as Error).message)));
   return c.json(row, 201);
@@ -3483,6 +3485,7 @@ api.patch('/users/:id', async (c) => {
   await c.env.DB.prepare('UPDATE users SET name = ?, role = ?, profile = ?, perfiles = ?, team_id = ?, extra_teams = ?, active = ?, avisos_mail = ? WHERE id = ?')
     .bind(b.name ?? cur.name, role, profile, perfiles, team_id, extra_teams, b.active === undefined ? cur.active : b.active ? 1 : 0,
       b.avisos_mail === undefined ? cur.avisos_mail : b.avisos_mail ? 1 : 0, cur.id).run();
+  await sumarPersonasProduccion(c.env.DB).catch((e) => console.error('produccion: personas', (e as Error).message));   // si pasó a Producción
   // Si deja de ser del perfil Depósito, su código de ingreso deja de andar (un código nunca abre más que esa pantalla).
   if (perfiles !== '["deposito"]' && cur.codigo_hash) await c.env.DB.prepare('UPDATE users SET codigo_hash = NULL, codigo_at = NULL WHERE id = ?').bind(cur.id).run();
   if (email) {

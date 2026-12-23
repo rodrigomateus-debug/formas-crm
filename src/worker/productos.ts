@@ -5,12 +5,12 @@ import { revisarCambiosFinnegans, type RenglonAntes } from './cambiosFinnegans';
 import { Budget, OutOfBudget } from './budget';
 import { fechaEntregaDeFinnegans, finnegansPedidoVenta, finnegansProducto, finnegansToken } from './finnegans';
 import { updateRecord } from './records';
-import { articulosDelPdv, articulosLivianos, generalStage, systemCtx, type Articulo } from './clickup';
-import { estadosPec, PRODUCCION_TARJETA_SQL, produccionDePedido, type Persona } from './produccion';
+import { articulosDelPdv, articulosLivianos, generalStage, STAGE, systemCtx, type Articulo } from './clickup';
+import { estadosPec, PRODUCCION_TARJETA_SQL, produccionDePedido, recalcularPorServicios, type Persona } from './produccion';
 import { clavePedido } from './totales';
 import { HttpError } from './env';
 import { esSobrecargaD1, Sobrecarga } from './sobrecarga';
-import { estadosSinServicios, pedirRelectura, TIPO_SQL, tipoPorDefecto } from './servicios';
+import { estadosSinServicios, TIPO_SQL, tipoPorDefecto } from './servicios';
 import { admiteNotas, avisarNotasDelPedido, resumenNotas, skuDe } from './notasproducto';
 import { ocsDeCodigo, ocsDePedidos } from './ordenescompra';
 import { recalcularTallesPdvs, recalcularTallesPedidos } from './tallesdb';
@@ -260,11 +260,15 @@ export async function orderProducts(env: Env, recordId: number, props: Record<st
       // mismo producto también avisa.
       if (!error) { await recalcularTallesPedidos(db, [recordId]); sync.talles_v = TALLES_VERSION; }
       // Recién ahora se sabe qué artículos del PDV son un servicio: si sin ellos el pedido queda en otra etapa (un adicional
-      // lo tenía en «Entregado parcial»), se pide volver a leer el PDV (servicios.ts).
-      if (!error && taskId) {
+      // lo tenía en «Entregado parcial»), se vuelve a calcular (servicios.ts). También con los PDV nacidos en el Hub, sin tarea de ClickUp.
+      // Uno ya entregado no se toca: releerlo no lo hace retroceder.
+      if (!error) {
         const s = await estadosSinServicios(db, recordId);
         const etapa = s.conServicios && s.estados.length ? generalStage(s.estados) : null;
-        if (etapa && etapa !== props.hs_pipeline_stage) await pedirRelectura(db, taskId);
+        if (etapa && etapa !== props.hs_pipeline_stage && props.hs_pipeline_stage !== STAGE.entregado) {
+          await recalcularPorServicios(env, { ...(await systemCtx(env)), source: 'crm', sourceDetail: 'Un renglón del pedido es un servicio' }, recordId, taskId)
+            .catch((e) => console.error('productos: etapa sin servicios', recordId, (e as Error).message));
+        }
       }
       // Si algún producto tiene notas de Producción («ojo», «no recomendado»), el aviso a la vendedora y a Producción
       // (notasproducto.ts; uno solo por persona, pedido y SKU).

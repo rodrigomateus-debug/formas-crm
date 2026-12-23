@@ -888,6 +888,9 @@ export async function unidadesDeContactos(db: D1Database, rows: Array<{ id: numb
   return out;
 }
 
+// Hasta cuántos valores de un filtro «es alguno de» van cada uno en su parámetro.
+const LISTA_MAX = 10;
+
 async function filterSql(meta: Meta, ctx: Ctx, type: ObjectType, f: Filter, binds: unknown[]): Promise<string> {
   // Tipo de relación de contactos y empresas: vacío cuenta como «cliente» (relacion.ts).
   if (f.prop === '__relacion') {
@@ -970,8 +973,10 @@ async function filterSql(meta: Meta, ctx: Ctx, type: ObjectType, f: Filter, bind
       const vs = raw.filter((v) => !(withNull && v === 'none')).map(val);
       const empty = `(${expr} IS NULL OR ${expr} = '')`;
       if (!vs.length) return f.op === 'in' ? (withNull ? empty : '0') : '1';
-      binds.push(...vs);
-      const list = vs.map(() => '?').join(', ');
+      // D1 acepta hasta 100 parámetros por consulta: una lista larga va entera en uno solo (guardia del 23/12/2026).
+      const larga = vs.length > LISTA_MAX;
+      binds.push(...(larga ? [JSON.stringify(vs)] : vs));
+      const list = larga ? 'SELECT value FROM json_each(?)' : vs.map(() => '?').join(', ');
       return f.op === 'in' ? (withNull ? `(${expr} IN (${list}) OR ${empty})` : `${expr} IN (${list})`) : `(${expr} IS NULL OR ${expr} NOT IN (${list}))`;
     }
     case 'gt': binds.push(val(f.value)); return `${expr} > ?`;

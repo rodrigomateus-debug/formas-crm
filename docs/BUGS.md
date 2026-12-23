@@ -192,6 +192,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   - La prueba mira las columnas que terminan en `_id`. Si el número del registro va adentro de un texto, como la parada
     `e:<empresa>` de la Ruta del día, hay que sumarlo a mano.
   - Lo que quedó suelto de combinaciones anteriores lo cuenta Salud del Hub (`datos_de_combinados`); no se corrige solo.
+  - Un arreglo de datos va en consultas por tabla, no de a un registro: con cientos se pasa del tope de consultas de cada pedido.
 - **Pruebas.** `test/combinar-todo.test.mjs`, `test/combinar-registros.test.mjs`, `test/logos.test.mjs`, `test/conversacion.test.mjs`, `test/totales.test.mjs`, `test/salud-chequeos.test.mjs`.
 
 ### 10. Registros que desaparecen de una lista

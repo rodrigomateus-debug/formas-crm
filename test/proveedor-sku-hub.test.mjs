@@ -46,7 +46,7 @@ test('sin ClickUp, el proveedor sale del SKU: al nacer, si el SKU llega después
   const mochila = await art('Mochila');
   assert.match(nombre(mochila.proveedor) ?? '', /zecat|art[ií]culos promocionales/i);
   assert.equal(mochila.proveedor_sku, 'ZEC_1');
-  assert.equal(mochila.estado, 'ingreso de pedido', 'el estado no cambia');
+  assert.equal(mochila.estado, 'pedido confirmado', 'el estado no cambia (sin arrancar, se ve el de ventas)');
   assert.match(nombre((await art('Lapicera')).proveedor) ?? '', /stock ?sur|cdo/i);
   assert.ok((await art('Jarro')).proveedor, 'el prefijo en minúsculas también');
   assert.equal((await art('Bolso')).proveedor, null, 'un genérico no dice de quién es');

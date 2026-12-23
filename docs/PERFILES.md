@@ -214,6 +214,8 @@ Producción trabaja con los pedidos, no con la parte comercial:
   pedido** (el cliente y sus contactos). En la ficha del cliente no aparecen sus negocios.
 - **Inicio**: sus tareas, sin los números de ventas. **Crear**: solo pedidos.
 - **Tareas, actividad y conversaciones**: las suyas y las de lo que ve.
+- **Boceto de cada producto** (23/12/2026): lo marcan Producción y los administradores. Logística lo ve en Producción sin
+  cambiarlo, y Ventas en los productos de sus pedidos, cuando falta o está para aprobar.
 
 Se controla en el mismo lugar que Ventas (`src/worker/alcance.ts`, `esProduccion`), también con Claude.
 
@@ -349,8 +351,8 @@ ve quien ve el pedido. Desde Claude, `boceto_preparar`, igual.
 ## NP del proveedor (pedido de Rodrigo del 16/12/2026)
 
 El número de pedido o de retiro que da el proveedor (`npproveedor.ts`, `NpProveedor.tsx`). Se carga en los productos del
-pedido con «NP proveedor» (al lado de «Subir bocetos»): uno para todo el pedido y, si hace falta, uno por producto, que le
-gana al general.
+pedido con «NP proveedor», junto a la orden de compra. Se puede indicar un número para todo el pedido y uno distinto
+por producto. El número del producto tiene prioridad sobre el general.
 
 - **Lo ve** quien ve el pedido, y además: Producción en la tabla y el tablero (cada producto y la fila del PDV),
   Logística y Producción en el Cronograma (en lo que llega del proveedor o se le va a buscar) y Depósito en «Hoy en el
@@ -485,6 +487,8 @@ y los que parecen repetidos.
 - El nombre es el de la empresa (uno solo). El **«Mail para Producción»** (a donde va el mail al impresor) lo cambian ahí
   Producción y administradores, aunque la empresa no sea suya. Los demás lo ven; en la ficha de la empresa vale el permiso
   de siempre.
+- El **mail al impresor** (Producción, el sobre del artículo) lo arman y lo mandan solo Producción y administradores, cada una
+  desde su casilla (23/12/2026). Desde ahí también cargan el boceto o el logo que le falta a un producto.
 - **Agregar eligiendo una empresa del Hub.** Al escribir uno nuevo (en Producción, el celular o esta pantalla), primero
   aparecen los de la lista; si no hay ninguno, las empresas del Hub con ese nombre o CUIT, también clientes, para elegir
   una y no duplicarla. La empresa suma la marca Proveedor o Impresor y sigue siendo cliente. Producción y administradores

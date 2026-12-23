@@ -9,7 +9,7 @@ producción (de «Pedido confirmado» a «Listo para producción», pasando si h
 **Finnegans solo se lee. De ClickUp se lee todo y se escriben tres cosas, más lo que edita producción desde la pestaña Producción** ([PRODUCCION.md](PRODUCCION.md): estado, asignados, proveedor, impresor y fechas de cada artículo, en las unidades que se trabajan desde el CRM). La primera (pedido de Rodrigo del 4/11/2026): cuando la
 vendedora pasa el pedido a «Listo para producción» desde «Pedido confirmado», «$ Pendiente de Anticipo» o «Pendiente Boceto
 Digital» (en la pantalla, en masa o desde Claude), el PDV y
-sus artículos que siguen en «ingreso de pedido» pasan a «pdv» en ClickUp. Lo que ya avanzó no se toca. El pedido queda en
+sus artículos que siguen en «ingreso de pedido» pasan a «pdv» en ClickUp (en las pantallas, «Listo para producción»: ver PRODUCCION.md). Lo que ya avanzó no se toca. El pedido queda en
 la cola `clickup_salida` y sale enseguida; si ClickUp falla, se reintenta cada 10 minutos (hasta 6 veces). Con token de
 administrador, `GET /hooks/clickup/salida` muestra lo último que se mandó y si hubo errores. Los cambios en ClickUp
 quedan a nombre del dueño del token `CLICKUP_TOKEN`. La segunda (pedido de Rodrigo del 6/11/2026): el boceto aprobado de un producto se adjunta a la subtarea de ese
@@ -309,6 +309,14 @@ La posición se guarda en `settings.reatar_cursor`. Al terminar la vuelta se vue
 que llegaron más tarde. Los casos ambiguos quedan pendientes y dejan avanzar al resto. Si D1 se satura, la tanda se
 retoma desde la última posición guardada, respetando los vínculos ya hechos.
 
+### Panel de productos
+
+La ficha, la vista previa y la versión celular comparten el panel de `web/src/pages/ProductosPedido.tsx`.
+El primer producto pendiente se abre al entrar. Tocá el nombre para desplegar o plegar cada artículo
+por separado. Plegado siguen a la vista el estado, el último boceto, la orden de compra y el aviso de las notas
+de Producción. Los entregados siguen al final y muestran la orden de compra y las notas al abrirlos. El total incluye todos los renglones del pedido, incluso
+los plegados. Cuando el único subtotal coincide con el total, el importe se muestra una sola vez al pie.
+
 ### La OC de cada producto
 
 En «Productos» del pedido, cada producto (no los servicios) muestra su orden de compra de Finnegans como un botón
@@ -376,19 +384,23 @@ borra la que había; `GET /hooks/productos/imagenes` dice qué llegó la última
 Pedido de Rodrigo del 6/11/2026: los bocetos (PDF, o una foto de referencia) que producción le manda a los impresores.
 Cada boceto es de un producto del pedido. En una primera etapa producción sigue trabajando en ClickUp.
 
-- **En el pedido**, en «Productos»: cada producto muestra su estado en ClickUp (cada artículo tiene el suyo; el del PDV junta
-  los de todos) y sus bocetos. «+ Boceto» sube uno para ese producto; «Subir bocetos» o soltar archivos encima del recuadro sube
-  varios: el CRM lee cada PDF (el boceto de producción dice «PRODUCTO» y el nombre) y propone a qué producto va.
+- En **Productos**, el menú **+ Boceto** permite crear uno nuevo o subir archivos. También se pueden soltar
+  sobre el panel. El CRM lee cada PDF y propone el producto a partir del nombre. Cuando hay varios productos,
+  el botón **+ Boceto** de un artículo permite subir un archivo directamente a ese artículo. Con la fila plegada
+  se ve el último boceto. Al desplegarla se ven todas sus versiones y las acciones de logo y notas.
 - **Mientras sube** (aviso de Rodrigo del 13/11/2026: parecía que no hacía nada hasta el «subido»): arriba del recuadro y en
   el renglón del producto se ve qué está haciendo, con una barrita: «Leyendo…» (el PDF, para proponer el producto),
   «Subiendo… 45 %» y «Guardando en Drive…» (lo que más tarda); con varios, «1 de 3». **Al terminar se abre solo el visor**
-  con el boceto recién subido para revisar que esté bien y aprobarlo; si fueron varios, se pasa de uno a otro con ‹ ›.
+  con el boceto recién subido para revisar que esté bien; si fueron varios, se pasa de uno a otro con ‹ ›.
   Escape cierra el visor y deja abierta la vista previa del pedido.
 - **El «3/5» de la tarjeta del tablero** se actualiza en cuanto se sube, aprueba, cambia o quita un boceto desde la vista
   previa (antes quedaba el número viejo hasta recargar la página).
 - **Referencia o técnico**: una foto o un boceto rápido para avanzar, o el técnico final con medidas. Cada producto puede
-  tener varias versiones (v1, v2…); se marca cuál está **aprobado**.
-- **Al aprobar uno en un pedido**, el CRM lo adjunta en ClickUp a la subtarea del artículo de ese producto (por código del
+  tener varias versiones (v1, v2…).
+- **Todo boceto que se carga arranca aprobado** (Ro, 23/12/2026: «siempre el boceto arranca aprobado»), venga de donde venga. Si está
+  mal, se pasa a **«Para aprobar»**: Producción desde la marca del boceto en su tabla, o cualquiera que edite el pedido desde el
+  visor. Para el producto vale el último cargado: al subir el corregido, vuelve a aprobado solo.
+- **Al cargar uno en un pedido** (o volver a aprobarlo), con la réplica a ClickUp prendida, el CRM lo adjunta en ClickUp a la subtarea del artículo de ese producto (por código del
   producto o, si no, por nombre; si el PDV no tiene ese artículo, al PDV). Si el PDV todavía no existe, se adjunta cuando
   aparece. Corre con la cola de salida a ClickUp (`clickup_salida`, acción `adjuntar_boceto`).
 - **En el negocio**, antes de que exista el pedido: recuadro «Bocetos» con el nombre del producto (lo propone leyendo el PDF).
@@ -402,13 +414,13 @@ Cada boceto es de un producto del pedido. En una primera etapa producción sigue
 ### El Boceteador adentro del Hub (Ro, 21/12/2026)
 
 - **«Nuevo boceto»** (en «Productos» del pedido y en «Bocetos» del negocio) abre el Boceteador con el PDV, el cliente, el
-  ejecutivo, el producto y la cantidad ya puestos. Al guardar, el PDF queda en el pedido, para aprobar.
+  ejecutivo, el producto y la cantidad ya puestos. Al guardar, el PDF queda en el pedido, aprobado.
 - **«Repetir con cambios»** (en «Usados antes» de la conversación, al elegir un boceto en PDF): el logo, la medida y el boceto
   quedan igual. El PDV sale del pedido y se cambian la cantidad y las observaciones del producto y del logo, viendo la ficha al
   lado. Si cambió otra cosa, «abrir el Boceteador» sigue ahí con lo ya escrito.
 - **«Cambiar»**, en el visor de un boceto técnico, lo abre entero en el Boceteador. Queda una versión nueva.
 - **La nota**: el repetido dice de cuál sale y qué cambió («Repite el de PDV 90210. Cambia: cantidad 100 → 250…»), para quien lo
-  aprueba. Siempre queda para aprobar.
+  mira. Queda aprobado, como todos.
 - **Bocetos de antes**: los que se hicieron acá guardan sus datos en un `.json` al lado del PDF en Drive (`bocetos.datos_drive_id`,
   migración 0204). Los subidos se leen de su PDF; uno en curvas, con dos medidas en una hoja, con lista de nombres o con otro
   diseño no se puede leer: lo dice y se usa tal cual o se hace una vez con «Nuevo boceto». Las imágenes no se repiten.

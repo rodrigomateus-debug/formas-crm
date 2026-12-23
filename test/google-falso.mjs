@@ -9,6 +9,8 @@ export async function googleFalso() {
   const perfil = { negar: new Set(), sinCuenta: new Set() };
   const PERFIL = 'https://www.googleapis.com/auth/userinfo.profile';
   const DRIVE = 'https://www.googleapis.com/auth/drive';
+  // Los mails que salen con adjuntos (mailImpresor.ts): de quién y tal como salieron. `gmail.falla` cambia lo que contesta.
+  const gmail = { mails: [], falla: null };
   const quien = (req) => (req.headers.authorization ?? '').split(':')[1];
   // Los ids llevan un prefijo por corrida: el CRM recuerda las carpetas (settings) y, si no, una corrida nueva chocaría con
   // las de la anterior.
@@ -69,9 +71,14 @@ export async function googleFalso() {
         res.writeHead(200, { 'content-type': f.mime ?? 'application/octet-stream' });
         return res.end(f.data);
       }
+      if (url.pathname === '/upload/gmail/v1/users/me/messages/send') {
+        if (gmail.falla) return send({ error: 'falla' }, gmail.falla);
+        gmail.mails.push({ de: quien(req), crudo: body.toString('latin1') });
+        return send({ id: `mail-${gmail.mails.length}` });
+      }
       send({ error: 'no simulado' }, 404);
     });
   });
   await new Promise((r) => server.listen(8799, r));
-  return { drive, perfil, cerrar: () => new Promise((r) => server.close(r)) };
+  return { drive, perfil, gmail, cerrar: () => new Promise((r) => server.close(r)) };
 }

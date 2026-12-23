@@ -61,9 +61,9 @@ test('boceteador: guarda el PDF con sus datos, se repite en otro pedido y queda 
   // Sin repetir: uno nuevo.
   assert.equal((await api('GET', `/records/order/${nuevo.id}/boceteador`)).data.repetir, null);
 
-  // El repetido queda para aprobar, con la nota y de cuál sale.
+  // El repetido queda aprobado, como todos, con la nota y de cuál sale.
   const r = (await api('POST', `/records/order/${nuevo.id}/bocetos`, form('Boceto 90455.pdf', 'application/pdf', { producto: 'TAZ', nota: 'Repite el de Viejo.', repite: String(b.id) }, datos))).data;
-  assert.deepEqual([r.estado, r.nota, r.origen_id, r.tiene_datos], ['para_aprobar', 'Repite el de Viejo.', b.id, 1]);
+  assert.deepEqual([r.estado, r.nota, r.origen_id, r.tiene_datos], ['aprobado', 'Repite el de Viejo.', b.id, 1]);
 
   // Usado tal cual desde la conversación, también se puede volver a abrir.
   const otro = await crear('order', { hs_order_name: `Otro ${RUN}` }, [emp.id]);

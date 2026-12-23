@@ -9,7 +9,7 @@ import { useFloating } from './Select';
 // con el botón, y se cierra con Esc o tocando afuera. Sin acciones no muestra nada.
 export type AccionMas = { label: string; icon: string; title?: string; danger?: boolean; onClick: () => void };
 
-export function MenuMas({ items, label = 'Más acciones', ancho = 200 }: { items: AccionMas[]; label?: string; ancho?: number }) {
+export function MenuMas({ items, principal, label = 'Más acciones', ancho = 200 }: { items: AccionMas[]; principal?: string; label?: string; ancho?: number }) {
   const [open, setOpen] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
   const pop = useRef<HTMLDivElement>(null);
@@ -30,10 +30,13 @@ export function MenuMas({ items, label = 'Más acciones', ancho = 200 }: { items
   const pos = r && 'left' in style ? { ...style, left: Math.max(8, r.right - ancho) } : style;
   return (
     <>
-      <button ref={btn} type="button" className={`menu-mas-btn${open ? ' on' : ''}`} aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open}
-        onClick={() => (open ? cerrar(false) : setOpen(true))}><Icon name="dots" size={16} /></button>
+      <button ref={btn} type="button" className={principal ? 'btn primary sm' : `menu-mas-btn${open ? ' on' : ''}`}
+        aria-label={principal ?? label} title={principal ?? label} aria-haspopup="menu" aria-expanded={open}
+        onClick={() => (open ? cerrar(false) : setOpen(true))}>
+        {principal ? <><Icon name="plus" size={16} />{principal}<Icon name="down" size={14} /></> : <Icon name="dots" size={16} />}
+      </button>
       {open && createPortal(
-        <div ref={pop} className="popover menu-mas-pop" role="menu" style={{ ...pos, width: ancho, minWidth: ancho }}>
+        <div ref={pop} className="popover menu-mas-pop" role="menu" aria-label={principal ?? label} style={{ ...pos, width: ancho, minWidth: ancho }}>
           {items.map((it) => (
             <button key={it.label} type="button" role="menuitem" className={`opt${it.danger ? ' danger-text' : ''}`} title={it.title}
               onClick={() => { cerrar(); it.onClick(); }}><Icon name={it.icon} size={14} />{it.label}</button>

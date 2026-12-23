@@ -96,7 +96,7 @@ test('pedido cambiado en Finnegans: se anula lo que no arrancó, se marca lo ava
   const prods = await releer(p.id);
   pdv = await pdvDe();
   const de = (id) => pdv.articulos.find((a) => a.task_id === id);
-  assert.equal(de(gorra.task_id).estado, 'ingreso de pedido', 'la gorra sigue igual');
+  assert.equal(de(gorra.task_id).estado, 'listo para producción', 'la gorra sigue sin arrancar (el PDV ya está en producción)');
   assert.ok(!de(gorra.task_id).quitado_fin);
   assert.equal(de(taza.task_id).estado, 'anulado', 'la taza no había arrancado: se anuló sola');
   assert.ok(de(taza.task_id).quitado_fin, 'con la marca');

@@ -23,8 +23,8 @@ textos convertidos a trazos) en el formato que sea.
 - **Producción**: al lado del nombre del artículo, «Logo» en rojo si el logo cargado tiene textos sin curvas o no es
   vectorial. No se muestra en los artículos ya listos, entregados o anulados. El «Sin logo» de los artículos sin logo
   cargado se sacó el 16/12/2026 (confundía y no se usaba).
-- **Producto sin logo en el pedido** (16/12/2026): en vez de «Falta logo» en naranja, «+ Logo» como «+ Boceto»; abre el
-  mismo cuadro para elegir o subir el original.
+- En **Productos**, «Logo sugerido» abre el cuadro para revisar la propuesta de la empresa. La sugerencia se
+  aplica al elegirla. Si no hay una sugerencia, «+ Logo» abre el mismo cuadro para elegir o subir el original.
 
 ## Usados antes (Ro, 21/12/2026)
 
@@ -34,8 +34,8 @@ En la conversación de un pedido o negocio, los logos y bocetos que ya se hicier
 - Mientras el pedido no tiene logo ni boceto, los últimos se ven arriba del cuadro de escribir. El botón del reloj los abre siempre.
 - La lista junta los logos de la empresa, los bocetos de sus otros pedidos y negocios, y los archivos con «logo» o «boceto» en
   el nombre que solo se mandaron por esas conversaciones (nunca los del chat interno). El mismo archivo sale una vez.
-- «Usar en este pedido» lo deja en la conversación y pregunta a qué producto va (`Cargar en un producto`). Un boceto que estaba
-  aprobado en otro pedido vuelve a quedar para aprobar.
+- «Usar en este pedido» lo deja en la conversación y pregunta a qué producto va (`Cargar en un producto`). El boceto queda
+  aprobado, como todo el que se carga.
 - El adjunto apunta al archivo de Drive (`mensaje_adjuntos.drive_id`, `origen`; migración 0203): no se copia. Solo se copia el
   que vivía en otra conversación, que se borra con su mensaje.
 - Permisos: lo de un pedido que el usuario no ve no aparece. Los logos de la empresa sí, sin decir de qué pedido.

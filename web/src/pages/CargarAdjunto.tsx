@@ -10,7 +10,7 @@ import { productosParaElegir, type RenglonPedido } from '../talles';
 // Cargar en un producto un archivo de la conversación del pedido (pedido de Rodrigo del 19/11/2026): al equipo le resulta
 // más fácil mandar el boceto o el logo por el chat del PDV que ir al producto y subirlo ahí. Desde el archivo ya mandado,
 // «Cargar en un producto» lo sube como boceto (PDF o imagen) o como logo original (AI, EPS, CDR, SVG, PDF, PNG…) del producto
-// elegido, igual que si se subiera desde el producto: el boceto queda para aprobar y el logo queda guardado en la empresa y
+// elegido, igual que si se subiera desde el producto: el boceto queda aprobado y el logo queda guardado en la empresa y
 // elegido para ese producto. El archivo sigue en la conversación.
 
 // `origen` y `drive_id`: los de un logo o boceto de antes (UsadosAntes.tsx), que ya están en Drive y no se suben de nuevo.
@@ -36,10 +36,10 @@ interface Producto { key: string; nombre: string; claves: string[]; foto: string
 
 // Si el producto ya tiene logo y boceto (pedido de Rodrigo del 07/12/2026: ver en la lista cuál falta). Logo: el elegido para
 // el producto o, si no se eligió, el que se sugiere de la empresa (no se aplica solo; Ro, 21/12/2026).
-// Boceto: aprobado si alguno lo está; si no, para aprobar.
+// Boceto: el estado del último cargado (arranca aprobado; «para aprobar» si Producción vio que está mal).
 export function estadoArchivos(p: { claves: string[] }, bocetos: BocetosRes | null | undefined, logos: LogosRes | null | undefined) {
   const bs = (bocetos?.bocetos ?? []).filter((b) => b.producto != null && p.claves.includes(b.producto));
-  const boceto = bs.some((b) => b.estado === 'aprobado') ? 'aprobado' as const : bs.length ? 'para_aprobar' as const : 'falta' as const;
+  const boceto = !bs.length ? 'falta' as const : bs.reduce((u, b) => (b.id > u.id ? b : u)).estado === 'aprobado' ? 'aprobado' as const : 'para_aprobar' as const;
   const idElegido = logos?.elegidos.find((e) => p.claves.includes(e.producto))?.logo_id;
   const elegido = idElegido ? logos?.logos.find((l) => l.id === idElegido) ?? null : null;
   const sugerido = logos ? logos.logos.find((l) => l.principal) ?? logos.logos[0] ?? null : null;
@@ -55,8 +55,8 @@ function Estados({ e, cargando }: { e: ReturnType<typeof estadoArchivos> | null;
         : <span className={e.logo === 'elegido' ? 'ok' : 'falta'} title={e.logo === 'elegido' ? `Logo elegido: ${e.logoNombre}` : `No se eligió uno para este producto. Sugerido de la empresa: ${e.logoNombre}`}>
           {e.logo === 'elegido' ? <>Logo <Icon name="check" size={12} /></> : 'Falta elegir logo'}</span>}
       {e.boceto === 'falta' ? <span className="falta">Falta boceto</span>
-        : e.boceto === 'aprobado' ? <span className="ok" title={`${e.bocetos} ${e.bocetos === 1 ? 'boceto' : 'bocetos'}, uno aprobado`}>Boceto <Icon name="check" size={12} /></span>
-          : <span title={`${e.bocetos} ${e.bocetos === 1 ? 'boceto' : 'bocetos'}, ninguno aprobado todavía`}><span className="boceto-pend" aria-hidden />Boceto para aprobar</span>}
+        : e.boceto === 'aprobado' ? <span className="ok" title={`${e.bocetos} ${e.bocetos === 1 ? 'boceto' : 'bocetos'}, el último aprobado`}>Boceto <Icon name="check" size={12} /></span>
+          : <span title={`${e.bocetos} ${e.bocetos === 1 ? 'boceto' : 'bocetos'}: el último está para aprobar`}><span className="boceto-pend" aria-hidden />Boceto para aprobar</span>}
     </span>
   );
 }
@@ -149,7 +149,7 @@ export function CargarAdjunto({ recordId, adjunto, onClose }: { recordId: number
           <option value="tecnico">Técnico (final, con medidas)</option>
           <option value="referencia">Referencia (foto o boceto rápido)</option>
         </Select></label>}
-      <p className="small muted" style={{ margin: 0 }}>{como === 'boceto' ? 'Queda como boceto para aprobar en el producto, igual que si lo subieras ahí.' : 'Se guarda en los logos de la empresa (se revisa si está en curvas) y queda elegido para este producto.'} El archivo sigue en la conversación.</p>
+      <p className="small muted" style={{ margin: 0 }}>{como === 'boceto' ? 'Queda como boceto del producto, ya aprobado, igual que si lo subieras ahí.' : 'Se guarda en los logos de la empresa (se revisa si está en curvas) y queda elegido para este producto.'} El archivo sigue en la conversación.</p>
     </Modal>
   );
 }

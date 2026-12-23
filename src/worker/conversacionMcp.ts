@@ -65,7 +65,7 @@ export const CONVERSACION_TOOLS: Tool[] = [
   },
   {
     name: 'cargar_usado_antes',
-    description: 'Asigna a un producto del pedido un adjunto que entró con usar_de_antes («Cargar en un producto»). adjunto: su id. como: boceto (PDF o imagen; queda para aprobar) o '
+    description: 'Asigna a un producto del pedido un adjunto que entró con usar_de_antes («Cargar en un producto»). adjunto: su id. como: boceto (PDF o imagen; queda aprobado) o '
       + 'logo (si vino de los logos de la empresa; queda elegido para el producto). producto: la clave de productos_logo_boceto. tipo del boceto: tecnico o referencia.',
     inputSchema: {
       type: 'object',

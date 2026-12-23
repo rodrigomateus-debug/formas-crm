@@ -89,12 +89,15 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   alguien guardaba no quedaba.
 - **Por qué.** «D1 overloaded» es pasajero, pero se contestaba 500, y con 500 quien llama no reintenta.
 - **Cómo se arregló.** 429 con `reintentar` (`src/worker/sobrecarga.ts`). Las lecturas se repiten solas (#177, #242, #503); los
-  cambios esperan en una fila del navegador con clave única, y el servidor no hace dos veces la misma (#408).
+  cambios esperan en una fila del navegador con clave única, y el servidor no hace dos veces la misma (#408). Los scripts
+  de GitHub Actions (totales, productos, clientes, fotos) no hacían caso al 429 y cortaban la corrida: ahora esperan
+  (`scripts/crm-reintentos.mjs`).
 - **Qué cuidar.**
   - Un cambio que se cortó pudo haberse guardado: repetirlo sin clave lo duplica.
   - Todo webhook que da de alta algo tiene que aguantar que le llegue dos veces lo mismo.
+  - Un script nuevo que mande algo al CRM usa `fetchCrm`, no `fetch`.
   - Un mensaje pasajero nuevo de D1 se suma en `sobrecarga.ts`, no en cada pantalla.
-- **Pruebas.** `test/d1-respuesta-cortada.test.mjs`, `test/guardar-base-ocupada.test.mjs`, `test/pantalla-guardar-ocupada.test.mjs`.
+- **Pruebas.** `test/d1-respuesta-cortada.test.mjs`, `test/guardar-base-ocupada.test.mjs`, `test/pantalla-guardar-ocupada.test.mjs`, `test/scripts-base-ocupada.test.mjs`.
 
 ### 5. Recalcular o sincronizar de más
 

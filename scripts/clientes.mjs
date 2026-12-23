@@ -10,6 +10,7 @@
 //
 // EL REPO ES PÚBLICO: este script nunca imprime nombres, CUIT ni montos, solo cantidades.
 import { pathToFileURL } from 'node:url';
+import { fetchCrm } from './crm-reintentos.mjs';
 
 const FIN = (process.env.FINNEGANS_API_URL ?? 'https://api.finneg.com/api').replace(/\/$/, '');
 const MEP_URL = process.env.MEP_URL ?? 'https://api.argentinadatos.com/v1/cotizaciones/dolares/bolsa';
@@ -191,7 +192,7 @@ async function traerSaldos(tok, hoy) {
 async function crm(path, init = {}) {
   const base = (process.env.CRM_URL ?? '').replace(/\/$/, '');
   if (!base || !process.env.CRM_TOKEN) throw new Error('Faltan CRM_URL y CRM_TOKEN.');
-  const res = await fetch(`${base}${path}`, { ...init, redirect: 'manual', headers: { authorization: `Bearer ${process.env.CRM_TOKEN}`, 'content-type': 'application/json', ...(init.headers ?? {}) } });
+  const res = await fetchCrm(`${base}${path}`, { ...init, redirect: 'manual', headers: { authorization: `Bearer ${process.env.CRM_TOKEN}`, 'content-type': 'application/json', ...(init.headers ?? {}) } });
   if (!res.ok || !(res.headers.get('content-type') ?? '').includes('json')) throw new Error(`CRM ${path}: HTTP ${res.status}`);
   return res.json();
 }

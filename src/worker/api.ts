@@ -2,7 +2,7 @@ import { leerNumero } from '../../web/src/numeros';
 import { etapaUsada, nombreEtapaPedido, opcionesEtapaPedido, unidadesDeUsuario } from './etapasPedido';
 import { assertCrearPedido, guardarPedidosAMano, MENSAJE_SIN_PEDIDOS, pedidosAMano, puedeCrearPedidos, modoPedidos, permiteCrearPedidos } from './pedidosAMano';
 import { procesarSalidaClickup } from './clickup';
-import { borradorImpresor } from './produccionhub';
+import { borradorImpresor, mandarMailImpresor } from './mailImpresor';
 import { estadoTraerPedidos, textoTraer, traerPedidosNuevos } from './produccionSincro';
 import { buscarConsultas, conectarDarwin, estadoDarwin, pendientesDeRespuesta, resumirPendientes, suscripcionDarwin } from './darwin';
 import { datosParaFacturar } from './facturar';
@@ -2552,8 +2552,19 @@ api.post('/produccion/:task/cantidad-finnegans', async (c) => {
   const b = await c.req.json<{ accion?: unknown }>();
   return c.json(await resolverCantidad(c.env, c.get('ctx'), c.req.param('task'), b.accion));
 });
-// El mail al impresor de un artículo (produccionhub.ts): armado para abrir en Gmail, no se manda nada.
-api.get('/produccion/:task/borrador-impresor', async (c) => c.json(await borradorImpresor(c.env.DB, c.get('ctx').user, c.req.param('task'))));
+// El mail al impresor de un artículo (mailImpresor.ts): armado, con lo que falta y los archivos para adjuntar; no manda nada.
+api.get('/produccion/:task/borrador-impresor', async (c) => c.json(await borradorImpresor(c.env, c.get('ctx').user, c.req.param('task'))));
+// Mandarlo desde la casilla de quien lo pide: JSON { para, asunto, cuerpo, archivos: [ids], clave } o, con archivos de la
+// computadora, un formulario con `datos` (ese JSON) y `archivo` repetido.
+api.post('/produccion/:task/mail-impresor', async (c) => {
+  let datos: Record<string, unknown>, subidos: File[] = [];
+  if ((c.req.header('content-type') ?? '').includes('multipart/form-data')) {
+    const f = await c.req.formData();
+    datos = JSON.parse(String(f.get('datos') ?? '{}'));
+    subidos = f.getAll('archivo').filter((x): x is File => x instanceof File);
+  } else datos = await c.req.json();
+  return c.json(await mandarMailImpresor(c.env, c.get('ctx'), c.req.param('task'), { ...datos, subidos }));
+});
 api.patch('/produccion/:task', async (c) => {
   const b = await c.req.json<{ campo?: string; valor?: unknown }>();
   const previos = await itemsAntes(c.env, b.campo, [c.req.param('task')]);

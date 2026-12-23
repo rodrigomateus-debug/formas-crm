@@ -126,6 +126,21 @@ test('Producción: las acciones del artículo, a la derecha del nombre y solo al
   assert.notEqual((await pinta(pedidos.locator('.etapa'))).fondo, 'rgba(0, 0, 0, 0)', 'en Pedidos, con color');
   await pedidos.close();
 
+  // El mail al impresor abre la ventana para revisarlo: sin fecha de retiro dice qué falta y no se puede enviar; con ella, sí.
+  const sobre = async () => { await encima(p, largo); await fila(p, largo).getByRole('button', { name: /^Mail al impresor/ }).click(); return p.getByRole('dialog', { name: /^Mail al impresor/ }); };
+  let mail = await sobre();
+  await mail.getByText(/Falta la fecha de retiro del impresor/).waitFor();
+  assert.equal(await mail.getByRole('button', { name: 'Enviar mail' }).count(), 0);
+  await mail.getByRole('button', { name: 'Cerrar' }).last().click();
+  assert.equal((await call('PATCH', `/produccion/${a.task_id}`, { campo: 'retiro_impresor', valor: '2099-01-15' })).status, 200);
+  mail = await sobre();
+  assert.match(await mail.getByLabel('Asunto').inputValue(), new RegExp(`^PDV - ${npdv}- 10 Porta tarjetas$`));
+  await mail.getByRole('textbox', { name: 'Para', exact: true }).fill('imprenta@ejemplo.com');
+  assert.equal(await mail.getByRole('button', { name: 'Enviar mail' }).isDisabled(), true, 'sin logo ni boceto no sale');
+  await mail.locator('input[type=file]').setInputFiles({ name: 'logo.ai', mimeType: 'application/postscript', buffer: Buffer.from('logo') });
+  assert.equal(await mail.getByRole('button', { name: 'Enviar mail' }).isEnabled(), true);
+  await mail.getByRole('button', { name: 'Cancelar' }).click();
+
   // 3) La ventana se abre con el mouse afuera de la fila y no abre la vista previa del pedido.
   await encima(p, largo);
   await fila(p, largo).getByRole('button', { name: /^Reportar un problema/ }).click();

@@ -4640,3 +4640,19 @@ body:has(.barra-vista) .aviso-guardando { bottom: 72px; }
 .dx-aviso { margin: 0; }
 .dx-incluida { margin-left: auto; font-size: 12px; }
 .dx-opt-sub { margin-left: 8px; color: var(--text-3); font-size: 12px; }
+
+/* Mail al impresor (mailImpresor.tsx) */
+.mi { display: flex; flex-direction: column; gap: 14px; }
+.mi p { margin: 0; }
+.mi textarea.input { height: auto; line-height: 1.5; resize: vertical; }
+.mi-bloque h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
+.mi ul { list-style: none; margin: 0; padding: 0; }
+.mi ul.mi-faltan { list-style: disc; padding-left: 20px; }
+.mi-faltan li + li { margin-top: 4px; }
+.mi-prods li { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
+.mi-prods img, .mi-sin { width: 64px; height: 64px; flex: none; object-fit: contain; border-radius: var(--r-control); background: #fff; }
+.mi-sin { display: grid; place-items: center; background: var(--ui-surface-sunken); color: var(--ui-ink-2); font-size: 11px; }
+.mi-archivos li { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
+.mi-archivos label, .mi-subido { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mi-archivos label { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.mi-archivos input { margin-top: 3px; flex: none; }

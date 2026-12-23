@@ -23,6 +23,7 @@ import { revisarFestejos } from '../Chispin';
 import { FAMILIAS, SUBFAMILIAS, subcategoriaDe } from '../iconosProducto';
 import { BotonColapsar, ElegirColumnas } from '../vistaControles';
 import { ChipInterno } from './Conversacion';
+import { BotonMailImpresor } from '../mailImpresor';
 
 // Un clic en un renglón o una tarjeta abre la vista previa del pedido, salvo que sea en algo que se usa ahí mismo (un
 // desplegable, una fecha, un link, los asignados…).
@@ -741,21 +742,6 @@ function AvisoUnidades({ v, unidades }: { v: Vista; unidades: string[] }) {
   if (v.config.replica_clickup === false || !fuera.length) return null;
   const nombre = (u: string) => UNIDADES.find((x) => x.value === u)?.label ?? u;
   return <div className="aviso info small" style={{ marginBottom: 12 }}>{fuera.map(nombre).join(', ')}: se ve{fuera.length > 1 ? 'n' : ''} acá, pero se sigue{fuera.length > 1 ? 'n' : ''} trabajando en ClickUp. Desde el CRM se edita{v.config.unidades.length > 1 ? 'n' : ''}: {v.config.unidades.map(nombre).join(', ') || 'ninguna'}.</div>;
-}
-
-// El mail al impresor (lo que hacía el bot de ClickUp para Ceci y Sole): el Hub lo arma con los artículos del PDV que van
-// a ese impresor y lo abre en Gmail, listo para revisar y mandar. No se manda solo.
-function BotonMailImpresor({ a }: { a: { task_id: string; nombre: string } }) {
-  const toast = useToast();
-  const abrir = async () => {
-    const w = window.open('', '_blank');
-    try {
-      const r = await http<{ gmail_url: string }>('GET', `/produccion/${encodeURIComponent(a.task_id)}/borrador-impresor`);
-      if (w) w.location.href = r.gmail_url; else window.open(r.gmail_url, '_blank');
-    } catch (e) { w?.close(); toast((e as Error).message, true); }
-  };
-  return <button type="button" className="btn ghost xs" onClick={(e) => { e.stopPropagation(); abrir(); }} title="Mail al impresor (se abre en Gmail para revisar y mandar)" aria-label={`Mail al impresor de ${a.nombre}`}>
-    <Icon name="email" size={14} /></button>;
 }
 
 // «Reportar un problema» (No conformidades, NoConformidades.tsx): la carga con el pedido y este artículo ya elegidos.

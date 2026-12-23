@@ -263,12 +263,25 @@ export const PRODUCCION_TOOLS: Tool[] = [
   },
   {
     name: 'produccion_mail_impresor',
-    description: 'Arma el mail al impresor de un artículo (`tarea`: su task_id): los artículos abiertos del mismo PDV que van a ese impresor, con cantidad, '
-      + 'talle, boceto aprobado y fechas. Un subartículo (pieza de un kit) tiene su propio mail, solo con él; el de un artículo no incluye los subartículos. Devuelve para quién (el mail del contacto de la empresa del impresor, si tiene), el asunto, el texto y el link que '
-      + 'abre Gmail con el mail listo. No manda nada. Solo Producción y administradores.',
+    description: 'Arma el mail al impresor de un artículo (`tarea`: su task_id), como la ventana «Mail al impresor»: los artículos abiertos del mismo PDV que van a ese impresor '
+      + '(sin los que ya volvieron). Un subartículo (pieza de un kit) tiene su propio mail, solo con él; el de un artículo no incluye los subartículos. Devuelve `para` (el «Mail para Producción» '
+      + 'del impresor o el de su contacto), `asunto`, `cuerpo`, `productos` (la lista con foto que va abajo), `archivos` (logo y bocetos del Hub: `elegido` = va adjunto), `avisos`, `enviados` (si ya se mandó) y '
+      + '`faltan`: si hay algo ahí (la fecha de retiro, una cantidad), `asunto` y `cuerpo` vienen vacíos y no se puede mandar hasta cargarlo. No manda nada: para mandarlo, produccion_mail_impresor_mandar. '
+      + '`gmail_url` abre el mail en Gmail, sin fotos ni adjuntos. Solo Producción y administradores.',
     readOnly: true,
     inputSchema: { type: 'object', properties: { tarea: { type: 'string' } }, required: ['tarea'] },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', `/produccion/${encodeURIComponent(String(a.tarea))}/borrador-impresor`),
+  },
+  {
+    name: 'produccion_mail_impresor_mandar',
+    description: 'MANDA el mail al impresor desde la casilla de Gmail del usuario, con las fotos de los productos y los archivos adjuntos. Sale a una persona de afuera y no se puede deshacer: antes, mostrale al usuario '
+      + 'el mail de produccion_mail_impresor (para quién, asunto, texto, archivos, avisos y si ya se mandó) y esperá su OK. `archivos`: ids de `archivos` de esa herramienta (sin eso, los que vienen con `elegido`); '
+      + 'hace falta al menos uno, y un archivo de la computadora se adjunta desde la pantalla. `para`, `asunto` y `cuerpo`: solo si el usuario pidió cambiarlos. `clave`: un texto único (8 a 64 letras o números) por mail; '
+      + 'al reintentar, usá la misma, así no sale dos veces. Si contesta que Gmail no confirmó, que mire sus Enviados antes de repetir. Solo Producción y administradores.',
+    inputSchema: { type: 'object', properties: { tarea: { type: 'string' }, clave: { type: 'string' }, para: { type: 'string' }, asunto: { type: 'string' }, cuerpo: { type: 'string' },
+      archivos: { type: 'array', items: { type: 'string' } } }, required: ['tarea', 'clave'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', `/produccion/${encodeURIComponent(String(a.tarea))}/mail-impresor`,
+      { body: { clave: a.clave, para: a.para, asunto: a.asunto, cuerpo: a.cuerpo, archivos: a.archivos } }),
   },
   {
     name: 'produccion_traer_pedidos',

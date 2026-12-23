@@ -539,3 +539,25 @@ primero el valor del logo, después los avisos y al final los talles (`TallesEnL
   lista con todos, su cantidad y su estado (`MasGlobo` en `components.tsx`, el mismo de las órdenes de compra).
 - Un producto sin valor de logo muestra los talles directamente.
 - En las tarjetas del tablero los talles siguen bajando de renglón: ahí el alto no es fijo.
+
+## Mail al impresor (23/12/2026)
+
+El sobre de cada artículo con impresor abre el mail ya armado (`src/worker/mailImpresor.ts`, `web/src/mailImpresor.tsx`), con el
+texto que pidió Producción, sin firma ni frases extra. Se revisa, se eligen los adjuntos y sale con «Enviar mail» desde la
+casilla de quien lo manda (queda en sus Enviados). Nada sale solo. «Abrir en Gmail sin fotos» sigue como otra forma: un link de Gmail no
+lleva fotos ni adjuntos.
+
+- **Qué va**: los artículos abiertos del PDV que van a ese impresor, menos los que ya volvieron (listo para entregar, parcial
+  entregado). Un subartículo tiene su propio mail. Otro impresor, otro mail.
+- **El artículo** (`articuloCorto.ts`): en el asunto y el texto, qué es y cuántos («55 Gorros»), sumando los del mismo tipo. Lo que
+  no se reconoce va con su nombre corto. Abajo, la lista con foto, nombre completo (sin el proveedor), cantidad y talles.
+- **Fechas**: DD/MM/AAAA. Egreso = «Egreso imp.»; retiro = «Retiro imp.» o, si lo trae el impresor, «Ingreso imp.». Sin egreso no
+  dice cuándo se lo enviamos. Con fechas distintas va un renglón por fecha. Sin retiro, con el retiro antes del egreso, sin
+  cantidad o con el nombre genérico de Finnegans **no se arma**: dice qué falta.
+- **Adjuntos**: van tildados el logo elegido y el último boceto aprobado de cada producto. Los sin aprobar, los otros logos de la
+  empresa y los de la conversación se ofrecen sin tildar, y se pueden sumar archivos. Sin ningún adjunto no sale. Hasta 17 MB.
+- **Una sola vez**: cada mail se anota antes de salir (`produccion_mails`, migración 0219) y la ventana avisa si ya se mandó. Si
+  Gmail no confirma, no se repite solo: hay que mirar Enviados.
+
+Producción y administradores, en la pantalla y en el conector (`produccion_mail_impresor`, `produccion_mail_impresor_mandar`).
+Pruebas: `test/mail-impresor.test.mjs` y `test/articulo-corto.test.mjs`.

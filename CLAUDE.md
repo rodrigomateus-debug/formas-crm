@@ -1,6 +1,8 @@
 # Formas Hub (formas-crm)
 
 - El repositorio es público: nunca subir datos de clientes (ni en código, ni en pruebas, ni en docs).
+- **Antes de tocar código, leer [docs/BUGS.md](docs/BUGS.md)**: los bugs que ya pasaron, por qué y qué cuidar para que no
+  vuelvan. Si el PR arregla un bug, suma o completa su entrada ahí (causa, arreglo, qué cuidar y la prueba que lo cuida).
 - **Todo lo nuevo tiene que poder manejarse desde el conector de Claude del Hub** (`src/worker/mcp.ts`), con los mismos
   permisos de perfil y validaciones que la pantalla. Cada PR de una función nueva suma sus herramientas (usando
   `llamarApi` de `src/worker/mcpPuente.ts`, que pasa por las rutas de `api.ts`) o explica por qué no aplica. Ver

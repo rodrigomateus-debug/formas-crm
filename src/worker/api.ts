@@ -72,6 +72,7 @@ import {
   vistaPreviaSecuencia, type CuerpoContactos, type CuerpoSecuencia,
 } from './secuencias';
 import { escribirSecuencia } from './secuenciasIa';
+import { porComercial } from './secuenciasResultados';
 import { cambiarMarketing, cambiarPermisoPorDefecto, darDeBaja, permisoPorDefecto, verPermisoPorDefecto, importarSupresion, listaSupresion, marketingDe, revisarEmails, temasConfig, BASES, TEXTO_CONFIRMACION, type CambioMarketing } from './marketing';
 import { actualizarLogo, elegidosDe, elegirLogo, empresaDe, logoPorId, logosDe, quitarLogo, subirLogo } from './logos';
 import { usarDeAntes, verUsadosAntes } from './usadosAntes';
@@ -2364,8 +2365,9 @@ api.put('/secuencias/firma', async (c) => c.json(await guardarFirma(c.env.DB, c.
 // Lo mismo que hace el cron cada 5 minutos, para un administrador que no quiere esperar (respeta la llave, el horario y los topes).
 api.post('/secuencias/correr', async (c) => {
   if (c.get('ctx').user.role !== 'admin') throw new HttpError(403, 'Solo un administrador.');
-  return c.json(await correrSecuencias(c.env, { hasta: Date.now() + 20_000 }));
+  return c.json(await correrSecuencias(c.env, { hasta: Date.now() + 20_000, ya: true }));
 });
+api.get('/secuencias/por-comercial', async (c) => c.json(await porComercial(c.env.DB, c.get('ctx'), { dias: Number(c.req.query('dias') || 0) })));
 // «Escribir con Claude»: devuelve un borrador, no guarda.
 api.post('/secuencias/ia', async (c) => c.json(await escribirSecuencia(c.env, c.get('ctx'), await cuerpoDe(c))));
 api.get('/secuencias/:id', async (c) => c.json(await verSecuencia(c.env.DB, c.get('ctx'), idc(c))));

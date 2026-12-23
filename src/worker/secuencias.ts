@@ -16,6 +16,7 @@ import { datosDeContactos, EJEMPLO, type Datos } from './plantillas';
 import { buildWhere, type SearchParams } from './records';
 import { DOMINIOS_FORMAS, esProveedorSql, tieneRelacionSql } from './relacion';
 import { hoyDePrueba } from './reloj';
+import { ABRIO, CATALOGO_JSON, INTERESADO, leerRespuestas, resultadosDe, SUMAS, tokenPixel } from './secuenciasResultados';
 import { armarSecuencia, CABECERA_ENVIO, leerRebote, variablesDesconocidas, VARIABLES_SECUENCIA } from './secuenciasMail';
 
 // Secuencias, parte 1 (docs/SECUENCIAS.md): tandas de un mail personalizado, con su catálogo, que cada comercial manda desde
@@ -51,8 +52,8 @@ const appUrl = (env: Env) => (env.APP_URL ?? 'http://localhost:8787').replace(/\
 
 // ---------- Configuración (solo administradores) ----------
 
-export interface ConfigSecuencias { activo: boolean; usuarios: number[]; por_dia: number; por_corrida: number; desde: string; hasta: string; rebotes_pct: number }
-const DEFAULT: ConfigSecuencias = { activo: false, usuarios: [], por_dia: 400, por_corrida: 20, desde: '09:30', hasta: '17:30', rebotes_pct: 5 };
+export interface ConfigSecuencias { activo: boolean; usuarios: number[]; por_dia: number; por_corrida: number; desde: string; hasta: string; rebotes_pct: number; medir: boolean }
+const DEFAULT: ConfigSecuencias = { activo: false, usuarios: [], por_dia: 400, por_corrida: 20, desde: '09:30', hasta: '17:30', rebotes_pct: 5, medir: true };
 
 export async function leerConfig(db: D1Database): Promise<ConfigSecuencias> {
   const r = await db.prepare("SELECT value FROM settings WHERE key = 'secuencias'").first<{ value: string }>();
@@ -79,6 +80,10 @@ export async function guardarConfig(db: D1Database, ctx: Ctx, body: Partial<Reco
   if (body.activo !== undefined) {
     if (typeof body.activo !== 'boolean') throw new HttpError(400, 'La llave va en true o false.');
     c.activo = body.activo;
+  }
+  if (body.medir !== undefined) {
+    if (typeof body.medir !== 'boolean') throw new HttpError(400, 'Medir aperturas va en true o false.');
+    c.medir = body.medir;
   }
   // Gmail corta en 2.000 por día con Workspace: el tope queda lejos, porque la casilla también se usa para trabajar.
   if (body.por_dia !== undefined) c.por_dia = entero(body.por_dia, 1, 1000, 'El tope por día y casilla');
@@ -114,7 +119,7 @@ export async function guardarConfig(db: D1Database, ctx: Ctx, body: Partial<Reco
 const deFormas = (u: Pick<User, 'email'>) => EMPRESA.dominiosEnvian.includes(normEmail(u.email).split('@')[1] ?? '');
 export const puedeArmar = (u: User) => u.role !== 'viewer' && (u.role === 'admin' || ladoComercial(u)) && deFormas(u);
 export const puedeVerSecuencias = (u: User) => u.role !== 'viewer' && (u.role === 'admin' || ladoComercial(u) || esMarketing(u));
-function asegurarVer(u: User) { if (!puedeVerSecuencias(u)) throw new HttpError(403, 'Las secuencias son de Comercial, Back office y Marketing.'); }
+export function asegurarVer(u: User) { if (!puedeVerSecuencias(u)) throw new HttpError(403, 'Las secuencias son de Comercial, Back office y Marketing.'); }
 function asegurarArmar(u: User) {
   asegurarVer(u);
   if (!puedeArmar(u)) throw new HttpError(403, `Las secuencias las mandan Comercial, Back office y los administradores, desde su casilla de ${EMPRESA.nombre}.`);
@@ -124,11 +129,13 @@ interface Tanda {
   id: number; nombre: string; user_id: number; asunto: string; texto: string; document_id: number | null; estado: Estado; programada_para: string | null;
   iniciada_at: string | null; terminada_at: string | null; avance_at: string | null; frenos_desde: string | null; created_at: string; updated_at: string; archivado_at: string | null;
 }
+// De quiénes ve las secuencias (null: de todos).
+export const quienesVe = async (db: D1Database, ctx: Ctx) => (ctx.user.role === 'admin' || esMarketing(ctx.user) ? null : duenosVistos(db, ctx.user));
 async function tandaVisible(db: D1Database, ctx: Ctx, id: number) {
   asegurarVer(ctx.user);
   const t = await db.prepare('SELECT * FROM sec_tandas WHERE id = ? AND archivado_at IS NULL').bind(id).first<Tanda>();
   if (!t) throw new HttpError(404, 'Esa secuencia no existe.');
-  const ven = ctx.user.role === 'admin' || esMarketing(ctx.user) ? null : await duenosVistos(db, ctx.user);
+  const ven = await quienesVe(db, ctx);
   if (ven && !ven.has(t.user_id)) throw new HttpError(403, 'Esa secuencia es de otra persona.');
   return t;
 }
@@ -191,13 +198,11 @@ async function numeros(db: D1Database, t: Tanda, u: User) {
 
 export async function listarSecuencias(db: D1Database, ctx: Ctx) {
   asegurarVer(ctx.user);
-  const ven = ctx.user.role === 'admin' || esMarketing(ctx.user) ? null : await duenosVistos(db, ctx.user);
+  const ven = await quienesVe(db, ctx);
   const { results } = await db.prepare(`SELECT t.id, t.nombre, t.asunto, t.estado, t.user_id, u.name AS de, t.programada_para, t.iniciada_at, t.terminada_at, t.created_at, t.updated_at AS version,
-      d.nombre AS catalogo,
-      (SELECT COUNT(*) FROM sec_envios v WHERE v.tanda_id = t.id) AS contactos,
-      (SELECT COUNT(*) FROM sec_envios v WHERE v.tanda_id = t.id AND v.estado = 'enviado') AS enviados
-    FROM sec_tandas t JOIN users u ON u.id = t.user_id LEFT JOIN documents d ON d.id = t.document_id
-    WHERE t.archivado_at IS NULL ${ven ? 'AND t.user_id IN (SELECT value FROM json_each(?))' : ''} ORDER BY t.id DESC LIMIT 200`)
+      d.nombre AS catalogo, COUNT(v.id) AS contactos, ${SUMAS}
+    FROM (SELECT * FROM sec_tandas WHERE archivado_at IS NULL ${ven ? 'AND user_id IN (SELECT value FROM json_each(?))' : ''} ORDER BY id DESC LIMIT 200) t
+    JOIN users u ON u.id = t.user_id LEFT JOIN documents d ON d.id = t.document_id LEFT JOIN sec_envios v ON v.tanda_id = t.id GROUP BY t.id ORDER BY t.id DESC`)
     .bind(...(ven ? [JSON.stringify([...ven])] : [])).all();
   return { secuencias: results };
 }
@@ -205,14 +210,15 @@ export async function listarSecuencias(db: D1Database, ctx: Ctx) {
 export async function verSecuencia(db: D1Database, ctx: Ctx, id: number) {
   const t = await tandaVisible(db, ctx, id);
   const u = await duenio(db, t.user_id);
-  const [n, doc, eventos] = await Promise.all([
+  const [n, resultados, doc, eventos] = await Promise.all([
     numeros(db, t, u),
+    t.iniciada_at ? resultadosDe(db, id) : null,
     t.document_id ? db.prepare('SELECT id, nombre, archived_at IS NOT NULL AS archivado FROM documents WHERE id = ?').bind(t.document_id).first() : null,
     db.prepare('SELECT e.accion, e.detalle, e.created_at, u.name AS quien FROM sec_eventos e LEFT JOIN users u ON u.id = e.user_id WHERE e.tanda_id = ? ORDER BY e.id DESC LIMIT 50').bind(id).all(),
   ]);
   return {
     id: t.id, nombre: t.nombre, de: { id: u.id, nombre: u.name, email: u.email }, asunto: t.asunto, texto: t.texto, catalogo: doc, estado: t.estado,
-    programada_para: t.programada_para, iniciada_at: t.iniciada_at, terminada_at: t.terminada_at, version: t.updated_at, numeros: n, eventos: eventos.results,
+    programada_para: t.programada_para, iniciada_at: t.iniciada_at, terminada_at: t.terminada_at, version: t.updated_at, numeros: n, resultados, eventos: eventos.results,
     es_mia: t.user_id === ctx.user.id,
   };
 }
@@ -225,13 +231,22 @@ export async function enviosDeSecuencia(db: D1Database, ctx: Ctx, id: number, q:
   const b: unknown[] = [id, Number(q.despues) || 0];
   if (q.estado === 'rebote') w.push('v.rebote_at IS NOT NULL');
   else if (q.estado === 'baja') w.push('v.baja_at IS NOT NULL');
+  else if (q.estado === 'interesado') w.push(INTERESADO);
+  else if (q.estado === 'respondio') w.push('v.respondio_at IS NOT NULL');
+  else if (q.estado === 'miro_catalogo') w.push('v.miro_at IS NOT NULL');
+  else if (q.estado === 'abrio') w.push(ABRIO);
+  else if (q.estado === 'sin_abrir') w.push(`v.estado = 'enviado' AND v.rebote_at IS NULL AND NOT ${ABRIO}`);
   else if (q.estado) { w.push('v.estado = ?'); b.push(q.estado); }
   const { results } = await db.prepare(`SELECT v.id, v.contact_id, c.name AS nombre, json_extract(c.props, '$.company') AS empresa, v.email, v.estado,
-      CASE WHEN v.estado = 'pendiente' THEN ${motivoSql('v', u)} ELSE v.motivo END AS motivo, v.enviado_at, v.rebote_at, v.rebote, v.rebote_detalle, v.baja_at, v.error
+      CASE WHEN v.estado = 'pendiente' THEN ${motivoSql('v', u)} ELSE v.motivo END AS motivo, v.enviado_at, v.rebote_at, v.rebote, v.rebote_detalle, v.baja_at, v.error,
+      v.respondio_at, v.automatica_at, v.miro_at, v.abierto_at, v.apertura_at, v.aperturas, v.thread_id, CASE WHEN v.miro_at IS NOT NULL THEN ${CATALOGO_JSON} END AS catalogo
     FROM sec_envios v LEFT JOIN records c ON c.id = v.contact_id WHERE ${w.join(' AND ')} ORDER BY v.id LIMIT ${limite + 1}`)
-    .bind(...b).all<{ id: number; motivo: string | null } & Record<string, unknown>>();
+    .bind(...b).all<{ id: number; motivo: string | null; thread_id: string | null; catalogo: string | null } & Record<string, unknown>>();
   return {
-    envios: results.slice(0, limite).map((r) => ({ ...r, motivo_texto: r.motivo ? MOTIVOS[r.motivo] ?? r.motivo : null })),
+    envios: results.slice(0, limite).map(({ thread_id, catalogo, ...r }) => ({ ...r, catalogo: parse<unknown>(catalogo, null),
+      // La conversación en Gmail: solo para quien la mandó, que es de quien es la casilla.
+      respuesta_url: r.respondio_at && thread_id && t.user_id === ctx.user.id ? `https://mail.google.com/mail/?authuser=${encodeURIComponent(u.email)}#all/${thread_id}` : null,
+      motivo_texto: r.motivo ? MOTIVOS[r.motivo] ?? r.motivo : null })),
     siguiente: results.length > limite ? results[limite - 1].id : null,
   };
 }
@@ -400,12 +415,12 @@ export async function vistaPreviaSecuencia(env: Env, ctx: Ctx, id: number, body:
   const db = env.DB;
   const t = await tandaVisible(db, ctx, id);
   const u = await duenio(db, t.user_id);
-  const [firma, doc, n] = await Promise.all([firmaDe(db, u.id), t.document_id ? catalogoVivo(db, t.document_id) : null, numeros(db, t, u)]);
+  const [firma, doc, n, cfg] = await Promise.all([firmaDe(db, u.id), t.document_id ? catalogoVivo(db, t.document_id) : null, numeros(db, t, u), leerConfig(db)]);
   const elegido = await db.prepare(`SELECT v.contact_id, v.email FROM sec_envios v WHERE v.tanda_id = ? AND (? IS NULL OR v.contact_id = ?) ORDER BY ${motivoSql('v', u)} IS NOT NULL, v.id LIMIT 1`)
     .bind(id, body.contact_id ? Number(body.contact_id) : null, body.contact_id ? Number(body.contact_id) : null).first<{ contact_id: number; email: string }>();
   if (body.contact_id && !elegido) throw new HttpError(404, 'Ese contacto no está en la secuencia.');
   const datos: Datos = elegido ? (await datosDeContactos(db, [elegido.contact_id])).get(elegido.contact_id) ?? {} : EJEMPLO;
-  const m = armarSecuencia({ asunto: t.asunto, texto: t.texto, firma, datos, catalogo: doc ? { nombre: doc.nombre, url: `${appUrl(env)}/d/ejemplo` } : null, bajaUrl: `${appUrl(env)}/d/sec/baja/ejemplo` });
+  const m = armarSecuencia({ asunto: t.asunto, texto: t.texto, firma, datos, catalogo: doc ? { nombre: doc.nombre, url: `${appUrl(env)}/d/ejemplo` } : null, mide: cfg.medir, bajaUrl: `${appUrl(env)}/d/sec/baja/ejemplo` });
   return { de: `${u.name} <${u.email}>`, para: elegido?.email ?? 'ejemplo', asunto: m.asunto, texto: m.texto, html: m.html, salen: n.faltan, no_salen: n.no_salen, falta: loQueFalta(t, firma), version: t.updated_at };
 }
 
@@ -594,7 +609,7 @@ async function anotarEnFicha(db: D1Database, t: Tanda, u: User, v: Envio, asunto
 async function prepararTanda(env: Env, t: Tanda) {
   const db = env.DB;
   const u = await duenio(db, t.user_id);
-  const [firma, doc] = await Promise.all([firmaDe(db, u.id),
+  const [firma, cfg, doc] = await Promise.all([firmaDe(db, u.id), leerConfig(db),
     t.document_id ? db.prepare('SELECT id, nombre, archived_at FROM documents WHERE id = ?').bind(t.document_id).first<{ id: number; nombre: string; archived_at: string | null }>() : null]);
   return {
     u, doc,
@@ -609,7 +624,8 @@ async function prepararTanda(env: Env, t: Tanda) {
         ]);
       }
       const bajaUrl = `${appUrl(env)}/d/sec/baja/${v.id}.${await firmaBaja(env, v.id)}`;
-      return { ...armarSecuencia({ asunto: t.asunto, texto: t.texto, firma, datos, catalogo: doc && v.enlace ? { nombre: doc.nombre, url: `${appUrl(env)}/d/${v.enlace}` } : null, bajaUrl }), bajaUrl };
+      return { ...armarSecuencia({ asunto: t.asunto, texto: t.texto, firma, datos, catalogo: doc && v.enlace ? { nombre: doc.nombre, url: `${appUrl(env)}/d/${v.enlace}` } : null,
+        mide: cfg.medir, pixel: cfg.medir ? `${appUrl(env)}/d/sec/o/${await tokenPixel(env, v.id)}.gif` : undefined, bajaUrl }), bajaUrl };
     },
   };
 }
@@ -673,7 +689,7 @@ async function mandarTanda(env: Env, t: Tanda, max: number, b: Budget, hasta: nu
   return salieron;
 }
 
-async function gmail<T>(env: Env, token: string, ruta: string): Promise<T> {
+export async function gmail<T>(env: Env, token: string, ruta: string): Promise<T> {
   const res = await fetch(`${api(env)}/gmail/v1/users/me/${ruta}`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(20_000) });
   if (!res.ok) throw new Error(`Gmail contestó ${res.status} al leer la casilla.`);
   return res.json<T>();
@@ -787,11 +803,11 @@ const terminar = (db: D1Database, id: number) => db.batch([
   evento(db, id, 'enviada', null, null, true),
 ]);
 
-export async function correrSecuencias(env: Env, o: { hasta?: number } = {}) {
+export async function correrSecuencias(env: Env, o: { hasta?: number; ya?: boolean } = {}) {
   const db = env.DB;
   if (!env.GOOGLE_SA_JSON) return { mandados: 0 };
   // Si nadie usa secuencias, una sola consulta corta y nada más.
-  const hay = await db.prepare(`SELECT 1 FROM sec_tandas WHERE estado IN ('programada', 'enviando') UNION ALL SELECT 1 FROM sec_tandas WHERE avance_at >= ? LIMIT 1`).bind(hace(7 * 86_400_000)).first();
+  const hay = await db.prepare(`SELECT 1 FROM sec_tandas WHERE estado IN ('programada', 'enviando') UNION ALL SELECT 1 FROM sec_tandas WHERE avance_at >= ? LIMIT 1`).bind(hace(31 * 86_400_000)).first();
   if (!hay) return { mandados: 0 };
   const hasta = o.hasta ?? Date.now() + 90_000;
   // Una sola corrida a la vez: si no, el tope por día y el ritmo se contarían dos veces.
@@ -804,37 +820,42 @@ export async function correrSecuencias(env: Env, o: { hasta?: number } = {}) {
     for (const [que, paso] of [['dudosos', () => resolverDudosos(env, b)], ['fichas', () => completarFichas(env)], ['rebotes', () => leerRebotes(env, b)]] as const) {
       try { await paso(); } catch (e) { await anotarFalla(db, e, { origen: 'tarea', ruta: `secuencias: ${que}` }).catch(() => undefined); }
     }
-    const cfg = await leerConfig(db);
-    if (!cfg.activo || !(await enHorario(db, cfg))) return { mandados };
-    const ts = ahora();
-    await db.batch([
-      db.prepare(`INSERT INTO sec_eventos (tanda_id, accion) SELECT id, 'empezo' FROM sec_tandas WHERE estado = 'programada' AND programada_para <= ? AND archivado_at IS NULL`).bind(ts),
-      db.prepare("UPDATE sec_tandas SET estado = 'enviando', iniciada_at = COALESCE(iniciada_at, ?1), updated_at = ?1 WHERE estado = 'programada' AND programada_para <= ?1 AND archivado_at IS NULL").bind(ts),
-    ]);
-    const { results } = await db.prepare("SELECT * FROM sec_tandas WHERE estado = 'enviando' AND archivado_at IS NULL ORDER BY COALESCE(avance_at, ''), id").all<Tanda>();
-    // Una tanda por casilla en cada corrida; las demás casillas se reparten lo que queda de la corrida.
-    const porCasilla = [...new Map([...results].reverse().map((t) => [t.user_id, t])).values()].reverse();
-    let quedan = porCasilla.length;
-    for (const t of porCasilla) {
-      const parte = Math.floor(b.left() / quedan--) - 1;
-      if (parte < 1 || Date.now() >= hasta) break;
-      try {
-        const u = await duenio(db, t.user_id);
-        if (!u.active || u.deleted_at || !puedeArmar(u) || !habilitada(cfg, u)) { await frenar(db, t.id, 'Quien la manda ya no está habilitado para mandar secuencias.'); continue; }
-        if (await revisarFreno(db, t, cfg)) continue;
-        // Si Gmail no confirmó uno, primero se aclara ese: con Google caído, seguir sería perder un mail por corrida.
-        if (await db.prepare(`SELECT 1 FROM sec_envios v JOIN sec_tandas x ON x.id = v.tanda_id WHERE v.estado = 'dudoso' AND v.reservado_at >= ? AND x.user_id = ? LIMIT 1`)
-          .bind(hace(DUDOSO_MIN * 60_000), t.user_id).first()) continue;
-        const desde = `${hoyBA()}T03:00:00.000Z`;
-        const n = (await db.prepare(`SELECT COUNT(*) AS n FROM sec_envios v JOIN sec_tandas x ON x.id = v.tanda_id WHERE x.user_id = ? AND x.avance_at >= ? AND v.reservado_at >= ? AND v.estado IN ('enviado', 'enviando', 'dudoso')`)
-          .bind(t.user_id, desde, desde).first<{ n: number }>())!.n;
-        const cupo = Math.min(cfg.por_corrida, parte, cfg.por_dia - n);
-        if (cupo <= 0) { await eventoUnaVez(db, t.id, 'en_espera', 'Llegó al tope de mails del día: sigue el próximo día hábil.'); continue; }
-        await db.prepare('UPDATE sec_tandas SET avance_at = ? WHERE id = ?').bind(ahora(), t.id).run();
-        mandados += await mandarTanda(env, t, cupo, b, hasta);
-        await terminar(db, t.id);
-      } catch (e) { await anotarFalla(db, e, { origen: 'tarea', ruta: `secuencia ${t.id}: mandar` }).catch(() => undefined); }
-    }
+    const mandarLoQueToca = async () => {
+      const cfg = await leerConfig(db);
+      if (!cfg.activo || !(await enHorario(db, cfg))) return;
+      const ts = ahora();
+      await db.batch([
+        db.prepare(`INSERT INTO sec_eventos (tanda_id, accion) SELECT id, 'empezo' FROM sec_tandas WHERE estado = 'programada' AND programada_para <= ? AND archivado_at IS NULL`).bind(ts),
+        db.prepare("UPDATE sec_tandas SET estado = 'enviando', iniciada_at = COALESCE(iniciada_at, ?1), updated_at = ?1 WHERE estado = 'programada' AND programada_para <= ?1 AND archivado_at IS NULL").bind(ts),
+      ]);
+      const { results } = await db.prepare("SELECT * FROM sec_tandas WHERE estado = 'enviando' AND archivado_at IS NULL ORDER BY COALESCE(avance_at, ''), id").all<Tanda>();
+      // Una tanda por casilla en cada corrida; las demás casillas se reparten lo que queda de la corrida.
+      const porCasilla = [...new Map([...results].reverse().map((t) => [t.user_id, t])).values()].reverse();
+      let quedan = porCasilla.length;
+      for (const t of porCasilla) {
+        const parte = Math.floor(b.left() / quedan--) - 1;
+        if (parte < 1 || Date.now() >= hasta) break;
+        try {
+          const u = await duenio(db, t.user_id);
+          if (!u.active || u.deleted_at || !puedeArmar(u) || !habilitada(cfg, u)) { await frenar(db, t.id, 'Quien la manda ya no está habilitado para mandar secuencias.'); continue; }
+          if (await revisarFreno(db, t, cfg)) continue;
+          // Si Gmail no confirmó uno, primero se aclara ese: con Google caído, seguir sería perder un mail por corrida.
+          if (await db.prepare(`SELECT 1 FROM sec_envios v JOIN sec_tandas x ON x.id = v.tanda_id WHERE v.estado = 'dudoso' AND v.reservado_at >= ? AND x.user_id = ? LIMIT 1`)
+            .bind(hace(DUDOSO_MIN * 60_000), t.user_id).first()) continue;
+          const desde = `${hoyBA()}T03:00:00.000Z`;
+          const n = (await db.prepare(`SELECT COUNT(*) AS n FROM sec_envios v JOIN sec_tandas x ON x.id = v.tanda_id WHERE x.user_id = ? AND x.avance_at >= ? AND v.reservado_at >= ? AND v.estado IN ('enviado', 'enviando', 'dudoso')`)
+            .bind(t.user_id, desde, desde).first<{ n: number }>())!.n;
+          const cupo = Math.min(cfg.por_corrida, parte, cfg.por_dia - n);
+          if (cupo <= 0) { await eventoUnaVez(db, t.id, 'en_espera', 'Llegó al tope de mails del día: sigue el próximo día hábil.'); continue; }
+          await db.prepare('UPDATE sec_tandas SET avance_at = ? WHERE id = ?').bind(ahora(), t.id).run();
+          mandados += await mandarTanda(env, t, cupo, b, hasta);
+          await terminar(db, t.id);
+        } catch (e) { await anotarFalla(db, e, { origen: 'tarea', ruta: `secuencia ${t.id}: mandar` }).catch(() => undefined); }
+      }
+    };
+    await mandarLoQueToca();
+    // Al final y con lo que quede de la corrida: también con los envíos apagados o fuera de horario.
+    await leerRespuestas(env, b, hasta, o.ya).catch((e) => anotarFalla(db, e, { origen: 'tarea', ruta: 'secuencias: respuestas' }).catch(() => undefined));
   } finally {
     await db.prepare("UPDATE settings SET value = '' WHERE key = 'secuencias_llave' AND value = ?").bind(llave).run();
   }

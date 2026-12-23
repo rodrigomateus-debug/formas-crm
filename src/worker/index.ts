@@ -58,6 +58,7 @@ import { contarSobrecarga, origenDePedido } from './sobrecargaCuenta';
 import { servirImagen, servirTapa } from './plantillas';
 import { correrCampanas } from './campanas';
 import { bajaDeSecuencia, correrSecuencias, paginaBajaSecuencia } from './secuencias';
+import { aperturaDeSecuencia } from './secuenciasResultados';
 import { permisoPorDefecto } from './marketing';
 import { bajaDesdeMail, enlaceCatalogo, guardarPreferencias, idDeToken, paginaPreferencias, preferencias, recibirSes } from './envio';
 
@@ -203,6 +204,11 @@ app.on(['GET', 'HEAD'], '/d/mk/l/:t/:n/:f', async (c) => {
   if (!d) return c.text('Este link no sirve: puede que esté cortado.', 404);
   aparte(c, registrarClic(c.env, d.id, n, d.url, visita(c)));
   return new Response(null, { status: 302, headers: { location: d.url, 'cache-control': 'no-store, private', 'referrer-policy': 'no-referrer' } });
+});
+// La imagen que cuenta las aperturas de una secuencia (secuenciasResultados.ts).
+app.on(['GET', 'HEAD'], '/d/sec/o/:archivo', (c) => {
+  aparte(c, aperturaDeSecuencia(c.env, c.req.param('archivo').replace(/\.gif$/, ''), visita(c)));
+  return new Response(PIXEL, { headers: { 'content-type': 'image/gif', 'cache-control': 'no-store, private', 'content-length': String(PIXEL.length) } });
 });
 // La baja desde el mail de una secuencia (secuencias.ts): el link abre una página con el botón (un antivirus que prueba el
 // link no da de baja a nadie) y el POST la hace, también el de un clic de Gmail (RFC 8058).

@@ -589,6 +589,13 @@ test('conector: entregas_proximas_avisar, solo administradores', async () => {
   const a = await admin('entregas_proximas_avisar', { hoy: '2026-11-12' });
   assert.equal(a.isError, undefined, a.content?.[0]?.text);
   assert.equal(a.structuredContent.dia, '2026-11-16', 'jueves: lo del lunes');
+  // Mirarlo sin avisar, y lo que cambió después de las 16 (avisosEntrega.ts).
+  assert.equal((await deVera('entregas_proximas_avisar', { hoy: '2026-11-12', solo_ver: true })).isError, true);
+  const ver = await admin('entregas_proximas_avisar', { hoy: '2026-11-12', solo_ver: true });
+  assert.equal(ver.structuredContent.avisos, 0);
+  assert.ok(Array.isArray(ver.structuredContent.entregas));
+  assert.equal((await deVera('entregas_cambios_avisar', {})).isError, true);
+  assert.equal(typeof (await admin('entregas_cambios_avisar', {})).structuredContent.avisos, 'number');
 });
 
 // Las entregas colgadas (17/12/2026): desde Claude, como en la pantalla, solo los administradores revisan ya lo colgado.

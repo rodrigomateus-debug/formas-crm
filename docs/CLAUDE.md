@@ -49,7 +49,7 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   quedan en Configuración.
 - **Ficha extendida** (`fichaMcp.ts`): `propietarios_anteriores` ([PROPIETARIOS_ANTERIORES.md](PROPIETARIOS_ANTERIORES.md)), `referidos`, `cargar_referido`, `grupo_empresas`, `grupo_empresas_cambiar`, `grupos_lista`,
   `grupo_razon_social`,
-  `bocetos`, `boceto_cambiar`, `logos`, `logo_cambiar`, `productos_logo_boceto`, `notas_de_producto`, `nota_de_producto`, `clonar_registro`,
+  `bocetos`, `boceto_preparar` (el link para hacer o repetir uno), `boceto_cambiar`, `logos`, `logo_cambiar`, `productos_logo_boceto`, `notas_de_producto`, `nota_de_producto`, `clonar_registro`,
   `editar_en_lote` y `archivar_registro` (administradores y managers). Subir archivos (bocetos, logos, fotos), quitar
   bocetos y logos y borrar notas quedan en pantalla.
 - **Documentos completo** (`documentosMcp.ts`): además de la biblioteca, enlaces y visitas, `documento_visitantes`,
@@ -80,6 +80,7 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
 - **Configuración** (`configuracionMcp.ts`): `configuracion`, solo para mirar y solo administradores (integraciones,
   Gmail, calendario, agente de facturación, remitos de Recorridos, usuarios y cuánto tiene cada uno). Cambiarla, los
   tokens, los avisos a otros sistemas (tienen secretos) e importar o exportar quedan en pantalla.
+  `hubspot_solo_hub` (ver y cambiar quiénes trabajan solo en el Hub: la carga desde HubSpot no toca lo suyo), solo administradores.
 - **Producción** (`produccionMcp.ts`): `produccion` (el tablero, con filtros; los listos para avanzar primero y `para_avanzar`), `produccion_editar` (estado, asignados,
   proveedor, impresor, fechas, cantidad controlada; un artículo o todos sus talles; sale a ClickUp),
   `produccion_editar_lote` (editar en lote: el mismo cambio en varios artículos o PDV, como la barra de selección de la
@@ -98,7 +99,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
 - **Cronograma y Entregas** (`cronogramaMcp.ts`): `cronograma_semana`, `cronograma_ruta`, `cronograma_accion` (mover,
   hecho, colgar, enviado, bultos, chofer, hora, expreso, nota del día, sugerencia), `notas_logistica`, `remitos_pedido`,
   `remitos_para_revisar`, `entrega_accion` (revisar remito, asignar renglón, finalizar o reabrir la entrega) y
-  `entregas_proximas_avisar` (admin: manda ya el aviso de las entregas de dentro de dos días hábiles) y
+  `entregas_proximas_avisar` (admin: manda ya el aviso de las entregas de dentro de dos días hábiles; con `solo_ver`, lo muestra sin
+  avisar), `entregas_cambios_avisar` (admin: avisa ya lo que cambió en las entregas ya avisadas) y
   `entregas_colgadas_avisar` (admin, 17/12/2026: revisa ya lo colgado y manda los recordatorios que tocan). Editan
   Logística, Producción y admin; Ventas mira la semana, anota en la entrega de sus pedidos y ve sus remitos de entrega;
   Marketing no lo tiene.
@@ -119,11 +121,14 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   `pedido_producto_tipo` (pasar un renglón a servicio o a producto; solo administradores),
   `pedido_np_proveedor` (el NP del proveedor: uno general y uno por producto, que le gana al general; Marketing y Depósito no lo cargan; se ve con
   `pedido_detalle` partes `np_proveedor` y en `produccion`, `cronograma_semana` y `deposito_dia`) y
-  `pedido_sincronizar` («Sincronizar ahora» con Finnegans: si está pago, saldo, facturas y remito; mismo límite de 5 minutos). Mismos
+  `pedido_sincronizar` («Sincronizar ahora» con Finnegans: si está pago, saldo, facturas y remito; mismo límite de 5 minutos) y
+  `factura_pdf` (vuelve a buscar en Finnegans el PDF de la factura cuando no llegó). Mismos
   permisos que la ficha del pedido: pide facturas quien puede pedirlas en la pantalla; Marketing solo mira.
 - **Charla semanal con la IA** (`charlasMcp.ts`, [CHARLAS.md](CHARLAS.md)): `charlas`, `charla` (agenda, transcripción,
   resumen y propuestas), `charla_rearmar_agenda`, `charla_propuesta` (aprobar con correcciones o descartar),
-  `charla_aprobar_todas` y `charlas_config` (administradores). Cada una lo suyo; el back office, también lo de quienes
+  `charla_aprobar_todas`, `charla_modo` (con validación o automático), `charla_temas` (sacar o agregar temas),
+  `charla_mail` (borrador de un tema; manda solo con `mandar`) `charlas_equipo` y
+  `charla_recordar` (administradores: quién la hizo y recordatorio) y `charlas_config` (administradores). Cada una lo suyo; el back office, también lo de quienes
   atiende. La charla de voz en sí queda en la pantalla (necesita el micrófono).
 - **No conformidades** (`noConformidadesMcp.ts`, [NO-CONFORMIDADES.md](NO-CONFORMIDADES.md)): `no_conformidades` (la lista,
   con filtros), `no_conformidad` (completa, con productos, archivos e historial), `no_conformidad_articulos` (los productos

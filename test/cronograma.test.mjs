@@ -1359,7 +1359,7 @@ test('cronograma: dividir una entrega en dos días al mismo lugar', async (t) =>
     SELECT ${m.record_id}, ROW_NUMBER() OVER (ORDER BY task_id), 'ART_' || task_id, nombre, COALESCE(cantidad, 1), 'clickup', 'pdv', task_id FROM produccion WHERE pdv_task = '${m.pdv_task}' AND es_pdv = 0;`);
   const url = `/records/order/${m.record_id}/direcciones`;
   const direccion = `Av. del Libertador ${5000 + Math.floor(Math.random() * 500)}, Vicente López`;
-  assert.equal((await api('PUT', url, { direcciones: [{ direccion }] })).status, 200);
+  assert.equal((await api('PUT', url, { direcciones: [{ direccion, contacto: 'Ana Prueba 11 5555-0000', horario: 'de 9 a 13' }] })).status, 200);
   const otroDia = m.fecha === '2026-11-21' ? '2026-11-20' : '2026-11-21';
   const pasan = Math.floor(m.cantidad / 4);
   const pedido = { ids: [m.task_id], desde: m.fecha, fecha: otroDia, motivo: 'Faltan tazas del proveedor', cantidades: [{ id: m.task_id, cantidad: pasan }] };
@@ -1381,6 +1381,7 @@ test('cronograma: dividir una entrega en dos días al mismo lugar', async (t) =>
   assert.equal(r.status, 200, JSON.stringify(r.data));
   const clave = `ART_${m.task_id}`.toUpperCase();
   assert.deepEqual([r.data.quedan.find((c) => c.clave === clave).cantidad, r.data.pasan.map((c) => [c.clave, c.cantidad])], [m.cantidad - pasan, [[clave, pasan]]]);
+  assert.deepEqual((await api('GET', url)).data.direcciones.map((x) => [x.contacto, x.horario]), Array(2).fill(['Ana Prueba 11 5555-0000', 'de 9 a 13']), 'la parte nueva va al mismo lugar: con quién recibe y el horario');
   // Dos entregas al mismo lugar: cada una con su día y su cantidad, «Entrega 1 de 2» y «2 de 2».
   const suyos = async () => (await api('GET', rango)).data.movimientos.filter((x) => x.task_id === m.task_id && x.tipo === 'entrega').sort((a, b) => a.fecha.localeCompare(b.fecha));
   let ms = await suyos();

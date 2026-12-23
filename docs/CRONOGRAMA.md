@@ -552,6 +552,10 @@ otras novedades). Un bloque por pedido, con el link:
 - **Se dividió**: qué va el día de la tarjeta, qué va el otro día («el resto»), el motivo y quién la dividió.
 - **Salió una parte**: qué se entregó, qué falta y para qué día está.
 
+Cómo se ven (rediseño del 22/12/2026, pedido de Rodrigo): sin tarjetas, bordes ni fondos de color. Una línea fina separa los
+pedidos, el azul de Formas es solo para los links y el rojo, solo para el dato que falta. Las piezas están juntas en
+`avisos.ts` (`documentoMail`, `seccion`, `renglon`).
+
 Los datos van en `avisos.datos` (JSON, migración 0151); un aviso anterior sin datos muestra su texto.
 
 ## Aviso de las próximas entregas (dos días hábiles antes)
@@ -566,14 +570,48 @@ cliente, el PDV y los artículos («Se entrega el martes 24/11 (en 2 días hábi
   entregado ni lo colgado.
 - A la **responsable del pedido** y a quien la atiende como **Back office** ([PERFILES.md](PERFILES.md#back-office)), con
   «· de Fulana» al final.
+- Desde el 21/12/2026, cada entrega va con **Dirección de entrega, Contacto y Horario de atención**, siempre los tres
+  renglones: lo que no está cargado lo dice («Contacto: Sin contacto de entrega cargado») y el botón del mail lleva al
+  pedido para cargarlo. Una dirección que no está confirmada en el pedido (la de Finnegans, la última entrega, la ficha)
+  lo aclara. Lo que retira el cliente en Formas no pide nada; lo que va por expreso no pide horario.
+- El contacto y el horario se cargan por dirección en la tarjeta «Entrega» del pedido (`entrega_direcciones.contacto` y
+  `horario`). Mandan sobre los de la libreta y la ficha de la empresa en la ruta del día y en la app del chofer.
+- Si entre medio hay un fin de semana o un feriado con entregas, también se avisan. Si al pedido ya se le entregó una
+  parte, dice que es lo que había faltado. Los feriados no sale.
 - Sale una vez por día (`settings.avisos_entregas_manana`), en la corrida de los :05 de las 16 (`index.ts`), y el mail en
   esa misma corrida (`avisos.ts`). Un administrador lo puede forzar con `POST /api/cronograma/entregas-manana/avisar`
-  (`?hoy=AAAA-MM-DD` para hacer de cuenta que es otro día). Código: `avisarEntregasManana` en `cronograma.ts`.
+  (`?hoy=AAAA-MM-DD` para hacer de cuenta que es otro día; `?ver=1` muestra lo que avisaría, sin avisar). Código:
+  `avisarEntregasManana` en `avisosEntrega.ts`.
+
+### Lo que cambia después de las 16
+
+Pedido de Rodrigo del 21/12/2026: a las 16 el recorrido de esos días **se da por cerrado**, sin que nadie marque nada. Si
+después cambia algo de una entrega ya avisada, le llega (campanita y mail) solo a la comercial de ese pedido y a su back
+office, y solo lo que cambió: el día, un producto que se suma o se saca, la cantidad, la dirección, el expreso o la hora
+fijada. A quien no le cambió nada no le llega nada.
+
+- Al cerrar se guarda cómo está cada pedido (`entregas_avisadas`, y hasta qué día en `settings.avisos_entregas_ventana`).
+  `revisarCambiosEntregas` lo compara cada 10 minutos, de 7 a 21.
+- Un cambio sale cuando se ve igual en dos revisiones seguidas (10 a 20 minutos): varios cambios juntos son un solo aviso y
+  lo que se corrige enseguida no avisa.
+- No repite lo que ya dijeron «Cambió la fecha», «Se dividió», «Quedó colgada» o el pedido anulado. Cargar la dirección,
+  el contacto o el horario que faltaba no es un cambio, y a quien cambió la dirección no se le avisa lo suyo.
+- El mail de un cambio (también el de fecha y el de división) muestra cómo queda la entrega si cae en un día ya avisado.
+  Si cae más adelante, muestra solo qué productos van ese día.
+
+**Los productos van con su miniatura, nombre y cantidad** (22/12/2026, `productosMail` en `avisos.ts`): solo los de esa
+entrega, hasta seis o siete; con más, se ven seis y «y N productos más». Al que no tiene foto le queda el lugar vacío, y si
+ninguno tiene, va la lista sin fotos. Un genérico lleva el nombre real de su renglón. Las fotos de la tienda y de los proveedores ya
+son públicas. Las propias del Hub siguen privadas: van con un link firmado (`/hooks/foto-producto/…`, `fotosParaMail` en
+`avisosEntrega.ts`) que muestra solo esa foto y vence a los 180 días o cuando la foto se cambia. El aviso de una entrega
+colgada va sin productos: no tiene día de entrega.
+- A mano: `POST /api/cronograma/entregas-cambios/avisar` (administradores) o `entregas_cambios_avisar` en el conector.
 
 ## Cómo está hecho
 
 | Qué | Dónde |
 |---|---|
+| Contacto y horario de cada dirección de entrega, y cómo estaba cada entrega al avisarla (`entregas_avisadas`) | `migrations/0205_entregas_contacto.sql`, `src/worker/avisosEntrega.ts` |
 | Correcciones de la revisión: qué marcó el chofer en cada parada, a nombre de quién, feriados que faltaban | `migrations/0046_cronograma_chofer.sql` |
 | La libreta de direcciones: tablas `lugares` y `lugares_claves`, y de qué planilla se copia (settings `lugares`) | `migrations/0047_lugares.sql` |
 | Choferes y expresos (`transportistas`), entregas por expreso con su guía (`entrega_expresos`) y el otro lugar de salida de un recorrido | `migrations/0054_transportistas.sql` |

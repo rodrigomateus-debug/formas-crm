@@ -152,4 +152,23 @@ const SUELTAS = PASA.filter((r) => !r.otroChequeo);
 // Arranca por los combinados (índice records_combinados), que son pocos, y no por la tabla entera.
 const sueltasSql = (r: Regla) => `FROM records d CROSS JOIN ${r.tabla} x ON x.${r.col} = d.id WHERE d.merged_into IS NOT NULL${r.unica ? ` AND NOT (${yaHay(r, 'd.merged_into')})` : ''}`;
 export const contarSueltas = () => SUELTAS.map((r) => ({ que: r.que, sql: `SELECT COUNT(*) AS n, MIN(d.merged_into) AS id, MIN(d.object_type) AS tipo ${sueltasSql(r)}` }));
-export const registrosConSueltas = () => SUELTAS.map((r) => `SELECT DISTINCT d.id AS de, d.merged_into AS a, d.object_type AS tipo ${sueltasSql(r)}`);
+
+// Para «Arreglar»: pasa lo suelto de todos los combinados de una vez, una consulta por tabla. De a un registro no se puede:
+// son cientos, y cada pedido al Hub tiene un tope de consultas. Mueve un paso por corrida (A → B → C lleva dos).
+const DESTINO = (col: string) => `(SELECT d.merged_into FROM records d WHERE d.id = x.${col})`;
+const COMBINADOS = 'SELECT id FROM records WHERE merged_into IS NOT NULL';
+export function arreglarSueltasSql(): string[] {
+  const deEmpresa = (col: string) => `SET ${col} = (SELECT 'e:' || d.merged_into FROM records d WHERE d.id = CAST(substr(x.${col}, 3) AS INTEGER))
+    WHERE x.${col} IN (SELECT 'e:' || id FROM records WHERE merged_into IS NOT NULL AND object_type = 'company')`;
+  return [
+    ...SUELTAS.map((r) => {
+      const a = DESTINO(r.col);
+      // Si va todo junto o nada (direcciones de entrega) y dos registros se combinaron en el mismo, pasa lo de uno solo.
+      const uno = r.unica && !r.unica.length
+        ? ` AND x.${r.col} = (SELECT MIN(y.${r.col}) FROM ${r.tabla} y JOIN records e ON e.id = y.${r.col} WHERE e.merged_into = ${a})` : '';
+      return `UPDATE OR IGNORE ${r.tabla} AS x SET ${r.col} = ${a} WHERE x.${r.col} IN (${COMBINADOS})${r.unica ? ` AND NOT (${yaHay(r, a)})${uno}` : ''}`;
+    }),
+    ...TABLAS_CON_PARADA.map((t) => `UPDATE OR IGNORE ${t} AS x ${deEmpresa('clave')}`),
+    `UPDATE encargos AS x ${deEmpresa('junto_a')}`,
+  ];
+}

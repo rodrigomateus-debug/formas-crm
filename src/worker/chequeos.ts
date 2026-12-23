@@ -1,11 +1,11 @@
 import { Hono } from 'hono';
-import type { Ctx, Env, ObjectType } from './env';
+import type { Ctx, Env } from './env';
 import { HttpError, now } from './env';
 import { requireRole } from './auth';
 import { cu } from './clickup';
 import { crearPdvsDelHub } from './produccionhub';
 import { PDF_NO_LLEGO_SQL } from './facturaPdf';
-import { contarSueltas, pasarSql, registrosConSueltas } from './combinar';
+import { arreglarSueltasSql, contarSueltas } from './combinar';
 import { ETAPA_PRODUCCION_SQL, PDV_EN_OTRO_PEDIDO_SQL, SIN_PDV_SQL } from './pedidosSinPdv';
 
 // Salud del Hub, parte 2: chequeos de datos (pedido de Rodrigo del 17/12/2026; docs/SALUD.md). Una vez por día, de
@@ -216,18 +216,14 @@ async function revisarSueltas(db: D1Database) {
 
 const RUTA: Record<string, string> = { contact: 'contacts', company: 'companies', deal: 'deals', order: 'orders' };
 
-// Los pasa con las mismas consultas que mergeRecords. Varias pasadas por si hubo combinaciones encadenadas.
+// Los pasa al que quedó, con las mismas reglas que mergeRecords. Varias pasadas por si hubo combinaciones encadenadas.
 async function pasarSueltas(env: Env) {
-  const db = env.DB;
+  let antes = Infinity;
   for (let vuelta = 0; vuelta < 5; vuelta++) {
-    const pares = new Map<number, { de: number; a: number; tipo: ObjectType }>();
-    const sqls = registrosConSueltas();
-    for (let i = 0; i < sqls.length; i += 20) {
-      const res = await db.batch<{ de: number; a: number; tipo: ObjectType }>(sqls.slice(i, i + 20).map((s) => db.prepare(s)));
-      for (const r of res) for (const f of r.results) pares.set(f.de, f);
-    }
-    if (!pares.size) return;
-    for (const p of pares.values()) await db.batch(pasarSql(p.tipo, p.de, p.a).map((q) => db.prepare(q.sql).bind(...q.binds)));
+    await env.DB.batch(arreglarSueltasSql().map((q) => env.DB.prepare(q)));
+    const { n } = await revisarSueltas(env.DB);
+    if (!n || n >= antes) return;
+    antes = n;
   }
 }
 

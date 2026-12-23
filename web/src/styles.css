@@ -4649,10 +4649,22 @@ body:has(.barra-vista) .aviso-guardando { bottom: 72px; }
 .mi ul { list-style: none; margin: 0; padding: 0; }
 .mi ul.mi-faltan { list-style: disc; padding-left: 20px; }
 .mi-faltan li + li { margin-top: 4px; }
-.mi-prods li { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
+.mi-prods > li { display: flex; align-items: flex-start; gap: 14px; padding: 14px 0; }
+.mi-prods > li + li { border-top: 1px solid var(--ui-line); }
+.mi-prods > li:first-child { padding-top: 6px; }
 .mi-prods img, .mi-sin { width: 64px; height: 64px; flex: none; object-fit: contain; border-radius: var(--r-control); background: #fff; }
 .mi-sin { display: grid; place-items: center; background: var(--ui-surface-sunken); color: var(--ui-ink-2); font-size: 11px; }
-.mi-archivos li { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
-.mi-archivos label, .mi-subido { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.mi-archivos label { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
-.mi-archivos input { margin-top: 3px; flex: none; }
+.mi-prod { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.mi-linea { display: flex; align-items: center; gap: 0 4px; min-height: 32px; }
+.mi-linea .btn { flex: none; }
+.mi-que { width: 48px; flex: none; }
+.mi-archivo { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mi-pregunta { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.mi-botones { display: flex; flex-wrap: wrap; gap: 8px; }
+.mi-todos { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.mi-elegir { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 4px; padding: 12px; border-radius: var(--r-control); background: var(--ui-surface-sunken); }
+.mi-elegir li { display: flex; align-items: center; gap: 10px; }
+.mi-tambien { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.mi-op { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 7px 8px; border: 0; border-radius: var(--r-control); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.mi-op:hover:not(:disabled) { background: var(--ui-surface); }
+@media (max-width: 560px) { .mi-linea { flex-wrap: wrap; } .mi-archivo { flex-basis: calc(100% - 60px); } }

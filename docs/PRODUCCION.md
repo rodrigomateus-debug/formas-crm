@@ -543,7 +543,7 @@ primero el valor del logo, después los avisos y al final los talles (`TallesEnL
 ## Mail al impresor (23/12/2026)
 
 El sobre de cada artículo con impresor abre el mail ya armado (`src/worker/mailImpresor.ts`, `web/src/mailImpresor.tsx`), con el
-texto que pidió Producción, sin firma ni frases extra. Se revisa, se eligen los adjuntos y sale con «Enviar mail» desde la
+texto que pidió Producción, sin firma ni frases extra. Se revisa, cada producto con su boceto y su logo, y sale con «Enviar mail» desde la
 casilla de quien lo manda (queda en sus Enviados). Nada sale solo. «Abrir en Gmail sin fotos» sigue como otra forma: un link de Gmail no
 lleva fotos ni adjuntos.
 
@@ -554,10 +554,18 @@ lleva fotos ni adjuntos.
 - **Fechas**: DD/MM/AAAA. Egreso = «Egreso imp.»; retiro = «Retiro imp.» o, si lo trae el impresor, «Ingreso imp.». Sin egreso no
   dice cuándo se lo enviamos. Con fechas distintas va un renglón por fecha. Sin retiro, con el retiro antes del egreso, sin
   cantidad o con el nombre genérico de Finnegans **no se arma**: dice qué falta.
-- **Adjuntos**: van tildados el logo elegido y el último boceto aprobado de cada producto. Los sin aprobar, los otros logos de la
-  empresa y los de la conversación se ofrecen sin tildar, y se pueden sumar archivos. Sin ningún adjunto no sale. Hasta 17 MB.
+- **Boceto y logo de cada producto** (Ro, 23/12/2026): los que tiene cargados van adjuntos solos. El boceto, el último aprobado o, si
+  no hay, el último (avisa que está sin aprobar). Si le falta alguno, la ventana pregunta si va **con o sin**, y sin contestar no
+  se puede enviar. «Con» deja subirlo o elegirlo entre los bocetos del pedido, los logos de la empresa y los archivos de su
+  conversación. Lo elegido **queda cargado en el producto en el momento** (el boceto, para aprobar; el logo, en la empresa y elegido),
+  aunque el mail no salga. Se puede usar el mismo en todos los que les falta, «Cambiar» el que ya tiene o «No mandar» uno.
+- **Tope**: 17 MB en total (Gmail acepta 25 ya codificados). El mismo archivo en varios productos se adjunta una vez.
+- **El texto** nombra solo lo que se adjunta: sin ningún logo, «Comparto bocetos para…»; sin nada, «Les encargamos la aplicación en…».
+- **Genéricos**: si el pedido tiene dos productos con el mismo SKU genérico, el boceto y el logo se atan por el nombre. La ficha del
+  pedido sigue buscando por el SKU, así que ahí ese logo no se ve elegido.
 - **Una sola vez**: cada mail se anota antes de salir (`produccion_mails`, migración 0219) y la ventana avisa si ya se mandó. Si
   Gmail no confirma, no se repite solo: hay que mirar Enviados.
 
-Producción y administradores, en la pantalla y en el conector (`produccion_mail_impresor`, `produccion_mail_impresor_mandar`).
+Producción y administradores, en la pantalla y en el conector (`produccion_mail_impresor`, `produccion_mail_impresor_archivo`,
+`produccion_mail_impresor_mandar`).
 Pruebas: `test/mail-impresor.test.mjs` y `test/articulo-corto.test.mjs`.

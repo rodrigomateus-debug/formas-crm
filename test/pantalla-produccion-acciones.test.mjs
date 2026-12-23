@@ -136,9 +136,17 @@ test('Producción: las acciones del artículo, a la derecha del nombre y solo al
   mail = await sobre();
   assert.match(await mail.getByLabel('Asunto').inputValue(), new RegExp(`^PDV - ${npdv}- 10 Porta tarjetas$`));
   await mail.getByRole('textbox', { name: 'Para', exact: true }).fill('imprenta@ejemplo.com');
-  assert.equal(await mail.getByRole('button', { name: 'Enviar mail' }).isDisabled(), true, 'sin logo ni boceto no sale');
-  await mail.locator('input[type=file]').setInputFiles({ name: 'logo.ai', mimeType: 'application/postscript', buffer: Buffer.from('logo') });
-  assert.equal(await mail.getByRole('button', { name: 'Enviar mail' }).isEnabled(), true);
+  // Sin boceto ni logo pregunta cómo va. «Con» abre de dónde elegirlo; «Sin», el texto deja de nombrarlo y ya se puede enviar.
+  const enviar = mail.getByRole('button', { name: 'Enviar mail' }), texto = () => mail.getByLabel('Texto').inputValue();
+  assert.equal(await enviar.isDisabled(), true, 'hay que contestar');
+  await mail.getByRole('button', { name: 'Con boceto y logo' }).click();
+  await mail.getByRole('button', { name: 'Subir boceto' }).waitFor();
+  assert.equal(await enviar.isDisabled(), true, 'falta elegirlos');
+  await mail.getByRole('group', { name: /^Boceto de / }).getByRole('button', { name: 'No mandar' }).click();
+  assert.match(await texto(), /Comparto logo para aplicación en 10 Porta tarjetas\./);
+  await mail.getByRole('group', { name: /^Logo de / }).getByRole('button', { name: 'No mandar' }).click();
+  assert.match(await texto(), /Les encargamos la aplicación en 10 Porta tarjetas\./);
+  assert.equal(await enviar.isEnabled(), true);
   await mail.getByRole('button', { name: 'Cancelar' }).click();
 
   // 3) La ventana se abre con el mouse afuera de la fila y no abre la vista previa del pedido.

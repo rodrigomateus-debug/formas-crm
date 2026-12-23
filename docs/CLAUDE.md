@@ -92,7 +92,7 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   con la réplica apagada), `produccion_opciones` (la lista de proveedores e impresores con su empresa, su uso y los que
   parecen repetidos), `produccion_combinar_opciones` (juntar repetidos en uno: Producción y admin), `produccion_de_empresa` (lo que está en un proveedor o impresor) y
   `produccion_config` (unidades y réplica a ClickUp, solo para mirar: desde el 18/12/2026 no se cambia) y `produccion_mail_impresor`
-  (el mail al impresor armado, con lo que falta y los archivos para adjuntar), `produccion_mail_impresor_mandar` (lo manda desde la
+  (el mail al impresor armado, con lo que falta y el boceto y el logo de cada producto), `produccion_mail_impresor_archivo` (carga en un producto el que le falta), `produccion_mail_impresor_mandar` (lo manda desde la
   casilla del usuario, con su OK) y `produccion_traer_pedidos` (el botón «Traer pedidos nuevos»: los
   pedidos de venta nuevos de Finnegans y sus PDV, ya; una vez cada 2 minutos para todos). La editan Producción y admin,
   solo en las unidades que ya se trabajan en el CRM (todas, con la réplica apagada); Logística la mira; Ventas y

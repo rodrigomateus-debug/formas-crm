@@ -1,6 +1,10 @@
 import { miles, nombreParaImpresor, resumenArticulos } from './articuloCorto';
 import { SEND_SCOPE } from './avisos';
 import { fotosParaMail } from './avisosEntrega';
+import { normArchivo } from './adjuntosAsignados';
+import { equipoInterno } from './alcance';
+import { canWrite } from './auth';
+import { actualizarBoceto, bocetoDesdeAdjunto, bocetoPorId, copiarBoceto, subirBoceto } from './bocetos';
 import { adjunto } from './conversacion';
 import { hoyBsAs } from './cronograma';
 import { bajarArchivo } from './drive';
@@ -8,14 +12,17 @@ import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { esGenerico } from './genericos';
 import { serviceToken } from './google';
-import { empresaDe } from './logos';
+import { elegirLogo, empresaDe, EXTENSIONES, subirLogo } from './logos';
 import { fotosConPropias, mailDeEmpresaSql, puedeEditarProduccion, type FilaDb } from './produccion';
 import { compararTalles, nombreSinTalle, talleCanonico } from './talles';
 
 // El mail al impresor (lo que hacía el bot de ClickUp para Ceci y Sole). Desde un artículo, junta los del mismo PDV que van a
 // ese impresor y arma el mail con el texto que pidió Producción el 23/12/2026, sin firma ni frases extra; abajo, la lista de
-// productos con su foto. Una ventana lo muestra, con el logo y los bocetos que tiene el Hub para adjuntar, y sale desde la
-// casilla de quien lo manda cuando toca «Enviar» (un link de Gmail no lleva fotos ni adjuntos). Producción y administradores.
+// productos con su foto. Sale desde la casilla de quien lo manda cuando toca «Enviar» (un link de Gmail no lleva fotos ni
+// adjuntos). Producción y administradores.
+// Cada producto va con su boceto y su logo adjuntos (Ro, 23/12/2026). Si le falta alguno, la ventana pregunta si va con o sin:
+// «con» deja subirlo o elegirlo entre los archivos del pedido y lo deja cargado en ese producto (asociarArchivo), aunque
+// después el mail no salga.
 // Nunca sale con un hueco: si falta la fecha de retiro, una cantidad o qué producto es, dice qué falta (`faltan`) y no se manda.
 
 export const MAX_ARCHIVOS = 17 * 1024 * 1024;   // Gmail acepta 25 MB por mail, con los adjuntos ya pasados a texto (un tercio más)
@@ -25,8 +32,12 @@ const norm = (s: string | null | undefined) => String(s ?? '').toLowerCase().nor
 const fecha = (d: string) => d.slice(0, 10).split('-').reverse().join('/');   // DD/MM/AAAA: en la base ya es el día de Buenos Aires
 const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]!));
 
-export interface ProductoMail { nombre: string; cantidad: number | null; talles: string | null; foto: string | null }
-export interface ArchivoMail { id: string; tipo: 'logo' | 'boceto'; nombre: string; size: number | null; detalle: string; elegido: boolean; url: string }
+export interface ProductoMail { tarea: string; nombre: string; cantidad: number | null; talles: string | null; foto: string | null }
+type Slot = 'boceto' | 'logo';
+// `drive`: el archivo de Drive. El mismo boceto o logo en varios productos se adjunta una sola vez.
+export interface ArchivoMail { id: string; nombre: string; size: number | null; detalle: string; url: string; drive: string | null }
+// Lo que tiene cargado cada producto. `boceto`: el que va si no se elige otro (el último aprobado o, sin aprobados, el último).
+interface Cargado { boceto: ArchivoMail | null; bocetos: ArchivoMail[]; logo: ArchivoMail | null; clave: string; sinAprobar: boolean; masNuevo: string | null }
 interface Item { tareas: string[]; nombre: string; cantidad: number | null; talles: string | null; egreso: string | null; retiro: string | null; codigo: string | null }
 
 // Los talles de una prenda, con las mismas fechas: un solo producto, con sus talles («S 11, M 23, L 16»).
@@ -63,7 +74,11 @@ export function textoMail(items: Item[]) {
   return `Hola!\n\n${comparto}\n\n${grupos.map((xs) => `${de(xs)}: ${cuando(xs[0], false)}`).join('\n')}\n\nMuchas gracias!`;
 }
 
-const renglon = (p: ProductoMail) => ({ nombre: p.nombre, cuanto: `${p.cantidad == null ? '' : `${miles(p.cantidad)} ${p.cantidad === 1 ? 'unidad' : 'unidades'}`}${p.talles ? ` · ${p.talles}` : ''}` });
+// El texto dice qué se adjunta: si algo va sin logo o sin boceto en todos los productos, no lo nombra.
+export const FRASES = { ambos: 'Comparto logo y bocetos para aplicación en', logo: 'Comparto logo para aplicación en', boceto: 'Comparto bocetos para aplicación en', nada: 'Les encargamos la aplicación en' };
+const conFrase = (cuerpo: string, logo: boolean, boceto: boolean) => cuerpo.replace(FRASES.ambos, FRASES[logo && boceto ? 'ambos' : logo ? 'logo' : boceto ? 'boceto' : 'nada']);
+
+const renglon = (p: Pick<ProductoMail, 'nombre' | 'cantidad' | 'talles'>) => ({ nombre: p.nombre, cuanto: `${p.cantidad == null ? '' : `${miles(p.cantidad)} ${p.cantidad === 1 ? 'unidad' : 'unidades'}`}${p.talles ? ` · ${p.talles}` : ''}` });
 export const listaTexto = (ps: ProductoMail[]) => ps.map((p) => { const r = renglon(p); return `- ${r.nombre}: ${r.cuanto}`; }).join('\n');
 export function htmlMail(cuerpo: string, ps: ProductoMail[], fotos: Map<string, string>) {
   const url = (p: ProductoMail) => (p.foto ? fotos.get(p.foto) : undefined);
@@ -99,60 +114,70 @@ async function leerPedido(env: Env, user: User, artTask: string) {
   return { art, pdv, imp, arts, items: juntarTalles(arts, proveedores), recordId: art.record_id ?? pdv?.record_id ?? null };
 }
 
-// El logo y los bocetos que el Hub tiene para esos productos. Van tildados el logo elegido en cada producto y su último boceto
-// aprobado; los demás (sin aprobar, los de la conversación, otros logos de la empresa) se ofrecen sin tildar.
-async function archivosDe(db: D1Database, arts: FilaDb[], recordId: number | null) {
-  const archivos: ArchivoMail[] = [], sinLogo: string[] = [], sinBoceto: string[] = [];
-  if (!recordId) return { archivos, sinLogo: arts.map((a) => a.task_id), sinBoceto: arts.map((a) => a.task_id) };
+// El boceto y el logo de cada producto y, para los que no tienen o quieren otro, de dónde elegir: los bocetos del pedido, los
+// logos de la empresa y los archivos de la conversación del pedido (cualquiera que pueda serlo, primero los que lo dicen en el nombre).
+async function archivosDe(db: D1Database, user: User, items: Item[], arts: FilaDb[], recordId: number | null) {
+  const opciones: Record<Slot, ArchivoMail[]> = { boceto: [], logo: [] };
+  const vacio = (x: Item): Cargado => ({ boceto: null, bocetos: [], logo: null, clave: x.codigo ?? x.nombre, sinAprobar: false, masNuevo: null });
+  if (!recordId) return { cargado: items.map(vacio), opciones };
   const empresa = await empresaDe(db, { id: recordId, object_type: 'order' });
-  type B = { id: number; producto: string | null; producto_nombre: string | null; nombre: string; size: number | null; estado: string };
-  type L = { id: number; nombre: string; size: number | null; etiqueta: string | null; producto: string | null };
+  type B = { id: number; producto: string | null; producto_nombre: string | null; nombre: string; size: number | null; estado: string; drive_id: string };
+  type L = { id: number; nombre: string; size: number | null; etiqueta: string | null; drive_id: string; producto: string | null };
+  type R = { clickup_task: string | null; code: string | null; grupo_talle: string | null };
+  type A = { id: number; nombre: string; mime: string; size: number | null; drive_id: string | null; interno: number };
   const [bocs, elegidos, delCliente, renglones, conv] = await db.batch([
-    db.prepare('SELECT id, producto, producto_nombre, nombre, size, estado FROM bocetos WHERE record_id = ? AND archived = 0 ORDER BY version DESC, id DESC').bind(recordId),
-    db.prepare('SELECT l.id, l.nombre, l.size, l.etiqueta, pl.producto FROM producto_logos pl JOIN logos l ON l.id = pl.logo_id AND l.archived = 0 WHERE pl.record_id = ?').bind(recordId),
-    db.prepare('SELECT id, nombre, size, etiqueta, NULL AS producto FROM logos WHERE company_id = ? AND archived = 0 ORDER BY principal DESC, created_at DESC LIMIT 8').bind(empresa ?? 0),
-    db.prepare('SELECT clickup_task, code, grupo_talle FROM line_items WHERE record_id = ?').bind(recordId),
-    db.prepare(`SELECT a.id, a.nombre, a.size FROM mensaje_adjuntos a JOIN mensajes m ON m.id = a.mensaje_id WHERE a.record_id = ? AND m.borrado_at IS NULL
-      AND (a.nombre LIKE '%boc_to%' OR a.nombre LIKE '%logo%') ORDER BY a.id DESC LIMIT 12`).bind(recordId),
-  ]) as unknown as [{ results: B[] }, { results: L[] }, { results: L[] }, { results: Array<{ clickup_task: string | null; code: string | null; grupo_talle: string | null }> }, { results: Array<{ id: number; nombre: string; size: number | null }> }];
-  // Los códigos de un artículo: el suyo y, en una prenda, los de todos sus talles (el logo se elige para el producto entero).
-  const codigos = (a: FilaDb) => {
-    const r = renglones.results.find((x) => x.clickup_task === a.task_id);
-    return new Set([a.codigo, r?.code, a.nombre, ...(r?.grupo_talle ? renglones.results.filter((x) => x.grupo_talle === r.grupo_talle).map((x) => x.code) : [])].filter((x): x is string => !!x));
-  };
-  const sumar = (x: ArchivoMail) => { const y = archivos.find((z) => z.id === x.id); if (y) y.elegido ||= x.elegido; else archivos.push(x); };
-  const boceto = (b: B, elegido: boolean) => sumar({ id: `boceto:${b.id}`, tipo: 'boceto', nombre: b.nombre, size: b.size, elegido, url: `/api/bocetos/${b.id}/archivo`,
+    db.prepare('SELECT id, producto, producto_nombre, nombre, size, estado, drive_id FROM bocetos WHERE record_id = ? AND archived = 0 ORDER BY id DESC').bind(recordId),
+    db.prepare('SELECT l.id, l.nombre, l.size, l.etiqueta, l.drive_id, pl.producto FROM producto_logos pl JOIN logos l ON l.id = pl.logo_id AND l.archived = 0 WHERE pl.record_id = ? ORDER BY pl.updated_at DESC').bind(recordId),
+    db.prepare('SELECT id, nombre, size, etiqueta, drive_id, NULL AS producto FROM logos WHERE company_id = ? AND archived = 0 ORDER BY principal DESC, created_at DESC LIMIT 40').bind(empresa ?? 0),
+    db.prepare('SELECT clickup_task, code, grupo_talle FROM line_items WHERE record_id = ? ORDER BY position').bind(recordId),
+    db.prepare(`SELECT a.id, a.nombre, a.mime, a.size, a.drive_id, m.interno FROM mensaje_adjuntos a JOIN mensajes m ON m.id = a.mensaje_id WHERE a.record_id = ? AND m.borrado_at IS NULL
+      AND (m.interno = 0 OR ?) ORDER BY a.id DESC LIMIT 80`).bind(recordId, equipoInterno(user) ? 1 : 0),
+  ]) as unknown as [{ results: B[] }, { results: L[] }, { results: L[] }, { results: R[] }, { results: A[] }];
+  const boceto = (b: B): ArchivoMail => ({ id: `boceto:${b.id}`, nombre: b.nombre, size: b.size, drive: b.drive_id, url: `/api/bocetos/${b.id}/archivo`,
     detalle: `Boceto${b.producto_nombre ? ` de ${b.producto_nombre}` : ''}${b.estado === 'aprobado' ? '' : ', sin aprobar'}` });
-  for (const a of arts) {
-    const cods = codigos(a);
-    const suyos = bocs.results.filter((b) => (b.producto && cods.has(b.producto)) || (b.producto_nombre && norm(a.nombre).startsWith(norm(b.producto_nombre))));
-    const k = suyos.findIndex((b) => b.estado === 'aprobado');
-    if (k >= 0) boceto(suyos[k], true); else sinBoceto.push(a.task_id);
-    if (k !== 0 && suyos[0]) boceto(suyos[0], false);   // hay uno más nuevo, sin aprobar
-    const logo = elegidos.results.find((l) => l.producto && cods.has(l.producto));
-    if (logo) sumar({ id: `logo:${logo.id}`, tipo: 'logo', nombre: logo.nombre, size: logo.size, elegido: true, detalle: `Logo${logo.etiqueta ? ` ${logo.etiqueta}` : ''}`, url: `/api/logos/${logo.id}/archivo` });
-    else sinLogo.push(a.task_id);
+  const logo = (l: L): ArchivoMail => ({ id: `logo:${l.id}`, nombre: l.nombre, size: l.size, drive: l.drive_id, url: `/api/logos/${l.id}/archivo`, detalle: `Logo${l.etiqueta ? ` ${l.etiqueta}` : ''} de la empresa` });
+  const delPedido = new Set(renglones.results.map((x) => x.code));
+  const cargado = items.map((x): Cargado => {
+    const suyos = arts.filter((a) => x.tareas.includes(a.task_id));
+    const r = renglones.results.find((y) => y.clickup_task && x.tareas.includes(y.clickup_task));
+    // Los códigos del producto: el suyo y, en una prenda, los de todos sus talles (se carga para el producto entero).
+    const cods = new Set([...suyos.map((a) => a.codigo), r?.code, ...(r?.grupo_talle ? renglones.results.filter((y) => y.grupo_talle === r.grupo_talle).map((y) => y.code) : [])].filter((c): c is string => !!c));
+    const nombres = [...new Set(suyos.flatMap((a) => [a.nombre, nombreSinTalle(a.nombre)]))];
+    // Dos productos sin ficha pueden tener el mismo SKU genérico: ahí el código no dice cuál es y manda el nombre.
+    const ambiguo = [...cods].some((c) => esGenerico(c) && renglones.results.filter((y) => y.code === c && y.grupo_talle == null).length > 1);
+    const porNombre = (b: B) => !!b.producto_nombre && nombres.some((n) => norm(n).startsWith(norm(b.producto_nombre)));
+    const mios = bocs.results.filter((b) => (b.producto && cods.has(b.producto) ? !ambiguo || porNombre(b)
+      : (b.producto && nombres.includes(b.producto)) || (!(b.producto && delPedido.has(b.producto)) && porNombre(b))));
+    const k = Math.max(0, mios.findIndex((b) => b.estado === 'aprobado'));
+    const l = elegidos.results.find((e) => nombres.includes(e.producto!)) ?? (ambiguo ? undefined : elegidos.results.find((e) => cods.has(e.producto!)));
+    // Dónde se guarda lo que se elija: donde ya estaba el logo o, si no, el código del primer talle, como la ficha del pedido.
+    const primero = renglones.results.find((y) => y.code && cods.has(y.code))?.code ?? x.codigo;
+    return { bocetos: mios.map(boceto), boceto: mios[k] ? boceto(mios[k]) : null, logo: l ? { ...logo(l), detalle: `Logo${l.etiqueta ? ` ${l.etiqueta}` : ''}` } : null,
+      clave: l?.producto ?? (ambiguo || !primero ? nombres[0] : primero), sinAprobar: !!mios[k] && mios[k].estado !== 'aprobado', masNuevo: k > 0 ? mios[0].nombre : null };
+  });
+  // Un archivo de la conversación ya cargado como boceto o logo es ese mismo: no se ofrece dos veces.
+  const sumar = (s: Slot, x: ArchivoMail) => { if (!opciones[s].some((y) => normArchivo(y.nombre) === normArchivo(x.nombre) && y.size === x.size)) opciones[s].push(x); };
+  for (const l of delCliente.results) sumar('logo', logo(l));
+  for (const b of bocs.results) sumar('boceto', boceto(b));
+  const ext = (n: string) => (n.match(/\.([a-z0-9]+)$/i)?.[1] ?? '').toLowerCase().replace('jpeg', 'jpg').replace('tiff', 'tif');
+  for (const s of ['boceto', 'logo'] as const) {
+    const sirve = conv.results.filter((a) => (s === 'logo' ? EXTENSIONES.includes(ext(a.nombre)) : /^(application\/pdf|image\/(jpeg|png|webp|gif|heic))$/.test(a.mime)));
+    const loDice = (a: A) => normArchivo(a.nombre).includes(s);
+    for (const a of [...sirve.filter(loDice), ...sirve.filter((a) => !loDice(a))]) sumar(s, { id: `conversacion:${a.id}`, nombre: a.nombre, size: a.size, drive: a.drive_id,
+      detalle: a.interno ? 'Del chat interno del pedido' : 'De la conversación del pedido', url: `/api/mensaje-adjuntos/${a.id}` });
   }
-  for (const b of bocs.results.filter((x) => !x.producto && !x.producto_nombre)) boceto(b, false);
-  for (const l of delCliente.results) sumar({ id: `logo:${l.id}`, tipo: 'logo', nombre: l.nombre, size: l.size, elegido: false, detalle: `Logo${l.etiqueta ? ` ${l.etiqueta}` : ''} de la empresa`, url: `/api/logos/${l.id}/archivo` });
-  const ya = new Set(archivos.map((x) => norm(x.nombre)));
-  for (const a of conv.results) {
-    if (ya.has(norm(a.nombre))) continue;
-    const logo = !/\bboceto/.test(norm(a.nombre));
-    sumar({ id: `conversacion:${a.id}`, tipo: logo ? 'logo' : 'boceto', nombre: a.nombre, size: a.size, elegido: false, detalle: 'De la conversación del pedido', url: `/api/mensaje-adjuntos/${a.id}` });
-  }
-  return { archivos, sinLogo, sinBoceto };
+  return { cargado, opciones };
 }
 
 async function armar(env: Env, user: User, artTask: string) {
   const db = env.DB;
   const { art, pdv, imp, arts, items, recordId } = await leerPedido(env, user, artTask);
-  const [fotos, { archivos, sinLogo, sinBoceto }, previos] = await Promise.all([
-    fotosConPropias(db, arts.map((a) => ({ ...a, record_id: recordId }))), archivosDe(db, arts, recordId),
+  const [fotos, { cargado, opciones }, previos] = await Promise.all([
+    fotosConPropias(db, arts.map((a) => ({ ...a, record_id: recordId }))), archivosDe(db, user, items, arts, recordId),
     db.prepare(`SELECT m.tareas, m.para, m.estado, m.at, u.name AS quien FROM produccion_mails m LEFT JOIN users u ON u.id = m.user_id
       WHERE m.pdv_task = ? AND m.impresor = ? ORDER BY m.at DESC LIMIT 10`).bind(art.pdv_task, art.impresor).all<{ tareas: string; para: string; estado: string; at: string; quien: string | null }>(),
   ]);
-  const productos: ProductoMail[] = items.map((x) => ({ nombre: x.nombre, cantidad: x.cantidad, talles: x.talles, foto: x.tareas.map((t) => fotos.get(t)).find(Boolean) ?? null }));
+  const productos: ProductoMail[] = items.map((x) => ({ tarea: x.tareas[0], nombre: x.nombre, cantidad: x.cantidad, talles: x.talles, foto: x.tareas.map((t) => fotos.get(t)).find(Boolean) ?? null }));
   // Lo que falta para que el mail no salga con un hueco ni con una fecha que no es.
   const faltan: string[] = [], avisos: string[] = [], hoy = hoyBsAs();
   if (!pdv?.npdv) faltan.push('El PDV no tiene número.');
@@ -164,23 +189,72 @@ async function armar(env: Env, user: User, artTask: string) {
     else if (x.retiro < hoy) avisos.push(`La fecha de retiro de ${x.nombre} ya pasó (${fecha(x.retiro)}).`);
     if (x.retiro && !x.egreso) avisos.push(`${x.nombre} no tiene fecha de egreso: el mail no dice cuándo se lo enviamos.`);
   }
-  const de = (ts: string[]) => items.filter((x) => x.tareas.some((t) => ts.includes(t))).map((x) => x.nombre).join(', ');
-  const todo = (xs: string[]) => xs.length === arts.length && items.length > 1;
-  if (sinLogo.length) avisos.push(todo(sinLogo) ? 'Ningún producto tiene logo elegido: tildá o agregá abajo el que va.' : `Sin logo elegido: ${de(sinLogo)}.`);
-  if (sinBoceto.length) avisos.push(todo(sinBoceto) ? 'Ningún producto tiene boceto aprobado: tildá o agregá abajo el que va.' : `Sin boceto aprobado: ${de(sinBoceto)}.`);
+  items.forEach((x, i) => {
+    if (cargado[i].sinAprobar) avisos.push(`El boceto de ${x.nombre} está sin aprobar.`);
+    if (cargado[i].masNuevo) avisos.push(`${x.nombre} tiene un boceto más nuevo sin aprobar: «${cargado[i].masNuevo}».`);
+  });
   const mias = new Set(arts.map((a) => a.task_id));
   const listo = !faltan.length;
   const asunto = listo ? `PDV - ${pdv!.npdv}- ${resumenArticulos(items.map((x) => ({ nombre: x.nombre, cantidad: x.cantidad! }))).join(', ')}` : null;
   return { art, recordId, impresor: imp?.nombre ?? null, para: imp?.email ?? null, asunto, cuerpo: listo ? textoMail(items) : null, productos, articulos: arts.length, tareas: [...mias],
-    faltan, avisos, archivos,
+    faltan, avisos, cargado, opciones,
     enviados: previos.results.filter((p) => (JSON.parse(p.tareas) as string[]).some((t) => mias.has(t))).map((p) => ({ at: p.at, para: p.para, quien: p.quien, confirmado: p.estado === 'enviado' })) };
 }
 
 // Lo que ve la ventana y el conector. El link de Gmail queda como otra forma de mandarlo: abre el mail sin fotos ni adjuntos.
 export async function borradorImpresor(env: Env, user: User, artTask: string) {
-  const { art: _a, recordId: _r, tareas: _t, ...m } = await armar(env, user, artTask);
+  const { art: _a, recordId, tareas: _t, cargado, ...m } = await armar(env, user, artTask);
   const q = m.asunto ? new URLSearchParams({ view: 'cm', fs: '1', su: m.asunto, body: `${m.cuerpo}\n\n${listaTexto(m.productos)}`, ...(m.para ? { to: m.para } : {}) }) : null;
-  return { ...m, desde: user.email, max_archivos: MAX_ARCHIVOS, gmail_url: q ? `https://mail.google.com/mail/?${q}` : null };
+  return { ...m, record_id: recordId, frases: FRASES,
+    productos: m.productos.map((p, i) => ({ ...p, boceto: cargado[i].boceto, bocetos: cargado[i].bocetos, logo: cargado[i].logo })), desde: user.email, max_archivos: MAX_ARCHIVOS, gmail_url: q ? `https://mail.google.com/mail/?${q}` : null };
+}
+
+// ---------- Cargar el boceto o el logo que falta (o cambiarlo) ----------
+
+// `id`: uno de `opciones`; o `archivo`, subido. Queda en cada producto de `tareas`, igual que con «Cargar en un producto»: el
+// boceto para aprobar y el logo guardado en la empresa y elegido. No manda nada: si después el mail falla, ya quedó cargado.
+export async function asociarArchivo(env: Env, ctx: Ctx, artTask: string, b: { como?: unknown; tareas?: unknown; id?: unknown; archivo?: File | null; curvas?: string | null }) {
+  canWrite(ctx);
+  const db = env.DB, m = await armar(env, ctx.user, artTask);
+  const como = b.como === 'boceto' || b.como === 'logo' ? b.como : null;
+  if (!como) throw new HttpError(400, 'Decí si es boceto o logo.');
+  const tareas = Array.isArray(b.tareas) ? b.tareas.map(String) : [];
+  const destinos = m.productos.flatMap((p, i) => (tareas.includes(p.tarea) ? [{ tarea: p.tarea, nombre: p.nombre, ...m.cargado[i] }] : []));
+  if (!destinos.length || destinos.length !== new Set(tareas).size) throw new HttpError(400, 'Ese producto ya no va en este mail. Volvé a abrirlo.');
+  const rec = m.recordId ? await db.prepare("SELECT id, object_type, name, props FROM records WHERE id = ? AND object_type = 'order' AND archived = 0").bind(m.recordId).first<{ id: number; object_type: string; name: string; props: string }>() : null;
+  if (!rec) throw new HttpError(400, 'Ese PDV no tiene su pedido en el Hub: no hay dónde cargar el archivo.');
+  // También los bocetos de cada producto: `opciones` muestra una sola vez el que está en varios.
+  const op = b.archivo ? null : [...m.opciones[como], ...(como === 'boceto' ? m.cargado.flatMap((x) => x.bocetos) : [])].find((x) => x.id === String(b.id ?? ''));
+  if (!b.archivo && !op) throw new HttpError(400, 'Ese archivo ya no está en el pedido. Volvé a abrir el mail.');
+  const [de, n] = op ? [op.id.split(':')[0], Number(op.id.split(':')[1])] : ['', 0];
+  const archivo = async () => {
+    if (b.archivo) return b.archivo;
+    const a = await adjunto(env, ctx, n);
+    return new File([await new Response(a.bytes).arrayBuffer()], a.nombre, { type: a.mime });
+  };
+  if (como === 'logo') {
+    let id = n;
+    if (de !== 'logo') {
+      const empresa = await empresaDe(db, rec);
+      if (!empresa) throw new HttpError(400, 'El pedido no tiene empresa: asociale una para guardar el logo.');
+      id = (await subirLogo(env, ctx, empresa, await archivo(), { curvas: b.curvas, recordId: rec.id })).id;
+    }
+    for (const d of destinos) await elegirLogo(db, ctx, rec, d.clave, id);
+    return { elegidos: Object.fromEntries(destinos.map((d) => [d.tarea, `logo:${id}`])) };
+  }
+  const elegidos: Record<string, string> = {};
+  let base = de === 'boceto' ? await bocetoPorId(db, n) : null;
+  for (const d of destinos) {
+    // El que ya es de este producto se usa; el general del pedido pasa a ser suyo; el de otro producto se suma también acá.
+    const ya = base && d.bocetos.find((x) => x.id === `boceto:${base!.id}` || x.drive === base!.drive_id);
+    if (ya) { elegidos[d.tarea] = ya.id; continue; }
+    const producto = d.clave, producto_nombre = d.nombre;
+    const nuevo: { id: number } = !base ? (op?.drive ? await bocetoDesdeAdjunto(db, ctx, rec, { adjunto_id: n, producto, producto_nombre }) : await subirBoceto(env, ctx, rec, await archivo(), { producto, producto_nombre }))
+      : !base.producto && !base.producto_nombre ? await actualizarBoceto(db, base.id, { producto, producto_nombre }) : await copiarBoceto(db, ctx, base, rec.id, producto, producto_nombre);
+    elegidos[d.tarea] = `boceto:${nuevo.id}`;
+    base = await bocetoPorId(db, nuevo.id);
+  }
+  return { elegidos };
 }
 
 // ---------- Mandarlo ----------
@@ -209,44 +283,50 @@ export function mimeConAdjuntos(m: { desde: string; nombre: string; para: string
   ], { type: 'message/rfc822' });
 }
 
-async function bajar(env: Env, ctx: Ctx, x: ArchivoMail): Promise<Archivo> {
+async function bajar(env: Env, x: ArchivoMail): Promise<Archivo> {
   const [de, id] = x.id.split(':');
   try {
-    if (de === 'conversacion') {
-      const a = await adjunto(env, ctx, Number(id));
-      return { nombre: a.nombre, mime: a.mime, bytes: new Uint8Array(await new Response(a.bytes).arrayBuffer()) };
-    }
     const f = await env.DB.prepare(`SELECT mime, drive_id FROM ${de === 'logo' ? 'logos' : 'bocetos'} WHERE id = ?`).bind(Number(id)).first<{ mime: string | null; drive_id: string }>();
     return { nombre: x.nombre, mime: f!.mime ?? '', bytes: new Uint8Array(await (await bajarArchivo(env, f!.drive_id)).arrayBuffer()) };
   } catch (e) {
     console.error('mail al impresor', x.id, (e as Error).message);
-    throw new HttpError(502, `No se pudo bajar «${x.nombre}», así que el mail no salió. Probá de nuevo o destildalo.`);
+    throw new HttpError(502, `No se pudo bajar «${x.nombre}», así que el mail no salió. Probá de nuevo o mandalo sin ese archivo.`);
   }
 }
 
-export interface EnvioImpresor { para?: unknown; asunto?: unknown; cuerpo?: unknown; archivos?: unknown; clave?: unknown; subidos?: File[] }
+// `adjuntos`, por producto (su `tarea`): qué boceto y qué logo van; null = va sin. Lo que no se dice es lo que tiene cargado, y si
+// no tiene, no sale: hay que elegirlo o confirmar que va sin (`sin_lo_que_falta`: todos).
+export interface EnvioImpresor { para?: unknown; asunto?: unknown; cuerpo?: unknown; adjuntos?: unknown; sin_lo_que_falta?: unknown; clave?: unknown }
 export async function mandarMailImpresor(env: Env, ctx: Ctx, artTask: string, b: EnvioImpresor) {
   const m = await armar(env, ctx.user, artTask);
   if (m.faltan.length) throw new HttpError(400, m.faltan.join(' '));
   const para = String(b.para ?? m.para ?? '').trim().toLowerCase();
   if (!MAIL_OK.test(para)) throw new HttpError(400, 'Poné el mail del impresor.');
-  const asunto = String(b.asunto ?? m.asunto).replace(/\s+/g, ' ').trim(), cuerpo = String(b.cuerpo ?? m.cuerpo).replace(/\r\n/g, '\n').trim();
+  const pedidos = (b.adjuntos && typeof b.adjuntos === 'object' ? b.adjuntos : {}) as Record<string, Partial<Record<Slot, unknown>> | undefined>;
+  const elegidos: ArchivoMail[] = [], sin: string[] = [], hay = { boceto: false, logo: false };
+  if (Object.keys(pedidos).some((t) => !m.productos.some((p) => p.tarea === t))) throw new HttpError(409, 'Los productos de este mail cambiaron. Volvé a abrirlo.');
+  m.productos.forEach((p, i) => {
+    for (const s of ['boceto', 'logo'] as const) {
+      const c = m.cargado[i], v = pedidos[p.tarea]?.[s];
+      if (v === null) continue;
+      const x = v === undefined ? c[s] : (s === 'boceto' ? c.bocetos : c.logo ? [c.logo] : []).find((y) => y.id === v);
+      if (!x && v !== undefined) throw new HttpError(409, `El ${s} de ${p.nombre} cambió. Volvé a abrir el mail.`);
+      if (!x) { if (b.sin_lo_que_falta !== true) sin.push(`${s} de ${p.nombre}`); continue; }
+      hay[s] = true;
+      if (!elegidos.some((y) => y.id === x.id || y.drive === x.drive)) elegidos.push(x);
+    }
+  });
+  if (sin.length) throw new HttpError(400, `Falta el ${sin.join(', el ')}: cargalo o confirmá que va sin.`);
+  const asunto = String(b.asunto ?? m.asunto).replace(/\s+/g, ' ').trim(), cuerpo = String(b.cuerpo ?? conFrase(m.cuerpo!, hay.logo, hay.boceto)).replace(/\r\n/g, '\n').trim();
   if (!asunto || !cuerpo) throw new HttpError(400, 'El mail no puede ir sin asunto o sin texto.');
   if (!env.GOOGLE_SA_JSON) throw new HttpError(409, 'El Hub no tiene conectado Gmail.');
-  // Solo archivos de este pedido: los que se ofrecieron.
-  const ids = Array.isArray(b.archivos) ? [...new Set(b.archivos.map(String))] : m.archivos.filter((x) => x.elegido).map((x) => x.id);
-  const elegidos = ids.map((id) => m.archivos.find((x) => x.id === id));
-  if (elegidos.some((x) => !x)) throw new HttpError(400, 'Uno de los archivos ya no está en el pedido. Volvé a abrir el mail.');
-  const subidos = b.subidos ?? [];
-  if (!elegidos.length && !subidos.length) throw new HttpError(400, 'El mail dice «Comparto logo y bocetos»: adjuntá al menos uno.');
-  const pesado = () => new HttpError(400, `Los archivos pesan más de ${MAX_ARCHIVOS / 1024 / 1024} MB, lo que acepta Gmail. Sacá alguno.`);
-  if (elegidos.reduce((n, x) => n + (x!.size ?? 0), 0) + subidos.reduce((n, f) => n + f.size, 0) > MAX_ARCHIVOS) throw pesado();
+  const pesado = () => new HttpError(400, `Los archivos pesan más de ${MAX_ARCHIVOS / 1024 / 1024} MB, lo que acepta Gmail. Mandá alguno por otro lado.`);
+  if (elegidos.reduce((n, x) => n + (x.size ?? 0), 0) > MAX_ARCHIVOS) throw pesado();
   const db = env.DB;
   const clave = /^[\w-]{8,64}$/.test(String(b.clave ?? '')) ? String(b.clave) : crypto.randomUUID();
   const archivos: Archivo[] = [];
   let peso = 0;
-  for (const x of elegidos) { const a = await bajar(env, ctx, x!); peso += a.bytes.length; if (peso > MAX_ARCHIVOS) throw pesado(); archivos.push(a); }
-  for (const f of subidos) archivos.push({ nombre: f.name || 'archivo', mime: f.type, bytes: new Uint8Array(await f.arrayBuffer()) });
+  for (const x of elegidos) { const a = await bajar(env, x); peso += a.bytes.length; if (peso > MAX_ARCHIVOS) throw pesado(); archivos.push(a); }
   const blob = mimeConAdjuntos({ desde: ctx.user.email, nombre: ctx.user.name, para, asunto, texto: `${cuerpo}\n\n${listaTexto(m.productos)}`,
     html: htmlMail(cuerpo, m.productos, await fotosParaMail(env, m.productos.map((p) => p.foto))) }, archivos);
   const token = await serviceToken(env, ctx.user.email, SEND_SCOPE);

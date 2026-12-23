@@ -47,7 +47,7 @@ export function logoDe(res: LogosRes | null | undefined, producto: string | null
 
 // En los PDF (y los AI guardados compatibles con PDF), si hay textos: pdf.js lee el texto de las primeras páginas; si no
 // encuentra nada, los textos están en curvas.
-async function curvasPdf(file: File): Promise<Curvas | null> {
+export async function curvasPdf(file: File): Promise<Curvas | null> {
   const cabeza = new Uint8Array(await file.slice(0, 1024).arrayBuffer());
   if (!String.fromCharCode(...cabeza).includes('%PDF-')) return null;
   try {

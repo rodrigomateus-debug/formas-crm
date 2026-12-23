@@ -2,7 +2,7 @@ import { leerNumero } from '../../web/src/numeros';
 import { etapaUsada, nombreEtapaPedido, opcionesEtapaPedido, unidadesDeUsuario } from './etapasPedido';
 import { assertCrearPedido, guardarPedidosAMano, MENSAJE_SIN_PEDIDOS, pedidosAMano, puedeCrearPedidos, modoPedidos, permiteCrearPedidos } from './pedidosAMano';
 import { procesarSalidaClickup } from './clickup';
-import { borradorImpresor, mandarMailImpresor } from './mailImpresor';
+import { asociarArchivo, borradorImpresor, mandarMailImpresor } from './mailImpresor';
 import { estadoTraerPedidos, textoTraer, traerPedidosNuevos } from './produccionSincro';
 import { buscarConsultas, conectarDarwin, estadoDarwin, pendientesDeRespuesta, resumirPendientes, suscripcionDarwin } from './darwin';
 import { datosParaFacturar } from './facturar';
@@ -2554,17 +2554,26 @@ api.post('/produccion/:task/cantidad-finnegans', async (c) => {
 });
 // El mail al impresor de un artículo (mailImpresor.ts): armado, con lo que falta y los archivos para adjuntar; no manda nada.
 api.get('/produccion/:task/borrador-impresor', async (c) => c.json(await borradorImpresor(c.env, c.get('ctx').user, c.req.param('task'))));
-// Mandarlo desde la casilla de quien lo pide: JSON { para, asunto, cuerpo, archivos: [ids], clave } o, con archivos de la
-// computadora, un formulario con `datos` (ese JSON) y `archivo` repetido.
-api.post('/produccion/:task/mail-impresor', async (c) => {
-  let datos: Record<string, unknown>, subidos: File[] = [];
+// Cargar en sus productos el boceto o el logo que falta: JSON { como: boceto | logo, tareas, id } (uno de `opciones`) o, subido, un
+// formulario con `como`, `tareas` (JSON), `archivo` y `curvas`. Devuelve el mail armado de nuevo y qué quedó en cada producto.
+api.post('/produccion/:task/mail-impresor/archivo', async (c) => {
+  const ctx = c.get('ctx'), task = c.req.param('task');
+  let r: Awaited<ReturnType<typeof asociarArchivo>>;
   if ((c.req.header('content-type') ?? '').includes('multipart/form-data')) {
-    const f = await c.req.formData();
-    datos = JSON.parse(String(f.get('datos') ?? '{}'));
-    subidos = f.getAll('archivo').filter((x): x is File => x instanceof File);
-  } else datos = await c.req.json();
-  return c.json(await mandarMailImpresor(c.env, c.get('ctx'), c.req.param('task'), { ...datos, subidos }));
+    const f = await c.req.formData(), archivo = f.get('archivo');
+    if (!(archivo instanceof File)) throw new HttpError(400, 'Falta el archivo.');
+    let tareas: unknown;
+    try { tareas = JSON.parse(String(f.get('tareas'))); } catch { throw new HttpError(400, 'Falta decir de qué producto es.'); }
+    r = await asociarArchivo(c.env, ctx, task, { como: f.get('como'), tareas, archivo, curvas: typeof f.get('curvas') === 'string' ? String(f.get('curvas')) : null });
+  } else {
+    const b = await c.req.json<{ como?: unknown; tareas?: unknown; id?: unknown }>();
+    r = await asociarArchivo(c.env, ctx, task, { como: b.como, tareas: b.tareas, id: b.id });
+  }
+  c.executionCtx.waitUntil(procesarSalidaClickup(c.env).catch(() => undefined));
+  return c.json({ ...r, mail: await borradorImpresor(c.env, ctx.user, task) });
 });
+// Mandarlo desde la casilla de quien lo pide: { para, asunto, cuerpo, adjuntos: { tarea: { boceto, logo } }, sin_lo_que_falta, clave }.
+api.post('/produccion/:task/mail-impresor', async (c) => c.json(await mandarMailImpresor(c.env, c.get('ctx'), c.req.param('task'), await c.req.json())));
 api.patch('/produccion/:task', async (c) => {
   const b = await c.req.json<{ campo?: string; valor?: unknown }>();
   const previos = await itemsAntes(c.env, b.campo, [c.req.param('task')]);

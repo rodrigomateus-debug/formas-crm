@@ -28,6 +28,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 | Traer datos de otro sistema | No pises lo que alguien ya cambió en el Hub | [8](#8-sincronizar-pisó-lo-que-se-cargó-en-el-hub) |
 | Agregar una tabla atada a una ficha | Esté en `src/worker/combinar.ts`, para que al combinar pase al que queda | [9](#9-combinar-registros-deja-cosas-atadas-al-archivado) |
 | Filtrar o cortar una lista | Lo que queda afuera se vea en algún lado y el orden sea estable | [10](#10-registros-que-desaparecen-de-una-lista) |
+| Apagar una tarea o una integración | Lo que colgaba de ella y sigue haciendo falta pase a otro lado | [17](#17-apagar-una-integración-apagó-otra-cosa) |
 | Agregar un campo de monto | Uses `InputNumero`, no `type="number"` | [11](#11-montos-el-punto-de-miles) |
 | Mostrar algo que llega del servidor | Una respuesta vieja no pise a la nueva y el error se pueda reintentar | [12](#12-la-pantalla-muestra-algo-viejo-o-pierde-lo-escrito) |
 | Agregar un calendario, menú o modal | Flote arriba de los modales y entre en el celular | [13](#13-flotantes-tapados-y-pantallas-corridas) |
@@ -239,6 +240,20 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Qué cuidar.** Buscá con grep los rangos usados antes de elegir uno. Otras pruebas todavía comparten entre 60000 y 99999:
   si una de Producción falla sin motivo, mirá esto primero, antes de relanzar.
 - **Pruebas.** Falta una que detecte rangos repetidos.
+
+### 17. Apagar una integración apagó otra cosa
+
+- **Qué pasó.** El proveedor que sale del SKU dejó de cargarse solo en Producción. Nadie se enteró hasta que lo avisaron,
+  dos semanas después.
+- **Por qué.** Lo completaba un paso de la sincronización con ClickUp, que además escribía primero allá. Al apagar la
+  réplica, `syncClickup` vuelve antes de llegar a ese paso, sin error.
+- **Cómo se arregló.** `completarProveedoresHub` (`src/worker/produccion.ts`) lo hace en el Hub: al armar el PDV, al sumarse un
+  producto y cada 10 minutos. Un chequeo de Salud del Hub (`sku_sin_proveedor`) cuenta los que queden vacíos.
+- **Qué cuidar.**
+  - Antes de apagar o cortar una tarea, listar todo lo que hace más abajo y decidir paso por paso.
+  - Un dato que completa el Hub no prueba que alguien haya trabajado: si otra regla lo usa como señal («con proveedor» =
+    ya arrancó), hay que distinguir quién lo puso.
+- **Pruebas.** `test/proveedor-sku-hub.test.mjs`, `test/cambios-razon-cantidad-finnegans.test.mjs`.
 
 ## Para sumar una entrada
 

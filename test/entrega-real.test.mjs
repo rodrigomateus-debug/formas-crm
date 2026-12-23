@@ -96,6 +96,7 @@ test('mover la entrega en el Cronograma actualiza la fecha real del pedido, la d
   assert.equal(rec.fecha_entrega_real, '2026-12-22');
   como = vende.email;
   const n = (await call('GET', '/notificaciones')).data.items.filter((x) => x.kind === 'entrega_fecha' && x.record_id === p.id);
-  assert.match(n[0].texto, /La entrega pasó del viernes 18\/12 al martes 22\/12 · en Producción/);
+  // Cambió un solo producto: el aviso lo nombra y dice cómo quedó el otro (itemsEntrega.ts).
+  assert.match(n[0].texto, new RegExp(`^Taza ${RUN} pasó del viernes 18/12 al martes 22/12 · Sigue igual: 100 Gorra ${RUN}: viernes 18/12 · en Producción`));
   como = null;
 });

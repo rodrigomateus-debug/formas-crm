@@ -1117,7 +1117,7 @@ test('cronograma: una entrega colgada avisa a comerciales y back office, y recue
   assert.deepEqual([...r.data.avisados].sort(), [`Bc ${RUN}`, `Vc ${RUN}`], 'a la comercial y a su back office');
   const [av] = await de(`vc.${RUN}@formas.ar`, 'entrega_colgada');
   assert.ok(av, 'aviso a la comercial');
-  assert.match(av.texto, new RegExp(`^La entrega del \\S+ \\d+/\\d+ quedó colgada \\(sin día en el Cronograma\\): No pagó el saldo ${RUN}`));
+  assert.match(av.texto, new RegExp(`^La entrega (?:de .+ )?del \\S+ \\d+/\\d+ quedó colgada \\(sin día en el Cronograma\\): No pagó el saldo ${RUN}`));
   assert.equal((await de(`bc.${RUN}@formas.ar`, 'entrega_colgada')).length, 1, 'y a su back office');
   assert.equal((await de(null, 'entrega_colgada')).length, 0, 'a quien la colgó, no');
 

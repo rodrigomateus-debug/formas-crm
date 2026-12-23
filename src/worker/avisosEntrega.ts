@@ -5,7 +5,8 @@ import { firmar, leerFirmado } from './auth';
 import { claveDireccion, claveParada, diaSemana, horasDelDia, hoyBsAs, movimientosSinExtras, rutaDelDia, sumarDias, type Movimiento } from './cronograma';
 import { direccionesDePedidos } from './direcciones';
 import { comercialesYBackoffice, diaLargo } from './entregaReal';
-import { NOMBRE_RENGLON_SQL } from './genericos';
+import { nombrarGenericos } from './genericos';
+import type { ItemCambio } from './itemsEntrega';
 import { servirFotoPieza } from './produccion';
 import { textoPactada } from '../../web/src/ruta';
 
@@ -20,7 +21,7 @@ import { textoPactada } from '../../web/src/ruta';
 
 // Un producto de la entrega, como va en el mail: `foto`, la misma que en el Cronograma (un link de la tienda o del proveedor,
 // o la propia del Hub, que pide sesión y se firma al armar el mail: fotosParaMail).
-export interface ProductoEntrega { nombre: string; cantidad: number | null; foto: string | null }
+export interface ProductoEntrega { nombre: string; cantidad: number | null; foto: string | null; nota?: string }   // nota: su día, en los cambios
 export interface DatosEntrega {
   productos?: ProductoEntrega[];   // sin el campo: un aviso de antes del 22/12/2026
   soloProductos?: boolean;         // un día que todavía no se avisó: el mail de un cambio muestra solo qué va
@@ -41,17 +42,6 @@ export function faltaDe(e: DatosEntrega): string[] {
 export const enLista = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}` : xs[0] ?? '');
 
 const itemDe = (m: Pick<Movimiento, 'cantidad' | 'articulo' | 'talle'>) => [m.cantidad, m.articulo, m.talle].filter(Boolean).join(' ');
-// Un artículo que todavía se llama como la ficha genérica de Finnegans («PRODUCCION SIMPLE … GENERICO») toma el nombre real,
-// el del renglón del pedido (genericos.ts).
-async function nombrarGenericos(db: D1Database, movs: Movimiento[]) {
-  const gen = movs.filter((m) => m.record_id && /\bGENERICO\b/i.test(m.articulo));
-  if (!gen.length) return;
-  const { results } = await db.prepare(`SELECT li.clickup_task AS task, ${NOMBRE_RENGLON_SQL()} AS nombre FROM line_items li LEFT JOIN products p ON p.code = li.code
-      WHERE li.record_id IN (SELECT value FROM json_each(?1)) AND li.clickup_task IN (SELECT value FROM json_each(?2))`)
-    .bind(JSON.stringify([...new Set(gen.map((m) => m.record_id))]), JSON.stringify([...new Set(gen.map((m) => m.task_id))])).all<{ task: string; nombre: string }>();
-  const de = new Map(results.map((r) => [r.task, r.nombre]));
-  for (const m of gen) m.articulo = de.get(m.task_id) ?? m.articulo;
-}
 // Los productos de una entrega, uno por renglón: el mismo artículo dos veces suma.
 function productosDe(movs: Movimiento[]): ProductoEntrega[] {
   const out = new Map<string, ProductoEntrega>();
@@ -237,22 +227,22 @@ async function cerrarHasta(env: Env, hoy: string, dia: string) {
   await enTandas(db, stmts);
 }
 
-export interface LineaCambio { que: 'dia' | 'suma' | 'saca' | 'cantidad' | 'direccion' | 'expreso' | 'hora'; de?: string | null; a?: string | null; fecha?: string; items?: string[]; antes?: string; ahora?: string }
+export interface LineaCambio { que: 'dia' | 'suma' | 'saca' | 'cantidad' | 'direccion' | 'expreso' | 'hora'; de?: string | null; a?: string | null; fecha?: string; items?: string[]; tareas?: string[]; antes?: string; ahora?: string }
 
 // Qué cambió entre lo avisado y lo de ahora. Lo que ya se entregó no es un cambio.
 export function compararEntregas(antes: Estado, ahora: Estado): LineaCambio[] {
   const out: LineaCambio[] = [];
   const dias = new Map<string, LineaCambio>();   // los artículos que hicieron lo mismo, juntos
-  const anotar = (l: LineaCambio, item: string) => { const k = `${l.que}|${l.de ?? ''}|${l.a ?? ''}`; const x = dias.get(k); if (x) x.items!.push(item); else dias.set(k, { ...l, items: [item] }); };
+  const anotar = (l: LineaCambio, item: string, t: string) => { const k = `${l.que}|${l.de ?? ''}|${l.a ?? ''}`; const x = dias.get(k); if (x) { x.items!.push(item); x.tareas!.push(t); } else dias.set(k, { ...l, items: [item], tareas: [t] }); };
   const fechasDe = (e: Estado, t: string) => Object.keys(e.dias).filter((f) => e.dias[f].arts[t]).sort();
   for (const t of new Set([...Object.values(antes.dias), ...Object.values(ahora.dias)].flatMap((d) => Object.keys(d.arts)))) {
     const va = fechasDe(antes, t), vb = fechasDe(ahora, t);
     if (vb.length && vb.every((f) => ahora.dias[f].arts[t][2])) continue;
     const salen = va.filter((f) => !vb.includes(f) && !antes.dias[f].arts[t][2]), entran = vb.filter((f) => !va.includes(f) && !ahora.dias[f].arts[t][2]);
     const item = (e: Estado, f: string) => itemDe({ cantidad: e.dias[f].arts[t][1], articulo: e.dias[f].arts[t][0], talle: null }) || 'el pedido';
-    while (salen.length && entran.length) { const a = entran.shift()!; anotar({ que: 'dia', de: salen.shift()!, a }, item(ahora, a)); }
-    for (const f of salen) anotar({ que: 'saca', de: f, a: null }, item(antes, f));
-    for (const f of entran) anotar({ que: 'suma', de: null, a: f }, item(ahora, f));
+    while (salen.length && entran.length) { const a = entran.shift()!; anotar({ que: 'dia', de: salen.shift()!, a }, item(ahora, a), t); }
+    for (const f of salen) anotar({ que: 'saca', de: f, a: null }, item(antes, f), t);
+    for (const f of entran) anotar({ que: 'suma', de: null, a: f }, item(ahora, f), t);
     for (const f of vb) {
       const x = antes.dias[f]?.arts[t], y = ahora.dias[f].arts[t];
       if (x && !y[2] && x[1] !== y[1]) out.push({ que: 'cantidad', fecha: f, items: [y[0]], antes: String(x[1] ?? '—'), ahora: String(y[1] ?? '—') });
@@ -287,17 +277,34 @@ export function textoCambio(l: LineaCambio): string {
 // Lo que ya contó otro aviso desde la última vez no se repite: el cambio de la fecha del pedido (`entrega_fecha`), la
 // entrega dividida, la colgada y el pedido anulado salen en el momento.
 async function sinRepetir(db: D1Database, id: number, desde: string, avisoId: number, ls: LineaCambio[]) {
-  const [kinds, fechas] = await db.batch([
+  const [kinds, fechas, contados] = await db.batch([
     db.prepare("SELECT DISTINCT kind, json_extract(datos, '$.tipo') AS tipo FROM avisos WHERE id > ? AND record_id = ? AND kind IN ('entrega_parte', 'entrega_colgada', 'pdv_anulado_fin')").bind(avisoId, id),
     db.prepare("SELECT old_value AS de, new_value AS a FROM changes WHERE record_id = ? AND prop = 'fecha_entrega_real' AND changed_at >= ? ORDER BY id").bind(id, desde),
+    db.prepare("SELECT kind, json_extract(datos, '$.items') AS items FROM avisos WHERE id > ? AND record_id = ? AND kind IN ('entrega_fecha', 'entrega_colgada') AND json_extract(datos, '$.items') IS NOT NULL ORDER BY id").bind(avisoId, id),
   ]);
   const ks = kinds.results as Array<{ kind: string; tipo: string | null }>;
   const cs = (fechas.results as Array<{ de: string | null; a: string | null }>).map((c) => ({ de: c.de?.slice(0, 10) || null, a: c.a?.slice(0, 10) || null }));
-  const dividida = ks.some((k) => k.kind === 'entrega_parte' && k.tipo === 'dividida'), fuera = ks.some((k) => k.kind !== 'entrega_parte');
+  // Los avisos de fecha y de colgada dicen qué artículos (itemsEntrega.ts): se saca solo lo que ya contaron, y lo demás sale.
+  const fecha = new Map<string, { antes: string | null; ahora: string | null }>(), colgados = new Set<string>();
+  for (const r of contados.results as Array<{ kind: string; items: string }>) for (const x of JSON.parse(r.items) as ItemCambio[]) {
+    if (r.kind === 'entrega_colgada') { if (x.colgado) colgados.add(x.task); } else if (x.antes !== x.ahora) fecha.set(x.task, { antes: fecha.get(x.task)?.antes ?? x.antes, ahora: x.ahora });
+  }
+  const contado = (l: LineaCambio, t: string) => {
+    if (l.que === 'cantidad') return false;
+    if (l.que === 'saca' && colgados.has(t)) return true;
+    const f = fecha.get(t);
+    return !!f && (f.ahora === (l.a ?? null) || (l.que === 'saca' && !l.a && f.antes === l.de));
+  };
+  if (fecha.size || colgados.size) ls = ls.flatMap((l) => {
+    const van = (l.tareas ?? []).flatMap((t, i) => (contado(l, t) ? [] : [i]));
+    return !l.tareas || van.length === l.tareas.length ? [l] : van.length ? [{ ...l, items: van.map((i) => l.items![i]), tareas: van.map((i) => l.tareas![i]) }] : [];
+  });
+  const dividida = ks.some((k) => k.kind === 'entrega_parte' && k.tipo === 'dividida'), fuera = ks.some((k) => k.kind === 'pdv_anulado_fin' || (k.kind === 'entrega_colgada' && !colgados.size));
   const de = cs[0]?.de ?? null, a = cs[cs.length - 1]?.a ?? null;
   return ls.filter((l) => {
     if (!['dia', 'suma', 'saca', 'cantidad'].includes(l.que)) return true;
     if (dividida) return false;
+    if (fecha.size && l.que !== 'cantidad') return l.que !== 'saca' || !fuera;
     if (l.que === 'saca') return !fuera && !(cs.length && de === l.de && a === (l.a ?? null));
     if (l.que === 'dia') return !(cs.length && de === l.de && a === l.a);
     if (l.que === 'suma') return !(cs.length && a === l.a);

@@ -1,5 +1,5 @@
 import { ChipGenerico, type TipoGenerico } from '../genericos';
-import { createContext, Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Cargando } from '../lib';
 import { createPortal } from 'react-dom';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -10,7 +10,7 @@ import { ChipNc } from '../ncAlertas';
 import { PestanasVistas, esFija, useDefectoFijas, useOrdenPestanas, type VistaGuardada } from '../vistas';
 import { UnidadFilter } from './QuickFilters';
 import { textoTotalPdv, type TotalBultosPdv } from '../bultos';
-import { Avatar, ChipEvento, ChipAvanzar, Modal, UnidadBadge, UserAvatar, EtapaPedido, EstadoClickup, estiloEstado, etapaPedidoSlug, OcLinks, type OcRef } from '../components';
+import { Avatar, ChipEvento, ChipAvanzar, Modal, UnidadBadge, UserAvatar, EtapaPedido, EstadoClickup, estiloEstado, etapaPedidoSlug, OcLinks, MasGlobo, type OcRef } from '../components';
 import { CargarNc, DetalleNc } from './NoConformidades';
 import { Select, type Sugerencia } from '../Select';
 import { SelectorFecha } from '../Fecha';
@@ -1133,7 +1133,7 @@ function grupoDe(meta: Meta, p: Pdv, agrupar: AgruparProd): { k: string; label: 
   const etapas = propOf(meta, 'order', 'hs_pipeline_stage')?.options ?? [];
   if (!p.etapa) return { k: SIN_ETAPA, label: 'Sin arrancar', orden: '000' };
   const i = etapas.findIndex((o) => o.value === p.etapa);
-  return { k: p.etapa, label: <EtapaPedido value={p.etapa} label={formatValue(meta, 'order', 'hs_pipeline_stage', p.etapa)} />, orden: String(i < 0 ? 999 : i + 1).padStart(3, '0') };
+  return { k: p.etapa, label: <EtapaPedido sobria value={p.etapa} label={formatValue(meta, 'order', 'hs_pipeline_stage', p.etapa)} />, orden: String(i < 0 ? 999 : i + 1).padStart(3, '0') };
 }
 type GrupoProd = { k: string; label: ReactNode; orden: string; pdvs: Pdv[] };
 function agruparPdvs(meta: Meta, pdvs: Pdv[], agrupar: AgruparProd) {
@@ -1325,7 +1325,8 @@ const GrupoPdv = memo(function GrupoPdv({ marcados, marcar, p, v, editar, editar
         {ver('creado') && <td className="prod-creado" title={p.creado ? `Creado el ${dia(p.creado)}: fecha del pedido de venta en Finnegans` : undefined}>{p.creado ? fechaCreado(p.creado) : <span className="muted">—</span>}</td>}
         {ver('estado') && <td>
           <div className="row" style={{ gap: 6 }}>
-            {etapa ? <EtapaPedido value={p.etapa} label={etapa} /> : <span className="muted small">Sin arrancar</span>}
+            {/* Es más para ventas: se lee, pero sin color, para no competir con los estados de los productos (Rodrigo 22/12/2026). */}
+            {etapa ? <EtapaPedido sobria value={p.etapa} label={etapa} /> : <span className="muted small">Sin arrancar</span>}
             {p.total > 0 && <span className={`prod-avance${listo ? ' ok' : ''}`} title={`${p.listos} de ${p.total} artículos listos`}>{p.listos}/{p.total}</span>}
           </div>
         </td>}
@@ -1545,9 +1546,11 @@ function FilaGrupoTalles({ casilla, marcada, g, p, v, ed, editarGrupo, provs, im
           aria-label={`${abierto ? 'Cerrar' : 'Ver'} los talles de ${g.nombre}`} title={abierto ? 'Cerrar los talles' : 'Ver cada talle'}><Flecha abierto={abierto} /></button>
         <FotoProducto url={ts.find((a) => a.foto)?.foto} nombre={g.nombre} />
         <div className="prod-art-txt"><span className="ellipsis" title={g.nombre}>{g.nombre}</span>
-          <div className="prod-art-chips"><TallesResumen ts={ts} v={v} /><ChipNp np={ts.map((a) => a.np).find(Boolean)} /><AvisoLogo estado={ts.map((a) => a.logo).find(Boolean)} />
-            <CostoLogoChip c={g.costo} cantidad={cant} talles={ts.length} />{conNotas.notas && <Notas a={conNotas} p={p} v={v} />}</div>
-          {!conNotas.notas && <div className="prod-art-acc" onClick={(e) => e.stopPropagation()}><Notas a={conNotas} p={p} v={v} icono /></div>}</div>
+          {/* Un solo renglón (Rodrigo 22/12/2026: ninguna fila de más de dos): el logo, los avisos y, al final, los talles que entran. */}
+          <div className="prod-art-linea2">
+            <div className="prod-art-chips"><CostoLogoChip c={g.costo} cantidad={cant} talles={ts.length} /><AvisoLogo estado={ts.map((a) => a.logo).find(Boolean)} />
+              <ChipNp np={ts.map((a) => a.np).find(Boolean)} />{conNotas.notas && <Notas a={conNotas} p={p} v={v} />}<TallesEnLinea ts={ts} v={v} nombre={g.nombre} /></div>
+            {!conNotas.notas && <div className="prod-art-acc" onClick={(e) => e.stopPropagation()}><Notas a={conNotas} p={p} v={v} icono /></div>}</div></div>
       </div></td>
       {ver('creado') && <td />}
       {ver('estado') && <td><EstadoTalles ts={ts} v={v} editable={ed} onChange={set('estado')} nombre={g.nombre} /></td>}
@@ -1572,12 +1575,49 @@ function FilaGrupoTalles({ casilla, marcada, g, p, v, ed, editarGrupo, provs, im
 function TallesResumen({ ts, v }: { ts: Articulo[]; v: Vista }) {
   return (
     <span className="prod-talles" aria-label={`Talles: ${ts.map((a) => `${a.talle} ${a.cantidad ?? ''}`.trim()).join(', ')}`}>
-      {ts.map((a) => {
-        const color = v.estados.find((e) => e.status === a.estado)?.color;
-        return <span key={a.task_id} className={`prod-talle${CERRADOS.includes(a.estado) ? ' cerrado' : ''}`} style={color ? { borderColor: color } : undefined}
-          title={`Talle ${a.talle}: ${a.cantidad != null ? `${a.cantidad.toLocaleString('es-AR')} u.` : 'sin cantidad'} · ${nombreEstado(a.estado)}`}>
-          <b>{a.talle}</b>{a.cantidad != null && <span className="num">{a.cantidad.toLocaleString('es-AR')}</span>}</span>;
-      })}
+      {ts.map((a) => <TalleChip key={a.task_id} a={a} v={v} />)}
+    </span>
+  );
+}
+function TalleChip({ a, v, oculto }: { a: Articulo; v: Vista; oculto?: boolean }) {
+  const color = v.estados.find((e) => e.status === a.estado)?.color;
+  return <span className={`prod-talle${CERRADOS.includes(a.estado) ? ' cerrado' : ''}`} style={{ ...(color ? { borderColor: color } : {}), ...(oculto ? { visibility: 'hidden' } : {}) }}
+    title={`Talle ${a.talle}: ${a.cantidad != null ? `${a.cantidad.toLocaleString('es-AR')} u.` : 'sin cantidad'} · ${nombreEstado(a.estado)}`}>
+    <b>{a.talle}</b>{a.cantidad != null && <span className="num">{a.cantidad.toLocaleString('es-AR')}</span>}</span>;
+}
+
+// Los talles en un solo renglón, en la fila del producto: los que entran en el ancho que queda y un «+N» que abre todos, con
+// su estado. Se dibujan todos (los que no entran, invisibles), así las medidas no cambian al esconder y no hay parpadeo.
+const ANCHO_MAS = 36;
+function TallesEnLinea({ ts, v, nombre }: { ts: Articulo[]; v: Vista; nombre: string }) {
+  const caja = useRef<HTMLSpanElement>(null);
+  const [corte, setCorte] = useState<{ n: number; x: number } | null>(null);   // cuántos se ven y dónde va el «+N»
+  const clave = ts.map((a) => `${a.talle}:${a.cantidad}`).join('|');
+  useLayoutEffect(() => {
+    const el = caja.current;
+    if (!el) return;
+    const medir = () => {
+      const fines = [...el.querySelectorAll<HTMLElement>('.prod-talle')].map((x) => x.offsetLeft + x.offsetWidth);
+      const ancho = el.clientWidth;
+      if (!ancho || (fines.at(-1) ?? 0) <= ancho) { setCorte(null); return; }
+      const n = fines.filter((f) => f + 3 + ANCHO_MAS <= ancho).length;
+      const x = n ? fines[n - 1] + 3 : 0;
+      setCorte((c) => (c && c.n === n && c.x === x ? c : { n, x }));
+    };
+    medir();
+    const ro = new ResizeObserver(medir);
+    ro.observe(el);
+    void document.fonts?.ready.then(medir);
+    return () => ro.disconnect();
+  }, [clave]);
+  const todos = ts.map((a) => `${a.talle} ${a.cantidad ?? ''}`.trim()).join(', ');
+  return (
+    <span ref={caja} className="prod-talles en-linea" aria-label={`Talles: ${todos}`}>
+      {ts.map((a, i) => <TalleChip key={a.task_id} a={a} v={v} oculto={!!corte && i >= corte.n} />)}
+      {corte && <span className="prod-talles-mas" style={{ left: corte.x }}>
+        <MasGlobo resto={ts.length - corte.n} label={`Ver los ${ts.length} talles de ${nombre}`} titulo={`${ts.length} talles`} alto={50 + ts.length * 24}>
+          <div className="prod-talles-lista">{ts.map((a) => <Fragment key={a.task_id}><TalleChip a={a} v={v} /><span>{nombreEstado(a.estado)}</span></Fragment>)}</div>
+        </MasGlobo></span>}
     </span>
   );
 }
@@ -1619,7 +1659,7 @@ function CostoLogoChip({ c, cantidad, talles }: { c?: CostoLogo | null; cantidad
   const title = u > 0
     ? `Tomado para el logo en la cotización: logo ${pesos.format(c.logo)} + setup prorrateado ${pesos.format(c.setup)} = ${pesos.format(u)} por unidad${cant ? ` · ${pesos.format(u * cant)} por ${cant.toLocaleString('es-AR')} u.` : ''} (${de}).${todos}`
     : `La cotización no tomó costo de logo ni setup para este producto (${de}).`;
-  return <span className={`prod-costo-logo${u > 0 ? '' : ' cero'}`} title={title} aria-label={title}>Logo {pesos.format(u)}/u</span>;
+  return <span className={`prod-costo-logo${u > 0 ? '' : ' cero'}`} title={title} aria-label={title}><span className="prod-costo-pal">Logo&nbsp;</span>{pesos.format(u)}/u</span>;
 }
 
 // Los avisos del artículo en su propio renglón, debajo del nombre (pedido de Rodrigo del 17/11/2026: al lado del nombre
@@ -1749,9 +1789,8 @@ function Tablero({ pdvs, v, editar, editarGrupo, onAbrir, sel, vacias, agrupar }
     <div className="board prod-board">
       {cols.map((c) => {
         const lista = deEtapa(c.value);
-        const slug = etapaPedidoSlug(c.value);
         if (colapso.cerrada(c.value, lista.length)) return (
-          <div key={c.value} className={`col collapsed${slug ? ` etapa-col e-${slug}` : ''}`} onClick={() => colapso.alternar(c.value, lista.length)}
+          <div key={c.value} className="col collapsed" onClick={() => colapso.alternar(c.value, lista.length)}
             title={`${c.label}: ${lista.length}. Clic para mostrar.`} role="button" aria-label={`Mostrar la columna ${c.label}`}>
             <Icon name="chevron" size={14} />
             <span className="n num">{lista.length}</span>
@@ -1760,8 +1799,8 @@ function Tablero({ pdvs, v, editar, editarGrupo, onAbrir, sel, vacias, agrupar }
         );
         return (
           <div key={c.value} className="col">
-            <div className={`col-head etapa-col${slug ? ` e-${slug}` : ''}`}>
-              <div className="t">{slug ? <EtapaPedido value={c.value} label={c.label} /> : <span>{c.label}</span>}<span className="n">{lista.length}</span>
+            <div className="col-head">
+              <div className="t">{etapaPedidoSlug(c.value) ? <EtapaPedido sobria value={c.value} label={c.label} /> : <span>{c.label}</span>}<span className="n">{lista.length}</span>
                 <button className="col-fold" title="Achicar la columna" aria-label={`Achicar la columna ${c.label}`} onClick={() => colapso.alternar(c.value, lista.length)}><Icon name="chevron" size={14} /></button></div>
             </div>
             <div className="col-body">
@@ -1775,7 +1814,7 @@ function Tablero({ pdvs, v, editar, editarGrupo, onAbrir, sel, vacias, agrupar }
   );
 }
 
-// El tablero con columnas por unidad, vendedor o cliente (por estado es el de arriba, con los colores de cada etapa).
+// El tablero con columnas por unidad, vendedor o cliente (por estado del PDV es el de arriba).
 function TableroAgrupado({ pdvs, v, editar, editarGrupo, onAbrir, sel, vacias, agrupar }: {
   pdvs: Pdv[]; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; editarGrupo: EditarGrupo; onAbrir: (p: Pdv) => void; sel: number | null; vacias: boolean; agrupar: AgruparProd;
 }) {

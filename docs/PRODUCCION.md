@@ -525,5 +525,17 @@ subartículo, agregar una nota, mail al impresor, reportar un problema y abrir e
   La fila no cambia de alto.
 - Sin mouse (tablet, celular) están siempre a la vista, en el renglón de los avisos.
 - No cambia quién puede hacer cada cosa: cada perfil ve las mismas acciones que antes.
+- El estado del PDV (la etapa del pedido, que es más para ventas) va en gris y negrita, igual para todos: el color queda
+  para los estados de los productos. También en el tablero y en el celular; en Pedidos y el resto del Hub sigue con color.
 - La unidad de negocio del PDV se ve solo con su ícono; los artículos van más adentro que el PDV (`--sg`) y los subartículos,
   talles y piezas, más adentro que el artículo (`--sub`).
+
+## Dos renglones por fila, como máximo (22/12/2026)
+
+Ninguna fila de la tabla pasa de dos renglones: arriba el nombre y abajo lo que informa. En un producto con talles, abajo va
+primero el valor del logo, después los avisos y al final los talles (`TallesEnLinea` en `Produccion.tsx`).
+
+- Si los talles no entran en el ancho de la columna, se ven los que entran y un «+N». Al pasar el mouse o tocarlo se abre la
+  lista con todos, su cantidad y su estado (`MasGlobo` en `components.tsx`, el mismo de las órdenes de compra).
+- Un producto sin valor de logo muestra los talles directamente.
+- En las tarjetas del tablero los talles siguen bajando de renglón: ahí el alto no es fijo.

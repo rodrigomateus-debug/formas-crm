@@ -1061,6 +1061,10 @@ table.grid tr:hover td.name .peek { background: var(--ui-surface); box-shadow: -
 [data-theme="dark"] .col-head.etapa-col, [data-theme="dark"] .col.collapsed.etapa-col { background: color-mix(in srgb, var(--e) 16%, var(--ui-surface-sunken)); }
 [data-theme="contrast"] .etapa { color: color-mix(in srgb, var(--e) 55%, #000); box-shadow: inset 0 0 0 1px currentColor; }
 [data-theme="contrast"] .etapa-ic { color: color-mix(in srgb, var(--e) 55%, #000); }
+/* La etapa del pedido en Producción (22/12/2026): gris y negrita, igual para todas y en todos los temas; el color ahí es de
+   los estados de los productos. */
+.etapa.sobria, [data-theme] .etapa.sobria { padding: 0; background: none; box-shadow: none; color: var(--ui-ink-2); font-weight: 600; }
+.etapa.sobria .etapa-ic, [data-theme] .etapa.sobria .etapa-ic { color: inherit; }
 
 /* Miniaturas de los productos en la tarjeta del pedido: hasta 3 y «+X»; las fotos van sobre blanco, como en la ficha. */
 .card-fotos { display: flex; gap: 6px; align-items: center; padding: 0; margin: 2px 0; border: 0; background: none; cursor: pointer; align-self: flex-start; border-radius: var(--r-control); }
@@ -1354,8 +1358,13 @@ table.prod-grid tr.prod-art td.prod-nombre::after { content: ''; position: absol
 table.prod-grid tr.prod-art-grupo .prod-art-t { padding-left: calc(var(--sg) - 28px); gap: 4px; }
 table.prod-grid tr.prod-art-grupo td.prod-nombre::after { width: 15px; }
 table.prod-grid tr.prod-art-grupo .prod-talles-btn { flex: none; }
-/* En el renglón del producto, los talles y los avisos (logo, costo del logo, notas) bajan de renglón si no entran. */
-table.prod-grid tr.prod-art-grupo .prod-art-chips { flex-wrap: wrap; row-gap: 3px; overflow: visible; }
+/* En la fila del producto, un solo renglón abajo del nombre: los avisos y, en lo que queda, los talles que entran con un «+N»
+   (TallesEnLinea). Ninguna fila pasa de dos renglones. */
+.prod-art-chips > .prod-talles.en-linea { position: relative; flex: 1 1 0; min-width: 36px; flex-wrap: nowrap; overflow: hidden; }
+.prod-talles.en-linea > .prod-talle { flex: none; }
+.prod-talles-mas { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; }
+.prod-talles-mas .oc-mas { height: 18px; padding: 0 6px; font-size: 11px; }
+.prod-talles-lista { display: grid; grid-template-columns: auto 1fr; gap: 5px 8px; align-items: center; justify-items: start; font-size: 12px; color: var(--ui-ink-2); }
 table.prod-grid tr.prod-art-talle .prod-art-t { padding-left: var(--sub); }
 table.prod-grid tr.prod-art-talle td.prod-nombre::after { width: calc(var(--sub) - 39px); border-top-style: dashed; }
 /* La pieza de un kit, un escalón adentro del kit (como un talle). */
@@ -1392,7 +1401,9 @@ table.prod-grid tr.prod-art-con-sub:not(:has(+ tr.prod-art-sub)) td.prod-nombre 
   table.prod-grid tr.prod-art:hover .prod-art-acc, table.prod-grid .prod-art-acc:has(:focus-visible) { opacity: 1; }
   table.prod-grid tr.prod-art .prod-art-t, table.prod-grid tr.prod-art .prod-art-txt, table.prod-grid tr.prod-art .prod-art-linea2, table.prod-grid .prod-art-acc { background: inherit; }
   .prod-wrap:not([data-corrida]) .con-creado tr.prod-art td.prod-nombre { overflow: visible; }
+  table.prod-grid tr.prod-art-grupo .prod-art-acc { bottom: 50%; }   /* sobre el nombre, sin tapar el «+N» de los talles */
   .prod-wrap:not([data-corrida]) .con-creado .prod-art-acc { right: auto; left: 100%; }
+  .prod-wrap:not([data-corrida]) .con-creado tr.prod-art-grupo .prod-art-acc { bottom: 1px; }
   .prod-wrap:not([data-corrida]) .con-creado th.prod-creado-th { min-width: 164px; }
 }
 /* El «Editar» del subartículo: la foto arriba, el nombre y, al final y separado, borrar. */
@@ -1513,8 +1524,12 @@ table.prod-grid td.opcion-cell .input { width: 100%; }
 .rec-solo-ver { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; padding: 2px 8px; border-radius: 999px; background: var(--ui-surface-sunken); color: var(--text-3); }
 .prod-quien { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ui-ink-2); min-width: 0; }
 @media (max-width: 700px) {
-  table.prod-grid th.prod-nombre, table.prod-grid td.prod-nombre { min-width: 200px; max-width: 220px; }
+  table.prod-grid th.prod-nombre, table.prod-grid td.prod-nombre { min-width: 200px; max-width: 250px; }
   table.prod-grid { --sg: 54px; --sub: 82px; }
+  /* Producto con talles: para que el logo y los talles entren en su renglón, la nota va al lado del nombre y el valor, sin la palabra. */
+  table.prod-grid tr.prod-art-grupo .prod-art-acc { position: absolute; top: 0; bottom: 50%; right: 4px; margin: 0; padding: 0; }
+  table.prod-grid tr.prod-art-grupo .prod-art-txt:has(.prod-art-acc) > .ellipsis { padding-right: 24px; }
+  table.prod-grid tr.prod-art-grupo .prod-costo-pal { display: none; }
   .prod-wrap { max-height: none; }
 }
 .card-prod { display: flex; min-width: 0; margin-top: 2px; }
@@ -2881,7 +2896,7 @@ table.grid tr.ped-art.entregado .ped-art-n { color: var(--ui-ink-2); }
 .oc-link { font-size: 12px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--accent-ink); text-decoration: none; }
 a.oc-link:hover { text-decoration: underline; }
 span.oc-link { color: var(--ui-ink-2); }
-/* El «+N» de las OC del pedido y el globo con todas (OcMas, components.tsx). */
+/* El «+N» de las OC del pedido y el globo con todas y el de los talles de Producción (MasGlobo, components.tsx). */
 .oc-mas { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px; border: 1px solid var(--ui-line-strong);
   background: var(--ui-surface); color: var(--accent-ink); font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; position: relative; }
 .oc-mas::before { content: ''; position: absolute; inset: -8px -4px; }   /* área de toque más grande en el celular */
@@ -3735,8 +3750,6 @@ table.reparto-tabla tr.reparto-talle td:first-child { padding-left: 22px; }
 /* La entrega del pedido (Remitos.tsx): una prenda en varios talles, el producto arriba con el total y cada talle abajo. */
 .entrega-linea.entrega-producto .entrega-nombre { font-weight: 600; }
 .entrega-linea.entrega-talle { padding-left: 18px; }
-/* Muchos talles (el pantalón en 14): en el renglón del producto, los talles bajan de renglón dentro de su celda. */
-table.prod-grid tr.prod-art-grupo .prod-art-chips > .prod-talles { flex: 1 1 100%; flex-wrap: wrap; min-width: 0; row-gap: 3px; }
 /* «Varios estados»: los talles están en estados distintos; se ve como desplegable (elegir uno lo pone en todos). */
 .input.st-select.prod-varios-sel { padding-left: 8px; font-style: italic; color: var(--ui-ink-2); box-shadow: inset 0 0 0 1px var(--ui-line-strong); }
 

@@ -302,7 +302,7 @@ function Detalle({ c, recargar }: { c: Campana; recargar: () => void }) {
         <button className="btn sm" disabled={procesando} onClick={recargar}>Descartar cambios</button>
       </div>}
 
-      {c.modo === 'real' && ['enviando', 'enviada', 'pausada', 'cancelada'].includes(c.estado) && <MetricasCampana id={c.id} iniciada={c.iniciada_at ?? null} />}
+      {c.modo === 'real' && ['enviando', 'enviada', 'pausada', 'cancelada'].includes(c.estado) && <MetricasCampana id={c.id} nombre={c.nombre} iniciada={c.iniciada_at ?? null} />}
       <div className="mk-editor" style={{ marginTop: 16 }}>
         <div className="stack" style={{ gap: 12 }}>
           <div className="panel"><div className="panel-head"><h3>Qué y a quién</h3></div>

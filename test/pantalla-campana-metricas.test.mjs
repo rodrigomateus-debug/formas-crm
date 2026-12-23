@@ -35,6 +35,10 @@ const metricas = {
     { n: 6, url: 'https://formas.shop/un-link-que-ya-no-esta', clics: 1, personas: 1 },
   ].map((l) => ({ ...l, clave: l.url })),
   por_hora: horas.map(([h, a, c]) => ({ hora: new Date(Date.parse(salio) + h * 3600_000).toISOString().slice(0, 13), aperturas: a, clics: c })),
+  por_estado: [
+    ['Activo', 214, 98, 21, 1, 113, 2], ['Recuperado', 46, 22, 5, 0, 23, 1], ['Nuevo', 38, 15, 4, 0, 22, 0],
+    ['En riesgo', 52, 19, 5, 0, 32, 1], ['Perdido', 37, 12, 2, 1, 24, 1], ['Sin estado', 25, 5, 1, 0, 20, 0],
+  ].map(([estado, enviados, apertura, clic, bajas, sin_abrir, rebotes]) => ({ estado, enviados, apertura, clic, bajas, sin_abrir, rebotes })),
 };
 const personas = [
   ['Laura Méndez', 'laura@ejemplo-bebidas.test', 'Comercial A', 4, ['https://formas.shop/botellas', metricas.links[4].url]],
@@ -42,19 +46,20 @@ const personas = [
   ['Sofía Ríos', 'sofia@prueba-logistica.test', 'Comercial A', 2, ['https://formas.shop/botellas']],
   ['Martín Gómez', 'martin@ficticia-agro.test', null, 1, [metricas.links[4].url]],
   ['Carla Acosta', 'carla@inventada-tech.test', 'Comercial C', 2, ['https://formas.shop/sets']],
-].map(([name, email, comercial, clics, links], i) => ({ envio_id: 100 + i, email, contact_id: 500 + i, name, comercial, clics, links,
+].map(([name, email, comercial, clics, links], i) => ({ empresa_id: i === 3 ? null : 900 + i, empresa: i === 3 ? null : ['Bebidas Ejemplo', 'Seguros Demo', 'Logística Prueba', '', 'Tech Inventada'][i],
+  estado_cliente: ['Perdido', 'Activo', 'Perdido', 'Sin estado', 'Recuperado'][i], comercial_id: null, enviado_at: salio, baja_at: null, queja_at: null, rebote: null, envio_id: 100 + i, email, contact_id: 500 + i, name, comercial, clics, links,
   abierto_at: new Date(Date.parse(salio) + (i * 37 + 5) * 60_000).toISOString(), clic_at: new Date(Date.parse(salio) + (i * 41 + 8) * 60_000).toISOString() }));
 
 async function abrir(estado, modo, conPedidos = true) {
-  const p = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  const p = await browser.newPage({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: process.env.CAPTURA_ESTADO ? 2 : 1 });
   p.setDefaultTimeout(15000);
   const errores = [];
   p.on('pageerror', (e) => errores.push(e.message));
   await p.route('**/api/marketing/campanas/9001', (r) => r.fulfill({ json: campana(estado, modo) }));
   await p.route('**/api/marketing/campanas/9001/metricas', (r) => r.fulfill({ json: metricas }));
   await p.route('**/api/marketing/campanas/9001/quienes?*', (r) => {
-    const que = new URL(r.request().url()).searchParams.get('que');
-    return r.fulfill({ json: { quienes: que === 'sin_abrir' ? [] : personas } });
+    const u = new URL(r.request().url()).searchParams;
+    return r.fulfill({ json: { quienes: u.get('que') === 'sin_abrir' ? [] : personas.filter((x) => !u.get('estado') || x.estado_cliente === u.get('estado')) } });
   });
   // El mail del mapa de calor: bloques de colores en lugar de fotos (datos inventados).
   const caja = (url, color, texto) => `<tr><td style="padding:0 24px 12px"><a href="${url}&utm_source=formas_hub"><img alt="${texto}" width="552" height="130" src="data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='552' height='130'><rect width='552' height='130' rx='6' fill='${color}'/><text x='16' y='114' font-family='sans-serif' font-size='18' font-weight='700' fill='white'>${texto}</text></svg>`)}" style="display:block;width:100%;height:130px"></a></td></tr>`;
@@ -106,6 +111,32 @@ test('ficha de campaña: resultados, cómo fue llegando, qué tocaron y quiénes
     await quienes.locator('tbody tr').nth(4).waitFor();
     assert.equal(await quienes.getByRole('link', { name: 'Laura Méndez' }).getAttribute('href'), '/contacts/500');
     assert.match(await quienes.locator('tbody tr').filter({ hasText: 'Martín Gómez' }).innerText(), /Sin comercial/);
+    // Por estado del cliente: tocar un número abre la lista de esa gente; también los de arriba.
+    const estados = p.locator('.panel', { has: p.getByRole('heading', { name: 'Por estado del cliente' }) });
+    assert.equal(await estados.locator('tbody tr').count(), 6);
+    await estados.getByRole('button', { name: /^Enviados/ }).click();
+    assert.match(await estados.locator('tbody tr').first().innerText(), /Activo/);
+    await estados.getByRole('button', { name: /^Perdido, clickearon: 2/ }).click();
+    await quienes.getByRole('link', { name: 'Julián Pereyra' }).waitFor({ state: 'detached' });
+    assert.deepEqual((await quienes.locator('tbody tr td:first-child a').allInnerTexts()).sort(), ['Laura Méndez', 'Sofía Ríos']);
+    assert.equal(await quienes.getByRole('link', { name: 'Bebidas Ejemplo' }).getAttribute('href'), '/companies/900');
+    assert.equal(await quienes.locator('.table-wrap').evaluate((e) => e.scrollWidth - e.clientWidth), 0, 'la lista entra a lo ancho');
+    if (process.env.CAPTURA_ESTADO) {
+      await p.evaluate(() => document.querySelectorAll('main, .content, .main, html').forEach((e) => e.scrollTo?.(0, 0)));
+      await p.setViewportSize({ width: 1440, height: 1500 });
+      await p.waitForTimeout(700);
+      await p.screenshot({ path: process.env.CAPTURA_ESTADO, clip: { x: 256, y: 0, width: 1184, height: 1500 } });
+      await p.setViewportSize({ width: 1440, height: 1000 });
+    }
+    // Crear la tarea para su comercial, con el contacto y la empresa.
+    await quienes.locator('tbody tr').filter({ hasText: 'Laura Méndez' }).getByRole('button', { name: 'Crear tarea' }).click();
+    const modal = p.getByRole('dialog');
+    assert.equal(await modal.locator('.tarea-titulo-nuevo').inputValue(), 'Llamar a Laura Méndez: tocó un link de «Promo de verano (ejemplo)»');
+    assert.match(await modal.innerText(), /Bebidas Ejemplo/);
+    if (process.env.CAPTURA_TAREA) await p.screenshot({ path: process.env.CAPTURA_TAREA });
+    await modal.getByRole('button', { name: 'Cancelar' }).click();
+    await tablero.getByRole('button', { name: /^Clickearon/ }).click();
+    await quienes.locator('tbody tr').nth(4).waitFor();
     // Ordenar por clics (de mayor a menor) y buscar.
     await quienes.getByRole('button', { name: /Clics/ }).click();
     assert.match(await quienes.locator('tbody tr').first().innerText(), /Laura Méndez/);

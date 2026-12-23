@@ -715,7 +715,7 @@ export const MARKETING_TOOLS: Tool[] = [
     name: 'marketing_campana_metricas',
     description: 'Los resultados de una campaña: enviados, entregados, abrieron (abrieron_solo_apple es la parte estimada: Apple Mail baja las imágenes solo), '
       + 'clickearon, clics, tasa_apertura, ctr (clickearon sobre entregados), ctor (clickearon sobre abrieron), rebotes, quejas, bajas, los clics de cada link '
-      + '(links: n, url sin UTM, clics, personas) y por_hora (UTC). No cuentan los antivirus que prueban los links solos (descartados_antivirus). '
+      + '(links: n, url sin UTM, clics, personas) y por_hora (UTC). No cuentan los antivirus y filtros de correo, que abren el mail y prueban los links solos en los primeros 2 minutos (descartados_antivirus). '
       + 'seguimiento: si la medición está prendida.',
     readOnly: true,
     ver: deMarketing,

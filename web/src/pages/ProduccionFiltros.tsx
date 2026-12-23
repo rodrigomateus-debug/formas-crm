@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from '../lib';
-import { EstadoClickup, InputNumero } from '../components';
+import { EstadoClickup, InputNumero, nombreEstado } from '../components';
 import { useFloating } from '../Select';
 import { CalendarioRango, isoDia } from '../Fecha';
 import { FAMILIAS, SUBFAMILIAS, subcategoriaDe } from '../iconosProducto';
@@ -67,8 +67,13 @@ export const activo = (f: FiltrosCol, c: ColFiltro) => {
 };
 // Los filtros de productos (sin la creación, que es del PDV y tiene su botón).
 export const hayFiltros = (f: FiltrosCol) => COLUMNAS.some((c) => !DEL_PDV.includes(c) && activo(f, c));
+// Las vistas guardadas antes del 22/12/2026 filtraban por «ingreso de pedido» y «pdv», que ahora se ven con el estado del
+// pedido en ventas (src/worker/estadoVentas.ts): se leen con los nombres de ahora.
+const ESTADO_VIEJO: Record<string, string[]> = { pdv: ['listo para producción'], 'ingreso de pedido': ['pedido confirmado', 'pendiente boceto digital', 'pendiente de boceto u oc'] };
+export const alDia = (f: FiltrosCol): FiltrosCol => (f.estado?.some((e) => ESTADO_VIEJO[e]) ? { ...f, estado: [...new Set(f.estado.flatMap((e) => ESTADO_VIEJO[e] ?? [e]))] } : f);
 // Para guardar y comparar vistas: sin lo vacío; la creación, solo si no es la de por defecto.
-export const limpiar = (f: FiltrosCol): FiltrosCol => {
+export const limpiar = (sin: FiltrosCol): FiltrosCol => {
+  const f = alDia(sin);
   const out = Object.fromEntries(COLUMNAS.filter((c) => c !== 'creado' && activo(f, c)).map((c) => [c, f[c]])) as FiltrosCol;   // con la entrega
   const cr = creadoDe(f);
   if (JSON.stringify(cr) !== JSON.stringify(CREADO_BASE)) out.creado = cr;
@@ -170,7 +175,7 @@ const rangosDe = (c: ColFiltro) => (c === 'creado' ? RANGOS_CREADO : c === 'entr
 const ddmm = (s?: string) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}` : '');
 export function resumen(f: FiltrosCol, c: ColFiltro, ctx: Ctx) {
   const x = c === 'creado' ? creadoDe(f) : f[c];
-  if (c === 'estado') return (x as string[]).map((s) => s.charAt(0).toUpperCase() + s.slice(1)).join(', ');
+  if (c === 'estado') return (x as string[]).map(nombreEstado).join(', ');
   if (c === 'familia' || c === 'subfamilia') return (x as string[]).join(', ');
   if (c === 'proveedor' || c === 'impresor') return (x as string[]).map((id) => (id === '' ? `Sin ${c}` : ctx.opciones[c].find((o) => o.value === id)?.label ?? id)).join(', ');
   if (c === 'cantidad') { const r = x as NonNullable<FiltrosCol['cantidad']>; return r.min != null && r.max != null ? `${r.min} a ${r.max}` : r.min != null ? `${r.min} o más` : `hasta ${r.max}`; }
@@ -222,7 +227,7 @@ function Control({ col, f, set, ctx }: { col: ColFiltro; f: FiltrosCol; set: (x:
       render={conFamilia ? (o) => { const s = subs.find((x) => x.tipo === o.value)!; return <>{s.tipo} <span className="muted">· {s.familia}</span></>; } : undefined} />;
   }
   if (col === 'estado') {
-    return <Lista opciones={ctx.estados.map((e) => ({ value: e.status, label: e.status }))} sel={f.estado ?? []} onChange={set} cuenta={(v) => ctx.cuenta('estado', v)}
+    return <Lista opciones={ctx.estados.map((e) => ({ value: e.status, label: nombreEstado(e.status) }))} sel={f.estado ?? []} onChange={set} cuenta={(v) => ctx.cuenta('estado', v)}
       render={(o) => <EstadoClickup estado={o.value} color={ctx.estados.find((e) => e.status === o.value)?.color} />} />;
   }
   if (col === 'proveedor' || col === 'impresor') {

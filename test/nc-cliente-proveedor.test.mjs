@@ -49,7 +49,7 @@ test('con el cliente: lo cargan la ejecutiva y quien trata; si no aceptó, no se
   assert.equal(r.data.satisfaccion, 2);
   assert.equal(r.data.puede.cliente, true);
   assert.equal((await call('PATCH', `/no-conformidades/${id}`, { satisfaccion: 7 }, como(st.ana))).status, 400, 'de 1 a 5');
-  assert.equal((await call('PATCH', `/no-conformidades/${id}`, { cliente_acepto: 'Sí' }, como(st.bea))).status, 404, 'Bea no la ve');
+  assert.equal((await call('PATCH', `/no-conformidades/${id}`, { cliente_acepto: 'Sí' }, como(st.bea))).status, 403, 'Bea no la ve');
   const pia = (b) => call('PATCH', `/no-conformidades/${id}`, b, como(st.pia));
   r = await pia({ estado: 'En verificación', accion: 'Reponer 100', origen_falla: 'Compras o proveedor', correctiva_motivo: 'Lo trata el proveedor' });
   assert.equal(r.status, 400);
@@ -78,7 +78,7 @@ test('parecidas: la cerrada «Eficaz» que se repite se ofrece reabrir; quien no
   assert.ok(p, JSON.stringify(r.data));
   assert.equal(p.reabrir_sugerida, true);
   assert.ok(p.motivos.some((m) => m.includes('mismo producto')) && p.motivos.some((m) => m.includes('mismo proveedor')), p.motivos.join());
-  assert.equal((await call('GET', `/no-conformidades/${st.nc.id}/parecidas`, undefined, como(st.bea))).status, 404);
+  assert.equal((await call('GET', `/no-conformidades/${st.nc.id}/parecidas`, undefined, como(st.bea))).status, 403);
   r = await call('PATCH', `/no-conformidades/${st.vieja.id}`, { verificacion: 'No eficaz', estado: 'Reabierta' }, como(st.pia));
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.equal(r.data.estado, 'Reabierta');

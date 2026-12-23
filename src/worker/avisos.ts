@@ -1,3 +1,4 @@
+import { EMPRESA } from '../empresa';
 import { saludoDe } from './apodo';
 import type { Ctx, Env, User } from './env';
 import { b64url, serviceToken } from './google';
@@ -33,7 +34,7 @@ const grupoMail = (kind: string) => (CAMBIOS_ENTREGA.includes(kind) ? 'cambio' :
 
 export interface AvisosConfig { enabled: boolean; resumen: boolean; asignaciones: boolean; hora: number; desde: string }
 export const DEFAULT_AVISOS = (): AvisosConfig => ({ enabled: true, resumen: true, asignaciones: true, hora: 8, desde: '' });
-const SEND_SCOPE = 'https://www.googleapis.com/auth/gmail.send';
+export const SEND_SCOPE = 'https://www.googleapis.com/auth/gmail.send';
 const APP_URL = (env: Env) => (env.APP_URL ?? 'https://formas-crm.rodrigo-mateus.workers.dev').replace(/\/$/, '');
 const ART = -3 * 3600_000;   // Buenos Aires
 const PATHS: Record<string, string> = { contact: 'contacts', company: 'companies', deal: 'deals', order: 'orders' };
@@ -79,12 +80,12 @@ function mimeB64(s: string) {
 }
 
 // `responde`: el Message-ID del mail que se contesta (va en In-Reply-To y References, así queda en el mismo hilo).
-export function armarMail(from: string, to: string, subject: string, text: string, html: string, fromName = 'Formas Hub', messageId?: string, responde?: string) {
+export function armarMail(from: string, to: string, subject: string, text: string, html: string, fromName = EMPRESA.hub, messageId?: string, responde?: string, encabezados: string[] = []) {
   const boundary = `fcrm${Date.now().toString(36)}`;
   const enc = (s: string) => `=?UTF-8?B?${mimeB64(s).replace(/\r\n/g, '')}?=`;
   return [
     `From: ${enc(fromName)} <${from}>`, `To: <${to}>`, `Subject: ${enc(subject)}`, ...(messageId ? [`Message-ID: ${messageId}`] : []),
-    ...(responde ? [`In-Reply-To: ${responde}`, `References: ${responde}`] : []), 'MIME-Version: 1.0',
+    ...(responde ? [`In-Reply-To: ${responde}`, `References: ${responde}`] : []), ...encabezados, 'MIME-Version: 1.0',
     `Content-Type: multipart/alternative; boundary="${boundary}"`, '',
     `--${boundary}`, 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', mimeB64(text),
     `--${boundary}`, 'Content-Type: text/html; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', mimeB64(html),
@@ -118,12 +119,12 @@ const fecha = (iso: string | null) => (iso ? new Date(Date.parse(iso) + ART).toI
 interface Linea { titulo: string; detalle: string; url: string }
 function cuerpo(env: Env, intro: string, grupos: Array<[string, Linea[]]>) {
   const text = [intro, '', ...grupos.flatMap(([h, ls]) => [h, ...ls.map((l) => `• ${l.titulo}${l.detalle ? ` · ${l.detalle}` : ''}\n  ${l.url}`), '']),
-    `Abrí Formas Hub: ${APP_URL(env)}/tasks`].join('\n');
+    `Abrí ${EMPRESA.hub}: ${APP_URL(env)}/tasks`].join('\n');
   const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1f2933;max-width:560px">
 <p>${esc(intro)}</p>${grupos.map(([h, ls]) => `<p style="margin:16px 0 6px;font-weight:bold">${esc(h)}</p><ul style="padding-left:18px;margin:0">${ls.map((l) =>
     `<li style="margin:4px 0"><a href="${esc(l.url)}" style="color:#0b6bcb">${esc(l.titulo)}</a>${l.detalle ? ` <span style="color:#6b7280">· ${esc(l.detalle)}</span>` : ''}</li>`).join('')}</ul>`).join('')}
-<p style="margin-top:20px"><a href="${APP_URL(env)}/tasks" style="color:#0b6bcb">Abrir mis tareas en Formas Hub</a></p>
-<p style="color:#9ca3af;font-size:12px">Aviso automático de Formas Hub.</p></div>`;
+<p style="margin-top:20px"><a href="${APP_URL(env)}/tasks" style="color:#0b6bcb">Abrir mis tareas en ${EMPRESA.hub}</a></p>
+<p style="color:#9ca3af;font-size:12px">Aviso automático de ${EMPRESA.hub}.</p></div>`;
   return { text, html };
 }
 
@@ -158,7 +159,7 @@ const documentoMail = (intro: string, html: string) => `<!doctype html><html lan
 <style>@media (max-width:480px){.dato{width:120px!important}}@media (prefers-color-scheme: dark){.fondo{background:#14162b!important}.tinta{color:#eef0ff!important}.gris{color:#b6badb!important}.link{color:#a9b0ff!important}.falta{color:#ff9c95!important}.linea{border-color:#2a2d4a!important}.hueco{background:#1c1f3a!important}}</style></head>
 <body class="fondo" style="margin:0;padding:0;background:#ffffff"><div class="tinta" style="max-width:560px;margin:0 auto;padding:24px 20px;${LETRA};font-size:14px;line-height:22px;color:#12143a">
 <p style="margin:0 0 24px">${esc(intro)}</p>${html}
-<p class="linea gris" style="margin:0;padding-top:16px;border-top:1px solid #dfe2eb;color:#5b5f7a;font-size:12px;line-height:18px">Aviso automático de Formas Hub.</p></div></body></html>`;
+<p class="linea gris" style="margin:0;padding-top:16px;border-top:1px solid #dfe2eb;color:#5b5f7a;font-size:12px;line-height:18px">Aviso automático de ${EMPRESA.hub}.</p></div></body></html>`;
 
 // La dirección, quién recibe y el horario de una entrega (pedido de Rodrigo del 21/12/2026): siempre los tres renglones, y si
 // alguno no está cargado lo dice, así el comercial lo ve y lo carga a tiempo.
@@ -193,7 +194,7 @@ function datosEntrega(e: DatosEntrega, conQue: boolean, fotos: Map<string, strin
   if (e.soloProductos) return { text: [que], html: prods };
   if (conQue && !prods) poner('Qué va', e.items.join(', ') || '—', '');
   if (e.sitio) poner('Lugar', e.sitio, '');
-  if (e.retira) poner('Entrega', `Lo retira el cliente en Formas: ${e.retira}`, '');
+  if (e.retira) poner('Entrega', `Lo retira el cliente en ${EMPRESA.nombre}: ${e.retira}`, '');
   else {
     if (e.expreso) poner('Va por expreso', e.expreso, '');
     poner('Dirección de entrega', e.direccion, 'Sin dirección de entrega cargada', e.origen ? `${e.origen}, sin confirmar en el pedido` : null);
@@ -236,7 +237,7 @@ export function mailProximas(env: Env, nombre: string, rows: FilaEntrega[], foto
     + ' Si después cambia algo en el cronograma, te avisamos.';
   const subject = (rows.length === 1 ? `Próxima entrega: ${rows[0].rec_name ?? 'un pedido'} · ${dias.size ? diaMailCorto([...dias][0]) : ''}` : `Próximas entregas: ${rows.length} pedidos ${cuando}`).replace(/ · $/, '')
     + (conFaltas ? ` (${rows.length === 1 ? 'faltan datos' : `a ${conFaltas} ${conFaltas === 1 ? 'le' : 'les'} faltan datos`})` : '');
-  return { subject: subject.slice(0, 180), text: [intro, '', ...bloques.flatMap((b) => [...b.text, '']), 'Aviso automático de Formas Hub.'].join('\n'), html: documentoMail(intro,
+  return { subject: subject.slice(0, 180), text: [intro, '', ...bloques.flatMap((b) => [...b.text, '']), `Aviso automático de ${EMPRESA.hub}.`].join('\n'), html: documentoMail(intro,
     // Un título por día y, abajo, sus pedidos.
     [...new Set(bloques.map((b) => b.fecha))].map((f, i) => (f ? `<p style="margin:${i ? 20 : 0}px 0 14px;font-size:22px;line-height:29px;font-weight:600">${esc(mayuscula(diaMail(f)))}</p>` : '') + bloques.filter((b) => b.fecha === f).map((b) => b.html).join('')).join('')) };
 }
@@ -367,7 +368,7 @@ export function mailEntregas(env: Env, nombre: string, rows: FilaEntrega[], entr
   const intro = soloSigue ? `Hola ${nombre}, ${rows.length === 1 ? 'la entrega de un pedido tuyo sigue colgada' : 'hay entregas de pedidos tuyos que siguen colgadas'}, sin día en el Cronograma. Fijate con Logística y, si hace falta, avisale al cliente.`
     : unos ? `Hola ${nombre}, cambió la entrega de ${unos} de un pedido tuyo. Si hace falta, avisale al cliente.`
     : `Hola ${nombre}, ${rows.length === 1 ? 'cambió la entrega de un pedido tuyo' : 'cambió la entrega de pedidos tuyos'}. Si hace falta, avisale al cliente.`;
-  const text = [intro, '', ...bloques.flatMap((b) => [...b.text, '']), 'Aviso automático de Formas Hub.'].join('\n');
+  const text = [intro, '', ...bloques.flatMap((b) => [...b.text, '']), `Aviso automático de ${EMPRESA.hub}.`].join('\n');
   const html = documentoMail(intro, bloques.map((b) => b.html).join(''));
   return { subject: subject.slice(0, 180), text, html };
 }
@@ -410,9 +411,9 @@ async function resumenes(env: Env, cfg: AvisosConfig, b: Budget, now: Date, forc
         const partes = [deHoy.length && `${deHoy.length} para hoy`, totalVencidas && `${totalVencidas} vencida${totalVencidas > 1 ? 's' : ''}`].filter(Boolean).join(' y ');
         const masVencidas = totalVencidas > vencidas.length
           ? [{ titulo: `y ${totalVencidas - vencidas.length} vencidas más`, detalle: '', url: `${APP_URL(env)}/tasks` }] : [];
-        const { text, html } = cuerpo(env, `Hola ${saludoDe(u)}, estas son tus tareas de hoy en Formas Hub.`,
+        const { text, html } = cuerpo(env, `Hola ${saludoDe(u)}, estas son tus tareas de hoy en ${EMPRESA.hub}.`,
           [['Para hoy', deHoy.map(linea)], ['Vencidas', [...vencidas.map(linea), ...masVencidas]]].filter(([, ls]) => ls.length) as Array<[string, Linea[]]>);
-        await enviar(env, cfg, u.email, `Tus tareas en Formas Hub: ${partes}`, text, html, b);
+        await enviar(env, cfg, u.email, `Tus tareas en ${EMPRESA.hub}: ${partes}`, text, html, b);
         n++;
       }
       listos.push(u.id);
@@ -501,7 +502,7 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
       : r.kind === 'pdv_completo' || r.kind === 'pdv_entregado' || r.kind === 'pdv_vence' || r.kind === 'pdv_cambio_fin' || r.kind === 'pdv_razon_fin' || r.kind === 'pdv_anulado_fin'
       ? { titulo: r.rec_name || 'Pedido', detalle: r.detalle ?? '', url: `${APP_URL(env)}/orders/${r.record_id}` }
       // A Producción (produccionAvisos.ts): un pedido nuevo listo para producción, o que sigue sin avanzar.
-      : r.kind === 'pdv_nuevo' || r.kind === 'pdv_sin_avanzar'
+      : r.kind === 'pdv_nuevo' || r.kind === 'pdv_sin_avanzar' || r.kind === 'pdv_sin_boceto' || r.kind === 'pdv_boceto_mal'
       ? { titulo: r.rec_name || 'Pedido', detalle: r.detalle ?? '', url: `${APP_URL(env)}/orders/${r.record_id}` }
       : r.kind === 'entrega'
       ? { titulo: r.rec_name || 'Pedido', detalle: r.entrega === 'diferencias' ? `con diferencias${r.falta ? ` · falta ${r.falta}` : ''}` : `falta ${r.falta ?? 'entregar'}`, url: `${APP_URL(env)}/orders/${r.record_id}` }
@@ -541,7 +542,7 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
       ? (rows[0].detalle ?? 'Tu charla de la semana').slice(0, 120)
       : pdvs.length === rows.length
       ? (rows.length === 1 ? `${rows[0].kind === 'pdv_entregado' ? 'Entrega completada' : rows[0].kind === 'pdv_vence' ? 'Vence mañana' : rows[0].kind === 'pdv_cambio_fin' ? 'Cambió el pedido en Finnegans' : rows[0].kind === 'pdv_anulado_fin' ? 'Se anuló en Finnegans' : rows[0].kind === 'pdv_razon_fin' ? 'Cambió la razón social en Finnegans' : rows[0].kind === 'pdv_nuevo' ? 'Pedido nuevo para producción'
-        : rows[0].kind === 'pdv_sin_avanzar' ? 'Sigue sin avanzar' : 'Artículos completos'}: ${rows[0].rec_name ?? 'un pedido'}`
+        : rows[0].kind === 'pdv_sin_boceto' ? 'Falta el boceto' : rows[0].kind === 'pdv_boceto_mal' ? 'Hay que corregir el boceto' : rows[0].kind === 'pdv_sin_avanzar' ? 'Sigue sin avanzar' : 'Artículos completos'}: ${rows[0].rec_name ?? 'un pedido'}`
         : `${rows.length} novedades de Producción`)
       : facturados.length === rows.length
       ? (rows.length === 1 ? `Ya está facturado: ${rows[0].rec_name ?? 'tu pedido'}` : `${rows.length} pedidos tuyos ya están facturados`)
@@ -552,14 +553,14 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
       : colgados.length === rows.length
       ? (rows.length === 1 ? (rows[0].kind === 'colgado_listo' ? `Ya se puede reprogramar: ${rows[0].rec_name ?? 'un pedido'}` : rows[0].kind === 'colgado_reaviso' ? `Sigue colgado en el cronograma: ${rows[0].rec_name ?? 'un pedido'}`
         : `Quedó pendiente en el cronograma: ${rows[0].rec_name ?? 'un pedido'}`) : `${rows.length} novedades de lo colgado en el cronograma`)
-      : colgados.length || manana.length || docs.length || facturados.length || charlas.length || pdvs.length || ncs.length || fechas.length || partes.length || rows.some((r) => r.kind === 'facturacion') ? `Tenés ${rows.length} novedades en Formas Hub`
+      : colgados.length || manana.length || docs.length || facturados.length || charlas.length || pdvs.length || ncs.length || fechas.length || partes.length || rows.some((r) => r.kind === 'facturacion') ? `Tenés ${rows.length} novedades en ${EMPRESA.hub}`
       : menciones.length === rows.length
-      ? (rows.length === 1 ? `${quien[0] ?? 'Alguien'} te mencionó en «${(rows[0].kind === 'tarea_mencion' ? rows[0].act_subject : rows[0].rec_name) ?? 'una conversación'}»` : `Te mencionaron ${rows.length} veces en Formas Hub`)
+      ? (rows.length === 1 ? `${quien[0] ?? 'Alguien'} te mencionó en «${(rows[0].kind === 'tarea_mencion' ? rows[0].act_subject : rows[0].rec_name) ?? 'una conversación'}»` : `Te mencionaron ${rows.length} veces en ${EMPRESA.hub}`)
       : entregas.length === rows.length
       ? (rows.length === 1 ? `Faltan entregas: ${rows[0].rec_name ?? 'un pedido'}` : `${rows.length} pedidos con faltantes de entrega`)
       : rows.length === 1
       ? `${quien[0] ?? 'Alguien'} te asignó ${rows[0].kind === 'tarea' ? 'una tarea' : `«${rows[0].rec_name ?? 'un registro'}»`}`
-      : `Te asignaron ${rows.length} cosas en Formas Hub`;
+      : `Te asignaron ${rows.length} cosas en ${EMPRESA.hub}`;
     const grupos: Array<[string, Linea[]]> = [
       ['Abrieron lo que mandaste', lineas.filter((_, i) => esDoc(rows[i].kind))],
       ['Te mencionaron', lineas.filter((_, i) => esMencion(rows[i].kind))],
@@ -580,6 +581,8 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
       ['Cambió la razón social del pedido en Finnegans', lineas.filter((_, i) => rows[i].kind === 'pdv_razon_fin')],
       ['Pedidos nuevos listos para producción', lineas.filter((_, i) => rows[i].kind === 'pdv_nuevo')],
       ['Siguen sin avanzar (listos para producción desde antes de hoy)', lineas.filter((_, i) => rows[i].kind === 'pdv_sin_avanzar')],
+      ['Ya están en el impresor y falta el boceto', lineas.filter((_, i) => rows[i].kind === 'pdv_sin_boceto')],
+      ['Hay que corregir el boceto', lineas.filter((_, i) => rows[i].kind === 'pdv_boceto_mal')],
       ['Facturación', lineas.filter((_, i) => rows[i].kind === 'facturacion')],
       ['Charla semanal', lineas.filter((_, i) => rows[i].kind === 'charla')],
       ['No conformidades', lineas.filter((_, i) => rows[i].kind === 'nc')],
@@ -601,10 +604,10 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
       : docs.length === rows.length ? `Hola ${saludoDe({ name: u.user_name, apodo: u.user_apodo })}, novedades de lo que mandaste desde Documentos:`
       : manana.length === rows.length ? `Hola ${saludoDe({ name: u.user_name, apodo: u.user_apodo })}, ${rows.length === 1 ? 'este pedido tuyo se entrega' : 'estos pedidos tuyos se entregan'} en dos días hábiles. Si algo no está listo o cambió, avisale a Logística:`
       : colgados.length === rows.length ? `Hola ${saludoDe({ name: u.user_name, apodo: u.user_apodo })}, novedades de lo colgado en el cronograma:`
-      : colgados.length || manana.length || docs.length || facturados.length || charlas.length || pdvs.length || ncs.length || fechas.length || partes.length || rows.some((r) => r.kind === 'facturacion') ? `Hola ${saludoDe({ name: u.user_name, apodo: u.user_apodo })}, tenés estas novedades en Formas Hub:`
+      : colgados.length || manana.length || docs.length || facturados.length || charlas.length || pdvs.length || ncs.length || fechas.length || partes.length || rows.some((r) => r.kind === 'facturacion') ? `Hola ${saludoDe({ name: u.user_name, apodo: u.user_apodo })}, tenés estas novedades en ${EMPRESA.hub}:`
       : menciones.length === rows.length ? `Hola ${saludoDe({ name: u.user_name, apodo: u.user_apodo })}, te mencionaron en:`
       : entregas.length === rows.length ? `Hola ${saludoDe({ name: u.user_name, apodo: u.user_apodo })}, a estos pedidos les falta entregar algo según sus remitos:`
-      : `Hola ${saludoDe({ name: u.user_name, apodo: u.user_apodo })}, te asignaron esto en Formas Hub:`, grupos);
+      : `Hola ${saludoDe({ name: u.user_name, apodo: u.user_apodo })}, te asignaron esto en ${EMPRESA.hub}:`, grupos);
     try {
       await enviar(env, cfg, u.email, claro?.subject ?? subject, text, html, b);
       await marcar(ids, null);

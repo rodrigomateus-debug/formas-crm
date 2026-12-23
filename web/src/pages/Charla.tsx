@@ -6,6 +6,7 @@ import { ThCol, useOrden, filtrarPorTexto, totalTexto } from '../tablas';
 import { Select } from '../Select';
 import { BarraPie } from '../vistas';
 import { InputNumero, PropertyInput } from '../components';
+import { Beta } from '../beta';
 import { AccionesTema, AgregarTema, type Acciones } from '../CharlaAcciones';
 import { abrirLlamada, ModoCharla, useCharlaEnCurso, type Modo } from '../CharlaLlamada';
 
@@ -74,16 +75,16 @@ export default function CharlaPage() {
   useEffect(() => { if (ver) { setAbierta(ver); if (admin) setTab('equipo'); } }, [ver, admin]);
   // Quien no es del lado comercial ni administrador solo entra por el link del mail, a mirar esa charla.
   if (!admin && !esVentas(meta.me)) {
-    return <div className="content charla"><div className="page-head"><h1>Charla semanal</h1></div>
+    return <div className="content charla"><div className="page-head"><h1>Charla semanal<Beta de="charla" /></h1></div>
       {ver ? <CharlaVista id={ver} /> : <p className="muted">La charla semanal es del equipo comercial.</p>}</div>;
   }
   if (!admin && ver) {
-    return <div className="content charla"><div className="page-head"><h1>Charla semanal</h1></div>
+    return <div className="content charla"><div className="page-head"><h1>Charla semanal<Beta de="charla" /></h1></div>
       <Link to="/charla" className="btn sm"><Icon name="chevron" size={14} />Mi charla</Link><CharlaVista id={ver} /></div>;
   }
   return (
     <div className="content charla">
-      <div className="page-head"><h1>Charla semanal</h1></div>
+      <div className="page-head"><h1>Charla semanal<Beta de="charla" /></h1></div>
       {admin && (
         <div className="tabs">
           <button type="button" className={`tab${tab === 'mia' ? ' on' : ''}`} onClick={() => { setTab('mia'); setAbierta(null); }}>Mi charla</button>
@@ -590,7 +591,7 @@ export function CharlaInicio({ movil }: { movil?: boolean }) {
   return (
     <div className={movil ? 'm-sec charla-inicio' : 'panel charla-inicio'}>
       <div className="charla-inicio-txt">
-        <h2><Icon name="mic" size={18} />Tu charla de la semana</h2>
+        <h2><Icon name="mic" size={18} />Tu charla de la semana<Beta de="charla" /></h2>
         <div className="small muted">{texto}</div>
       </div>
       <Link to="/charla" className="btn primary">{hacer ? (d.estado === 'pendiente' ? 'Arrancar la charla' : 'Volver a hacerla') : revisar ? 'Revisar los cambios' : 'Ver la charla'}</Link>

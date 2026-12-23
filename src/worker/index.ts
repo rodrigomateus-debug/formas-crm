@@ -1,3 +1,4 @@
+import { EMPRESA, tieneOperaciones } from '../empresa';
 import { Hono } from 'hono';
 import { matchedRoutes } from 'hono/route';
 import { marcarDesarrollo } from './pedidosAMano';
@@ -9,7 +10,9 @@ import { ensureSeeded } from './meta';
 import { api } from './api';
 import { compat } from './compat';
 import { hooks } from './hooks';
+import { stpHook } from './stp';
 import { handleMcp } from './mcp';
+import { servirArchivoFirmado } from './bocetosClaude';
 import { migrate } from './migrate';
 import { syncAll } from './gmail';
 import { pasadasDelHub } from './prioridadesHub';
@@ -19,6 +22,7 @@ import { Budget } from './budget';
 import { actualizarFotos } from './fotos';
 import { procesarSalidaClickup, syncClickup } from './clickup';
 import { recordatoriosProduccion } from './produccionhub';
+import { avisarFaltaBoceto } from './bocetoProduccion';
 import { avisarPedidosNuevos, recordarSinAvanzar } from './produccionAvisos';
 import { asignarAlListo } from './produccionAsignar';
 import { revisarRemitos, syncFacturas } from './finnegans';
@@ -50,11 +54,14 @@ import { despertarAgente } from './facturacionDisparo';
 import { anotarFalla, limpiarErrores, rutaLimpia } from './errores';
 import { limpiarCambios } from './cambiosUnicos';
 import { correrChequeos } from './chequeos';
+import { revisarBeta } from './beta';
 import { limpiarCorridas, medirCorrida, nombrePaso } from './saludBase';
 import { medirApi } from './medirApi';
 import { contarSobrecarga, origenDePedido } from './sobrecargaCuenta';
 import { servirImagen, servirTapa } from './plantillas';
 import { correrCampanas } from './campanas';
+import { bajaDeSecuencia, correrSecuencias, paginaBajaSecuencia } from './secuencias';
+import { aperturaDeSecuencia } from './secuenciasResultados';
 import { permisoPorDefecto } from './marketing';
 import { bajaDesdeMail, enlaceCatalogo, guardarPreferencias, idDeToken, paginaPreferencias, preferencias, recibirSes } from './envio';
 
@@ -124,6 +131,8 @@ app.use('/hooks/migrate/*', async (c, next) => {
 app.route('/hooks/migrate', migrate);
 // Los avisos de Amazon SES por SNS (envio.ts): entregas, rebotes y quejas. La clave de la dirección la da Email marketing → Envío.
 app.post('/hooks/ses/:clave', async (c) => c.json(await recibirSes(c.env, c.req.param('clave'), await c.req.text())));
+// Lo que usa STP (formas.shop) para mandar las cotizaciones: con su propia clave, que no abre nada más (stp.ts).
+app.route('/hooks/stp', stpHook);
 app.route('/hooks', hooks);
 
 // MCP para Claude. El token puede ir en el header Authorization o en la URL (/mcp/fcrm_…),
@@ -141,6 +150,8 @@ app.all('/mcp', async (c) => {
   }
   return handleMcp(c.req.raw, ctx, c.env, c.executionCtx);
 });
+// El link para bajar un boceto o logo que da Claude (bocetosClaude.ts): firmado, vence y vuelve a mirar los permisos al abrirlo.
+app.get('/mcp/archivo/:firmado', (c) => servirArchivoFirmado(c.env, c.executionCtx, c.req.param('firmado')));
 app.all('/mcp/:token', async (c) => handleMcp(c.req.raw, await authenticate(c.env, c.req.raw, c.req.param('token')), c.env, c.executionCtx));
 
 // Links viejos de HubSpot (app.hubspot.com/contacts/47666798/record/0-3/123) → misma ficha acá.
@@ -201,6 +212,21 @@ app.on(['GET', 'HEAD'], '/d/mk/l/:t/:n/:f', async (c) => {
   aparte(c, registrarClic(c.env, d.id, n, d.url, visita(c)));
   return new Response(null, { status: 302, headers: { location: d.url, 'cache-control': 'no-store, private', 'referrer-policy': 'no-referrer' } });
 });
+// La imagen que cuenta las aperturas de una secuencia (secuenciasResultados.ts).
+app.on(['GET', 'HEAD'], '/d/sec/o/:archivo', (c) => {
+  aparte(c, aperturaDeSecuencia(c.env, c.req.param('archivo').replace(/\.gif$/, ''), visita(c)));
+  return new Response(PIXEL, { headers: { 'content-type': 'image/gif', 'cache-control': 'no-store, private', 'content-length': String(PIXEL.length) } });
+});
+// La baja desde el mail de una secuencia (secuencias.ts): el link abre una página con el botón (un antivirus que prueba el
+// link no da de baja a nadie) y el POST la hace, también el de un clic de Gmail (RFC 8058).
+app.get('/d/sec/baja/:t', async (c) => {
+  const p = await bajaDeSecuencia(c.env, c.req.param('t'), false);
+  return c.html(paginaBajaSecuencia(p), p ? 200 : 404);
+});
+app.post('/d/sec/baja/:t', async (c) => {
+  const p = await bajaDeSecuencia(c.env, c.req.param('t'), true);
+  return c.html(paginaBajaSecuencia(p), p ? 200 : 404);
+});
 app.route('/d', visor);
 
 app.get('/health', (c) => c.json({ ok: true }));
@@ -208,7 +234,7 @@ app.get('/health', (c) => c.json({ ok: true }));
 // El ícono del Hub en /favicon.ico (y .png): lo buscan claude.ai (para el conector) y otros servicios que muestran el ícono
 // del sitio. Sin esto devolvía la página del CRM.
 const icono = async (c: { env: Env; req: { url: string } }) => {
-  const r = await c.env.ASSETS.fetch(new Request(new URL('/hub-192.png', c.req.url)));
+  const r = await c.env.ASSETS.fetch(new Request(new URL(`${EMPRESA.iconos}hub-192.png`, c.req.url)));
   return new Response(r.body, { status: r.status, headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' } });
 };
 app.get('/favicon.ico', icono);
@@ -259,6 +285,8 @@ export default {
       // minutos por corrida, a la tasa de la configuración, así que va sola y no le quita tiempo ni consultas al resto.
       if (event.cron === CRON_CAMPANAS) {
         await safe(() => correrCampanas(env));
+        // Las secuencias de cada comercial (secuencias.ts), desde su casilla: unos pocos mails por corrida, en días hábiles.
+        if (!medida.ocupada) await safe(() => correrSecuencias(env));
         // Marketing retoma el permiso automático después de los envíos, si la base respondió bien.
         if (!medida.ocupada) await safe(() => permisoPorDefecto(env.DB, { programada: event.scheduledTime }));
         return;
@@ -266,6 +294,14 @@ export default {
       if (event.cron === GMAIL_CRON) {
         // Primero los avisos por mail (pocos y con hora), después la lectura de Gmail con lo que quede del tope.
         const b = Budget.of(env);
+        // Una empresa sin operaciones (src/empresa.ts): los avisos, las fotos y la lectura de Gmail y Calendar, nada más.
+        if (!tieneOperaciones) {
+          for (const paso of [() => correrAvisos(env, b), () => actualizarFotos(env, b), () => syncCalendars(env, b), () => syncAll(env, b)]) {
+            if (medida.ocupada || b.left() < 3) break;
+            await safe(paso);
+          }
+          return;
+        }
         // Los colgados del cronograma que ya se pueden reprogramar o que llevan una semana (solo la base), una vez por hora.
         if (turno === 2) await safe(() => revisarColgados(env));
         // Lo que se entrega en dos días hábiles, a cada comercial y su back office (a las 16, una vez por día): sale en los avisos de abajo.
@@ -284,6 +320,8 @@ export default {
         await safe(() => asignarAlListo(env));
         await safe(() => avisarPedidosNuevos(env));
         await safe(() => recordarSinAvanzar(env));
+        // Lo que ya está en el impresor y Producción marcó que le falta el boceto: a la comercial (bocetoProduccion.ts).
+        await safe(() => avisarFaltaBoceto(env));
         // No conformidades (ncPlazos.ts): lo que vence hoy o venció, a cada responsable, y lo atrasado escalado (una vez por día).
         await safe(() => recordatoriosNc(env));
         await safe(() => correrAvisos(env, b));
@@ -312,6 +350,13 @@ export default {
         // (Finnegans cobra por cantidad de consultas).
         const hora = new Date(event.scheduledTime).getUTCHours();
         const barrido = hora === 6;
+        if (!tieneOperaciones) {
+          // Sin Finnegans, ClickUp ni facturación: solo el cuidado de la base y las visitas a Documentos, a las mismas horas.
+          if (turno === 1 && hora === 7) for (const paso of [() => limpiarErrores(env.DB), () => limpiarCorridas(env.DB), () => limpiarCambios(env.DB)]) await safe(paso);
+          if (turno === 2 && hora === 7) await safe(() => correrChequeos(env.DB));
+          await safe(() => cerrarVisitas(env));
+          return;
+        }
         if (turno === 3) {
           // A los :30, primero las órdenes de compra (ordenescompra.ts: una consulta al informe, más algún detalle de las OC del
           // día) y después las facturas, con el mismo tope de consultas. Las OC, una vez por hora en horario de trabajo (lunes a
@@ -342,6 +387,8 @@ export default {
         if (turno === 1 && hora === 7) await safe(() => limpiarCambios(env.DB));
         // Salud del Hub, parte 2: los chequeos de datos (chequeos.ts), a las 4:20 de Buenos Aires, cuando nadie usa el Hub.
         if (turno === 2 && hora === 7) await safe(() => correrChequeos(env.DB));
+        // Lo que está en beta: avisa cuando una función ya cumplió todo para sacarle la etiqueta (beta.ts).
+        if (turno === 2 && hora === 7) await safe(() => revisarBeta(env));
         // A los :20, de lunes a viernes de 9 a 20 de Buenos Aires: el workflow de GitHub que carga las fotos y el costo del logo
         // de los productos, si su cron no corrió en la última hora (sincrostp.ts).
         const ahora = new Date(event.scheduledTime);

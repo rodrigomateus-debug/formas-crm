@@ -2,7 +2,7 @@ import { leerNumero } from '../../web/src/numeros';
 import { etapaUsada, nombreEtapaPedido, opcionesEtapaPedido, unidadesDeUsuario } from './etapasPedido';
 import { assertCrearPedido, guardarPedidosAMano, MENSAJE_SIN_PEDIDOS, pedidosAMano, puedeCrearPedidos, modoPedidos, permiteCrearPedidos } from './pedidosAMano';
 import { procesarSalidaClickup } from './clickup';
-import { borradorImpresor } from './produccionhub';
+import { asociarArchivo, borradorImpresor, mandarMailImpresor } from './mailImpresor';
 import { estadoTraerPedidos, textoTraer, traerPedidosNuevos } from './produccionSincro';
 import { buscarConsultas, conectarDarwin, estadoDarwin, pendientesDeRespuesta, resumirPendientes, suscripcionDarwin } from './darwin';
 import { datosParaFacturar } from './facturar';
@@ -38,9 +38,10 @@ import { itemsAntesDe } from './itemsPedido';
 import { asignarChofer, esDia, colgarMovimiento, revisarColgados, guardarEnviado, guardarBultos, direccionesSemana, guardarHora, guardarExpreso, guardarInterior, guardarTransportista, quitarTransportista, soltarPunto, actualizarLugares, buscarLugares, guardarLugaresConfig, lugaresConfig, puedeEditarCronograma, borrarNota, cronogramaConfig, dividirEntrega, fijarPunto, guardarCronogramaConfig, guardarDireccion, guardarFeriado, guardarNota, guardarRutas, marcarHecho, moverMovimiento, resolverSugerencia, rutaDelDia, vistaCronograma, filtrarPorComercial } from './cronograma';
 import { cronogramaVentas, diasVentas, direccionesVentas } from './cronogramaVentas';
 import { resolverCantidad, resolverQuitado } from './cambiosFinnegans';
-import { agregarOpcion, combinarOpciones, guardarMailProduccion, buscarEmpresasParaOpcion, listaOpciones, agregarPieza, borrarPieza, fotoPieza, renombrarPieza, servirFotoPieza, editarProduccion, editarProduccionGrupo, editarProduccionLote, guardarProduccionConfig, produccionConfig, produccionDeEmpresa, produccionDePedido, puedeEditarProduccion, replicaClickup, vistaProduccion } from './produccion';
+import { avisarBocetoMal, avisarFaltaBoceto, marcarBoceto } from './bocetoProduccion';
+import { agregarOpcion, combinarOpciones, guardarMailProduccion, buscarEmpresasParaOpcion, listaOpciones, agregarPieza, borrarPieza, fotoPieza, renombrarPieza, servirFotoPieza, editarProduccion, editarProduccionGrupo, editarProduccionLote, guardarProduccionConfig, produccionConfig, produccionDeEmpresa, produccionDePedido, puedeEditarProduccion, recalcularPorServicios, replicaClickup, sumarPersonasProduccion, vistaProduccion } from './produccion';
 import { adjuntosSql, armarAdjuntos, armarFotos, extrasDePedidos, fotosSql, orderProducts, type Adjuntos } from './productos';
-import { cambiarTipo, pedirRelectura } from './servicios';
+import { cambiarTipo } from './servicios';
 import { numeroPdv, vincularNegocio } from './vinculos';
 import { pedidosParaNegocio } from './pdvNegocio';
 import { pedidosDuplicados } from './pedidosfin';
@@ -66,13 +67,21 @@ import { guardarEnvio, verEnvio } from './envio';
 import { guardarSeguimiento, mapaCampana, metricasCampana, queSalioCampana, quienesCampana, verSeguimiento } from './seguimiento';
 import { aprobar as aprobarCampana, borrarCampana, cambiarCampana, cancelar as cancelarCampana, comoPlantilla, correrCampanas, crearCampana, desprogramar as desprogramarCampana, devolver as devolverCampana, duplicarCampana, enviosDeCampana, guardarTope, leerTope, listarCampanas, mandarPrueba, pausar as pausarCampana, pedirRevision, programar as programarCampana, reanudar as reanudarCampana, verCampana, vistaPreviaCampana, type CuerpoCampana } from './campanas';
 import { idsDeSegmento, permisoEnLote, segmentosSugeridos, agregarALista, conteosSegmentos, borrarSegmento, contarSegmento, guardarSegmento, listarSegmentos, listasDeContacto, quitarDeLista, verSegmento, type CuerpoSegmento, type PedidoConteo } from './segmentos';
+import {
+  borrarSecuencia, cambiarSecuencia, cancelarSecuencia, copiarSecuencia, correrSecuencias, crearSecuencia, desprogramarSecuencia, enviosDeSecuencia, guardarConfig as guardarConfigSecuencias, guardarFirma,
+  listarSecuencias, pausarSecuencia, probarSecuencia, programarSecuencia, reanudarSecuencia, sacarContactos, sumarContactos, verConfig as verConfigSecuencias, verFirma, verSecuencia,
+  vistaPreviaSecuencia, type CuerpoContactos, type CuerpoSecuencia,
+} from './secuencias';
+import { escribirSecuencia } from './secuenciasIa';
+import { porComercial } from './secuenciasResultados';
 import { cambiarMarketing, cambiarPermisoPorDefecto, darDeBaja, permisoPorDefecto, verPermisoPorDefecto, importarSupresion, listaSupresion, marketingDe, revisarEmails, temasConfig, BASES, TEXTO_CONFIRMACION, type CambioMarketing } from './marketing';
 import { actualizarLogo, elegidosDe, elegirLogo, empresaDe, logoPorId, logosDe, quitarLogo, subirLogo } from './logos';
 import { usarDeAntes, verUsadosAntes } from './usadosAntes';
-import { actualizarBoceto, bocetoDesdeAdjunto, bocetoPorId, bocetosDe, bocetosDeNegocios, datosDeBoceto, quitarBoceto, subirBoceto, usarEnPedido } from './bocetos';
+import { actualizarBoceto, bocetoDesdeAdjunto, bocetoPorId, buscarBocetos, bocetosDe, bocetosDeNegocios, datosDeBoceto, quitarBoceto, subirBoceto, usarEnPedido } from './bocetos';
 import { datosBoceteador } from './boceteador';
 import { bajarArchivo, driveConfig, guardarDriveConfig, probarDrive } from './drive';
 import { proximaSincro, sincronizarPedido } from './sincroPedido';
+import { aplicarControl, controlPedidos } from './controlFin';
 import { dispararPdfPendientes, estadoPdf, pedirPdf } from './facturaPdf';
 import { documentosDestino, fin, finnegansState, finnegansToken, pedidoIds, revisarRemitos, syncFacturas, type Destino } from './finnegans';
 import { actualizarFotos, fotosEstado } from './fotos';
@@ -98,14 +107,18 @@ import { direccionesDe, guardarDirecciones, mapsConfigurado, sugerencias, type G
 import { adjuntosDePedidos, produccionDePedidos } from './pedidosprod';
 import { festejosDePedidos } from './festejos';
 import { cierresPendientes, siguienteCierre, terminarCierre } from './festejosCierres';
-import { assertActividadVisible, assertVisible, atiende, profileDeLista, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, esVentas, gerenciaDe, idsVisibles, ladoComercial, ladoOperaciones, nombrePerfil, perfilesDe, restringido, soloLogistica, sinVentas, VE, esDeposito } from './alcance';
+import { assertActividadVisible, assertVisible, atiende, profileDeLista, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, esVentas, gerenciaDe, idsVisibles, ladoComercial, ladoOperaciones, nombrePerfil, perfilesDe, propietariosPedidos, restringido, soloLogistica, sinVentas, VE, esDeposito } from './alcance';
 import { origenDePedido } from './sobrecargaCuenta';
 import { anotarLectura, type OrigenLectura } from './lecturaFichas';
+import { datosRotulos, hojaRotulos } from './rotulos';
 import { adjuntoDeposito, bocetoDeLaMesa, bultosDeposito, buscarPdv, chatDeposito, controlar, diaDeposito, fotoReal, escribirDeposito, leidoDeposito, MOTIVOS, paraVerificar, verAdjuntoDeposito, verificar } from './deposito';
 import { numeroWhatsapp } from './documentos';
 import { agenda, buscarDestinos, crearEncargo, diasDelDestino, editarEncargo, encargoPorId, guardarDestino, guardarRecorridosConfig, importarHistorial, listarEncargos,
   numerarRemito, recorridosConfig, remitoEgreso, remitoEgresoHtml, remitoHtml, sugerencias as sugerenciasRecorrido } from './recorridos';
+import { cotizacionesApi } from './cotizaciones';
+import { stpConfigApi } from './stp';
 import { guardarNp, npDelPedido, puedeCargarNp } from './npproveedor';
+import { otrosHubs } from './otrosHubs';
 import { grupoDe, guardarPrefMenu, leerPrefMenu, prefMenuDe, menuDe, validarPrefGrupo } from './menu';
 import { crearMuestra, editarMuestra, listarMuestras, moverMuestras, propuestaViaje, verMuestra } from './muestras';
 import { archivoDeRemito, cambiarTipoRemito, remitoPorId, asignarRenglon, calcularEntrega, finalizarEntrega, recalcularEntrega, guardarRemito, itemsDe, leerPendientes, leerRemito, puedeFinalizar, remitoPublico, remitosDelPedido, remitosParaRevisar, remitosRevisados, revisarRemito } from './remitos';
@@ -115,6 +128,7 @@ import { adjuntoMail, mailCompleto } from './mailVista';
 import { erroresApi } from './errores';
 import { bandejaApi } from './bandeja';
 import { chequeosApi } from './chequeos';
+import { betaApi, enBeta } from './beta';
 import { saludBaseApi } from './saludBase';
 import { cambioUnico } from './cambiosUnicos';
 import { limpiarApodo } from './apodo';
@@ -146,6 +160,8 @@ api.use('*', cambioUnico);
 const DEPOSITO_PUEDE: Array<[string, RegExp]> = [
   ['GET', /^(?:\/api)?\/(?:me|meta)$/],
   ['GET', /^(?:\/api)?\/deposito\/(?:dia|buscar)$/],
+  // Los rótulos de las cajas de una entrega (rotulos.ts): los datos y la hoja para imprimir.
+  ['GET', /^(?:\/api)?\/deposito\/rotulos(?:\/hoja)?$/],
   // Parte 2: marcar cada producto (OK o problema, cuántos llegaron) y los bultos de la tarjeta.
   ['POST', /^(?:\/api)?\/deposito\/(?:control|bultos|foto)$/],
   // El chat interno de los pedidos de la mesa (deposito.ts): leer, escribir, marcar leído, subir y ver fotos.
@@ -177,8 +193,9 @@ const SIN_VENTAS: Array<[RegExp, string]> = [
 // El cronograma lo mira (cronogramaVentas.ts): la semana y las direcciones de sus entregas. Lo demás (la ruta del día, mover,
 // marcar…) sigue cerrado.
 const CRONOGRAMA_VENTAS = [/\/cronograma$/, /\/cronograma\/direcciones$/];
-// Perfil Marketing (alcance.ts): sin operaciones ni pedidos (pantallas y API). Los negocios y pedidos no los crea ni los cambia
-// (ninguna ruta que no sea de lectura); importa solo contactos y empresas.
+// Perfil Marketing (alcance.ts): sin operaciones ni pedidos (pantallas y API). De los negocios crea, edita, clona y borra los suyos o sin
+// propietario (MARKETING_NEGOCIOS; cada ruta revisa de quién es); lo demás de un negocio, solo lectura. Importa contactos y empresas.
+const MARKETING_NEGOCIOS = /\/records\/deal(?:\/(?:batch|\d+(?:\/(?:clone|restore))?))?$/;
 const SIN_MARKETING: Array<[RegExp, string]> = [
   [/\/produccion(\/|$)/, 'Producción'], [/\/(remitos|entrega|choferes|chofer|logistica)(\/|$)/, 'Entregas'], [/\/cronograma(\/|$)/, 'Cronograma'],
   [/\/recorridos(\/|$)/, 'Recorridos'], [/\/rendimiento(\/|$)/, 'Rendimiento de los recorridos'], [/\/(pedidos|ordenes-compra|facturas|finnegans|arca)(\/|$)/, 'Pedidos'],
@@ -202,7 +219,7 @@ api.use('*', async (c, next) => {
   if (esMarketing(ctx.user)) {
     const sin = SIN_MARKETING.find(([re]) => re.test(c.req.path));
     if (sin) throw new HttpError(403, `${sin[1]} no está en el perfil Marketing.`);
-    if (c.req.method !== 'GET' && /\/records\/(deal|order)(\/|$)/.test(c.req.path)) throw new HttpError(403, 'Los negocios y los pedidos en el perfil Marketing son para mirar.');
+    if (c.req.method !== 'GET' && /\/records\/(deal|order)(\/|$)/.test(c.req.path) && !MARKETING_NEGOCIOS.test(c.req.path)) throw new HttpError(403, 'Eso de los negocios y los pedidos no está en el perfil Marketing.');
   }
   // Solo Logística: sin la pantalla Pedidos (alcance.ts, soloLogistica): sus vistas, exportar, importar, seleccionar todos y
   // editar en lote. La lista y la búsqueda (GET /records/order) se limitan en searchRecords.
@@ -230,8 +247,11 @@ api.use('*', async (c, next) => {
 
 // Salud del Hub (errores.ts): la pantalla avisa sus errores y un administrador los mira y marca resueltos.
 api.route('/', erroresApi);
+api.route('/', betaApi);   // lo que está en prueba (beta.ts)
 api.route('/', chequeosApi);   // chequeos de datos (chequeos.ts)
 api.route('/', saludBaseApi);   // solidez de la base (saludBase.ts)
+api.route('/', cotizacionesApi);   // cotizaciones de formas.shop (cotizaciones.ts)
+api.route('/', stpConfigApi);   // la conexión con STP: claves y mails (stp.ts)
 api.route('/', bandejaApi);   // Prioridades: la bandeja de cada uno (bandeja.ts)
 
 async function hiddenPipelines(db: D1Database, ctx: Ctx, meta = new Meta(db)) {
@@ -299,18 +319,19 @@ api.get('/meta', async (c) => {
   }
   const [users, mine, ajustes, ordenVistas, defectos] = await db.batch([
     // Los eliminados también vienen (para el nombre en el historial y en sus actividades viejas); la pantalla no los ofrece.
-    db.prepare('SELECT id, email, name, apodo, role, profile, perfiles, team_id, extra_teams, pipelines, active, photo_url, deleted_at, superadmin, direccion FROM users ORDER BY active DESC, name'),
+    db.prepare('SELECT id, email, name, apodo, role, profile, perfiles, team_id, extra_teams, pipelines, active, photo_url, deleted_at, superadmin, direccion, agente_facturacion FROM users ORDER BY active DESC, name'),
     // Pipelines donde el usuario tiene negocios, de más a menos: si no tiene equipo, Negocios arranca en el primero.
     db.prepare(`SELECT pipeline_id FROM records WHERE object_type = 'deal' AND owner_id = ? AND archived = 0
       GROUP BY pipeline_id ORDER BY COUNT(*) DESC, pipeline_id DESC`).bind(me.id),
     db.prepare(`SELECT (SELECT version FROM catalogo_inicio WHERE id = 1) AS version,
       (SELECT value FROM settings WHERE key = 'key_props') AS claves,
       (SELECT value FROM settings WHERE key = 'pedidos_a_mano') AS pedidos,
+      (SELECT value FROM settings WHERE key = 'beta') AS beta,
       (SELECT config FROM menu_usuario WHERE user_id = ?) AS menu`).bind(me.id),
     db.prepare('SELECT object_type, ids FROM view_order WHERE user_id = ?').bind(me.id),
     db.prepare('SELECT object_type, tab, config FROM view_defaults WHERE user_id = ?').bind(me.id),
   ]);
-  const prefs = ajustes.results[0] as { version: string | null; claves: string | null; pedidos: string | null; menu: string | null };
+  const prefs = ajustes.results[0] as { version: string | null; claves: string | null; pedidos: string | null; beta: string | null; menu: string | null };
   const { catalogo, reutilizado } = await catalogoInicio(db, prefs.version);
   c.header('Server-Timing', reutilizado ? 'catalogo;desc="hit"' : 'catalogo;desc="miss"');
   const pipelines = catalogo.pipelines.filter((p) => canSee(me, p));
@@ -330,8 +351,12 @@ api.get('/meta', async (c) => {
     vistas_defecto: defectosPorTipo(defectos.results as FilaDefecto[]),
     // El menú lateral a gusto de cada uno (menu.ts): orden y secciones ocultas por grupo. Sin nada, como viene.
     menu: prefMenuDe(prefs.menu),
+    // Lo que lleva la etiqueta «Beta» (betaLista.ts).
+    beta: enBeta(prefs.beta),
     // Los pedidos vienen de Finnegans (pedidosAMano.ts): sin la llave nadie ve «Crear pedido».
     crea_pedidos: permiteCrearPedidos(modoPedidos(prefs.pedidos), c.get('ctx')),
+    // Los Hubs de las otras empresas del grupo, para pasar de uno a otro.
+    otros_hubs: otrosHubs(c.env, me),
   });
 });
 
@@ -456,7 +481,11 @@ api.post('/records/:type', async (c) => {
     : { results: [] as Array<{ id: number; object_type: ObjectType; name: string }> };
   const falta = assoc.find((id) => !otros.some((o) => o.id === id));
   if (falta !== undefined) throw new HttpError(400, `No existe el registro ${falta} para asociar.`);
-  for (const o of otros) await registroVisible(c, o.id);
+  for (const o of otros) {
+    const rec = await registroVisible(c, o.id);
+    // Marketing: sumarle algo a un negocio es cambiarlo (igual que en /associations).
+    if (rec.object_type === 'deal') await marketingPuedeCambiar(c.env.DB, ctx.user, rec);
+  }
   if (type !== 'company' && otros.some((o) => o.object_type === type)) throw new HttpError(400, `No se asocian dos registros de tipo ${type}.`);
   // Un pedido va en un solo negocio (associations.ts).
   if (type === 'order' && otros.filter((o) => o.object_type === 'deal').length > 1) {
@@ -478,8 +507,7 @@ api.post('/records/:type', async (c) => {
     for (const co of companies) if (!assoc.includes(co)) assoc.push(co);
   }
   // Perfil comercial: a su nombre o, si es back office, al de quienes atiende (gerenta: al de su equipo). Sin elegir, queda suyo.
-  const ownerPedido = body.props?.owner_id;
-  if (ladoComercial(ctx.user) && ownerPedido != null && ownerPedido !== '' && !(await esDeSuEquipo(c.env.DB, ctx.user, ownerPedido))) throw new HttpError(403, mensajeAsignar(ctx.user));
+  if (ladoComercial(ctx.user)) for (const owner of propietariosPedidos(body.props)) if (!(await esDeSuEquipo(c.env.DB, ctx.user, owner))) throw new HttpError(403, mensajeAsignar(ctx.user));
   await marketingPuedeCambiar(c.env.DB, ctx.user, { object_type: type, name: '', owner_id: null }, body.props);
   const row = await createRecord(c.env.DB, ctx, type, body.props ?? {});
   for (const id of assoc) await associate(c.env.DB, ctx, row.id, id);
@@ -527,9 +555,9 @@ api.get('/records/:type/:id', async (c) => {
   // Perfil Ventas: lo ve pero no lo puede cambiar (es de otra persona: lo ve por Qué ve o porque está asociado a lo suyo).
   // La ficha lo avisa arriba, en lugar de rebotar recién al guardar.
   const user = c.get('ctx').user;
-  // Marketing: los negocios siempre; los contactos y empresas de otra persona.
+  // Marketing: lo de otra persona.
   const soloVer = ((esVentas(user) && !(await esSuyo(c.env.DB, user, row)))
-    || (esMarketing(user) && (type === 'deal' || (row.owner_id != null && Number(row.owner_id) !== user.id))))
+    || (esMarketing(user) && row.owner_id != null && Number(row.owner_id) !== user.id))
     ? { de: (await c.env.DB.prepare('SELECT name FROM users WHERE id = ?').bind(row.owner_id).first<{ name: string }>())?.name ?? null } : null;
   return c.json({ record: { ...rowToRecord(row), tags }, associations: await associationsOf(c.env.DB, row.id, await hiddenPipelines(c.env.DB, c.get('ctx'), meta), c.get('ctx').user),
     ...(produccion ? { produccion } : {}), ...(soloVer ? { solo_ver: soloVer } : {}) });
@@ -631,6 +659,7 @@ api.post('/records/:type/:id/restore', async (c) => {
     canWrite(ctx);
     const r = await getRow(c.env.DB, id);
     if (r.created_by !== ctx.user.id || !['deal', 'order'].includes(r.object_type)) throw new HttpError(403, 'Lo restaura quien lo creó o un administrador.');
+    await marketingPuedeCambiar(c.env.DB, ctx.user, r);
   }
   await restoreRecord(c.env.DB, ctx, id);
   return c.json({ ok: true });
@@ -694,9 +723,12 @@ api.post('/records/:type/:id/clone', async (c) => {
   const ctx = c.get('ctx');
   canWrite(ctx);
   const type = assertType(c.req.param('type'));
-  const src = rowToRecord(await getRow(c.env.DB, Number(c.req.param('id')), type));
+  const fila = await getRow(c.env.DB, Number(c.req.param('id')), type);
+  const src = rowToRecord(fila);
   const meta = new Meta(c.env.DB);
   if (type === 'deal') await assertDealVisible(meta, ctx.user, String(src.props.pipeline));
+  // Marketing: la copia de un negocio queda del mismo propietario, así que clona los suyos o sin propietario.
+  if (type === 'deal') await marketingPuedeCambiar(c.env.DB, ctx.user, fila);
   const defs = await meta.properties(type);
   const skip = new Set(['closedate', 'closed_lost_reason', 'closed_won_reason', 'motivo_de_cierre_perdido', 'hs_object_id', 'email', 'domain']);
   const props: Record<string, unknown> = {};
@@ -874,7 +906,7 @@ api.post('/associations', async (c) => {
   const ctx = c.get('ctx');
   canWrite(ctx);
   const b = await c.req.json<{ from_id: number; to_id: number; label?: string; primary?: boolean }>();
-  await sinNegociosMarketing(c, [await registroVisible(c, Number(b.from_id)), await registroVisible(c, Number(b.to_id))]);
+  await soloSusNegociosMarketing(c, [await registroVisible(c, Number(b.from_id)), await registroVisible(c, Number(b.to_id))]);
   await associate(c.env.DB, ctx, Number(b.from_id), Number(b.to_id), { label: b.label, primary: b.primary });
   // Un pedido que se suma a un negocio le pone su total al monto (montos.ts).
   await montosDesdePedidos(c.env.DB, [Number(b.from_id), Number(b.to_id)], ctx);
@@ -887,18 +919,16 @@ api.post('/associations', async (c) => {
   return c.json({ ok: true });
 });
 
-// Marketing (alcance.ts): asocia contactos y empresas entre sí; a un negocio no (los negocios son para mirar).
-async function sinNegociosMarketing(c: { get: (k: 'ctx') => Ctx }, recs: RecordRow[]) {
-  if (esMarketing(c.get('ctx').user) && recs.some((r) => r.object_type === 'deal' || r.object_type === 'order')) {
-    throw new HttpError(403, 'Los negocios y los pedidos en el perfil Marketing son para mirar.');
-  }
+// Marketing (alcance.ts): asocia contactos y empresas entre sí, y los negocios suyos o sin propietario; pedidos, no.
+async function soloSusNegociosMarketing(c: { env: Env; get: (k: 'ctx') => Ctx }, recs: RecordRow[]) {
+  for (const r of recs) if (r.object_type === 'deal' || r.object_type === 'order') await marketingPuedeCambiar(c.env.DB, c.get('ctx').user, r);
 }
 
 api.delete('/associations', async (c) => {
   const ctx = c.get('ctx');
   canWrite(ctx);
   const b = await c.req.json<{ from_id: number; to_id: number }>();
-  await sinNegociosMarketing(c, [await registroVisible(c, Number(b.from_id)), await registroVisible(c, Number(b.to_id))]);
+  await soloSusNegociosMarketing(c, [await registroVisible(c, Number(b.from_id)), await registroVisible(c, Number(b.to_id))]);
   await dissociate(c.env.DB, ctx, Number(b.from_id), Number(b.to_id));
   await montosDesdePedidos(c.env.DB, [Number(b.from_id), Number(b.to_id)], ctx);
   return c.json({ ok: true });
@@ -1798,6 +1828,17 @@ api.get('/pedidos/articulos', async (c) => {
 });
 
 // Los pedidos de la vendedora que pasaron a «Listo para entregar» o «Entregado» desde `desde` (festejos.ts): Chispín los festeja.
+// Control 1 a 1 de los pedidos contra Finnegans (controlFin.ts): ver un período, y enlazar o traer los que se elijan. Administradores.
+api.get('/pedidos/control', async (c) => {
+  requireRole(c.get('ctx'), 'admin');
+  return c.json(await controlPedidos(c.env, { desde: c.req.query('desde'), hasta: c.req.query('hasta') }));
+});
+api.post('/pedidos/control', async (c) => {
+  const ctx = c.get('ctx');
+  requireRole(ctx, 'admin');
+  canWrite(ctx);
+  return c.json(await aplicarControl(c.env, ctx, await c.req.json()));
+});
 api.get('/pedidos/festejos', async (c) => c.json({ pedidos: await festejosDePedidos(c.env.DB, c.get('ctx').user.id, c.req.query('desde')) }));
 
 api.get('/festejos/cierres', async (c) => c.json({ pendientes: await cierresPendientes(c.env.DB, c.get('ctx')) }));
@@ -1838,13 +1879,13 @@ api.get('/records/order/:id/sincronizar', async (c) => {
 });
 
 // Un administrador cambia el tipo de un renglón del pedido: producto o servicio (servicios.ts). El estado del pedido se
-// vuelve a calcular en la próxima sincronización con ClickUp.
+// vuelve a calcular en el momento.
 api.put('/records/order/:id/products/tipo', async (c) => {
   const rec = await getRow(c.env.DB, Number(c.req.param('id')));
   if (rec.object_type !== 'order') throw new HttpError(404, 'No es un pedido.');
   const b = await c.req.json<{ code?: string; tipo?: string }>();
   const out = await cambiarTipo(c.env.DB, c.get('ctx').user, rec.id, String(b.code ?? ''), String(b.tipo ?? ''));
-  await pedirRelectura(c.env.DB, String(JSON.parse(rec.props).url_clickup ?? '').match(/\/t\/([A-Za-z0-9]+)/)?.[1]);
+  await recalcularPorServicios(c.env, { ...c.get('ctx'), sourceDetail: 'Cambio de producto a servicio (o al revés)' }, rec.id, String(JSON.parse(rec.props).url_clickup ?? '').match(/\/t\/([A-Za-z0-9]+)/)?.[1]);
   return c.json(out);
 });
 
@@ -2129,7 +2170,7 @@ api.post('/referidos', async (c) => {
 // propietario (para tomarlo), y como propietario se pone solo a sí misma (o lo deja sin). Ver una empresa ajena porque
 // está asociada a lo suyo no la habilita a editarla ni a quedársela: se la pide a un administrador (docs/PERFILES.md).
 // Es la misma regla que ya tenía Claude para todos (soloLoSuyo en mcp.ts).
-async function soloLoSuyoVentas(c: { env: Env; get: (k: 'ctx') => Ctx }, rec: { id?: number; object_type?: string; name: string; owner_id: number | null }, props?: Record<string, unknown>) {
+async function soloLoSuyoVentas(c: { env: Env; get: (k: 'ctx') => Ctx }, rec: { id?: number; object_type?: string; name: string; owner_id: number | null; pipeline_id?: string | null }, props?: Record<string, unknown>) {
   const user = c.get('ctx').user;
   await marketingPuedeCambiar(c.env.DB, user, rec, props);
   if (!ladoComercial(user)) return;
@@ -2140,8 +2181,7 @@ async function soloLoSuyoVentas(c: { env: Env; get: (k: 'ctx') => Ctx }, rec: { 
     const de = (await c.env.DB.prepare('SELECT name FROM users WHERE id = ?').bind(rec.owner_id).first<{ name: string }>())?.name ?? 'otra persona';
     throw new HttpError(403, `«${rec.name}» es de ${de}: lo puede cambiar ella, su back office o un administrador.`);
   }
-  const owner = props?.owner_id;
-  if (owner != null && owner !== '' && !(await esDeSuEquipo(c.env.DB, user, owner))) throw new HttpError(403, mensajeAsignar(user));
+  for (const owner of propietariosPedidos(props)) if (!(await esDeSuEquipo(c.env.DB, user, owner))) throw new HttpError(403, mensajeAsignar(user));
 }
 // A quién puede poner como propietario una vendedora (alcance.ts): ella, a quienes atiende como back office y su equipo si es gerenta.
 function mensajeAsignar(user: User) {
@@ -2168,6 +2208,10 @@ async function registroVisible(c: Context<App>, id: number, type?: ObjectType) {
   return row;
 }
 
+// Aprobado en un pedido (así arrancan todos): a ClickUp, a la subtarea del artículo, enseguida, sin esperar la próxima corrida.
+const bocetoAClickup = (c: Context<App>, rec: { object_type: string }, b: { estado: string; clickup_at: string | null }) => {
+  if (rec.object_type === 'order' && b.estado === 'aprobado' && !b.clickup_at) c.executionCtx.waitUntil(procesarSalidaClickup(c.env).catch(() => undefined));
+};
 // Los bocetos de un pedido o negocio; en un pedido, también los de los negocios de su empresa que todavía no se usaron.
 api.get('/records/:type/:id/bocetos', async (c) => {
   const rec = await registroVisible(c, Number(c.req.param('id')));
@@ -2190,8 +2234,10 @@ api.post('/records/:type/:id/bocetos', async (c) => {
   const editable = form.get('datos');
   const repite = Number(s('repite')) || null;
   if (repite) await registroVisible(c, (await bocetoPorId(c.env.DB, repite)).record_id);
-  return c.json(await subirBoceto(c.env, c.get('ctx'), rec, archivo, { producto: s('producto'), producto_nombre: s('producto_nombre'), tipo: s('tipo') ?? undefined,
-    editable: editable instanceof File ? editable : null, nota: s('nota'), origen_id: repite }), 201);
+  const b = await subirBoceto(c.env, c.get('ctx'), rec, archivo, { producto: s('producto'), producto_nombre: s('producto_nombre'), tipo: s('tipo') ?? undefined,
+    editable: editable instanceof File ? editable : null, nota: s('nota'), origen_id: repite });
+  bocetoAClickup(c, rec, b);
+  return c.json(b, 201);
 });
 // Con qué se abre el Boceteador (boceteador.ts): los datos del pedido o negocio y, con ?repetir=boceto:12, el boceto anterior.
 api.get('/records/:type/:id/boceteador', async (c) => {
@@ -2203,15 +2249,19 @@ api.get('/records/:type/:id/boceteador', async (c) => {
 api.post('/records/:type/:id/bocetos/desde-adjunto', async (c) => {
   canWrite(c.get('ctx'));
   const rec = await registroVisible(c, Number(c.req.param('id')));
-  return c.json(await bocetoDesdeAdjunto(c.env.DB, c.get('ctx'), rec, await c.req.json()), 201);
+  const b = await bocetoDesdeAdjunto(c.env.DB, c.get('ctx'), rec, await c.req.json());
+  bocetoAClickup(c, rec, b);
+  return c.json(b, 201);
 });
+// Buscar entre todos los que ve: ?q= (cliente, PDV, producto o archivo), &estado= y &limite=.
+api.get('/bocetos/buscar', async (c) => c.json(await buscarBocetos(c.env.DB, c.get('ctx').user, { q: c.req.query('q'), estado: c.req.query('estado'), limite: Number(c.req.query('limite')) })));
 api.patch('/bocetos/:id', async (c) => {
   canWrite(c.get('ctx'));
   const b0 = await bocetoPorId(c.env.DB, Number(c.req.param('id')));
   const rec = await registroVisible(c, b0.record_id);
   const b = await actualizarBoceto(c.env.DB, b0.id, await c.req.json(), c.get('ctx').user.id);
-  // Aprobado en un pedido: a ClickUp (a la subtarea del artículo) enseguida, sin esperar la próxima corrida.
-  if (rec.object_type === 'order' && b.estado === 'aprobado' && !b.clickup_at) c.executionCtx.waitUntil(procesarSalidaClickup(c.env).catch(() => undefined));
+  await avisarBocetoMal(c.env.DB, c.get('ctx'), b0, b.estado);
+  bocetoAClickup(c, rec, b);
   return c.json(b);
 });
 api.post('/bocetos/:id/usar', async (c) => {
@@ -2362,7 +2412,7 @@ api.get('/marketing/campanas/:id/metricas', async (c) => c.json(await metricasCa
 api.get('/marketing/campanas/:id/mapa', async (c) => c.json(await mapaCampana(c.env.DB, c.get('ctx'), origen(c), idc(c))));
 api.get('/marketing/campanas/:id/que-salio', async (c) => c.json(await queSalioCampana(c.env.DB, c.get('ctx'), idc(c))));
 api.get('/marketing/campanas/:id/quienes', async (c) => c.json(await quienesCampana(c.env.DB, c.get('ctx'), idc(c),
-  { que: c.req.query('que'), limite: Number(c.req.query('limite')) || undefined })));
+  { que: c.req.query('que'), estado: c.req.query('estado'), limite: Number(c.req.query('limite')) || undefined })));
 api.get('/marketing/campanas/:id', async (c) => c.json(await verCampana(c.env.DB, c.get('ctx'), idc(c))));
 api.put('/marketing/campanas/:id', async (c) => c.json(await cambiarCampana(c.env.DB, c.get('ctx'), idc(c), await c.req.json<CuerpoCampana>())));
 api.delete('/marketing/campanas/:id', async (c) => c.json(await borrarCampana(c.env.DB, c.get('ctx'), idc(c))));
@@ -2380,6 +2430,39 @@ api.post('/marketing/campanas/:id/reanudar', async (c) => c.json(await reanudarC
 api.post('/marketing/campanas/:id/cancelar', async (c) => c.json(await cancelarCampana(c.env.DB, c.get('ctx'), idc(c))));
 api.get('/marketing/campanas/:id/envios', async (c) => c.json(await enviosDeCampana(c.env.DB, c.get('ctx'), idc(c),
   { estado: c.req.query('estado'), motivo: c.req.query('motivo'), limite: Number(c.req.query('limite')) || undefined, despues: Number(c.req.query('despues')) || undefined })));
+
+// ---------- Secuencias (secuencias.ts, docs/SECUENCIAS.md) ----------
+// Tandas de un mail desde la casilla de cada comercial. Los permisos están adentro de cada función.
+const cuerpoDe = async <T>(c: { req: { json: () => Promise<any> } }): Promise<T> => (await c.req.json().catch(() => ({}))) ?? {};
+api.get('/secuencias', async (c) => c.json(await listarSecuencias(c.env.DB, c.get('ctx'))));
+api.post('/secuencias', async (c) => c.json(await crearSecuencia(c.env.DB, c.get('ctx'), await cuerpoDe<CuerpoSecuencia>(c)), 201));
+api.get('/secuencias/config', async (c) => c.json(await verConfigSecuencias(c.env.DB, c.get('ctx'))));
+api.put('/secuencias/config', async (c) => c.json(await guardarConfigSecuencias(c.env.DB, c.get('ctx'), await cuerpoDe(c))));
+api.get('/secuencias/firma', async (c) => c.json(await verFirma(c.env.DB, c.get('ctx'))));
+api.put('/secuencias/firma', async (c) => c.json(await guardarFirma(c.env.DB, c.get('ctx'), await cuerpoDe(c))));
+// Lo mismo que hace el cron cada 5 minutos, para un administrador que no quiere esperar (respeta la llave, el horario y los topes).
+api.post('/secuencias/correr', async (c) => {
+  if (c.get('ctx').user.role !== 'admin') throw new HttpError(403, 'Solo un administrador.');
+  return c.json(await correrSecuencias(c.env, { hasta: Date.now() + 20_000, ya: true }));
+});
+api.get('/secuencias/por-comercial', async (c) => c.json(await porComercial(c.env.DB, c.get('ctx'), { dias: Number(c.req.query('dias') || 0) })));
+// «Escribir con Claude»: devuelve un borrador, no guarda.
+api.post('/secuencias/ia', async (c) => c.json(await escribirSecuencia(c.env, c.get('ctx'), await cuerpoDe(c))));
+api.get('/secuencias/:id', async (c) => c.json(await verSecuencia(c.env.DB, c.get('ctx'), idc(c))));
+api.put('/secuencias/:id', async (c) => c.json(await cambiarSecuencia(c.env.DB, c.get('ctx'), idc(c), await cuerpoDe<CuerpoSecuencia>(c))));
+api.delete('/secuencias/:id', async (c) => c.json(await borrarSecuencia(c.env.DB, c.get('ctx'), idc(c))));
+api.post('/secuencias/:id/copiar', async (c) => c.json(await copiarSecuencia(c.env.DB, c.get('ctx'), idc(c), await cuerpoDe(c)), 201));
+api.get('/secuencias/:id/envios', async (c) => c.json(await enviosDeSecuencia(c.env.DB, c.get('ctx'), idc(c),
+  { estado: c.req.query('estado'), limite: Number(c.req.query('limite')) || undefined, despues: Number(c.req.query('despues')) || undefined })));
+api.post('/secuencias/:id/contactos', async (c) => c.json(await sumarContactos(c.env.DB, c.get('ctx'), idc(c), await cuerpoDe<CuerpoContactos>(c))));
+api.post('/secuencias/:id/contactos/sacar', async (c) => c.json(await sacarContactos(c.env.DB, c.get('ctx'), idc(c), await cuerpoDe(c))));
+api.post('/secuencias/:id/vista-previa', async (c) => c.json(await vistaPreviaSecuencia(c.env, c.get('ctx'), idc(c), await cuerpoDe(c))));
+api.post('/secuencias/:id/prueba', async (c) => c.json(await probarSecuencia(c.env, c.get('ctx'), idc(c))));
+api.post('/secuencias/:id/programar', async (c) => c.json(await programarSecuencia(c.env, c.get('ctx'), idc(c), await cuerpoDe(c))));
+api.post('/secuencias/:id/desprogramar', async (c) => c.json(await desprogramarSecuencia(c.env.DB, c.get('ctx'), idc(c))));
+api.post('/secuencias/:id/pausar', async (c) => c.json(await pausarSecuencia(c.env.DB, c.get('ctx'), idc(c))));
+api.post('/secuencias/:id/reanudar', async (c) => c.json(await reanudarSecuencia(c.env.DB, c.get('ctx'), idc(c))));
+api.post('/secuencias/:id/cancelar', async (c) => c.json(await cancelarSecuencia(c.env.DB, c.get('ctx'), idc(c))));
 
 // ---------- Logos del cliente (logos.ts, drive.ts) ----------
 
@@ -2517,20 +2600,25 @@ api.post('/negocios/pdv-pedidos/traer', async (c) => {
 api.get('/produccion/traer-pedidos', async (c) => c.json(await estadoTraerPedidos(c.env.DB, c.get('ctx').user)));
 // Un producto con talles, todos sus talles a la vez (talles.ts): { tareas: [...], campo, valor }. Va antes que «/:task».
 api.patch('/produccion/grupo', async (c) => {
-  const b = await c.req.json<{ tareas?: unknown; campo?: string; valor?: unknown }>();
+  const b = await c.req.json<{ tareas?: unknown; campo?: string; valor?: unknown; boceto?: unknown }>();
   const previos = await itemsAntes(c.env, b.campo, b.tareas);
-  const r = await editarProduccionGrupo(c.env, c.get('ctx'), b.tareas, String(b.campo ?? ''), b.valor);
+  const r = await editarProduccionGrupo(c.env, c.get('ctx'), b.tareas, String(b.campo ?? ''), b.valor, b.boceto);
   return c.json({ ...r, ...(await entregaRealDesdeProduccion(c.env, c.get('ctx'), b.campo, Array.isArray(b.tareas) ? b.tareas.map(String) : [], previos)) });
 });
 // Editar en lote (la barra de selección de la tabla): { tareas: [artículos y/o PDV], campo, valor, modo?, con_articulos? }.
 // Devuelve cuántos se cambiaron, cuáles no y por qué, y cómo quedaron los PDV tocados. Va antes que «/:task».
 api.post('/produccion/lote', async (c) => {
   const ctx = c.get('ctx');
-  const b = await c.req.json<{ tareas?: unknown; campo?: unknown; valor?: unknown; modo?: unknown; con_articulos?: unknown }>();
+  const b = await c.req.json<{ tareas?: unknown; campo?: unknown; valor?: unknown; modo?: unknown; con_articulos?: unknown; boceto?: unknown }>();
   const previos = await itemsAntes(c.env, b.campo, b.tareas);
   const r = await editarProduccionLote(c.env, ctx, b);
   return c.json({ ...r, ...(r.cambiados ? await entregaRealDesdeProduccion(c.env, ctx, b.campo, r.cambiadas, previos) : {}) });
 });
+// Cómo está el boceto de uno o varios artículos: { tareas, boceto: 'aprobado' | 'falta' | 'no_lleva' | null } (null saca lo marcado).
+// Va aparte del estado (bocetoProduccion.ts). Producción y administradores.
+api.post('/produccion/boceto', async (c) => c.json(await marcarBoceto(c.env, c.get('ctx'), await c.req.json())));
+// El aviso a las comerciales de lo que ya está en el impresor sin boceto, a mano: para probarlo. Avisa a gente de verdad.
+api.post('/produccion/avisos-boceto', async (c) => { requireRole(c.get('ctx'), 'admin'); return c.json(await avisarFaltaBoceto(c.env, { ya: true })); });
 // Los proveedores e impresores de Producción con su empresa, su uso y los que parecen repetidos. Va antes que «/:task».
 api.get('/produccion/opciones', async (c) => c.json(await listaOpciones(c.env.DB)));
 // Combinar repetidos: { campo, de: [option_id…], a: option_id }. Los productos pasan a `a`; los otros salen de los desplegables.
@@ -2582,12 +2670,32 @@ api.post('/produccion/:task/cantidad-finnegans', async (c) => {
   const b = await c.req.json<{ accion?: unknown }>();
   return c.json(await resolverCantidad(c.env, c.get('ctx'), c.req.param('task'), b.accion));
 });
-// El mail al impresor de un artículo (produccionhub.ts): armado para abrir en Gmail, no se manda nada.
-api.get('/produccion/:task/borrador-impresor', async (c) => c.json(await borradorImpresor(c.env.DB, c.get('ctx').user, c.req.param('task'))));
+// El mail al impresor de un artículo (mailImpresor.ts): armado, con lo que falta y los archivos para adjuntar; no manda nada.
+api.get('/produccion/:task/borrador-impresor', async (c) => c.json(await borradorImpresor(c.env, c.get('ctx').user, c.req.param('task'))));
+// Cargar en sus productos el boceto o el logo que falta: JSON { como: boceto | logo, tareas, id } (uno de `opciones`) o, subido, un
+// formulario con `como`, `tareas` (JSON), `archivo` y `curvas`. Devuelve el mail armado de nuevo y qué quedó en cada producto.
+api.post('/produccion/:task/mail-impresor/archivo', async (c) => {
+  const ctx = c.get('ctx'), task = c.req.param('task');
+  let r: Awaited<ReturnType<typeof asociarArchivo>>;
+  if ((c.req.header('content-type') ?? '').includes('multipart/form-data')) {
+    const f = await c.req.formData(), archivo = f.get('archivo');
+    if (!(archivo instanceof File)) throw new HttpError(400, 'Falta el archivo.');
+    let tareas: unknown;
+    try { tareas = JSON.parse(String(f.get('tareas'))); } catch { throw new HttpError(400, 'Falta decir de qué producto es.'); }
+    r = await asociarArchivo(c.env, ctx, task, { como: f.get('como'), tareas, archivo, curvas: typeof f.get('curvas') === 'string' ? String(f.get('curvas')) : null });
+  } else {
+    const b = await c.req.json<{ como?: unknown; tareas?: unknown; id?: unknown }>();
+    r = await asociarArchivo(c.env, ctx, task, { como: b.como, tareas: b.tareas, id: b.id });
+  }
+  c.executionCtx.waitUntil(procesarSalidaClickup(c.env).catch(() => undefined));
+  return c.json({ ...r, mail: await borradorImpresor(c.env, ctx.user, task) });
+});
+// Mandarlo desde la casilla de quien lo pide: { para, asunto, cuerpo, adjuntos: { tarea: { boceto, logo } }, sin_lo_que_falta, clave }.
+api.post('/produccion/:task/mail-impresor', async (c) => c.json(await mandarMailImpresor(c.env, c.get('ctx'), c.req.param('task'), await c.req.json())));
 api.patch('/produccion/:task', async (c) => {
-  const b = await c.req.json<{ campo?: string; valor?: unknown }>();
+  const b = await c.req.json<{ campo?: string; valor?: unknown; boceto?: unknown }>();
   const previos = await itemsAntes(c.env, b.campo, [c.req.param('task')]);
-  const pdv = await editarProduccion(c.env, c.get('ctx'), c.req.param('task'), String(b.campo ?? ''), b.valor);
+  const pdv = await editarProduccion(c.env, c.get('ctx'), c.req.param('task'), String(b.campo ?? ''), b.valor, { boceto: b.boceto });
   return c.json({ pdv, ...(await entregaRealDesdeProduccion(c.env, c.get('ctx'), b.campo, [c.req.param('task')], previos)) });
 });
 // Cómo estaba cada artículo antes de cambiarle la entrega, para que el aviso diga cuál se movió (itemsEntrega.ts).
@@ -2804,6 +2912,9 @@ api.get('/deposito/dia', async (c) => {
 });
 // Buscar un PDV en toda la base (no solo en lo de hoy): sus entregas, retiros e ingresos con su fecha y su estado.
 api.get('/deposito/buscar', async (c) => c.json(await buscarPdv(c.env.DB, c.get('ctx').user, c.req.query('pdv'))));
+// Los rótulos de las cajas de una entrega, uno por bulto (rotulos.ts, docs/ROTULOS.md).
+api.get('/deposito/rotulos', async (c) => c.json(await datosRotulos(c.env, c.get('ctx').user, c.req.query('tarjeta'))));
+api.get('/deposito/rotulos/hoja', async (c) => c.html(await hojaRotulos(c.env, c.get('ctx').user, c.req.query()), 200, { 'cache-control': 'private, no-store' }));
 // Parte 2: el control de la mesa por producto y los bultos de la tarjeta. Parte 3: la verificación de Logística (deposito.ts).
 api.post('/deposito/control', async (c) => { canWrite(c.get('ctx')); return c.json(await controlar(c.env, c.get('ctx'), await c.req.json())); });
 api.post('/deposito/bultos', async (c) => { canWrite(c.get('ctx')); return c.json(await bultosDeposito(c.env, c.get('ctx'), await c.req.json())); });
@@ -3341,6 +3452,8 @@ api.post('/users', async (c) => {
         WHERE id = ? RETURNING *`).bind(name, role, profile, perfiles, team_id, extra_teams, avisos, prev.id).first<{ id: number }>()
     : await c.env.DB.prepare('INSERT INTO users (email, name, role, profile, perfiles, team_id, extra_teams, avisos_mail) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING *')
       .bind(email, name, role, profile, perfiles, team_id, extra_teams, avisos).first<{ id: number }>();
+  // Con perfil Producción, ya se le pueden asignar pedidos. Si falla, lo completa la corrida de cada 10 minutos.
+  await sumarPersonasProduccion(c.env.DB).catch((e) => console.error('produccion: personas', (e as Error).message));
   // Su foto de Google, ya (si no se puede, la trae el cron).
   if (c.env.GOOGLE_SA_JSON) c.executionCtx.waitUntil(actualizarFotos(c.env, Budget.of(c.env), { ids: [row!.id] }).catch((e) => console.error((e as Error).message)));
   return c.json(row, 201);
@@ -3384,11 +3497,49 @@ api.post('/users/fotos', async (c) => {
   return c.json(await actualizarFotos(c.env, Budget.of(c.env), { todos: true }));
 });
 
+// Cambiar el mail con el que alguien entra (PATCH /users/:id, 23/12/2026: una vendedora no podía entrar porque su usuario tenía el
+// otro dominio de Formas). Es el mismo usuario: conserva permisos, registros e historial. Devuelve null si no cambia.
+async function mailNuevo(env: Env, quien: User, cur: Record<string, unknown>, pedido: unknown, role: string) {
+  const email = String(pedido ?? '').trim().toLowerCase();
+  const actual = String(cur.email).toLowerCase();
+  if (email === actual) return null;
+  if (!/^[^@\s;,<>"']+@[^@\s;,<>"']+\.[^@\s;,<>"']+$/.test(email) || mailInterno(email)) throw new HttpError(400, 'Falta un mail válido.');
+  if (Number(cur.id) === quien.id) throw new HttpError(400, 'El tuyo no: si queda mal escrito no podés volver a entrar. Pedíselo a otro administrador.');
+  if (env.ADMIN_EMAIL && actual === env.ADMIN_EMAIL.toLowerCase()) throw new HttpError(400, 'Es el administrador principal del CRM (ADMIN_EMAIL): su mail no se cambia desde acá.');
+  // Quien maneja el mail maneja la cuenta: las que tienen permisos que solo da un superadmin, las cambia un superadmin.
+  if ((esSuperadmin(env, cur as unknown as User) || cur.aprueba_facturas || cur.agente_facturacion) && !esSuperadmin(env, quien)) {
+    throw new HttpError(403, 'Solo un superadmin puede cambiar el mail de un superadmin o de quien factura.');
+  }
+  if (role !== 'viewer' && !esDeFormas(env, email)) throw new HttpError(400, `${SOLO_MIRA_AFUERA} Elegí ese permiso antes de pasarlo a ${email}.`);
+  const otro = await env.DB.prepare('SELECT name, deleted_at FROM users WHERE email = ? AND id != ?').bind(email, cur.id).first<{ name: string; deleted_at: string | null }>();
+  if (otro) throw new HttpError(400, otro.deleted_at ? `Ese mail es de un usuario eliminado (${otro.name}): si es la misma persona, agregalo de nuevo con ese mail y vuelve.` : `Ya hay un usuario con ese mail (${otro.name}).`);
+  return email;
+}
+async function cambiarMail(db: D1Database, id: number, antes: string, email: string) {
+  // Si Gmail o el calendario se leen de una lista de casillas, la suya pasa al mail nuevo (con «todas» no hace falta).
+  const { results } = await db.prepare("SELECT key, value FROM settings WHERE key IN ('gmail', 'calendar')").all<{ key: string; value: string }>();
+  const listas = results.flatMap((r) => {
+    const cfg = JSON.parse(r.value) as { users?: unknown };
+    if (!Array.isArray(cfg.users) || !cfg.users.some((e) => String(e).toLowerCase() === antes.toLowerCase())) return [];
+    const users = [...new Set(cfg.users.map((e) => (String(e).toLowerCase() === antes.toLowerCase() ? email : String(e))))];
+    return [db.prepare('UPDATE settings SET value = ? WHERE key = ? AND value = ?').bind(JSON.stringify({ ...cfg, users }), r.key, r.value)];
+  });
+  try {
+    await db.batch([db.prepare('UPDATE users SET email = ?, photo_checked_at = NULL WHERE id = ?').bind(email, id), ...listas]);
+  } catch (e) {
+    if (/UNIQUE/i.test((e as Error).message)) throw new HttpError(400, `Ya hay un usuario con ese mail (${email}).`);
+    throw e;
+  }
+}
+
 api.patch('/users/:id', async (c) => {
   requireRole(c.get('ctx'), 'admin');
-  const b = await c.req.json<{ name?: string; role?: string; profile?: string; team_id?: number | null; extra_teams?: number[]; teams?: number[]; active?: boolean; avisos_mail?: boolean; superadmin?: boolean; aprueba_facturas?: boolean; agente_facturacion?: boolean; aprueba_propias_campanas?: boolean; direccion?: boolean; whatsapp?: string | null; apodo?: string | null; gerencia_team?: number | null; pipelines?: string[] | null; ve?: string; ve_usuarios?: number[]; perfiles?: string[] }>();
+  const b = await c.req.json<{ name?: string; email?: string; role?: string; profile?: string; team_id?: number | null; extra_teams?: number[]; teams?: number[]; active?: boolean; avisos_mail?: boolean; superadmin?: boolean; aprueba_facturas?: boolean; agente_facturacion?: boolean; aprueba_propias_campanas?: boolean; direccion?: boolean; cambia_empresa?: boolean; whatsapp?: string | null; apodo?: string | null; gerencia_team?: number | null; pipelines?: string[] | null; ve?: string; ve_usuarios?: number[]; perfiles?: string[] }>();
   const cur = await c.env.DB.prepare('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL').bind(Number(c.req.param('id'))).first<Record<string, unknown>>();
   if (!cur) throw new HttpError(404, 'No existe el usuario.');
+  // El mail se controla antes que nada: si no se puede, no se guarda a medias lo demás.
+  const { profile, role, perfiles } = profileAndRole(b, { profile: String(cur.profile), role: String(cur.role), perfiles: cur.perfiles == null ? null : String(cur.perfiles) });
+  const email = b.email === undefined ? null : await mailNuevo(c.env, c.get('ctx').user, cur, b.email, role);
   // Superadmin: lo dan y lo sacan solo los superadmins; el administrador principal (ADMIN_EMAIL) lo es siempre.
   if (b.superadmin !== undefined) {
     if (!esSuperadmin(c.env, c.get('ctx').user)) throw new HttpError(403, 'Solo un superadmin puede dar o sacar el permiso de superadmin.');
@@ -3419,6 +3570,8 @@ api.patch('/users/:id', async (c) => {
   if (b.apodo !== undefined) await c.env.DB.prepare('UPDATE users SET apodo = ? WHERE id = ?').bind(limpiarApodo(b.apodo), cur.id).run();
   // Dirección: Inicio con los resultados de todo el equipo (direccion.ts).
   if (b.direccion !== undefined) await c.env.DB.prepare('UPDATE users SET direccion = ? WHERE id = ?').bind(b.direccion ? 1 : 0, cur.id).run();
+  // Cambia de empresa: ve en su menú el pase al Hub de la otra empresa (otrosHubs.ts). No le da usuario allá.
+  if (b.cambia_empresa !== undefined) await c.env.DB.prepare('UPDATE users SET cambia_empresa = ? WHERE id = ?').bind(b.cambia_empresa ? 1 : 0, cur.id).run();
   // Gerencia (alcance.ts): el equipo que gerencia (ve y edita lo de ese equipo), o null.
   if (b.gerencia_team !== undefined) {
     const t = b.gerencia_team == null ? null : Number(b.gerencia_team);
@@ -3438,8 +3591,7 @@ api.patch('/users/:id', async (c) => {
     const existen = new Set(results.map((r) => r.id));
     await c.env.DB.prepare('UPDATE users SET ve_usuarios = ? WHERE id = ?').bind(JSON.stringify(pedidos.filter((n) => existen.has(n))), cur.id).run();
   }
-  const { profile, role, perfiles } = profileAndRole(b, { profile: String(cur.profile), role: String(cur.role), perfiles: cur.perfiles == null ? null : String(cur.perfiles) });
-  if (role !== 'viewer' && !mailInterno(String(cur.email)) && !esDeFormas(c.env, String(cur.email))) throw new HttpError(400, `${SOLO_MIRA_AFUERA} ${cur.email} no puede tener otro.`);
+  if (role !== 'viewer' && !email && !mailInterno(String(cur.email)) && !esDeFormas(c.env, String(cur.email))) throw new HttpError(400, `${SOLO_MIRA_AFUERA} ${cur.email} no puede tener otro.`);
   if (cur.role === 'admin' && (role !== 'admin' || b.active === false)) {
     const otros = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND active = 1 AND id != ?").bind(cur.id).first<{ n: number }>();
     if (!otros?.n) throw new HttpError(400, 'Es el único administrador activo: primero hacé administrador a otra persona.');
@@ -3454,9 +3606,15 @@ api.patch('/users/:id', async (c) => {
   await c.env.DB.prepare('UPDATE users SET name = ?, role = ?, profile = ?, perfiles = ?, team_id = ?, extra_teams = ?, active = ?, avisos_mail = ? WHERE id = ?')
     .bind(b.name ?? cur.name, role, profile, perfiles, team_id, extra_teams, b.active === undefined ? cur.active : b.active ? 1 : 0,
       b.avisos_mail === undefined ? cur.avisos_mail : b.avisos_mail ? 1 : 0, cur.id).run();
+  await sumarPersonasProduccion(c.env.DB).catch((e) => console.error('produccion: personas', (e as Error).message));   // si pasó a Producción
   // Si deja de ser del perfil Depósito, su código de ingreso deja de andar (un código nunca abre más que esa pantalla).
   if (perfiles !== '["deposito"]' && cur.codigo_hash) await c.env.DB.prepare('UPDATE users SET codigo_hash = NULL, codigo_at = NULL WHERE id = ?').bind(cur.id).run();
-  return c.json({ ok: true });
+  if (email) {
+    await cambiarMail(c.env.DB, Number(cur.id), String(cur.email), email);
+    // La foto de la cuenta nueva de Google, ya (si no se puede, la trae el cron).
+    if (c.env.GOOGLE_SA_JSON) c.executionCtx.waitUntil(actualizarFotos(c.env, Budget.of(c.env), { ids: [Number(cur.id)] }).catch((e) => console.error((e as Error).message)));
+  }
+  return c.json({ ok: true, ...(email ? { email } : {}) });
 });
 
 // Lo que tiene a su nombre (para el aviso antes de eliminarlo): registros por tipo, tareas abiertas, tokens de integraciones
@@ -3527,6 +3685,9 @@ api.delete('/users/:id', async (c) => {
     // Un token solo anda si su usuario está activo: los links de los choferes cambian de dueño para que sigan andando.
     db.prepare("UPDATE api_tokens SET user_id = ? WHERE user_id = ? AND revoked = 0 AND source = 'chofer'").bind(to ?? ctx.user.id, cur.id),
     db.prepare('UPDATE api_tokens SET revoked = 1 WHERE user_id = ? AND revoked = 0').bind(cur.id),
+    // Sus cotizaciones de formas.shop pasan con sus negocios; el mail de STP queda libre para elegir de quién es.
+    db.prepare('UPDATE cotizaciones SET owner_id = ? WHERE owner_id = ?').bind(to, cur.id),
+    db.prepare('DELETE FROM stp_mails WHERE user_id = ?').bind(cur.id),
     db.prepare('DELETE FROM avisos WHERE user_id = ? AND sent_at IS NULL').bind(cur.id),
     db.prepare('UPDATE users SET active = 0, deleted_at = ? WHERE id = ?').bind(ts, cur.id),
   ]);

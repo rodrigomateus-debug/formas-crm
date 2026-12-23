@@ -2,6 +2,7 @@ import type { Ctx, Env } from './env';
 import { HttpError, now } from './env';
 import { bajarArchivo } from './drive';
 import { estadosPec } from './produccion';
+import { colorVisible, LISTO_PRODUCCION } from './estadoVentas';
 import { equipoInterno, equipoInternoSql, mailVisibleSql, visibleSql } from './alcance';
 import { asignacionesDe, type Asignacion, type BocetoBase, type LogoElegidoBase, type RenglonBase } from './adjuntosAsignados';
 import { compararTalles, nombreSinTalle, talleCanonico } from './talles';
@@ -222,7 +223,7 @@ export async function conversacion(db: D1Database, ctx: Ctx, recordId: number, o
     .map(({ leido_interno_hasta, ...p }) => ({ ...p, siguiendo: !!p.siguiendo, ...(equipo ? { leido_interno_hasta } : {}) }));
   const yo = participantes.find((p) => p.user_id === ctx.user.id);
   // Los estados de producción con su color de ClickUp, para pintar los cambios de los artículos (solo al abrirla).
-  const estados = desde ? undefined : (await estadosPec(db)).map((e) => ({ status: e.status, color: e.color }));
+  const estados = desde ? undefined : (await estadosPec(db)).map((e) => ({ status: e.status, color: e.status === 'pdv' ? colorVisible(LISTO_PRODUCCION, [])! : e.color }));
   // `interno`: si a quien mira le toca la pestaña «Interno» (pedidos, y del equipo).
   const interno = equipo && rec.object_type === 'order';
   return { ahora, nombre: rec.name, items, participantes, siguiendo: !!yo?.siguiendo, leido_hasta: yo?.leido_hasta ?? 0,
@@ -462,9 +463,11 @@ export async function bandeja(db: D1Database, ctx: Ctx, opts: { noLeidas?: boole
 export async function internos(db: D1Database, ctx: Ctx, ids?: number[] | null) {
   if (!equipoInterno(ctx.user)) return { pedidos: {} as Record<number, { total: number; no_leidos: number }> };
   const lista = ids?.filter((n) => Number.isInteger(n) && n > 0).slice(0, 2000) ?? null;
+  // Arranca por los mensajes internos (índice mensajes_interno), que son pocos. Con JOIN solo, SQLite partía de todos los
+  // pedidos, negocios y contactos para llegar a ellos (guardia del 23/12/2026).
   const { results } = await db.prepare(`SELECT m.record_id, COUNT(*) AS total,
       SUM(CASE WHEN m.id > COALESCE(p.leido_interno_hasta, 0) AND COALESCE(m.user_id, 0) != ?1 AND COALESCE(p.siguiendo, 0) = 1 THEN 1 ELSE 0 END) AS no_leidos
-    FROM mensajes m JOIN records r ON r.id = m.record_id AND r.archived = 0
+    FROM mensajes m INDEXED BY mensajes_interno CROSS JOIN records r ON r.id = m.record_id AND r.archived = 0
     LEFT JOIN conversacion_participantes p ON p.record_id = m.record_id AND p.user_id = ?1
     WHERE m.interno = 1 AND m.borrado_at IS NULL ${lista ? 'AND m.record_id IN (SELECT value FROM json_each(?2))' : ''} AND ${visibleSql('r', ctx.user)}
     GROUP BY m.record_id`).bind(ctx.user.id, ...(lista ? [JSON.stringify(lista)] : []))

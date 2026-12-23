@@ -22,6 +22,9 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   office, también lo de las personas que atiende, y se lo puede asignar a ellas ([PERFILES.md](PERFILES.md#back-office)). Combinar
   registros y el alta inteligente (`upsert_bundle`, que completa registros existentes sean de quien sean) quedan para los
   administradores. Todo queda en el historial a nombre de la persona, con origen «Claude».
+  Marketing (23/12/2026) crea leads (`create_record`: contacto, empresa, negocio) y tareas (`create_task`) a nombre de cualquier
+  comercial, y le asigna lo suyo o lo sin propietario; lo que ya es de una comercial no lo cambia
+  ([PERFILES.md](PERFILES.md#perfil-marketing-pedido-de-rodrigo-del-01122026)).
 - **Documentos** (`documentosMcp.ts`): ver la biblioteca, crear enlaces y preguntar quién leyó qué, con los mismos
   permisos que la pantalla ([DOCUMENTOS.md](DOCUMENTOS.md#desde-claude-y-mapa-de-calor-fase-3-documentosmcpts)).
 - **Email marketing** (`marketingMcp.ts`): todo el módulo (estado y supresión, importar con permiso, segmentos, plantillas,
@@ -53,6 +56,13 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   `editar_en_lote` y `archivar_registro` (administradores y managers). Intermediarios de compra (`intermediariosMcp.ts`): `intermediarios`,
   `cliente_final_negocio` y `cliente_final_pedido` ([INTERMEDIARIOS.md](INTERMEDIARIOS.md)). Subir archivos (bocetos, logos, fotos), quitar
   bocetos y logos y borrar notas quedan en pantalla.
+- **Bocetos desde Claude** (`bocetosClaude.ts`, 23/12/2026): `bocetos_buscar` (por cliente, PDV, producto o archivo, entre lo que cada
+  uno ve), `boceto_archivo` (vista previa y link para bajar el original; también logos y adjuntos), `boceto_mandar` (mail desde la
+  casilla de quien lo pide, con el archivo adjunto) y `deposito_boceto` (la mesa). A la conversación: `usar_de_antes`.
+  Un conector propio no puede dejarle un PDF adentro del chat a Claude (solo los del directorio de Claude), por eso el link: va
+  firmado (`/mcp/archivo/…`), vence a las 2 horas, abre solo ese archivo y vuelve a mirar los permisos de quien lo pidió. Quien
+  lo tenga mientras vale puede bajarlo. `boceto_mandar` sin `mandar: true` devuelve el borrador y no manda nada; el mismo mail no sale
+  dos veces en 3 días, y queda en la actividad del pedido o negocio. Prueba: `test/bocetos-claude.test.mjs`.
 - **Documentos completo** (`documentosMcp.ts`): además de la biblioteca, enlaces y visitas, `documento_visitantes`,
   `convertir_visitante`, `documento_editar` (nombre, categoría o quitarlo: quien lo subió o admin), `documento_enlaces` y
   `desactivar_enlace_documento` (quien lo creó o admin). Subir el PDF y la tapa quedan en pantalla.
@@ -73,11 +83,16 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   y pedidos de la semana). Cada uno lo suyo.
 - **Apodo** (`mcp.ts`): `apodo_guardar` (el propio, como «Cómo te saludamos»; el de otro, solo administradores, como
   Configuración → Usuarios). `list_users` trae el `apodo` de cada uno.
+- **Mail de ingreso** (`mcp.ts`): `usuario_mail_cambiar`, como tocar el mail en Configuración → Usuarios. Solo administradores.
+- **Cambiar de empresa** (`mcp.ts`): `usuario_cambia_empresa`, la columna «Empresas» de Configuración → Usuarios. Solo administradores.
+  `list_users` trae `cambia_empresa`.
 - **Salud del Hub** (`saludMcp.ts`, [SALUD.md](SALUD.md)): `salud_errores` (errores del servidor, la pantalla, las tareas
   y el conector, agrupados), `salud_error_marcar` (resuelto o reabrir, con nota), `salud_chequeos` (chequeos de datos) y
   `salud_chequeo_arreglar` (solo los de arreglo seguro y solo si el usuario lo pide), `salud_humo` (la última prueba de
   humo) y `salud_base` (solidez de la base: semáforo, consultas pesadas o sin índice, tablas que crecen, tamaño y tareas
   programadas que se pisan). Solo administradores.
+- **Beta** (`betaMcp.ts`, [BETA.md](BETA.md)): `funciones_beta` (qué está en prueba; a los administradores, qué le falta a cada una) y
+  `beta_cambiar` (sacarla o volver a ponerla: superadmins y solo si el usuario lo pide).
 - **Configuración** (`configuracionMcp.ts`): `configuracion`, solo para mirar y solo administradores (integraciones,
   Gmail, calendario, agente de facturación, remitos de Recorridos, usuarios y cuánto tiene cada uno). Cambiarla, los
   tokens, los avisos a otros sistemas (tienen secretos) e importar o exportar quedan en pantalla.
@@ -86,6 +101,9 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   proveedor, impresor, fechas, cantidad controlada; un artículo o todos sus talles; sale a ClickUp),
   `produccion_editar_lote` (editar en lote: el mismo cambio en varios artículos o PDV, como la barra de selección de la
   tabla; asignados con sumar o sacar; devuelve cuáles no y por qué),
+  `produccion_boceto` (cómo está el boceto de uno o varios artículos, aparte del estado: falta, aprobado o no lleva; al aprobar la
+  impresión, `produccion_editar` y `produccion_editar_lote` lo piden en `boceto`; `produccion` filtra con `sin_boceto`),
+  `produccion_avisos_boceto` (administradores: manda ya los avisos de «falta el boceto» a las comerciales),
   `produccion_avisos_nuevos` (administradores: manda ya el aviso a Producción de los pedidos listos para avanzar y el recordatorio),
   `produccion_asignar` y `produccion_asignar_guardar` (responsable automático por unidad al pasar a Listo: Producción y admin) y
   `produccion_asignar_completar` (asignar los PDV de antes que siguen sin nadie: administradores),
@@ -93,7 +111,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   con la réplica apagada), `produccion_opciones` (la lista de proveedores e impresores con su empresa, su uso y los que
   parecen repetidos), `produccion_combinar_opciones` (juntar repetidos en uno: Producción y admin), `produccion_de_empresa` (lo que está en un proveedor o impresor) y
   `produccion_config` (unidades y réplica a ClickUp, solo para mirar: desde el 18/12/2026 no se cambia) y `produccion_mail_impresor`
-  (el mail al impresor armado para abrir en Gmail) y `produccion_traer_pedidos` (el botón «Traer pedidos nuevos»: los
+  (el mail al impresor armado, con lo que falta y el boceto y el logo de cada producto), `produccion_mail_impresor_archivo` (carga en un producto el que le falta), `produccion_mail_impresor_mandar` (lo manda desde la
+  casilla del usuario, con su OK) y `produccion_traer_pedidos` (el botón «Traer pedidos nuevos»: los
   pedidos de venta nuevos de Finnegans y sus PDV, ya; una vez cada 2 minutos para todos). La editan Producción y admin,
   solo en las unidades que ya se trabajan en el CRM (todas, con la réplica apagada); Logística la mira; Ventas y
   Marketing no la tienen.
@@ -107,7 +126,7 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   Marketing no lo tiene.
 - **Hoy en el depósito** (`depositoMcp.ts`, perfil Depósito, 15/12/2026): `deposito_dia`, `deposito_chat`,
   `deposito_chat_escribir` (solo el chat interno), `deposito_controlar` y `deposito_bultos` (16/12). Depósito, Logística,
-  Producción y admin. `deposito_para_verificar` y `deposito_verificar`: Logística y admin. Al Claude de alguien de
+  Producción y admin. `deposito_rotulos`: los rótulos de las cajas de una entrega ([ROTULOS.md](ROTULOS.md)). `deposito_para_verificar` y `deposito_verificar`: Logística y admin. Al Claude de alguien de
   Depósito el conector le muestra solo las suyas ([DEPOSITO.md](DEPOSITO.md)).
 - **Conversación de las fichas y tareas** (`conversacionMcp.ts`): `conversacion_ficha`, `escribir_en_ficha` (con
   @menciones), `mensaje_ficha` (editar, borrar o reaccionar; solo los propios), `conversaciones` (la bandeja),
@@ -123,8 +142,19 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   `pedido_np_proveedor` (el NP del proveedor: uno general y uno por producto, que le gana al general; Marketing y Depósito no lo cargan; se ve con
   `pedido_detalle` partes `np_proveedor` y en `produccion`, `cronograma_semana` y `deposito_dia`) y
   `pedido_sincronizar` («Sincronizar ahora» con Finnegans: si está pago, saldo, facturas y remito; mismo límite de 5 minutos) y
-  `factura_pdf` (vuelve a buscar en Finnegans el PDF de la factura cuando no llegó). Mismos
+  `factura_pdf` (vuelve a buscar en Finnegans el PDF de la factura cuando no llegó). `pedidos_control_finnegans` (control
+  1 a 1 contra Finnegans, solo mira) y `pedidos_control_aplicar` (enlazar o traer los elegidos), solo administradores. Mismos
   permisos que la ficha del pedido: pide facturas quien puede pedirlas en la pantalla; Marketing solo mira.
+- **Secuencias** (`secuenciasMcp.ts`, 22/12/2026, [SECUENCIAS.md](SECUENCIAS.md)): `secuencias`, `secuencia_envios`, `secuencias_por_comercial`,
+  `secuencia_guardar`, `secuencia_copiar`, `secuencia_borrar`, `secuencia_contactos`, `secuencia_vista_previa`, `secuencia_prueba`,
+  `secuencia_programar` (mails reales a clientes: pide la versión de la vista previa aprobada), `secuencia_estado`,
+  `secuencia_firma`, `secuencias_config` y `secuencias_guardar_config` (administradores). Comercial, Back office y admin desde
+  su propia casilla; Marketing solo mira.
+- **Cotizaciones de formas.shop** (`cotizacionesMcp.ts`, 23/12/2026, [STP-API.md](STP-API.md)): `cotizaciones_shop` (las de un
+  negocio, o las que esperan uno), `cotizacion_shop_vincular` (ponerla en un negocio, sacarla o descartarla),
+  `cotizacion_shop_monto` (qué opciones son el monto del negocio) y, para
+  administradores, `stp_config`, `stp_clave_activa` y `stp_mail_persona`. Crear una clave se hace solo en la pantalla, porque
+  se muestra una única vez.
 - **Charla semanal con la IA** (`charlasMcp.ts`, [CHARLAS.md](CHARLAS.md)): `charlas`, `charla` (agenda, transcripción,
   resumen y propuestas), `charla_rearmar_agenda`, `charla_propuesta` (aprobar con correcciones o descartar),
   `charla_aprobar_todas`, `charla_modo` (con validación o automático), `charla_temas` (sacar o agregar temas),

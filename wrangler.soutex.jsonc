@@ -1,0 +1,52 @@
+{
+  // El Hub de Soutex (docs/EMPRESAS.md): el mismo código que wrangler.jsonc, con su Worker, su base, sus archivos y sus secretos.
+  // Lo que no es propio de la empresa tiene que ser igual en los dos (test/empresas.test.mjs lo controla).
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "soutex-hub",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "define": { "__EMPRESA__": "\"soutex\"" },
+  // Por ahora solo en workers.dev. hub.soutex.com.ar se suma acá, como «routes», cuando el dominio esté en Cloudflare.
+  "workers_dev": true,
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/hubspot/*", "/crm/*", "/oauth/*", "/hooks/*", "/mcp", "/mcp/*", "/health", "/contacts/*/record/*", "/login", "/auth/*", "/conectar/*", "/.well-known/*", "/favicon.ico", "/favicon.png", "/d/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "soutex-hub",
+      // Lo completa scripts/ensure-d1.mjs al publicar.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "analytics_engine_datasets": [
+    { "binding": "SOBRECARGAS", "dataset": "soutex_hub_sobrecargas" },
+    { "binding": "TIEMPOS_API", "dataset": "soutex_hub_tiempos_api" },
+    { "binding": "LECTURAS_FICHAS", "dataset": "soutex_hub_lecturas_fichas" }
+  ],
+  "r2_buckets": [
+    { "binding": "DOCUMENTOS", "bucket_name": "soutex-hub-documentos" }
+  ],
+  // Freno de escrituras del conector (src/worker/frenoConector.ts, docs/SALUD.md): 60 cambios por minuto por persona.
+  "ratelimits": [
+    { "name": "FRENO_CONECTOR", "namespace_id": "2001", "simple": { "limit": 60, "period": 60 } },
+    { "name": "FRENO_FORM", "namespace_id": "2002", "simple": { "limit": 20, "period": 60 } },
+    { "name": "FRENO_STP", "namespace_id": "2003", "simple": { "limit": 120, "period": 60 } }
+  ],
+  "vars": {
+    "ADMIN_EMAIL": "rodrigo.mateus@formaspublicitarias.com",
+    // La dirección con la que salen los links nuevos (mails de avisos, enlaces de Documentos).
+    "APP_URL": "https://soutex-hub.rodrigo-mateus.workers.dev",
+    // Para pasar de un Hub al otro desde el menú (src/worker/otrosHubs.ts).
+    "OTROS_HUBS": "formas=https://hub.formas.ar"
+  },
+  // Los mismos turnos que Formas (index.ts); lo de producción, entregas y facturación no corre (src/empresa.ts).
+  "triggers": { "crons": ["*/10 * * * *", "5-59/10 * * * *", "2-59/5 * * * *", "4-59/10 * * * *"] },
+  "placement": { "mode": "smart" },
+  "observability": { "enabled": true }
+}

@@ -182,16 +182,70 @@ Es la misma regla que el estado del pedido (`generalStage` en `clickup.ts`, ver 
 | algunos entregados / todos entregados | Entregado parcial / Entregado |
 | todos anulados (o el PDV anulado) | Anulado |
 
-**Pendiente de anticipo** (pedido de Rodrigo del 19/11/2026). Un estado que no existe en ClickUp: en la vista de
-Producción lo tienen el PDV y los artículos que todavía no arrancaron («ingreso de pedido» o «pdv») de un pedido que
-está en «$ Pendiente de Anticipo», para ver lo que está por entrar y todavía no se pagó. En la lista de estados (y en
-el filtro por estado) va antes de «en espera de confirmación». Sale de la etapa del pedido y no se elige: cuando la
-vendedora pasa el pedido a «Listo para producción», o producción mueve el artículo, vuelve el estado de ClickUp
-(`PENDIENTE_ANTICIPO` y `conAnticipo` en `produccion.ts`).
+**El estado de ventas en lo que no arrancó** (pedido de Ro del 22/12/2026: «¿por qué arrancan en PDV los ítems?»;
+`src/worker/estadoVentas.ts`). Mientras Producción no mueve un producto, se ve con el mismo nombre que el pedido en ventas:
+
+| El pedido está en | El producto se ve | Color |
+|---|---|---|
+| Pedido confirmado | Pedido confirmado | gris: espera a ventas |
+| $ Pendiente de Anticipo | $ Pendiente de Anticipo | gris |
+| Pendiente Boceto Digital | Pendiente Boceto Digital (Corporate: Pendiente de boceto u OC) | gris |
+| Listo para producción | Listo para producción | violeta, con la bandera: lo que Producción tiene que tomar |
+| En producción o después (otros productos ya arrancaron, o este se movió y volvió atrás) | Listo para producción | violeta |
+
+- **Solo cambia lo que se muestra.** En la tabla `produccion` siguen guardados «ingreso de pedido» y «pdv»: de eso dependen
+  «Para avanzar», los avisos, la asignación automática, el pronóstico, el Cronograma y los cambios de Finnegans.
+- **No se eligen** los tres que esperan a ventas (`de_ventas` en la lista de estados): los cambia ventas en el pedido.
+  «Listo para producción» sí, para volver atrás un producto que se movió (se guarda como «pdv»), salvo que el pedido
+  todavía espere a ventas. Vale para el desplegable, el lote, el arrastre en el tablero, el celular y el conector.
+- **Lista, filtro y tablero por estado del producto:** primero los de ventas, después los de Producción. Las vistas
+  guardadas con los nombres viejos se leen con los nuevos (`alDia` en `ProduccionFiltros.tsx`).
+- También se ve así en los productos del pedido, la ficha del proveedor, Depósito, el Cronograma y las no conformidades.
+- Lo ven los mismos perfiles que ya veían cada pantalla. Prueba: `test/pantalla-estado-ventas.test.mjs`.
 
 Al lado, cuántos artículos están listos («2/3»; los anulados no cuentan). Cuando producción cambia el estado de un
 artículo desde el CRM, el CRM relee el PDV y el pedido cambia de etapa en el momento, sin esperar la sincronización.
 En el historial del pedido el cambio queda a nombre de quien lo hizo.
+
+## El boceto va aparte del estado (pedido de Producción del 23/12/2026)
+
+Un producto puede avanzar sin boceto (por ejemplo, ir al impresor y esperar ahí hasta que se imprima). El **estado** dice
+solo dónde está; el **boceto** es una marca aparte que lo acompaña en cualquier estado. «Boceto pendiente» queda para lo que
+está frenado esperando el boceto. No hay estados nuevos, y el estado del PDV y la etapa del pedido salen de los artículos
+como siempre.
+
+La marca (`src/worker/bocetoRegla.ts`, la misma regla en el servidor y en la pantalla):
+
+| Marca | Cuándo |
+| --- | --- |
+| Falta boceto | Está en «boceto pendiente», salió de ahí sin boceto o Producción lo marcó |
+| Boceto para aprobar | El último cargado en el pedido está mal: Producción lo pasó a «para aprobar» |
+| Boceto aprobado | Hay uno cargado (todos arrancan aprobados), o Producción marcó que lo está aunque no esté en el Hub |
+| No lleva boceto | Producción lo marcó, o el impresor es «SIN LOGO» |
+| ¿Boceto? | Está en el impresor y no hay ningún dato: se pregunta, no se afirma que falta |
+| (nada) | Todavía no hace falta saberlo |
+
+- **Todo boceto que se carga arranca aprobado** (Ro, 23/12/2026). Si Producción ve que está mal, toca la marca y lo pasa a «Para
+  aprobar»; al cargar el corregido, vuelve a aprobado solo.
+- Con bocetos cargados manda **el último**, no «alguno aprobado»: si no, uno viejo taparía que el nuevo está mal. Solo un «no lleva»
+  marcado después le gana a uno para aprobar.
+- **Al salir de «boceto pendiente»** pregunta si ya está. Desde el conector, sin contestar, queda «Falta boceto».
+- **Al aprobar la impresión** (o pasar directo a un estado de después) sin boceto aprobado, avisa y pide decir: está
+  aprobado, pasarlo igual o no lleva. Es un aviso, no un bloqueo. El servidor contesta 409 con `falta_boceto` si no se dijo.
+- Los talles van juntos y en un kit el boceto es de cada pieza. En lote se pregunta una sola vez, y la respuesta no toca a los
+  que ya lo tenían resuelto.
+- Marcar «está aprobado» un producto con un boceto cargado sin aprobar aprueba ese archivo.
+- Volver a «boceto pendiente» borra el «aprobado» o «no lleva» que se había marcado a mano.
+- **Sin boceto (N)**, arriba de la tabla, deja solo los que faltan, están para aprobar o no se sabe. Se guarda con la vista.
+- **Aviso de boceto mal** (tipo `pdv_boceto_mal`): cuando Producción o un administrador pasa un boceto de un pedido a «para aprobar»,
+  a la comercial y su back office, en el momento. Si lo vuelve a aprobar antes de que salga el mail, el aviso se saca.
+- **Aviso a la comercial** y a su back office (campanita y mail, tipo `pdv_sin_boceto`): cuando un producto marcado «falta»
+  está en el impresor, unos 10 minutos después de marcarlo, una vez por producto y juntos por pedido. Los que ya estaban en
+  el impresor cuando se publicó esto no avisan: nadie dijo que les falte.
+
+Marca Producción y los administradores. La comercial lo ve en los productos de su pedido, cuando falta o está para aprobar.
+Lo guardado va en `produccion_boceto` (migración 0220), por artículo y con quién y cuándo. Pruebas:
+`test/boceto-produccion.test.mjs` y `test/pantalla-boceto-produccion.test.mjs`.
 
 ## Servicios: los renglones que no se producen
 
@@ -214,15 +268,15 @@ contaban como artículo y dejaban el PDV en «Entregado parcial» por un adicion
   Claude con `pedido_producto_tipo`.
   Vale para ese código en ese pedido (tabla `line_item_tipos`): «Artículos varios» casi siempre es un adicional, pero a
   veces es mercadería, y cambiarlo en un pedido no lo cambia en los demás.
-- **El estado del pedido** se calcula al leer el PDV de ClickUp (`readPdv`), sin sus artículos de servicio (por el renglón
-  del pedido atado al artículo o por el «Código:» del artículo). Si se sabe que un renglón es un servicio después (al
-  leer los productos de Finnegans, o porque lo cambió un administrador), el CRM pide volver a leer ese PDV y la
-  sincronización de cada 10 minutos lo actualiza.
+- **El estado del pedido** se calcula sin sus artículos de servicio (por el renglón del pedido atado al artículo o por su
+  código). Si se sabe que un renglón es un servicio después (al leer los productos de Finnegans, o porque lo cambió un
+  administrador), el Hub lo vuelve a calcular en el momento (`recalcularPorServicios`). Si todavía no arrancó ningún
+  producto, la etapa del pedido no se toca.
 
 | Qué | Dónde |
 |---|---|
 | Tipo de cada código (`products.tipo` y `rubro`) y excepciones por pedido (`line_item_tipos`) | `migrations/0056_servicios.sql` |
-| Reglas, cambio de tipo y relectura del PDV | `src/worker/servicios.ts` |
+| Reglas y cambio de tipo | `src/worker/servicios.ts` |
 | API: `PUT /api/records/order/:id/products/tipo` con `{ code, tipo }` (administrador) | `src/worker/api.ts` |
 | Prueba de punta a punta | `test/servicios.test.mjs` |
 
@@ -279,8 +333,8 @@ la tarjeta del tablero (pedido de Rodrigo del 12/11/2026). Se reconocen por el n
 
 ### El proveedor que falta sale del SKU
 
-Pedido de Rodrigo del 13/11/2026. Si un artículo no tiene PROVEEDOR en ClickUp y su SKU empieza con el prefijo de un
-importador, el CRM le pone ese proveedor y lo escribe en ClickUp, así se ve igual en los dos lados:
+Pedido de Rodrigo del 13/11/2026. Si un artículo no tiene proveedor y su SKU empieza con el prefijo de un importador,
+el Hub le pone ese proveedor:
 
 | Prefijo | Proveedor |
 |---|---|
@@ -294,16 +348,19 @@ importador, el CRM le pone ese proveedor y lo escribe en ClickUp, así se ve igu
 
 - **El SKU** es la línea «Código:» de la subtarea del artículo en ClickUp (columna `codigo`) o, si no la tiene, el
   código del renglón del pedido atado a ese artículo.
-- **Cuándo:** en cada sincronización de ClickUp, de a 5 artículos por corrida (cada uno es una escritura en ClickUp y
-  deja lugar para revisar PDV). Solo los artículos abiertos (no entregados ni anulados) de las unidades que se editan
-  desde el CRM («Qué se edita acá»); los de las otras unidades se siguen completando en ClickUp.
-- **No pisa nada:** solo se completa si está vacío, y una sola vez por artículo (`proveedor_auto` guarda la opción que
-  puso el CRM). Si después lo cambian o lo vacían, el CRM no lo vuelve a poner.
-- **La opción:** la del desplegable PROVEEDOR con ese nombre o, si no, la atada a esa empresa del CRM
-  (`PROVEEDOR_POR_SKU` en `produccion.ts`, con los nombres con que puede aparecer). Si el desplegable no tiene opción
-  para ese importador, no se hace nada: hay que agregar la opción en ClickUp.
-- En la lista, al pasar por la celda del proveedor se ve «Por el SKU ZEC-…» mientras siga el que puso el CRM.
-- Migración `0058_proveedor_por_sku.sql`; prueba en `test/produccion.test.mjs`.
+- **Cuándo:** al armar el PDV, al sumarse un producto en Finnegans y cada 10 minutos, por si el SKU o la opción llegaron
+  después (`completarProveedoresHub`). Solo artículos abiertos, de un PDV abierto. No cambia estados ni fechas y no avisa
+  a nadie. Con la réplica a ClickUp prendida, en cambio, se escribe allá de a 5 por corrida (`completarProveedores`).
+- **No pisa nada:** solo se completa si está vacío, y una sola vez por artículo. `proveedor_auto` guarda la opción que puso
+  el Hub, o `persona` si alguien eligió o vació el proveedor: desde ahí el Hub no lo toca más.
+- **No cuenta como arrancado:** si el producto se saca o cambia de cantidad en Finnegans, un proveedor que puso el Hub no
+  frena el cambio automático (`cambiosFinnegans.ts`); uno que eligió una persona, sí.
+- **Los subartículos** no tienen SKU: el proveedor queda en el artículo del kit. Cada talle tiene el suyo.
+- **La opción:** la del desplegable con ese nombre o, si no, la atada a esa empresa del CRM (`PROVEEDOR_POR_SKU` en
+  `produccion.ts`). Si no hay, no se hace nada hasta que se agregue. Las combinadas en otra no se usan.
+- **Si algo falla:** el chequeo `sku_sin_proveedor` de Salud del Hub cuenta los que siguen vacíos.
+- En la lista, al pasar por la celda del proveedor se ve «Por el SKU ZEC-…» mientras siga el que puso el Hub.
+- Migración `0058_proveedor_por_sku.sql`; pruebas en `test/proveedor-sku-hub.test.mjs` y, con réplica, `test/produccion.test.mjs`.
 
 ### Notas de producto
 
@@ -373,6 +430,9 @@ Pedido de Rodrigo: que ningún pedido listo para producción quede sin responsab
 - **Quién**: ver y cambiar a quién va cada unidad, Producción y administradores (en la pantalla, solo administradores
   porque Configuración es de ellos; Producción por Claude). Completar los de antes, solo administradores. El
   responsable tiene que tener perfil Producción y estar en la lista del «Asignado».
+- **La lista del «Asignado»** suma sola a cada usuario activo con perfil Producción: al crearlo, al cambiarle el perfil y en
+  la corrida de cada 10 minutos (`sumarPersonasProduccion`). Quien deja el perfil deja de poder elegirse, y lo que ya
+  tenía asignado queda como estaba.
 - **Conector**: `produccion_asignar` (mirar), `produccion_asignar_guardar` y `produccion_asignar_completar` (administradores).
 
 ## Cómo está hecho
@@ -539,3 +599,39 @@ primero el valor del logo, después los avisos y al final los talles (`TallesEnL
   lista con todos, su cantidad y su estado (`MasGlobo` en `components.tsx`, el mismo de las órdenes de compra).
 - Un producto sin valor de logo muestra los talles directamente.
 - En las tarjetas del tablero los talles siguen bajando de renglón: ahí el alto no es fijo.
+
+## Mail al impresor (23/12/2026)
+
+El sobre de cada artículo con impresor abre el mail ya armado (`src/worker/mailImpresor.ts`, `web/src/mailImpresor.tsx`), con el
+texto que pidió Producción, sin firma ni frases extra. Se revisa, cada producto con su boceto y su logo, y sale con «Enviar mail» desde la
+casilla de quien lo manda (queda en sus Enviados). Nada sale solo. «Abrir en Gmail sin fotos» sigue como otra forma: un link de Gmail no
+lleva fotos ni adjuntos.
+
+- **Qué va**: los artículos abiertos del PDV que van a ese impresor, menos los que ya volvieron (listo para entregar, parcial
+  entregado). Un subartículo tiene su propio mail. Otro impresor, otro mail.
+- **El artículo** (`articuloCorto.ts`): en el asunto y el texto, qué es y cuántos («55 Gorros»), sumando los del mismo tipo. Lo que
+  no se reconoce va con su nombre corto. Abajo, la lista con foto, nombre completo (sin el proveedor), cantidad y talles.
+- **Fechas**: DD/MM/AAAA. Egreso = «Egreso imp.»; retiro = «Retiro imp.» o, si lo trae el impresor, «Ingreso imp.». Sin egreso no
+  dice cuándo se lo enviamos. Con fechas distintas va un renglón por fecha. Sin retiro, con el retiro antes del egreso, sin
+  cantidad o con el nombre genérico de Finnegans **no se arma**: dice qué falta. Las fechas se cargan ahí mismo y quedan en Producción.
+- **Boceto y logo de cada producto** (Ro, 23/12/2026): los que tiene cargados van adjuntos solos. El boceto, el último que se
+  eligió para el mail (`bocetos.elegido_at`) o, si no hay, el último cargado; dice si está sin aprobar y, si se cargó otro después
+  de elegirlo, lo ofrece. Al pasar uno a «Para aprobar» deja de ser el elegido. Si le falta alguno, la ventana pregunta si va **con o sin**, y sin contestar no
+  se puede enviar. «Con» deja subirlo o elegirlo entre los bocetos del pedido, los logos de la empresa y los archivos de su
+  conversación. Lo elegido **queda cargado en el producto en el momento** (el boceto, aprobado como todos; el logo, en la empresa y elegido),
+  aunque el mail no salga. Se puede usar el mismo en los otros que se marquen, «Cambiar» el que ya tiene o «No mandar» uno.
+- **Tope**: 17 MB en total (Gmail acepta 25 ya codificados). El mismo archivo en varios productos se adjunta una vez.
+- **El texto** nombra solo lo que se adjunta: sin ningún logo, «Comparto bocetos para…»; sin nada, «Les encargamos la aplicación en…».
+- **Genéricos**: si el pedido tiene dos productos con el mismo SKU genérico, el boceto y el logo se atan por el nombre. La ficha del
+  pedido sigue buscando por el SKU, así que ahí ese logo no se ve elegido.
+- **Qué lleva cada uno**: si los bocetos o los logos no son los mismos para todos, la lista del mail dice cuál es de cada producto.
+- **La ventana** se ordenó probándola con pedidos inventados de 1, 3 y 9 productos (23/12/2026): productos antes que el texto, lo que falta al
+  lado de «Enviar» con «Ir», «Se adjunta» para controlar y, al elegir, primero lo más probable y al final lo del chat interno. Lo
+  escrito a mano queda si se cierra sin enviar (en esa pestaña del navegador).
+- **En la tabla**, el artículo que ya salió dice «Enviado» y el día. Si cambia de impresor, se va.
+- **Una sola vez**: cada mail se anota antes de salir (`produccion_mails`, migración 0219) y la ventana avisa si ya se mandó. Si
+  Gmail no confirma, no se repite solo: hay que mirar Enviados.
+
+Producción y administradores, en la pantalla y en el conector (`produccion_mail_impresor`, `produccion_mail_impresor_archivo`,
+`produccion_mail_impresor_mandar`).
+Pruebas: `test/mail-impresor.test.mjs` y `test/articulo-corto.test.mjs`.

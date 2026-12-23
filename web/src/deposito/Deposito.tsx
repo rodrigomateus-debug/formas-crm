@@ -1,12 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Cargando } from '../lib';
 import { achicarImagen, cabecerasVerComo, esDeposito, http, Icon, tienePerfil, unidadDeTexto, useMeta, useToast, verComo } from '../lib';
+import { Rotulos } from '../Rotulos';
 import { useTema } from '../theme';
 import { useInstalar } from '../instalar';
 import { MEDIDAS, textoBultos, textoTotalPdv, totalBultos, type Bultos, type TotalBultosPdv } from '../bultos';
 import { BotonCerrar } from '../botones';
 import { VistaPdf } from '../pages/Bocetos';
-import { Avatar, UnidadBadge } from '../components';
+import { Avatar, nombreEstado, UnidadBadge } from '../components';
 import './deposito.css';
 
 // «Hoy en el depósito» (perfil Depósito, pedido de Rodrigo del 15/12/2026; src/worker/deposito.ts, docs/DEPOSITO.md). La única
@@ -326,7 +327,7 @@ function PdvEnTodos({ b, abierta, onAbrir }: { b: PdvBuscado; abierta: string | 
       {b.error && <div className="dep-aviso" role="alert">{b.error}</div>}
       {r && !b.cargando && !r.encontrado && <div className="dep-vacio chico">No hay ningún PDV {b.pdv} en Producción.</div>}
       {r && !b.cargando && r.encontrado && <>
-        <p className="dep-pdv-cab">{lindo(r.cliente) || 'Sin cliente'} · {r.estado}</p>
+        <p className="dep-pdv-cab">{lindo(r.cliente) || 'Sin cliente'} · {nombreEstado(r.estado ?? '')}</p>
         {/* El total de bultos del PDV, de todas sus tarjetas (Rodrigo 16/12/2026). */}
         {textoTotalPdv(r.bultos) && <div className="dep-pdv-bultos"><Icon name="box" size={18} /><b>Total del PDV:</b> {textoTotalPdv(r.bultos, true)}</div>}
         {!r.tarjetas.length && !r.sin_fecha.length && <div className="dep-vacio chico">Todavía no tiene nada en el Cronograma.</div>}
@@ -338,7 +339,7 @@ function PdvEnTodos({ b, abierta, onAbrir }: { b: PdvBuscado; abierta: string | 
           </div>
         ))}
         {r.sin_fecha.length > 0 && <div className="dep-nota"><Icon name="calendar" size={16} />
-          <span>Sin fecha todavía: {r.sin_fecha.map((x) => `${x.cantidad != null ? `${num.format(x.cantidad)} ` : ''}${lindo(x.nombre)} (${x.estado})`).join(' · ')}</span></div>}
+          <span>Sin fecha todavía: {r.sin_fecha.map((x) => `${x.cantidad != null ? `${num.format(x.cantidad)} ` : ''}${lindo(x.nombre)} (${nombreEstado(x.estado)})`).join(' · ')}</span></div>}
       </>}
     </div>
   );
@@ -1062,7 +1063,8 @@ function BultosCtl({ t, bul }: { t: Tarjeta; bul: BultosEstado }) {
   const total = cuentan.reduce((a, r) => a + (r.cantidad ?? 0), 0);
   const deProductos = bul.rs.filter((r) => !esManual(r)).reduce((a, r) => a + (r.cantidad ?? 0), 0);
   const [editando, setEditando] = useState(false);
-  useEffect(() => setEditando(false), [t.clave]);
+  const [rotulos, setRotulos] = useState(false);
+  useEffect(() => { setEditando(false); setRotulos(false); }, [t.clave]);
   return (
     <div className="dep-bultos-ctl">
       <div className="dep-bultos-cab"><Icon name="box" size={22} /><b>{total ? `Bultos totales: ${num.format(total)}` : 'Bultos totales'}</b>
@@ -1079,6 +1081,12 @@ function BultosCtl({ t, bul }: { t: Tarjeta; bul: BultosEstado }) {
           pie={<button type="button" className="dep-link" onClick={() => { setEditando(false); bul.cambiar(bul.rs.filter((r) => !esManual(r)), true); }}>
             Volver a la suma de los productos</button>} />
       </>}
+      {/* Los rótulos de las cajas, uno por bulto (23/12/2026). Espera a que se guarden los bultos: salen de ahí. */}
+      {t.tipo === 'entrega' && <div className="dep-bultos-pie">
+        <span>Un rótulo por bulto, para la Zebra.</span>
+        <button type="button" className="dep-b dep-b-icono" disabled={bul.sinGuardar || bul.estado === 'guardando'} onClick={() => setRotulos(true)}><Icon name="printer" size={18} />Imprimir rótulos</button>
+      </div>}
+      {rotulos && <Rotulos tarjeta={t.clave} onCerrar={() => setRotulos(false)} />}
     </div>
   );
 }

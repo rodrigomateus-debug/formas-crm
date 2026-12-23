@@ -1,3 +1,4 @@
+import { EMPRESA } from '../empresa';
 import { Hono } from 'hono';
 import type { Ctx, Env } from './env';
 import { HttpError, now } from './env';
@@ -8,6 +9,7 @@ import { emailDomain, type RecordRow } from './records';
 import { findCompany, upsertContact } from './upsert';
 import { derivarMeGusta, derivarVisita, notasDeVisitas, revisarFuerte } from './documentosDerivar';
 import { revisarSeguimientos } from './documentosSeguimiento';
+import { marcarMirado } from './secuenciasResultados';
 
 // Documentos con tracking (pedido de Rodrigo del 01/12/2026; fase 1 de docs/DOCUMENTOS.md). Reemplaza Documentos de HubSpot:
 // - Biblioteca: PDFs (catálogos, propuestas) guardados en R2 (binding DOCUMENTOS).
@@ -362,9 +364,9 @@ async function enlaceVivo(db: D1Database, token: string) {
     FROM document_links l JOIN documents d ON d.id = l.document_id WHERE l.token = ?`).bind(token)
     .first<Enlace & { doc_nombre: string; doc_paginas: number | null; r2_key: string; archivo: string; archived_at: string | null; tapa_mini_key: string | null }>();
   if (!l || l.archived_at) throw new HttpError(404, 'Este enlace no existe o el documento ya no está disponible.');
-  if (l.revocado_at) throw new HttpError(410, 'Este enlace fue desactivado. Pedile uno nuevo a tu contacto en Formas.');
+  if (l.revocado_at) throw new HttpError(410, `Este enlace fue desactivado. Pedile uno nuevo a tu contacto en ${EMPRESA.nombre}.`);
   // Vence al terminar ese día en Buenos Aires.
-  if (l.vence_el && Date.now() > Date.parse(`${l.vence_el}T23:59:59.999-03:00`)) throw new HttpError(410, 'Este enlace venció. Pedile uno nuevo a tu contacto en Formas.');
+  if (l.vence_el && Date.now() > Date.parse(`${l.vence_el}T23:59:59.999-03:00`)) throw new HttpError(410, `Este enlace venció. Pedile uno nuevo a tu contacto en ${EMPRESA.nombre}.`);
   return l;
 }
 
@@ -426,7 +428,7 @@ visor.post('/:token/visita', async (c) => {
 async function visitaDe(db: D1Database, linkId: number, id: unknown) {
   if (typeof id !== 'string' || !/^[A-Za-z0-9]{24}$/.test(id)) throw new HttpError(400, 'Falta la visita.');
   const s = await db.prepare('SELECT * FROM document_sessions WHERE id = ? AND link_id = ?').bind(id, linkId)
-    .first<{ id: string; ultima_senal: string; cerrada: number; pagina_max: number | null; ultima_pagina: number | null }>();
+    .first<{ id: string; ultima_senal: string; cerrada: number; pagina_max: number | null; ultima_pagina: number | null; paginas_vistas: number }>();
   if (!s) throw new HttpError(404, 'No existe esa visita.');
   return s;
 }
@@ -465,6 +467,8 @@ visor.post('/:token/senal', async (c) => {
       tiempo_ms = tiempo_ms + ?5, paginas_vistas = ${vistas},
       pct_leido = CASE WHEN ?6 > 0 THEN MIN(100, CAST(${vistas} * 100 / CAST(?6 AS INTEGER) AS INTEGER)) ELSE 0 END
     WHERE id = ?1`).bind(s.id, new Date(ahora).toISOString(), pagina, masLejos, suma, total ?? 0));
+  // Si el enlace es de una secuencia, queda que miró el catálogo (secuenciasResultados.ts). Una vez alcanza.
+  if (!s.paginas_vistas) stmts.push(marcarMirado(db, l.token, s.id, new Date(ahora).toISOString()));
   await db.batch(stmts);
   if (suma > 0) c.executionCtx.waitUntil(revisarFuerte(c.env, s.id).catch((e) => console.error('revisarFuerte', (e as Error).message)));
   return c.json({ ok: true });
@@ -589,15 +593,15 @@ visor.get('/:token/g/:id', async (c) => {
   const img = g.imagen_key ? `${base}/g/${g.id}.jpg` : null;
   const pagina = `<!doctype html><html lang="es-AR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${html(titulo)}</title><meta name="robots" content="noindex, nofollow">
-<meta property="og:title" content="${html(titulo)}"><meta property="og:description" content="${html(`${quien ? `${quien} · ` : ''}Formas Publicitarias`)}">
+<meta property="og:title" content="${html(titulo)}"><meta property="og:description" content="${html(`${quien ? `${quien} · ` : ''}${EMPRESA.nombreCompleto}`)}">
 ${img ? `<meta property="og:image" content="${html(img)}"><meta name="twitter:card" content="summary_large_image">` : ''}<meta property="og:type" content="website">
-<link rel="icon" href="/d/formas-favicon.svg" type="image/svg+xml">
+<link rel="icon" href="${EMPRESA.favicon.ruta}" type="${EMPRESA.favicon.tipo}">
 <style>body{margin:0;background:#eef0f6;color:#14152b;font-family:Poppins,system-ui,-apple-system,'Segoe UI',sans-serif}
-header{background:#000085;color:#fff;padding:10px 16px;display:flex;align-items:center;gap:14px}header img{height:24px}
+header{background:${EMPRESA.colores.principal};color:#fff;padding:10px 16px;display:flex;align-items:center;gap:14px}header img{height:24px}
 main{max-width:720px;margin:0 auto;padding:16px}h1{font-size:18px;margin:4px 0 4px}p{color:#5c6079;margin:0 0 14px;font-size:14px}
 .hoja{width:100%;display:block;background:#fff;box-shadow:0 2px 10px rgba(10,12,40,.12);border-radius:2px}
-a.boton{display:inline-block;margin-top:16px;padding:10px 16px;border-radius:8px;background:#000085;color:#fff;text-decoration:none;font-weight:600}</style>
-</head><body><header><img src="/d/formas-logo-white.png" alt="Formas Publicitarias"></header><main>
+a.boton{display:inline-block;margin-top:16px;padding:10px 16px;border-radius:8px;background:${EMPRESA.colores.boton};color:#fff;text-decoration:none;font-weight:600}</style>
+</head><body><header><img src="${EMPRESA.logoClaro}" alt="${EMPRESA.nombreCompleto}"></header><main>
 <h1>❤️ ${html(titulo)}</h1><p>${quien ? `${html(quien)} · ` : ''}${html(new Date(g.created_at).toLocaleDateString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires' }))}</p>
 ${img ? `<img class="hoja" src="${html(img)}" alt="Página ${g.pagina}">` : ''}
 <a class="boton" href="${html(`${base}#pagina-${g.pagina}`)}">Ver el catálogo en esa página</a></main></body></html>`;

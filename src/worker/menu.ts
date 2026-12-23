@@ -1,5 +1,7 @@
+import { tieneSeccion, type ClaveSeccion } from '../empresa';
 import type { User } from './env';
 import { HttpError } from './env';
+import { puedeVerSecuencias } from './secuencias';
 import { esMarketing, esOperaciones, esVentas, soloLogistica, tienePerfil } from './alcance';
 
 // Menú lateral a gusto de cada uno (pedido de Rodrigo del 15/12/2026: «un iconito al lado de CRM, Operaciones, Recursos…
@@ -20,7 +22,7 @@ const sinOps = (u: User) => esVentas(u) || esMarketing(u);
 // WhatsApp para todos menos Producción y Logística; No conformidades para todos menos Marketing).
 const veAnaliticas = (u: User) => !esOperaciones(u) || !esMarketing(u);
 
-export const MENU: Grupo[] = [
+const TODO: Grupo[] = [
   { clave: 'crm', nombre: 'CRM', secciones: [
     { clave: 'contacts', nombre: 'Contactos', ruta: '/contacts', ve: (u) => !esOperaciones(u) },
     { clave: 'companies', nombre: 'Empresas', ruta: '/companies', ve: () => true },   // Producción y Logística: solo proveedores e impresores (17/12/2026)
@@ -29,6 +31,7 @@ export const MENU: Grupo[] = [
   ] },
   { clave: 'marketing', nombre: 'Marketing', secciones: [
     { clave: 'marketing', nombre: 'Email marketing', ruta: '/marketing', ve: (u) => u.role === 'admin' || esMarketing(u) },
+    { clave: 'secuencias', nombre: 'Secuencias', ruta: '/secuencias', ve: puedeVerSecuencias },   // 22/12/2026 (secuencias.ts)
     { clave: 'documentos', nombre: 'Documentos', ruta: '/documentos', ve: (u) => !esOperaciones(u) },
   ] },
   { clave: 'operaciones', nombre: 'Operaciones', secciones: [
@@ -49,6 +52,10 @@ export const MENU: Grupo[] = [
     { clave: 'analiticas', nombre: 'Analíticas', ruta: '/analiticas', ve: veAnaliticas },
   ] },
 ];
+
+// Solo lo que usa esta empresa (src/empresa.ts); un grupo sin secciones no existe.
+export const MENU: Grupo[] = TODO.map((g) => ({ ...g, secciones: g.secciones.filter((s) => tieneSeccion(s.clave as ClaveSeccion)) }))
+  .filter((g) => g.secciones.length > 0);
 
 export interface PrefGrupo { orden: string[]; ocultos: string[] }
 export type PrefMenu = Record<string, PrefGrupo>;

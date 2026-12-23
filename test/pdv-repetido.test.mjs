@@ -94,7 +94,7 @@ test('PDV repetido: si se borró el PDV en ClickUp y se cargó otro con el mismo
   ps = await losPdv();
   assert.deepEqual(ps.map((p) => p.task_id), [NUEVO], 'queda solo el nuevo');
   assert.deepEqual(ps[0].articulos.map((a) => a.task_id), [`${NUEVO}-a`]);
-  assert.equal(ps[0].articulos[0].estado, 'ingreso de pedido');
+  assert.equal(ps[0].articulos[0].estado, 'listo para producción');
   const pedido = (await api('GET', `/records/order/${ps[0].record_id}`)).data.record;
   assert.equal(pedido.props.url_clickup, `https://app.clickup.com/t/${NUEVO}`);
 });

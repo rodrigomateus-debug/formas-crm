@@ -20,6 +20,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 | --- | --- | --- |
 | Escribir o cambiar una consulta | Vaya por índice (`EXPLAIN QUERY PLAN`), sin `OR` dentro de una subconsulta por fila | [1](#1-una-consulta-lenta-frena-todo-el-hub) |
 | Buscar por texto | Uses `like.ts` y la columna `busqueda` | [2](#2-buscar-texto-tildes-y-patrones-largos) |
+| Pasar una lista de valores a una consulta | Vaya entera en un parámetro, con `json_each(?)` | [15](#15-d1-acepta-hasta-100-parámetros-por-consulta) |
 | Hacer algo en varios pasos en una tarea programada | Se pueda cortar en cualquier paso sin quedar a medias ni en silencio | [3](#3-una-tarea-se-corta-a-la-mitad-y-no-queda-rastro) |
 | Reintentar algo | Las lecturas se repitan solas; los cambios, solo con clave única | [4](#4-base-ocupada-qué-se-reintenta-y-qué-no) |
 | Sincronizar o recalcular | Toques solo lo que cambió, de a poco y sin superponerte | [5](#5-recalcular-o-sincronizar-de-más) |
@@ -28,11 +29,14 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 | Traer datos de otro sistema | No pises lo que alguien ya cambió en el Hub | [8](#8-sincronizar-pisó-lo-que-se-cargó-en-el-hub) |
 | Agregar una tabla atada a una ficha | Esté en `src/worker/combinar.ts`, para que al combinar pase al que queda | [9](#9-combinar-registros-deja-cosas-atadas-al-archivado) |
 | Filtrar o cortar una lista | Lo que queda afuera se vea en algún lado y el orden sea estable | [10](#10-registros-que-desaparecen-de-una-lista) |
+| Apagar una tarea o una integración | Lo que colgaba de ella y sigue haciendo falta pase a otro lado | [17](#17-apagar-una-integración-apagó-otra-cosa) |
 | Agregar un campo de monto | Uses `InputNumero`, no `type="number"` | [11](#11-montos-el-punto-de-miles) |
 | Mostrar algo que llega del servidor | Una respuesta vieja no pise a la nueva y el error se pueda reintentar | [12](#12-la-pantalla-muestra-algo-viejo-o-pierde-lo-escrito) |
 | Agregar un calendario, menú o modal | Flote arriba de los modales y entre en el celular | [13](#13-flotantes-tapados-y-pantallas-corridas) |
 | Bajar una parte de la pantalla aparte (`lazy`) | Uses `importarConRecarga` | [14](#14-publicar-pantallas-abiertas-y-migraciones) |
 | Sumar una migración | Sea compatible con el código anterior y no repita número con otro PR abierto | [14](#14-publicar-pantallas-abiertas-y-migraciones) |
+| Contar lo que hace la gente desde afuera | Descartes a los programas por cómo actúan, no solo por cómo se presentan | [18](#18-un-robot-que-parece-una-persona) |
+| Escribir una prueba | Los números de PDV salgan de un rango que no use otra; las fechas «hace N horas» valgan a cualquier hora | [16](#16-pruebas-que-fallan-al-azar) |
 
 ## Base de datos (D1)
 
@@ -44,6 +48,8 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
     (mail de cada proveedor, «con negocio abierto» en los segmentos).
   - Un índice poco selectivo que le gana al bueno: buscaba los artículos de un pedido o de un PDV por `es_pdv`, que es
     igual en casi todos.
+  - Un `JOIN` que arranca por la tabla grande: para llegar a los pocos mensajes internos o a los negocios de una empresa,
+    recorría miles de fichas. O una comparación que el índice no cubre (`COLLATE NOCASE`, `LIKE 'algo:%'`).
 - **Cómo se arregló.** El `OR` pasó a ser dos búsquedas (`UNION ALL` o dos `EXISTS`), cada una por su índice, con
   `CROSS JOIN` cuando hace falta fijar el orden. Para Producción, índices que empiezan por lo que se busca
   (`(pdv_task, es_pdv, estado)`, `(record_id, es_pdv)`). PRs #436, #443, #461, #468, #477, #504 y #506.
@@ -53,7 +59,8 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
     ([SALUD.md](SALUD.md#cómo-investigar-un-aviso-que-aparece-en-varias-pantallas)).
   - `indices-regla` no ve las consultas armadas con `${}` ni un índice mal elegido: esas necesitan su propia prueba.
 - **Pruebas.** `test/indices-regla.test.mjs`, `test/proveedores-mail-consulta.test.mjs`, `test/segmento-negocio-abierto.test.mjs` (que el
-  resultado no cambie), `test/tareas-auto-consulta.test.mjs`, `test/opciones-indice.test.mjs`, `test/produccion-indice-pdv.test.mjs`, `test/produccion-indice-pedido.test.mjs`.
+  resultado no cambie), `test/tareas-auto-consulta.test.mjs`, `test/opciones-indice.test.mjs`, `test/produccion-indice-pdv.test.mjs`, `test/produccion-indice-pedido.test.mjs`,
+  `test/consultas-guardia-indice.test.mjs`.
 
 ### 2. Buscar texto: tildes y patrones largos
 
@@ -76,8 +83,10 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   - Lo que tiene que pasar junto va en un solo `db.batch`. Los conteos y resúmenes van después y aparte.
   - Que no haya error no prueba que haya corrido: una tarea importante necesita un aviso de «esto debería haber pasado».
   - Lo que sale para afuera y quedó en duda **no se reenvía solo**.
+  - Si no entra en un solo `db.batch`, que se pueda repetir entero y corrija lo que quedó, sin depender de saber cómo
+    estaba antes (`aplicar` en `src/worker/cotizaciones.ts`), y que lo largo vaya en tandas que digan cuánto queda.
   - Más: [EMAIL-MARKETING.md](EMAIL-MARKETING.md).
-- **Pruebas.** `test/campana-arranque.test.mjs`, `test/marketing-protecciones.test.mjs`.
+- **Pruebas.** `test/campana-arranque.test.mjs`, `test/marketing-protecciones.test.mjs`, `test/stp-cotizaciones.test.mjs`.
 
 ### 4. Base ocupada: qué se reintenta y qué no
 
@@ -85,12 +94,15 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   alguien guardaba no quedaba.
 - **Por qué.** «D1 overloaded» es pasajero, pero se contestaba 500, y con 500 quien llama no reintenta.
 - **Cómo se arregló.** 429 con `reintentar` (`src/worker/sobrecarga.ts`). Las lecturas se repiten solas (#177, #242, #503); los
-  cambios esperan en una fila del navegador con clave única, y el servidor no hace dos veces la misma (#408).
+  cambios esperan en una fila del navegador con clave única, y el servidor no hace dos veces la misma (#408). Los scripts
+  de GitHub Actions (totales, productos, clientes, fotos) no hacían caso al 429 y cortaban la corrida: ahora esperan
+  (`scripts/crm-reintentos.mjs`).
 - **Qué cuidar.**
   - Un cambio que se cortó pudo haberse guardado: repetirlo sin clave lo duplica.
   - Todo webhook que da de alta algo tiene que aguantar que le llegue dos veces lo mismo.
+  - Un script nuevo que mande algo al CRM usa `fetchCrm`, no `fetch`.
   - Un mensaje pasajero nuevo de D1 se suma en `sobrecarga.ts`, no en cada pantalla.
-- **Pruebas.** `test/d1-respuesta-cortada.test.mjs`, `test/guardar-base-ocupada.test.mjs`, `test/pantalla-guardar-ocupada.test.mjs`.
+- **Pruebas.** `test/d1-respuesta-cortada.test.mjs`, `test/guardar-base-ocupada.test.mjs`, `test/pantalla-guardar-ocupada.test.mjs`, `test/scripts-base-ocupada.test.mjs`.
 
 ### 5. Recalcular o sincronizar de más
 
@@ -102,6 +114,16 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Qué cuidar.** Una tarea nueva tiene que tener tope por corrida, guardar por dónde iba, cortar si la base está ocupada y
   no caer en el mismo minuto que otra. Ver [SALUD.md](SALUD.md#trabajo-que-se-puede-postergar).
 - **Pruebas.** `test/sincronizaciones-carga.test.mjs`, `test/infraestructura.test.mjs`.
+
+### 15. D1 acepta hasta 100 parámetros por consulta
+
+- **Qué pasó.** Una búsqueda desde Claude con una lista larga de valores («es alguno de» con más de 90) contestaba
+  «too many SQL variables».
+- **Por qué.** Cada valor de la lista iba en su propio `?`, y D1 corta a los 100 por consulta.
+- **Cómo se arregló.** En los filtros, una lista de más de 10 valores va entera en un solo parámetro:
+  `IN (SELECT value FROM json_each(?))`.
+- **Qué cuidar.** Si la lista la arma una persona, Claude o los datos, no usar `vs.map(() => '?')`: `json_each` o tandas.
+- **Pruebas.** `test/filtro-lista-larga.test.mjs`.
 
 ## Datos que vienen de otros sistemas
 
@@ -115,6 +137,8 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   artículo. La corrección de los nombres viejos (#476) seguía ese vínculo, así que los salteó. Lo que ate o corrija
   artículos desde el pedido tiene que andar con dos renglones iguales, conservar el vínculo al releer y no pisar un
   nombre puesto a mano (#522). Pruebas: `test/genericos-nombre-finnegans.test.mjs`, `test/atar-renglones.test.mjs`.
+  También en una lista para elegir: el Boceteador tomaba siempre el primero de los dos y sumaba sus cantidades (`opcionesDeBoceto`,
+  `test/talles.test.mjs`).
 - **Los anulados.** Un pedido anulado **no sale** en los informes, ni siquiera con estado «Anulada». Al pedirlo suelto
   vuelve con su número, pero sin renglones ni conceptos. Un 404, un error o que no venga en un informe **no prueban** que se
   haya anulado (#493). Prueba: `test/anulados-finnegans.test.mjs`.
@@ -148,9 +172,16 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   cuando encuentra el mismo negocio de los dos lados, los combina y queda la etapa de HubSpot.
 - **Cómo se arregló.** La importación ya no toca nada de quien trabaja solo en el Hub (`src/worker/soloHub.ts`), y el
   negocio combinado queda con la etapa del Hub (#529). Los datos pisados se devolvieron con el historial (`changes`).
+  El 23/12/2026 se vio, antes de que pasara, que la carga también revivía un pedido borrado en el Hub y que el pedido que
+  quedó de una combinación se iba a combinar con el archivado y desaparecer de la lista: ahora saltea lo que se borró o se
+  combinó en el Hub (`src/worker/migrate.ts`). Lo que archivó HubSpot sí puede volver.
+- **También pasó con lo combinado.** HubSpot no sabe qué se combinó en el Hub y mandaba las asociaciones con el id viejo: el
+  negocio perdía la empresa que quedó y volvía a la archivada. Ahora todo id que llega pasa por `destinosDe`
+  (`src/worker/combinados.ts`), que sigue la cadena hasta el que quedó, y la migración 0224 corrigió lo que había.
 - **Qué cuidar.** No correr ni reactivar «Sincronizar desde HubSpot» sin el OK explícito del dueño del proyecto. Una importación nueva no
   puede pisar un campo que alguien cambió en el Hub, y tiene que dejar el valor anterior en `changes`.
-- **Pruebas.** `test/migrate-solo-hub.test.mjs`, `test/migrate.test.mjs`.
+- **Pruebas.** `test/migrate-solo-hub.test.mjs`, `test/migrate.test.mjs`, `test/control-finnegans.test.mjs`,
+  `test/asociaciones-combinados.test.mjs`.
 
 ### 9. Combinar registros deja cosas atadas al archivado
 
@@ -165,6 +196,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   - La prueba mira las columnas que terminan en `_id`. Si el número del registro va adentro de un texto, como la parada
     `e:<empresa>` de la Ruta del día, hay que sumarlo a mano.
   - Lo que quedó suelto de combinaciones anteriores lo cuenta Salud del Hub (`datos_de_combinados`); no se corrige solo.
+  - Un arreglo de datos va en consultas por tabla, no de a un registro: con cientos se pasa del tope de consultas de cada pedido.
 - **Pruebas.** `test/combinar-todo.test.mjs`, `test/combinar-registros.test.mjs`, `test/logos.test.mjs`, `test/conversacion.test.mjs`, `test/totales.test.mjs`, `test/salud-chequeos.test.mjs`.
 
 ### 10. Registros que desaparecen de una lista
@@ -225,6 +257,55 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Importaciones cruzadas.** `produccionhub.ts` y `produccion.ts` se importan entre sí: una constante importada y usada al
   cargar el archivo llega `undefined`, y el Worker no arranca. Lo compartido va en un archivo sin imports, como
   `src/worker/pedidosSinPdv.ts` (#442).
+
+### 16. Pruebas que fallan al azar
+
+- **Qué pasó.** Cuatro pruebas de Producción fallaron al publicar y frenaron el deploy, con un código que había pasado entero
+  en su PR.
+- **Por qué.** Todas las pruebas comparten la base. Dos archivos sorteaban sus números de PDV en el mismo rango (70000 a
+  89999) y uno ocupa varios seguidos. Si coinciden, el Hub no arma un segundo PDV con el mismo número (es lo correcto) y la
+  prueba no encuentra el suyo. El registro de esa corrida no guarda los números: se confirmó repitiendo el choque a propósito.
+- **Cómo se arregló.** Rango propio para cada una: `test/produccion-asignar.test.mjs` (300000 a 389999, #498) y
+  `test/produccion-hub.test.mjs` (500000 a 589999, #533).
+- **Qué cuidar.** Buscá con grep los rangos usados antes de elegir uno. Otras pruebas todavía comparten entre 60000 y 99999:
+  si una de Producción falla sin motivo, mirá esto primero, antes de relanzar.
+- **También por la hora (23/12/2026).** `test/darwin.test.mjs` fallaba siempre entre las 5 y las 6 de la mañana de Buenos
+  Aires: usa mensajes de hace 30 y 29 horas y espera un solo resumen del día, pero en esa franja caen a los dos lados de la
+  medianoche (son dos días y dos resúmenes, que es lo correcto). Ahora los corre para que sean del mismo día (#537). Si una
+  prueba usa «hace N horas» y el Hub agrupa por día, tienen que caer en el mismo día de Buenos Aires a cualquier hora.
+- **Pruebas.** Falta una que detecte rangos repetidos y otra que corra las pruebas a distintas horas.
+
+### 17. Apagar una integración apagó otra cosa
+
+- **Qué pasó.** El proveedor que sale del SKU dejó de cargarse solo en Producción. Nadie se enteró hasta que lo avisaron,
+  dos semanas después.
+- **Por qué.** Lo completaba un paso de la sincronización con ClickUp, que además escribía primero allá. Al apagar la
+  réplica, `syncClickup` vuelve antes de llegar a ese paso, sin error.
+- **Cómo se arregló.** `completarProveedoresHub` (`src/worker/produccion.ts`) lo hace en el Hub: al armar el PDV, al sumarse un
+  producto y cada 10 minutos. Un chequeo de Salud del Hub (`sku_sin_proveedor`) cuenta los que queden vacíos.
+  Por la misma causa, pasar un renglón a servicio ya no recalculaba el estado del pedido (`recalcularPorServicios`) y a quien
+  entraba a Producción no se le podía asignar nada (`sumarPersonasProduccion`): ahora también los hace el Hub.
+- **Qué cuidar.**
+  - Antes de apagar o cortar una tarea, listar todo lo que hace más abajo y decidir paso por paso.
+  - Un dato que completa el Hub no prueba que alguien haya trabajado: si otra regla lo usa como señal («con proveedor» =
+    ya arrancó), hay que distinguir quién lo puso.
+- **Pruebas.** `test/proveedor-sku-hub.test.mjs`, `test/cambios-razon-cantidad-finnegans.test.mjs`,
+  `test/servicios-personas-hub.test.mjs`.
+
+## Medir
+
+### 18. Un robot que parece una persona
+
+- **Qué pasó.** La primera campaña medida dio 64,5 % de personas con clic y 485 clics en 200 mails. Ninguno era de una persona.
+- **Por qué.** Los filtros de correo de las empresas abren el mail y prueban todos los links ni bien llega, con un navegador
+  común. El Hub los descartaba por el nombre del programa, si el clic era en los primeros 10 segundos o si tocaban tres
+  links distintos; el mail tenía dos. Y cuando los descubría, los clics de antes ya habían contado.
+- **Cómo se arregló.** No cuenta nada de los primeros 2 minutos desde la entrega ni dos links distintos en menos de 10 segundos, y se corrige también lo ya anotado (`revisarAutomaticos` en
+  `src/worker/seguimiento.ts`). La migración 0222 aplicó la regla a lo guardado. Quedaron 4 clics de entre 135 y 167 segundos,
+  casi seguro también automáticos: los de 2 a 10 minutos con otra señal van aparte, «Por confirmar» (migración 0223).
+- **Qué cuidar.** Un número demasiado bueno se revisa antes de mostrarlo: mirá cuánto tardó cada clic desde que salió el mail.
+  El tiempo solo no alcanza: un filtro que vuelve horas después y toca un solo link todavía pasaría.
+- **Prueba.** `test/seguimiento-campanas.test.mjs`.
 
 ## Para sumar una entrada
 

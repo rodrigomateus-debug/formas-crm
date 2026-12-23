@@ -5,10 +5,12 @@
 import http from 'node:http';
 
 export async function googleFalso() {
-  const drive = { carpetas: [], archivos: [], tokens: [], subidas: new Map() };
+  const drive = { carpetas: [], archivos: [], tokens: [], subidas: new Map(), miniaturas: [], pesoMiniatura: 50 };
   const perfil = { negar: new Set(), sinCuenta: new Set() };
   const PERFIL = 'https://www.googleapis.com/auth/userinfo.profile';
   const DRIVE = 'https://www.googleapis.com/auth/drive';
+  // Los mails que salen con adjuntos (mailImpresor.ts): de quién y tal como salieron. `gmail.falla` cambia lo que contesta.
+  const gmail = { mails: [], falla: null };
   const quien = (req) => (req.headers.authorization ?? '').split(':')[1];
   // Los ids llevan un prefijo por corrida: el CRM recuerda las carpetas (settings) y, si no, una corrida nueva chocaría con
   // las de la anterior.
@@ -60,6 +62,8 @@ export async function googleFalso() {
       const m = url.pathname.match(/^\/drive\/v3\/files\/([^/]+)$/);
       if (m && url.searchParams.get('alt') !== 'media') {
         const id = decodeURIComponent(m[1]);
+        // La vista previa de un archivo (drive.ts, miniaturaDrive): el link trae el tamaño al final, como el de Google.
+        if (url.searchParams.get('fields') === 'thumbnailLink') return send(drive.archivos.some((x) => x.id === id) ? { thumbnailLink: `http://localhost:8799/miniatura/${id}=s220` } : {});
         const c = drive.carpetas.find((x) => x.id === id) ?? (id.startsWith('0A') || id.startsWith('1') ? { name: 'Bocetos de producción' } : null);
         return c ? send({ name: c.name, driveId: id.startsWith('0A') ? id : undefined, capabilities: { canAddChildren: true } }) : send({ error: 'no está' }, 404);
       }
@@ -69,9 +73,20 @@ export async function googleFalso() {
         res.writeHead(200, { 'content-type': f.mime ?? 'application/octet-stream' });
         return res.end(f.data);
       }
+      const mini = url.pathname.match(/^\/miniatura\/(.+)=s(\d+)$/);
+      if (mini) {
+        drive.miniaturas.push(Number(mini[2]));
+        res.writeHead(200, { 'content-type': 'image/png' });
+        return res.end(Buffer.alloc(Number(mini[2]) > 600 ? drive.pesoMiniatura : 40, 1));
+      }
+      if (url.pathname === '/upload/gmail/v1/users/me/messages/send') {
+        if (gmail.falla) return send({ error: 'falla' }, gmail.falla);
+        gmail.mails.push({ de: quien(req), crudo: body.toString('latin1') });
+        return send({ id: `mail-${gmail.mails.length}` });
+      }
       send({ error: 'no simulado' }, 404);
     });
   });
   await new Promise((r) => server.listen(8799, r));
-  return { drive, perfil, cerrar: () => new Promise((r) => server.close(r)) };
+  return { drive, perfil, gmail, cerrar: () => new Promise((r) => server.close(r)) };
 }

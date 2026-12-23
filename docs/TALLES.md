@@ -16,7 +16,7 @@ Fuera de la ropa no hay talles: el «Moleskine Large» y el «XL», la «Botella
 |---|---|
 | Producción, lista | Un renglón por producto: foto, nombre sin el talle, los talles con su cantidad (cada uno con el borde del color de su estado), el aviso del logo, el costo del logo y las notas, la cantidad total. Cada columna muestra el valor de los talles si es el mismo, o «Varios». La flecha abre la rama con cada talle. |
 | Producción, tablero | Un hijo por producto en la tarjeta del PDV, con los talles y la cantidad. «+ N productos más» cuenta productos. |
-| Productos del pedido (ficha y vista previa) | Un producto con un solo «+ Boceto» y un solo logo, la cantidad y el precio de todos los talles, los talles y el subtotal. «Ver talles» muestra cada renglón (talle, cantidad, precio, estado, código). |
+| Productos del pedido (ficha, vista previa y celular) | Cada prenda comparte logo y bocetos entre los talles. Tocá la fila de talles y cantidades para consultar códigos, precios, subtotales y estados por talle. Si todos tienen el mismo estado, se indica una sola vez. |
 | «Cargar en un producto» (un boceto o un logo mandado por la conversación) | La lista para elegir trae cada producto una vez, con el nombre sin el talle; lo cargado va al producto entero, como el «+ Boceto» de la tarjeta (`productosParaElegir`, `web/src/talles.ts`). |
 | Lista y tablero de Pedidos | Un renglón por producto con el desglose de talles; su estado es el de todos o, si están en etapas distintas, el del producto entero (la misma regla que el pedido). |
 | Cuentas | «2/3 listos», «N productos», los bocetos de la tarjeta («3/5») y «N artículos» de Producción cuentan el producto una vez. Está listo cuando lo están todos sus talles; tiene boceto si alguno de sus talles lo tiene. |

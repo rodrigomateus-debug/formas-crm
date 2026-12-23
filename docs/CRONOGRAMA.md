@@ -44,7 +44,7 @@ parada del mismo lugar en la ruta del día.
   a la vista (en la semana siguen los tres primeros), y arriba el total de bultos del día.
 - **Acciones de la tarjeta, al pie** (pedido de Rodrigo del 10/12/2026: arriba tapaban «Cliente» y el nombre): el nombre va
   entero arriba y las acciones en la fila del pie, a la derecha del chofer y los bultos (si no entran, bajan a su propia
-  línea): remito de traslado (egresos), anotaciones, dividir, «No se pudo hacer» y el círculo de hecho. Lo menos usado va
+  línea): remito de traslado (egresos), rótulos de las cajas (entregas, [ROTULOS.md](ROTULOS.md)), anotaciones, dividir, «No se pudo hacer» y el círculo de hecho. Lo menos usado va
   en el **«⋯»**: el horario y «Pasar a otro día…» (abre el calendario ahí mismo). En los encargos, igual: anotaciones,
   «⋯» con «Pasar a otro día…» y el círculo. Solo para quien edita el Cronograma (Logística, Producción y administradores).
 - **Mover**: arrastrar la tarjeta a otro día (o «⋯» → «Pasar a otro día…», para el celular) escribe la fecha en ClickUp en

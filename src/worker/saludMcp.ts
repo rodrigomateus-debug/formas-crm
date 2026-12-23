@@ -106,7 +106,7 @@ export const SALUD_TOOLS: Tool[] = [
     description: 'Salud del Hub (solo administradores): TODO junto, para empezar por acá. El `riesgo` de que el Hub (o algo que frena el trabajo) '
       + 'falle en los próximos 7 días, en %, el de ayer (`riesgoAyer`), los 3 `motivos` que más pesan, los 7 `frentes` (base de datos, servidor, '
       + 'publicaciones, acceso, conexiones con otros servicios, tareas programadas, datos y código) con su color, y todas las `alertas` de las '
-      + 'cinco partes (errores, chequeos de datos, prueba de humo y solidez de la base) con su arreglo sugerido. Es lo que lee la guardia de '
+      + 'cinco partes (errores, chequeos de datos, prueba de humo y solidez de la base) con su arreglo sugerido. En `beta`, lo que está en prueba, si ya cumplió todo (`lista`) y qué le falta. Es lo que lee la guardia de '
       + 'Claude cada mañana; para el detalle de cada parte, salud_base, salud_errores, salud_chequeos y salud_humo.',
     readOnly: true,
     ver: soloAdmin,

@@ -88,11 +88,11 @@ Barra abajo: **Hoy · Clientes · ＋ · Ventas · Chat**. Arriba, el avatar (me
 - **Alta de negocio** (＋, la lista o la ficha de una empresa o contacto): nombre, empresa, monto, cantidad, producto y
   etapa (las que el pipeline deja usar para crear), más lo que pida esa etapa. Si el pipeline exige empresa, no deja
   crearlo sin una.
-- **Ventas → Pedidos**: solo para consultar (no se crean desde el celular). Lista con buscador, «Míos / Todos los que
-  veo», el estado de cada uno y los mensajes sin leer. La ficha abre en **Conversación** (comentar, avisar con @, subir
-  archivos y fotos desde el teléfono) y **Detalle**: «Encargo para este pedido» (con la empresa como destino), artículos con
-  su estado de producción, la entrega, los **logos de la empresa** (se suben desde ahí), factura y remitos, contactos y
-  negocio.
+- En **Ventas → Pedidos** se consultan los pedidos existentes con buscador, filtro de responsable y mensajes
+  sin leer. La ficha muestra el acceso a la conversación, las entregas, la factura, los remitos, los contactos y el
+  negocio. Desde **Productos** se consultan talles, importes, responsables y órdenes de compra. El mismo panel
+  de la versión completa permite gestionar bocetos, logos, NP y notas según los permisos de cada perfil. También
+  se puede hacer un encargo con la empresa como destino y consultar los logos de la empresa.
 - **Tareas** (menú del avatar o «Todas las tareas» en Hoy): Hoy (las vencidas aparte, arriba) · Próximas (por día) ·
   Sin fecha · Hechas; como en la compu, las suyas y aquellas en las que colabora. Se tildan (con «Deshacer») y se pasan un día con un toque; al tocar una se abre el panel de siempre (estado,
   responsable, colaboradores, vencimiento, relacionada con, descripción, pasos y comentarios), a pantalla completa. Las

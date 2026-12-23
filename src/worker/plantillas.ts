@@ -1,3 +1,4 @@
+import { EMPRESA } from '../empresa';
 import type { Ctx, Env, User } from './env';
 import { HttpError } from './env';
 import { esMarketing } from './alcance';
@@ -101,7 +102,7 @@ export const VARIABLES: Record<string, { nombre: string; defecto: string | null 
   nombre: { nombre: 'Nombre', defecto: null },
   apellido: { nombre: 'Apellido', defecto: null },
   empresa: { nombre: 'Empresa', defecto: 'tu empresa' },
-  comercial: { nombre: 'Comercial', defecto: 'el equipo de Formas' },
+  comercial: { nombre: 'Comercial', defecto: `el equipo de ${EMPRESA.nombre}` },
 };
 const VAR = /\{\{\s*([a-z_]+)\s*(?:\|([^}]*))?\}\}/gi;
 
@@ -328,17 +329,17 @@ export function validar(p: Plantilla) {
 
 export interface Pie { razon_social: string; domicilio: string; motivos: Record<string, string>; sin_base: string }
 export const PIE_DEFAULT: Pie = {
-  razon_social: 'Formas Publicitarias S.A.',
+  razon_social: EMPRESA.razonSocial,
   domicilio: '',
   motivos: {
     suscripcion: 'te suscribiste a nuestras novedades',
-    cliente: 'sos cliente de Formas',
+    cliente: `sos cliente de ${EMPRESA.nombre}`,
     presupuesto: 'nos pediste un presupuesto',
     evento: 'nos dejaste tus datos en un evento o feria',
     manual: 'nos diste tu permiso para recibir novedades',
     conversacion: 'estuviste en contacto con nuestro equipo comercial',
   },
-  sin_base: 'tenés relación con Formas',
+  sin_base: `tenés relación con ${EMPRESA.nombre}`,
 };
 // Las dos normas, transcriptas tal cual (copiadas del texto oficial el 03/12/2026). No se editan.
 export const NORMAS = [
@@ -393,10 +394,10 @@ export interface Marca {
   fondo: string;         // el fondo alrededor del mail y de los destacados
   boton: string; boton_texto: string; redondeo: number;   // el botón por defecto
   encabezado: 'color' | 'blanco';   // el encabezado con el color principal (y el logo claro) o blanco (y el logo a color)
-  logo_claro: string;    // logo blanco o claro, para el encabezado de color (vacío: el de Formas)
+  logo_claro: string;    // logo blanco o claro, para el encabezado de color (vacío: el de la empresa)
   logo_color: string;    // logo a color, para el encabezado blanco
 }
-export const MARCA_DEFAULT: Marca = { principal: '#000085', acento: '#8cc63f', texto: '#1f2333', fondo: '#f2f3f7', boton: '#000085', boton_texto: '#ffffff', redondeo: 8,
+export const MARCA_DEFAULT: Marca = { principal: EMPRESA.colores.principal, acento: EMPRESA.colores.acento, texto: '#1f2333', fondo: '#f2f3f7', boton: EMPRESA.colores.boton, boton_texto: '#ffffff', redondeo: 8,
   encabezado: 'color', logo_claro: '', logo_color: '' };
 
 export async function leerMarca(db: D1Database): Promise<Marca> {
@@ -451,9 +452,10 @@ export async function guardarMarca(db: D1Database, ctx: Ctx, body: Partial<Marca
 
 // Los colores con que se arma el mail. Son los de la marca: armar() los pone al empezar y los vuelve a los de fábrica al
 // terminar (es sincrónica, así que no se mezclan dos mails).
-const C_BASE = { navy: '#000085', verde: '#8cc63f', texto: '#1f2333', suave: '#5b6070', fondo: '#f2f3f7', papel: '#ffffff', linea: '#e3e5ec' };
+const C_BASE = { navy: EMPRESA.colores.principal, verde: EMPRESA.colores.acento, texto: '#1f2333', suave: '#5b6070', fondo: '#f2f3f7', papel: '#ffffff', linea: '#e3e5ec' };
 let C = C_BASE;
-let BTN = { fondo: '#000085', texto: '#ffffff', radio: 8 };
+const BTN_BASE = { fondo: EMPRESA.colores.boton, texto: '#ffffff', radio: 8 };
+let BTN = BTN_BASE;
 const FUENTE = "'Poppins', 'Segoe UI', Helvetica, Arial, sans-serif";
 const esc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -539,11 +541,11 @@ function bloqueHtml(b: Bloque, ancho: number, o: Opciones, r: (s: string | undef
     case 'firma': {
       const nombre = (d.comercial ?? '').trim();
       const lineas = nombre
-        ? [`<strong>${esc(nombre)}</strong>`, 'Formas Publicitarias', d.comercial_email ? `<a href="mailto:${esc(d.comercial_email)}" style="color:${C.navy}">${esc(d.comercial_email)}</a>` : '',
+        ? [`<strong>${esc(nombre)}</strong>`, EMPRESA.nombreCompleto, d.comercial_email ? `<a href="mailto:${esc(d.comercial_email)}" style="color:${C.navy}">${esc(d.comercial_email)}</a>` : '',
           d.comercial_whatsapp ? `WhatsApp ${esc(d.comercial_whatsapp)}` : ''].filter(Boolean)
-        : ['<strong>El equipo de Formas</strong>', 'Formas Publicitarias'];
+        : [`<strong>El equipo de ${EMPRESA.nombre}</strong>`, EMPRESA.nombreCompleto];
       return { html: `<p class="mk-t" style="margin:4px 0 18px;font-family:${FUENTE};font-size:15px;line-height:1.5;color:${C.texto}${al ? `;text-align:${al}` : ''}">${lineas.join('<br>')}</p>`,
-        texto: [...(nombre ? [nombre, 'Formas Publicitarias', d.comercial_email ?? '', d.comercial_whatsapp ? `WhatsApp ${d.comercial_whatsapp}` : ''].filter(Boolean) : ['El equipo de Formas', 'Formas Publicitarias']), ''] };
+        texto: [...(nombre ? [nombre, EMPRESA.nombreCompleto, d.comercial_email ?? '', d.comercial_whatsapp ? `WhatsApp ${d.comercial_whatsapp}` : ''].filter(Boolean) : [`El equipo de ${EMPRESA.nombre}`, EMPRESA.nombreCompleto]), ''] };
     }
     case 'separador':
       return { html: `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="mk-linea" style="border-top:1px solid ${C.linea};font-size:0;line-height:0;height:1px;padding:0">&nbsp;</td></tr></table>`,
@@ -601,7 +603,7 @@ export function armar(p: Plantilla, o: Opciones) {
   const m = o.marca ?? MARCA_DEFAULT;
   C = { ...C_BASE, navy: m.principal, verde: m.acento, texto: m.texto, fondo: m.fondo };
   BTN = { fondo: m.boton, texto: m.boton_texto, radio: m.redondeo };
-  try { return armarConMarca(p, o, m); } finally { C = C_BASE; BTN = { fondo: C_BASE.navy, texto: '#ffffff', radio: 8 }; }
+  try { return armarConMarca(p, o, m); } finally { C = C_BASE; BTN = BTN_BASE; }
 }
 function armarConMarca(p: Plantilla, o: Opciones, m: Marca) {
   const d = o.datos;
@@ -669,8 +671,8 @@ function armarConMarca(p: Plantilla, o: Opciones, m: Marca) {
   const oscuroCss = `.mk-fondo{background:#121212!important}.mk-papel{background:#1e1f24!important}.mk-t,.mk-t a{color:#f1f1f4!important}
     .mk-s{color:#b8bcc8!important}.mk-s a{color:#a9b0ff!important}.mk-caja{background:#2a2b31!important}.mk-linea{border-color:#3a3b42!important}.mk-pie{background:#17181c!important}.mk-secf{background:#2a2b31!important}`;
   // El encabezado: con el color principal y el logo claro, o blanco con el logo a color (en modo oscuro pasa al claro).
-  const logoClaro = esc(m.logo_claro || `${o.origin}/d/formas-logo-white.png`);
-  const logo = (src: string, extra = '', clase = '') => `<img${clase ? ` class="${clase}"` : ''} src="${src}" alt="Formas" width="110" style="display:block;width:110px;height:auto;border:0${extra}">`;
+  const logoClaro = esc(m.logo_claro || `${o.origin}${EMPRESA.logoClaro}`);
+  const logo = (src: string, extra = '', clase = '') => `<img${clase ? ` class="${clase}"` : ''} src="${src}" alt="${EMPRESA.nombre}" width="110" style="display:block;width:110px;height:auto;border:0${extra}">`;
   const cabecera = m.encabezado === 'blanco' && m.logo_color
     ? `<tr><td class="mk-cab mk-pad" bgcolor="#ffffff" style="background:#ffffff;padding:22px 32px">${logo(esc(m.logo_color), '', 'mk-logo-c')}<!--[if !mso]><!-->${logo(logoClaro, ';display:none;max-height:0;overflow:hidden', 'mk-logo-o')}<!--<![endif]--></td></tr>`
     : `<tr><td bgcolor="${C.navy}" style="background:${C.navy};padding:22px 32px" class="mk-pad">${logo(logoClaro)}</td></tr>`;
@@ -706,7 +708,7 @@ ${html.join('\n')}
 // ---------- Datos para la vista previa ----------
 
 export const EJEMPLO: Datos = { nombre: 'Lucía', apellido: 'Pérez', empresa: 'Acme S.A.', comercial: 'Martina Gómez',
-  comercial_email: 'martina@formas.ar', comercial_whatsapp: '+54 9 11 5555-0000', base: 'cliente' };
+  comercial_email: `martina@${EMPRESA.dominio}`, comercial_whatsapp: '+54 9 11 5555-0000', base: 'cliente' };
 
 // Los datos de un contacto para las variables (o de muchos, para el envío de una campaña: una consulta por lote).
 const SQL_DATOS = `SELECT r.id, r.name, r.props, u.name AS comercial, u.email AS comercial_email, u.whatsapp AS comercial_whatsapp, e.base,

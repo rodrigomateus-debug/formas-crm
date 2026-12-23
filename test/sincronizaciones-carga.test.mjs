@@ -125,12 +125,13 @@ test('Las etiquetas mantienen el orden y el usuario al repartir muchas reglas y 
     INSERT INTO records(id,object_type,name,owner_id,amount) VALUES
       (1,'deal','Uno',1,100), (2,'deal','Dos',2,1), (3,'deal','Tres',1,100), (4,'deal','Cuatro',NULL,NULL);`);
   const insertar = sql.prepare("INSERT INTO tags(id,name,object_type,display_order,rule) VALUES(?,?,'deal',?,?)");
-  function agregar(id, filtro) {
-    insertar.run(id, 'Etiqueta ' + id, -id, JSON.stringify({ groups: [[filtro]] }));
+  function agregar(id, ...filtros) {
+    insertar.run(id, 'Etiqueta ' + id, -id, JSON.stringify({ groups: filtros.map((f) => [f]) }));
   }
   for (let i = 1; i <= 17; i++) agregar(i, { prop: 'amount', op: 'gte', value: i });
   agregar(18, { prop: 'owner_id', op: 'eq', value: 'me' });
-  agregar(19, { prop: 'owner_id', op: 'in', values: Array.from({ length: 99 }, (_, i) => i + 1) });
+  // 99 parámetros en una regla: listas de hasta 10, porque una más larga va entera en un solo parámetro.
+  agregar(19, ...Array.from({ length: 10 }, (_, g) => ({ prop: 'owner_id', op: 'in', values: Array.from({ length: g < 9 ? 10 : 9 }, (_, i) => g * 10 + i + 1) })));
   agregar(20, { prop: '__tag', op: 'eq', value: '1' });
   const etiquetas = (id, ids) => tagsFor(DB, { user: { id } }, 'deal', ids);
   assert.equal((await etiquetas(1, [])).size, 0);

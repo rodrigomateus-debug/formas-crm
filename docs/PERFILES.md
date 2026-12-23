@@ -10,7 +10,7 @@ ve). Se eligen en Configuración → Usuarios.
 | Back office | Lo mismo, y lo de las personas que atiende lo ve **y lo edita**: les asigna, carga a su nombre y pide encargos por ellas. |
 | Producción | Lo suyo: pedidos, Producción, Entregas y Cronograma (ver abajo). Edita Producción. |
 | Logística | Producción, Entregas, Recorridos y Cronograma (ver abajo; sin la pantalla Pedidos desde el 10/12/2026). Revisa remitos y cierra entregas. |
-| Depósito | Solo «Hoy en el depósito» (lo que sale y entra, sin montos) y el chat interno de esos pedidos con Producción y Logística. Entra con código de 8 números ([DEPOSITO.md](DEPOSITO.md)). Va solo. |
+| Depósito | Solo «Hoy en el depósito» (lo que sale y entra, sin montos) y el chat interno de esos pedidos con Producción y Logística. Imprime los rótulos de las cajas de las entregas, que llevan la dirección ([ROTULOS.md](ROTULOS.md)). Entra con código de 8 números ([DEPOSITO.md](DEPOSITO.md)). Va solo. |
 | Marketing | Contactos, empresas y negocios de todos, Documentos y Consultas por WhatsApp; sin pedidos ni operaciones ([ver abajo](#perfil-marketing-pedido-de-rodrigo-del-01122026)). Va solo. |
 
 Permisos (para los que no son Admin): **Edita** crea y edita, y borra los negocios y pedidos que creó él mismo
@@ -26,6 +26,9 @@ cualquier cambio. La pantalla lo esconde en vez de dejarlo tocar:
 - Producción queda en solo lectura.
 
 (`soloMira` en `web/src/lib.tsx`.)
+
+**Secuencias** (22/12/2026, [SECUENCIAS.md](SECUENCIAS.md#quién)): Comercial, Back office y Admin mandan desde su propia casilla a
+los contactos que pueden editar; Marketing las mira. Están en el menú, en Marketing → Secuencias. Cada uno ve los resultados de las secuencias que puede ver. Las prende y habilita a cada persona un administrador.
 
 ## Perfil Ventas (pedido de Rodrigo del 12/11/2026)
 
@@ -169,6 +172,18 @@ porque está asociada a lo suyo no la habilita a editarla ni a quedársela. Un c
 otra vendedora queda sin empresa (antes se asociaba solo y la empresa le quedaba a la vista y a mano). Es la misma regla
 que ya tenía Claude para todos. Prueba: `test/ventas-lo-suyo.test.mjs`.
 
+## Cotizaciones de formas.shop (23/12/2026, [STP-API.md](STP-API.md))
+
+| Quién | Qué ve | Qué puede hacer |
+|---|---|---|
+| Admin | Las de cualquier negocio, las sin negocio de todos y la conexión con la tienda | Ponerlas en un negocio, sacarlas, descartarlas, elegir qué opciones son el monto, crear y apagar claves, decir de quién es un mail |
+| Comercial y Back office | Las de los negocios que ve; sin negocio, las suyas y las de quienes atiende | Ponerlas en un negocio suyo, sacarlas, descartarlas o elegir qué opciones son el monto |
+| Marketing y «Solo mira» | Las de los negocios que ve | Mirar |
+| Producción, Logística y Depósito | No | No |
+
+El PDF lo abre quien ve el negocio; sin negocio, su comercial y los administradores. En la tienda, cada comercial elige entre
+sus propios negocios: ni la gerencia ni el back office ven ahí los de otros (en el Hub, sí).
+
 ## Mails según permisos (pedido de Rodrigo del 09/12/2026)
 
 «Cada uno debería ver los mails según su permiso: si Martín le manda un mail a un cliente de Andrea, Andrea no debería poder
@@ -211,6 +226,8 @@ Producción trabaja con los pedidos, no con la parte comercial:
   pedido** (el cliente y sus contactos). En la ficha del cliente no aparecen sus negocios.
 - **Inicio**: sus tareas, sin los números de ventas. **Crear**: solo pedidos.
 - **Tareas, actividad y conversaciones**: las suyas y las de lo que ve.
+- **Boceto de cada producto** (23/12/2026): lo marcan Producción y los administradores. Logística lo ve en Producción sin
+  cambiarlo, y Ventas en los productos de sus pedidos, cuando falta o está para aprobar.
 
 Se controla en el mismo lugar que Ventas (`src/worker/alcance.ts`, `esProduccion`), también con Claude.
 
@@ -266,8 +283,8 @@ ni con operaciones:
 
 | Módulo | Ve | Puede hacer |
 |---|---|---|
-| Contactos y empresas | Todos | Crear e importar; editar los suyos y los sin propietario (leads). Los de una vendedora, «Solo para ver». Exportar no (desde el 03/12/2026, requisito PER-03 de Email marketing: solo Admin). |
-| Negocios | Todos, de todos los pipelines | Solo mirar (no crea, no edita, no los asocia) |
+| Contactos y empresas | Todos | Crear e importar, a su nombre o al de cualquier comercial; editar y asignar los suyos y los sin propietario (leads). Los de una vendedora, «Solo para ver». Exportar no (desde el 03/12/2026, requisito PER-03 de Email marketing: solo Admin). |
+| Negocios | Todos, de todos los pipelines | Crear, a su nombre o al de cualquier comercial que vea ese pipeline; editar, asignar, clonar y asociar los suyos y los sin propietario; borrar los que creó mientras no sean de otra persona. Los de una vendedora, «Solo para ver». No los importa ni les pone N° de PDV |
 | Pedidos | No (ni en la ficha de la empresa) | No |
 | Documentos | Toda la biblioteca y el tracking de todos los enlaces | Subir y crear enlaces |
 | Analíticas | Consultas por WhatsApp, todas | Mirar |
@@ -278,18 +295,25 @@ ni con operaciones:
 | Campañas de mail (menú Email marketing) | Todas, con su simulación e historial | Armarlas, mandar pruebas a casillas de Formas, pedir revisión, programar, pausar y cancelar; aprueba Admin u otra persona de Marketing (no quien la armó o la cambió, salvo quien tenga «Aprueba sus propias campañas», que da un administrador). Solo mira: las ve. Comercial, Back office y Operaciones: no |
 | Envío real por Amazon SES (Email marketing → Envío) | La configuración, lo mandado, rebotes y quejas, y cómo está la cuenta de SES | Nada: la configura y prende o apaga solo Admin. Programar una campaña con el envío real prendido pide confirmar que sale de verdad. Solo mira: lo ve. Comercial, Back office y Operaciones: no |
 | Producción, Cronograma, Recorridos, Entregas, Configuración | No | No |
-| Tareas, actividad y conversaciones | Las suyas y las de lo que ve | Lo de siempre |
+| Tareas, actividad y conversaciones | Las suyas y las de lo que ve | Lo de siempre; también desde Claude, tareas para cualquier comercial, aunque el contacto ya sea de ella |
 | Inicio | Los números de negocios de todo el equipo (o de una persona) y sus tareas; sin la estimación ni los pedidos | |
 
-Lo que crea queda a su nombre; como propietario se pone solo a sí mismo (o lo deja sin). Al importar, lo que ya existe y es
+**Leads (pedido de Rodrigo del 23/12/2026: «es el gerente de marketing, así que creación de leads y demás debería poder manejar
+sin problema»).** Carga el lead completo (contacto, empresa, negocio y tarea) y se lo asigna a cualquier comercial activo; sin
+elegir, queda a su nombre. No a administradores, Back office, Operaciones, «Solo mira» ni al usuario del agente de facturación.
+Desde que es de una comercial ya no lo cambia, reasigna ni borra. Si el contacto o la empresa ya existe, el aviso dice de quién
+es, y le puede dejar una tarea a esa persona. A la comercial le llega el aviso de siempre.
+
+Al importar, la empresa nueva de un contacto queda del mismo propietario; lo que ya existe y es
 de otra persona no lo completa: sale como error de esa fila. **Va solo**, como Admin: elegirlo en Configuración → Usuarios saca
 los demás perfiles. En la base, `perfiles = ["marketing"]` y `profile = 'comercial'` (el CHECK de `profile` no lo conoce).
 
 Implicancia: ve los datos de contacto y los montos de los negocios de todas las vendedoras, pero no los puede cambiar.
 
 Eros Presa pasó de Admin a Marketing con permiso «Edita» (migración `0111_marketing.sql`). Se controla en el servidor
-(`src/worker/alcance.ts`: `esMarketing`, `marketingPuedeCambiar`; las rutas cerradas en `api.ts`, `SIN_MARKETING`), así vale
-igual para la pantalla, la API y Claude (que tampoco crea ni cambia negocios o pedidos). Prueba: `test/marketing.test.mjs`.
+(`src/worker/alcance.ts`: `esMarketing`, `marketingPuedeCambiar`, `marketingPuedeAsignar`; las rutas cerradas en `api.ts`,
+`SIN_MARKETING` y `MARKETING_NEGOCIOS`), así vale igual para la pantalla, la API y Claude (`create_record`, `update_record`,
+`create_task`). Prueba: `test/marketing.test.mjs`.
 
 ## Facturar pedidos (pedido de Rodrigo del 02/12/2026)
 
@@ -316,13 +340,15 @@ ficha de cada pedido ([NO-CONFORMIDADES.md](NO-CONFORMIDADES.md)). Como en Studi
 | Producción | todas | sí | sí | sí | sí |
 | Back office | todas | en los pedidos que ve | las que ve | las de su responsabilidad y las del área Administración | no |
 | Comercial (Ventas) | las que cargó, las de sus cuentas y las de quienes ve («Qué ve»); con «Lo de todos», todas | en los pedidos que ve | las que ve | las de su responsabilidad y las del área Ventas de sus cuentas | no |
-| Logística | las que cargó, las de su responsabilidad y las del área Logística | en los pedidos que ve | las que ve | las de su responsabilidad y las del área Logística | no |
+| Logística | las que cargó, las de su responsabilidad, las del área Logística y, solo para mirar, las que lleva Producción | en los pedidos que ve | las que ve, menos las que solo mira | las de su responsabilidad y las del área Logística | no |
 | Marketing | no tiene la entrada ni la API | | | | |
 | «Solo mira» | según su perfil | no | no | no | no |
 
 El reclamo es fecha, canal, destino, causa, severidad, descripción, productos y archivos; el tratamiento es acción, área,
-responsable, estado, cierre, verificación y costo. Una que no ve, para esa persona no existe (404); la que le avisaron (`ncAvisos.ts`), la ve. «La tomo»: quien la
-gestiona, el área a la que le toca o quien recibió el aviso. Quién recibe los avisos: administradores (No conformidades → Avisos). Importar lo de Studio: solo administradores (`ncImportar.ts`). Los números (Analíticas, Inicio, `no_conformidades_numeros`) son de las que cada uno ve. Las notas de la bitácora las escribe quien ve la NC; ponerle el pedido a una que no tiene, quien gestiona. Lo hablado con el cliente (oferta, si aceptó, satisfacción) lo cargan la ejecutiva de la cuenta, quien la cargó y quien la trata; el reclamo al proveedor, quien la trata. Las parecidas son entre las que cada uno ve; las alertas por producto (cuentas sin clientes ni pedidos, en Producción y Productos) las ve todo el que entra a No conformidades, no Marketing. Los archivos los saca
+responsable, estado, cierre, verificación y costo. Una que no ve responde que no tiene permiso (403), sin datos de la no conformidad. «Las que lleva Producción» (Ro, 23/12/2026) son
+las del área Producción y las que van a Producción y todavía no tienen área; si pasan a otra área, Logística deja de verlas. En esas no
+cambia nada, no suma archivos ni notas y no la toma. La que le avisaron (`ncAvisos.ts`), la ve. «La tomo»: quien la
+gestiona, el área a la que le toca o quien recibió el aviso. Quién recibe los avisos: administradores (No conformidades → Avisos). Importar lo de Studio: solo administradores (`ncImportar.ts`). Los números (Analíticas, Inicio, `no_conformidades_numeros`) son de las que cada uno ve. Las notas de la bitácora las escribe quien ve la NC (Logística no, en las que solo mira); ponerle el pedido a una que no tiene, quien gestiona. Lo hablado con el cliente (oferta, si aceptó, satisfacción) lo cargan la ejecutiva de la cuenta, quien la cargó y quien la trata; el reclamo al proveedor, quien la trata. Las parecidas son entre las que cada uno ve; las alertas por producto (cuentas sin clientes ni pedidos, en Producción y Productos) las ve todo el que entra a No conformidades, no Marketing. Los archivos los saca
 quien los subió o quien gestiona. Juan y Lara, que en Studio veían todas o las de otras personas, pasan a administradores
 (Configuración → Usuarios). Se controla en `src/worker/noConformidades.ts` (`veTodas`, `gestiona`, `ncVisibleSql`,
 `tocaTratamiento`), así vale igual para la pantalla y para Claude. Prueba: `test/no-conformidades.test.mjs`.
@@ -334,11 +360,16 @@ subir un boceto: lo ve y lo usa quien ve ese pedido o negocio y puede escribir. 
 Para repetir solo se ofrecen bocetos de pedidos y negocios que la persona ve. Los datos de un boceto (`/bocetos/:id/datos`) los
 ve quien ve el pedido. Desde Claude, `boceto_preparar`, igual.
 
+**Bocetos desde Claude** (23/12/2026): buscarlos, verlos y bajarlos, quien los ve en la pantalla (Comercial y Back office, los de sus
+pedidos y negocios; Producción y Logística, los de los pedidos; administradores, todos; «Solo mira», según su perfil). Mandarlos por
+mail o a la conversación: los mismos, menos «Solo mira». Depósito, solo ver y bajar los de la mesa. Marketing, nada. Lo del chat
+interno de un pedido no se manda por mail.
+
 ## NP del proveedor (pedido de Rodrigo del 16/12/2026)
 
 El número de pedido o de retiro que da el proveedor (`npproveedor.ts`, `NpProveedor.tsx`). Se carga en los productos del
-pedido con «NP proveedor» (al lado de «Subir bocetos»): uno para todo el pedido y, si hace falta, uno por producto, que le
-gana al general.
+pedido con «NP proveedor», junto a la orden de compra. Se puede indicar un número para todo el pedido y uno distinto
+por producto. El número del producto tiene prioridad sobre el general.
 
 - **Lo ve** quien ve el pedido, y además: Producción en la tabla y el tablero (cada producto y la fila del PDV),
   Logística y Producción en el Cronograma (en lo que llega del proveedor o se le va a buscar) y Depósito en «Hoy en el
@@ -422,6 +453,26 @@ grupo como siempre (`MenuLateral.tsx`, `src/worker/menu.ts`, tabla `menu_usuario
 - Hasta 30 letras, sin `< > { }`. Los apodos son datos de cada persona: se cargan desde el Hub o el conector, nunca en una migración.
 - **Claude**: `apodo_guardar` (sin `user_id`, el propio) y `list_users` trae `apodo`.
 
+### Cambiar de empresa (23/12/2026)
+
+- Pasar de Formas Hub a Soutex Hub y volver, desde el menú del usuario ([EMPRESAS.md](EMPRESAS.md)). Lo ven solo quienes tienen la
+  marca «Empresas», de cualquier perfil. Arrancan con ella Rodrigo Mateus y Eros Presa.
+- La da y la saca un administrador: Configuración → Usuarios (la columna sale a quien también la tiene) o `usuario_cambia_empresa`.
+- No da permisos: en el otro Hub cada uno entra con su usuario y su perfil de allá.
+
+### Mail de ingreso (23/12/2026)
+
+- Con qué mail entra cada uno («Ingresar con Google»). El ingreso busca el mail exacto: `@formas.ar` y `@formaspublicitarias.com`
+  no son lo mismo aunque sean de la misma persona.
+- **Lo cambian los administradores**, tocando el mail en Configuración → Usuarios (`PATCH /api/users/:id` con `email`). Es el
+  mismo usuario: conserva permisos, registros e historial. Con el anterior deja de entrar.
+- **No se puede**: el propio, el del administrador principal (`ADMIN_EMAIL`), uno que ya usa otra persona (tampoco una eliminada) ni
+  uno de afuera de Formas sin «Solo mira». El de un superadmin, de quien aprueba facturas o del agente de facturación, solo un superadmin.
+- Gmail y el calendario pasan a leerse de la casilla nueva (si se leen de una lista, se cambia ahí también).
+- Los mails de otra casilla donde figuraba solo con la dirección anterior dejan de contarse como «suyos» (`mailVisibleSql`); los de
+  su propia casilla los sigue viendo.
+- **Claude**: `usuario_mail_cambiar`.
+
 ### Pendiente / a revisar
 
 - Si alguien menciona a una vendedora en la conversación de un pedido que no es suyo, ella no lo ve (ni en la bandeja).
@@ -453,6 +504,8 @@ y los que parecen repetidos.
 - El nombre es el de la empresa (uno solo). El **«Mail para Producción»** (a donde va el mail al impresor) lo cambian ahí
   Producción y administradores, aunque la empresa no sea suya. Los demás lo ven; en la ficha de la empresa vale el permiso
   de siempre.
+- El **mail al impresor** (Producción, el sobre del artículo) lo arman y lo mandan solo Producción y administradores, cada una
+  desde su casilla (23/12/2026). Desde ahí también cargan el boceto o el logo que le falta a un producto.
 - **Agregar eligiendo una empresa del Hub.** Al escribir uno nuevo (en Producción, el celular o esta pantalla), primero
   aparecen los de la lista; si no hay ninguno, las empresas del Hub con ese nombre o CUIT, también clientes, para elegir
   una y no duplicarla. La empresa suma la marca Proveedor o Impresor y sigue siendo cliente. Producción y administradores
@@ -530,6 +583,11 @@ Registro de errores del Hub ([SALUD.md](SALUD.md)). La lista (Configuración →
 administradores; desde Claude, `salud_errores` y `salud_error_marcar`, también solo administradores. Todos los perfiles
 (también «Solo mira», Depósito y «Ver como») avisan los errores de su pantalla sin ver la lista: no cambia datos.
 Los chequeos de datos (misma pantalla; `salud_chequeos` y `salud_chequeo_arreglar`) también son solo de administradores, igual que la prueba de humo (`salud_humo`) y la solidez de la base (`salud_base`; el informe lo manda el workflow con el token de un administrador).
+
+## Etiqueta «Beta» (pedido de Rodrigo del 23/12/2026)
+
+La ve cada perfil en las pantallas que ya ve; no cambia permisos. Qué le falta a cada función (Configuración → Salud del Hub), solo
+administradores; sacarla de beta, solo superadmins ([BETA.md](BETA.md)). Desde Claude, `funciones_beta` y `beta_cambiar`, igual.
 
 ## N° de PDV de un negocio elegido de la lista (pedido de Rodrigo del 17/12/2026)
 

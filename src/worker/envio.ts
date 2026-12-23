@@ -1,8 +1,10 @@
+import { EMPRESA } from '../empresa';
 import type { Ctx, Env } from './env';
 import { HttpError } from './env';
 import { esMarketing } from './alcance';
 import { emailValido, normEmail, temasConfig } from './marketing';
 import { leerPie } from './plantillas';
+import { revisarAutomaticos } from './seguimiento';
 import { firmaValida, certUrlDeAws, type MensajeSns } from './firmaSns';
 
 // Email marketing, parte 6 (docs/EMAIL-MARKETING.md): el envío real, por Amazon SES (API v2).
@@ -239,7 +241,7 @@ export async function mandarSes(env: Env, cfg: ConfigEnvio, m: MailSes) {
 
 // ---------- Links firmados de cada mail (baja, preferencias, catálogo) ----------
 
-async function claveLinks(env: Env) {
+export async function claveLinks(env: Env) {
   const s = env.MK_SECRET ?? env.SESSION_SECRET;
   if (!s) throw new Error('Falta MK_SECRET para firmar los links de baja.');
   return crypto.subtle.importKey('raw', enc.encode(`mk-envio:${s}`), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
@@ -441,7 +443,7 @@ export async function procesarEvento(db: D1Database, ev: EventoSes) {
     if (v) stmts.push(db.prepare('UPDATE mk_envios SET queja_at = ? WHERE id = ?').bind(ts, v.id));
   } else if (tipo === 'Delivery') {
     registrar(v?.email ?? null, {});
-    if (v) stmts.push(db.prepare('UPDATE mk_envios SET entregado_at = COALESCE(entregado_at, ?) WHERE id = ?').bind(ts, v.id));
+    if (v) stmts.push(db.prepare('UPDATE mk_envios SET entregado_at = COALESCE(entregado_at, ?) WHERE id = ?').bind(ts, v.id), ...revisarAutomaticos(db, v.id));
   } else if (tipo === 'Reject') {
     registrar(v?.email ?? null, ev.reject ?? {});
     if (v) stmts.push(db.prepare("UPDATE mk_envios SET estado = 'error', error = ? WHERE id = ?").bind(`SES lo rechazó: ${ev.reject?.reason ?? 'sin motivo'}`, v.id));
@@ -458,7 +460,7 @@ export function paginaPreferencias(p: { email: string; baja: boolean; temas: { c
     ? '<h1>Este link no sirve</h1><p>Puede que esté cortado. Si querés darte de baja, respondé el mail y te sacamos a mano.</p>'
     : p.baja
       ? `<h1>Listo, no te vamos a mandar más mails de marketing</h1><p>${escH(p.email)} quedó fuera de nuestra lista. Los mails de tu comercial sobre tus pedidos te siguen llegando.</p>`
-      : `<h1>Tus mails de Formas</h1>
+      : `<h1>Tus mails de ${EMPRESA.nombre}</h1>
         ${o.listo ? `<p class="ok">${escH(o.listo)}</p>` : ''}
         <p>Para <strong>${escH(p.email)}</strong>. Elegí sobre qué querés que te escribamos:</p>
         <form method="post" action="${escH(o.accion)}">
@@ -470,13 +472,13 @@ export function paginaPreferencias(p: { email: string; baja: boolean; temas: { c
           <button type="submit" name="accion" value="baja">Darme de baja de todo</button>
         </form>`;
   return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex"><title>Tus mails de Formas</title>
+<meta name="robots" content="noindex"><title>Tus mails de ${EMPRESA.nombre}</title>
 <style>body{margin:0;background:#f2f3f7;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#1f2333}
-main{max-width:480px;margin:40px auto;background:#fff;border-radius:14px;padding:28px 24px;border-top:6px solid #8cc63f}
-h1{font-size:22px;color:#000085;margin:0 0 14px}p{line-height:1.5}label{display:block;padding:8px 0;font-size:16px}
-button{margin-top:12px;background:#000085;color:#fff;border:0;border-radius:8px;padding:12px 20px;font-size:16px;cursor:pointer}
-.baja{margin-top:28px;padding-top:18px;border-top:1px solid #e3e5ec}.baja button{background:#fff;color:#000085;border:1px solid #000085}
-.foco{border-top:0;margin-top:8px;padding:16px;background:#f7f8fb;border-radius:10px}.foco button{background:#000085;color:#fff}.ok{color:#2f6b10}
+main{max-width:480px;margin:40px auto;background:#fff;border-radius:14px;padding:28px 24px;border-top:6px solid ${EMPRESA.colores.acento}}
+h1{font-size:22px;color:${EMPRESA.colores.principal};margin:0 0 14px}p{line-height:1.5}label{display:block;padding:8px 0;font-size:16px}
+button{margin-top:12px;background:${EMPRESA.colores.boton};color:#fff;border:0;border-radius:8px;padding:12px 20px;font-size:16px;cursor:pointer}
+.baja{margin-top:28px;padding-top:18px;border-top:1px solid #e3e5ec}.baja button{background:#fff;color:${EMPRESA.colores.boton};border:1px solid ${EMPRESA.colores.boton}}
+.foco{border-top:0;margin-top:8px;padding:16px;background:#f7f8fb;border-radius:10px}.foco button{background:${EMPRESA.colores.boton};color:#fff}.ok{color:#2f6b10}
 @media (max-width:520px){main{margin:0;border-radius:0}}</style></head>
 <body><main>${cuerpo}</main></body></html>`;
 }

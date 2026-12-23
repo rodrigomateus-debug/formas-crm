@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import {
   http, qs, useMeta, useToast, useDebounced, propsOf, propOf, recordUrl, OBJECTS, initials, Icon, type CrmRecord, type Filter, type ObjectType, type Property, type Meta, defaultPipeline, faltanObligatorias, UNIDADES, type UnidadKey,
-  userOf, userName, type User, safeUrl, whatsappUrl, fmtMoney, propietariosPosibles,
+  userOf, userName, type User, safeUrl, whatsappUrl, fmtMoney, propietariosPosibles, esMarketing, canSeePipeline, userTeams,
 } from './lib';
 import { Select, useFloating } from './Select';
 import { BotonRango, SelectorFecha, fechaCorta } from './Fecha';
@@ -433,12 +433,12 @@ export function Drawer({ title, onClose, children, footer, clear, aside, actions
   );
 }
 
-export function Modal({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
+export function Modal({ title, tag, onClose, children, footer, wide }: { title: string; tag?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
   useEscapeArriba(onClose);
   return (
     <div className="overlay center" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`modal${wide ? ' wide' : ''}`} role="dialog" aria-label={title}>
-        <div className="modal-head"><h2>{title}</h2><button className="btn ghost icon" onClick={onClose} aria-label="Cerrar"><Icon name="x" size={18} /></button></div>
+        <div className="modal-head"><h2>{title}{tag}</h2><button className="btn ghost icon" onClick={onClose} aria-label="Cerrar"><Icon name="x" size={18} /></button></div>
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-foot">{footer}</div>}
       </div>
@@ -624,6 +624,14 @@ export function CreateRecord({ type, onClose, onCreated, associateWith, defaults
   const set = (k: string, v: any) => setForm((f) => {
     const next = { ...f, [k]: v };
     if (k === 'pipeline') next.dealstage = firstStage(v);
+    // Marketing carga un negocio para una comercial de otra unidad (o que no ve el pipeline elegido): pasa al de ella. Después
+    // lo puede cambiar; el servidor exige que ella lo vea.
+    const para = k === 'owner_id' && type === 'deal' && esMarketing(meta.me) ? userOf(meta, v) : undefined;
+    const actual = meta.pipelines.find((p) => p.id === next.pipeline);
+    if (para && para.id !== meta.me.id && actual && (!canSeePipeline(para, actual) || (actual.team_id != null && !userTeams(para).has(Number(actual.team_id))))) {
+      const suyo = defaultPipeline({ ...meta, me: para, pipelines: meta.pipelines.filter((p) => canSeePipeline(para, p)) });
+      if (suyo) { next.pipeline = suyo.id; next.dealstage = firstStage(suyo.id); }
+    }
     return next;
   });
   // Un pedido va en un solo negocio: un pedido nuevo admite uno, y a un negocio nuevo no se le suma un pedido que ya está en otro.
@@ -677,7 +685,8 @@ export function CreateRecord({ type, onClose, onCreated, associateWith, defaults
       ))}
       <div className="create-assoc">
         <div className="create-assoc-title">Asociar con</div>
-        {ASOCIABLES[type].map((t) => {
+        {/* Marketing no ve pedidos: no se le ofrece asociarlos. */}
+        {ASOCIABLES[type].filter((t) => t !== 'order' || !esMarketing(meta.me)).map((t) => {
           const lista = elegidos(t);
           const obligatoria = t === 'company' && needsCompany;
           return (
@@ -1056,7 +1065,12 @@ export const estiloEstado = (color: string | null | undefined) => {
 // vistazo. Un estado nuevo de ClickUp que no está acá lleva el circulito de ClickUp.
 const ICONOS_ESTADO: Record<string, string> = {
   'ingreso de pedido': 'M4 13h4.5l1.5 2.5h4l1.5-2.5H20M4 13l2.5-8h11L20 13v6H4zM12 4.5v6M9.5 8 12 10.5 14.5 8',   // bandeja que entra
-  pdv: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3',                                                   // la orden
+  // Los de ventas (src/worker/estadoVentas.ts), con los íconos de esas etapas en Pedidos.
+  'pedido confirmado': 'M9 3.5h6v3H9zM7.5 5H5v16h14V5h-2.5M9 14l2 2 4-4.5',
+  'pendiente boceto digital': 'M4 20l4-1L19 8a2.1 2.1 0 0 0-3-3L5 16zM14 7l3 3',
+  'pendiente de boceto u oc': 'M4 20l4-1L19 8a2.1 2.1 0 0 0-3-3L5 16zM14 7l3 3',
+  'listo para producción': 'M5 21V4M5 4h12l-2.5 4L17 12H5',                                                   // bandera
+  pdv: 'M5 21V4M5 4h12l-2.5 4L17 12H5',                                                                       // (en el historial)
   'pendiente de anticipo': 'M2.5 6.5h19v11h-19zM12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM6 9.5v5M18 9.5v5',                    // billete
   'en espera de confirmación': 'M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9s8 4 8 9',          // reloj de arena
   'personales': 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5 21a7 7 0 0 1 14 0',                                    // una persona
@@ -1079,11 +1093,18 @@ const iconoEstado = (estado: string) => ICONOS_ESTADO[estado.toLowerCase().trim(
 const NOMBRE_ESTADO: Record<string, string> = {
   'listo para entergar': 'listo para entregar', 'en revision': 'en revisión', 'articulo con logo': 'artículo con logo',
   'ingreso proveedor/ stock': 'ingreso proveedor / stock', 'impresion aprobada': 'impresión aprobada',
+  // Los de ventas, con el mismo nombre que en Pedidos. «pdv» solo aparece en el historial: es «Listo para producción».
+  'pendiente de anticipo': '$ Pendiente de Anticipo', 'pendiente boceto digital': 'Pendiente Boceto Digital', 'pendiente de boceto u oc': 'Pendiente de boceto u OC',
+  pdv: 'listo para producción',
 };
 export function nombreEstado(estado: string) {
   const t = NOMBRE_ESTADO[estado.toLowerCase().trim()] ?? estado.toLowerCase().trim();
   return t ? t[0].toUpperCase() + t.slice(1) : 'Sin estado';
 }
+// Qué estados elige Producción para un producto: no los de ventas (`de_ventas`, estadoVentas.ts) y, si el producto todavía
+// espera a ventas, tampoco «Listo para producción», que lo pasa ventas en el pedido.
+export const LISTO_VENTAS = 'listo para producción';
+export const seElige = (e: { status: string; de_ventas?: true }, espera: boolean) => !e.de_ventas && !(espera && e.status === LISTO_VENTAS);
 // Los talles de un producto con talles (talles.ts), en orden, con la cantidad de cada uno: «XS 3 · S 4 · M 8».
 export function TallesProducto({ talles }: { talles: Array<{ talle?: string | null; cantidad?: number | null; quantity?: number | null }> }) {
   return (

@@ -1,4 +1,5 @@
 import { sincroPorPdvNuevo } from './sincrostp';
+import { vaAlHubDeSoutex } from './pedidosfin';
 import type { Ctx, Env, User } from './env';
 import { Meta } from './meta';
 import { createRecord, updateRecord, ORDER_CONFIRMED } from './records';
@@ -10,7 +11,7 @@ import { encolarLogo, logoDelProducto } from './logos';
 import { tareasAlEntregar } from './postentrega';
 import { montosDesdePedidos } from './montos';
 import { recalcularEntrega } from './remitos';
-import { articulosDePdv, CERRADOS, podarPdvsReemplazados, sincronizarKitsDePdv, completarProveedores, enlazarPedido, guardarTareas, leerEstados, podarArticulos, refrescarPdv, replicaClickup, vincularOpciones } from './produccion';
+import { articulosDePdv, CERRADOS, podarPdvsReemplazados, sincronizarKitsDePdv, completarProveedores, completarProveedoresHub, sumarPersonasProduccion, enlazarPedido, guardarTareas, leerEstados, podarArticulos, refrescarPdv, replicaClickup, vincularOpciones } from './produccion';
 import { crearPdvsDelHub, salidaLocal } from './produccionhub';
 import { articulosServicio, relecturasPedidas } from './servicios';
 import { vincularPedido } from './vinculos';
@@ -495,6 +496,7 @@ export async function upsertPdv(env: Env, ctx: Ctx, t: CuTask, fin: string | nul
   const resp = actor ?? await responsableClickup(db, t);
   const pctx: Ctx = resp ? { ...ctx, actor: resp } : ctx;
   const existing = await findOrder(db, pdv);
+  if (!existing && vaAlHubDeSoutex(pdv)) return 'omitido';   // lo maneja Soutex: no va al Hub de Formas (pedidosfin.ts)
   // Los artículos que son un servicio no pesan en el estado (por el renglón del pedido o por el código del artículo).
   const servicios = t.subtasks?.length ? await articulosServicio(db, existing?.id ?? null, t.subtasks.map((s) => ({ task_id: s.id, code: leerArticulo(s).code }))) : new Set<string>();
   // Los talles de cada prenda (talles.ts, guardados al leer las tareas): en el detalle cuenta una vez.
@@ -719,7 +721,14 @@ export async function clickupStatus(db: D1Database) {
 export async function syncClickup(env: Env, opts: { full?: boolean; abiertos?: boolean } = {}) {
   // El Hub es la fuente de Producción: de ClickUp no se lee nada (lo de allá ya no pisa lo de acá). En su lugar, los PDV
   // de los pedidos nuevos los arma el Hub.
-  if (!(await replicaClickup(env.DB))) return { skipped: 'Réplica a ClickUp apagada: el Hub es la fuente de Producción.', hub: await crearPdvsDelHub(env) };
+  if (!(await replicaClickup(env.DB))) {
+    // Antes de armar los PDV: el responsable automático puede ser alguien recién llegado a Producción.
+    await sumarPersonasProduccion(env.DB).catch((e) => console.error('produccion: personas', (e as Error).message));
+    const hub = await crearPdvsDelHub(env);
+    // El proveedor que falta, por el SKU (hasta el 23/12/2026 solo se completaba más abajo, con la réplica prendida).
+    const proveedores = await completarProveedoresHub(env.DB);
+    return { skipped: 'Réplica a ClickUp apagada: el Hub es la fuente de Producción.', hub, proveedores };
+  }
   if (!env.CLICKUP_TOKEN) return { skipped: 'Falta CLICKUP_TOKEN.' };
   const db = env.DB;
   const state = await clickupState(db);

@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agruparTalles, costoLogoDeGrupo, raizComun, talleCanonico, talleDeNombre, talleDeSku } from '../src/worker/talles.ts';
-import { productosParaElegir } from '../web/src/talles.ts';
+import { opcionesDeBoceto, productosParaElegir } from '../web/src/talles.ts';
 
 const talle = (s) => talleDeNombre(s)?.talle.talle ?? null;
 const grupos = (items) => agruparTalles(items.map(([id, nombre, sku], i) => ({ id, nombres: [nombre], sku, orden: i })));
@@ -197,4 +197,18 @@ test('elegir el producto (boceto o logo desde el chat): la prenda con talles apa
   ]);
   // Sin la lista de grupos (un servidor viejo), cada renglón como antes.
   assert.equal(productosParaElegir(items).length, 4);
+});
+
+test('el Boceteador: los genéricos con el mismo código son productos distintos y cada uno lleva su cantidad', () => {
+  const xs = opcionesDeBoceto([
+    { code: 'PICPS_GE_6000', name: 'Bolso reforzado', quantity: 10, image_url: null },
+    { code: 'PICPS_GE_6000', name: 'Mochila plegable', quantity: 25 },
+    { code: 'TAZ1', name: 'Taza', quantity: 5 }, { code: 'TAZ1', name: 'Taza', quantity: 7, image_url: 'https://ejemplo.test/taza.jpg' },
+    { code: 'REM-S', name: 'Remera S', quantity: 3, talle: 'S', grupo: 'g1' }, { code: 'REM-M', name: 'Remera M', quantity: 4, talle: 'M', grupo: 'g1' },
+    { code: 'ENVIO', name: 'Envío', quantity: 1, tipo: 'servicio' },
+  ], { g1: { nombre: 'Remera' } });
+  assert.deepEqual(xs.map((x) => [x.key, x.nombre, x.cantidad, x.claves.length, x.foto]), [
+    ['PICPS_GE_6000', 'Bolso reforzado', 10, 1, null], ['PICPS_GE_6000', 'Mochila plegable', 25, 1, null],
+    ['TAZ1', 'Taza', 12, 1, 'https://ejemplo.test/taza.jpg'], ['REM-S', 'Remera', 7, 2, null]]);
+  assert.equal(new Set(xs.map((x) => x.id)).size, 4);
 });

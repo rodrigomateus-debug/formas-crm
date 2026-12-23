@@ -148,7 +148,7 @@ const subtitleDe = (type: ObjectType, r: CrmRecord, conProductos = false) => (ty
     : type === 'order' ? [r.props.hs_total_price != null && r.props.hs_total_price !== '' && fmtMoney(r.props.hs_total_price, r.props.hs_currency_code),
       r.props.pdv_finnegans && !r.name.includes(String(r.props.pdv_finnegans)) && `PDV ${r.props.pdv_finnegans}`,
       // Con los productos a la vista (cada uno con su estado), el resumen de ClickUp sobra.
-      !conProductos && ![ENTREGADO, ANULADO].includes(r.props.hs_pipeline_stage) && r.props.detalle_produccion].filter(Boolean).join(' · ')
+      !conProductos && ![ENTREGADO, ANULADO].includes(r.props.hs_pipeline_stage) && String(r.props.detalle_produccion ?? '').replace(/(\d+) (?:ingreso de pedido|pdv)(?= ·|$)/g, '$1 sin arrancar')].filter(Boolean).join(' · ')
       : [r.props.jobtitle, r.props.company || r.props.email].filter(Boolean).join(' · '));;
 
 const PropCard = memo(function PropCard({ r, type, cardProps, dragging, on, sel, selecting, canSelect, acciones, prod, abierto = false }: {

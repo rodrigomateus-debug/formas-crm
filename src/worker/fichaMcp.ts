@@ -100,8 +100,8 @@ export const FICHA_TOOLS: Tool[] = [
   },
   {
     name: 'bocetos',
-    description: 'Los bocetos de un negocio o pedido (y, en un pedido, los de sus negocios), con estado (para_aprobar, aprobado), tipo y producto. '
-      + 'nota: qué cambió si repite otro. tiene_datos: se hizo con el Boceteador y se puede volver a abrir. Se suben desde la pantalla; para hacer o repetir uno, boceto_preparar.',
+    description: 'Los bocetos de un negocio o pedido (y, en un pedido, los de sus negocios), con estado (aprobado, como arrancan todos; para_aprobar si alguien vio que está mal), tipo y producto. '
+      + 'nota: qué cambió si repite otro. tiene_datos: se hizo con el Boceteador y se puede volver a abrir. Para ver, bajar o mandar uno, boceto_archivo y boceto_mandar con «boceto:<id>». Se suben desde la pantalla; para hacer o repetir uno, boceto_preparar.',
     readOnly: true,
     inputSchema: { type: 'object', properties: { type: TIPO, id: ID }, required: ['type', 'id'] },
     run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', `/records/${tipoDe(a.type)}/${Number(a.id)}/bocetos`),
@@ -110,7 +110,8 @@ export const FICHA_TOOLS: Tool[] = [
     name: 'boceto_preparar',
     description: 'Prepara un boceto en un pedido o negocio y devuelve el `link` que lo abre con todo cargado. Con `repetir` (una clave de usados_antes o de un boceto del mismo '
       + 'registro, como «boceto:12»; tiene que ser PDF) abre «Repetir con cambios»: logo, medida y boceto quedan igual y cambian el PDV (sale del pedido), la cantidad y las '
-      + 'observaciones. Sin `repetir`, abre el Boceteador para uno nuevo. NO lo guarda: el PDF se dibuja en el navegador, así que la persona abre el link, lo mira y toca '
+      + 'observaciones. Sin `repetir`, abre el Boceteador para uno nuevo, con el producto traído de formas.shop por su código (fotos, medidas, color, material y área de '
+      + 'impresión) y el logo que ese producto ya tiene elegido (logo_cambiar); con un solo producto no hace falta `producto`. NO lo guarda: el PDF se dibuja en el navegador, así que la persona abre el link, lo mira y toca '
       + '«Guardar en el pedido». producto: la clave de productos_logo_boceto.',
     readOnly: true,
     inputSchema: {
@@ -127,7 +128,7 @@ export const FICHA_TOOLS: Tool[] = [
   },
   {
     name: 'boceto_cambiar',
-    description: 'Cambiar un boceto: estado (para_aprobar o aprobado; aprobado en un pedido sale a ClickUp), tipo (referencia o tecnico), producto '
+    description: 'Cambiar un boceto: estado (aprobado, como arrancan todos, o para_aprobar si está mal; si lo pasa Producción en un pedido, le avisa a la comercial), tipo (referencia o tecnico), producto '
       + 'y producto_nombre. Con `usar_en` (id de un pedido), lo usa en ese pedido.',
     inputSchema: {
       type: 'object',
@@ -149,7 +150,7 @@ export const FICHA_TOOLS: Tool[] = [
     name: 'productos_logo_boceto',
     description: 'Cada producto de un pedido (sin los servicios; una prenda con talles es un producto) con su foto y si ya tiene logo y boceto, '
       + 'como la lista de «Cargar en un producto» de la conversación: logo elegido, sugerido (no se eligió; la empresa tiene logos y logo_id es el primero que se sugiere) o falta; '
-      + 'boceto aprobado, para_aprobar o falta. `producto` es la clave para logo_cambiar y boceto_cambiar.',
+      + 'boceto aprobado, para_aprobar o falta (vale el último cargado; `bocetos` los trae todos). `producto` es la clave para logo_cambiar y boceto_cambiar.',
     readOnly: true,
     inputSchema: { type: 'object', properties: { id: { type: 'number', description: 'Id del pedido' } }, required: ['id'] },
     run: async (a, ctx, env, _b, exec) => {
@@ -267,7 +268,7 @@ export function logoYBocetoPorProducto(prods: { items?: Renglon[]; grupos?: Reco
       ...p,
       logo: elegido ? 'elegido' : logo ? 'sugerido' : 'falta',
       logo_id: logo?.id ?? null, logo_nombre: logo ? nombre(logo) : null, logo_curvas: logo?.curvas ?? null,
-      boceto: bs.some((b) => b.estado === 'aprobado') ? 'aprobado' : bs.length ? 'para_aprobar' : 'falta',
+      boceto: !bs.length ? 'falta' : bs.reduce((u, b) => (b.id > u.id ? b : u)).estado === 'aprobado' ? 'aprobado' : 'para_aprobar',
       bocetos: bs.map((b) => ({ id: b.id, estado: b.estado, tipo: b.tipo, version: b.version })),
     };
   });

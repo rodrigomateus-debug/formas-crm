@@ -1,3 +1,4 @@
+import { estadoVisible } from './estadoVentas';
 import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { canWrite } from './auth';
@@ -15,10 +16,12 @@ import { likeContiene } from './like';
 //   - Ven todas: los administradores, Producción, Back office y las vendedoras con «Lo de todos».
 //   - Las demás personas ven las que cargaron, las que tienen de responsables y las de sus cuentas: el pedido es de ellas o
 //     de alguien cuyo trabajo ven («Qué ve»), o la cargó una de esas personas.
-//   - Logística, además, las del área Logística.
+//   - Logística, además, las del área Logística y, solo para mirar, las que lleva Producción (23/12/2026): las del área
+//     Producción y las que van a Producción y todavía no tienen área.
 //   - Marketing no las tiene. «Solo mira» ve según su perfil y no cambia nada.
 // Quién cambia qué:
-//   - El reclamo (fecha, canal, causa, severidad, descripción, productos y adjuntos): quien la ve.
+//   - El reclamo (fecha, canal, causa, severidad, descripción, productos y adjuntos) y las notas: quien la ve, salvo
+//     Logística en las que solo mira.
 //   - El tratamiento (acción, área, responsable, estado, cierre, verificación, costo): quien la gestiona (administradores y
 //     Producción), su responsable y el área a la que le toca (Back office en Administración, Logística en Logística, la
 //     ejecutiva de la cuenta en Ventas).
@@ -72,8 +75,17 @@ export function acceso(u: User) {
 
 const enteros = (ns: Iterable<number>) => [...ns].map(Number).filter(Number.isInteger).join(', ') || '0';
 
-// La condición SQL de las que ve (`al`: la tabla no_conformidades).
+const NO_LA_VES = 'No tenés permiso para ver esta no conformidad. Si la necesitás, pedile a un administrador del Hub.';
+
+// La condición SQL de las que ve (`al`: la tabla no_conformidades): las que le tocan y, Logística, las que lleva Producción.
 export async function ncVisibleSql(db: D1Database, user: User, al = 'n') {
+  const propias = await ncPropiaSql(db, user, al);
+  if (propias === '1' || !tienePerfil(user, 'logistica')) return propias;
+  return `(${propias} OR COALESCE(NULLIF(${al}.area, ''), ${al}.destino) = 'Producción')`;
+}
+
+// Las que ve y además puede completar (el reclamo, los archivos, las notas).
+async function ncPropiaSql(db: D1Database, user: User, al = 'n') {
   if (veTodas(user)) return '1';
   const id = Number(user.id);
   // Además, las que le avisaron (ncAvisos.ts): si le tocó enterarse, la puede abrir.
@@ -186,8 +198,18 @@ export async function ncVisible(db: D1Database, user: User, id: number) {
   acceso(user);
   const n = await leerNc(db, id);
   const ok = await db.prepare(`SELECT 1 FROM no_conformidades n WHERE n.id = ? AND ${await ncVisibleSql(db, user)}`).bind(id).first();
-  // Una que no ve es, para ella, una que no existe (como en Studio).
-  if (!ok) throw new HttpError(404, 'No existe esa no conformidad.');
+  // Se le dice que es por permisos, sin ningún dato de la no conformidad: «No existe» hacía pensar en una falla (23/12/2026).
+  if (!ok) throw new HttpError(403, NO_LA_VES);
+  return n;
+}
+
+async function completa(db: D1Database, user: User, id: number) {
+  return !!(await db.prepare(`SELECT 1 FROM no_conformidades n WHERE n.id = ? AND ${await ncPropiaSql(db, user)}`).bind(id).first());
+}
+// Para cambiarla, sumarle archivos o notas: que la vea y que no sea de las que solo mira.
+async function ncEditable(db: D1Database, user: User, id: number) {
+  const n = await ncVisible(db, user, id);
+  if (!(await completa(db, user, id))) throw new HttpError(403, `${n.codigo} la lleva Producción: la podés ver, pero no cambiar.`);
   return n;
 }
 
@@ -208,7 +230,7 @@ export async function verNc(db: D1Database, ctx: Ctx, id: number) {
     ...n, porques: porquesDe(n.porques), items: items.results, adjuntos: adjuntos.results, historial: historial.results,
     notas: notas.results.map((m) => ({ ...m, menciones: JSON.parse(m.menciones || '[]') as number[] })),
     puede: {
-      editar: user.role !== 'viewer', tratar: user.role !== 'viewer' && tocaTratamiento(user, n), borrar: user.role !== 'viewer' && gestiona(user),
+      editar: user.role !== 'viewer' && await completa(db, user, id), tratar: user.role !== 'viewer' && tocaTratamiento(user, n), borrar: user.role !== 'viewer' && gestiona(user),
       cliente: user.role !== 'viewer' && (tocaTratamiento(user, n) || n.vendedor_id === user.id || n.created_by === user.id),
       tomar: user.role !== 'viewer' && n.estado !== CERRADA && n.responsable_id !== user.id && (!n.responsable_id || gestiona(user)) && await puedeTomar(db, user, n),
     },
@@ -240,7 +262,10 @@ export async function articulosDePedido(db: D1Database, ctx: Ctx, recordId: numb
       WHERE a.record_id = ?1 AND a.es_pdv = 0 AND a.estado NOT IN ('anulado', 'anulada', 'cancelado')
         AND NOT EXISTS (SELECT 1 FROM produccion pk WHERE pk.kit_task = a.task_id)
       ORDER BY a.orden, a.nombre`).bind(recordId).all<{ task_id: string; nombre: string; codigo: string | null; cantidad: number | null; estado: string; talle: string | null; proveedor: string | null; impresor: string | null }>();
-  if (results.length) return { pedido: { id: rec.id, nombre: rec.name }, fuente: 'produccion', articulos: results };
+  if (results.length) {
+    const props = JSON.parse(rec.props) as { hs_pipeline_stage?: string; unidad_de_negocio?: string };
+    return { pedido: { id: rec.id, nombre: rec.name }, fuente: 'produccion', articulos: results.map((a) => ({ ...a, estado: estadoVisible(a.estado, props.hs_pipeline_stage, props.unidad_de_negocio) })) };
+  }
   // Sin Producción (todavía no se armó el PDV): los renglones del pedido de Finnegans.
   const li = await db.prepare(`SELECT id, code AS codigo, COALESCE(name, description) AS nombre, quantity AS cantidad FROM line_items WHERE record_id = ? ORDER BY position`)
     .bind(recordId).all<{ id: number; codigo: string | null; nombre: string | null; cantidad: number | null }>();
@@ -489,7 +514,7 @@ function historial(db: D1Database, ctx: Ctx, ncId: number, campo: string, de: un
 export async function editarNc(env: Env, ctx: Ctx, id: number, d: Record<string, unknown>) {
   const db = env.DB, user = ctx.user;
   canWrite(ctx);
-  const previa = await ncVisible(db, user, id);
+  const previa = await ncEditable(db, user, id);
   // Concurrencia (como en Studio): el cambio va sobre lo que tenía en pantalla; si otra persona la cambió mientras tanto, avisa.
   const base = texto(d.base, 40);
   if (base && base !== previa.updated_at && previa.updated_by !== user.id) {
@@ -553,7 +578,7 @@ export async function editarNc(env: Env, ctx: Ctx, id: number, d: Record<string,
   if (resuelta(nueva.estado) && !resuelta(previa.estado)) await cerrarTareaNc(db, (nueva as unknown as { tarea_id: number | null }).tarea_id);
   // Si con el cambio dejó de verla (por ejemplo, le pasó la responsabilidad a otra persona), quedó guardado igual.
   return verNc(db, ctx, id).catch((e) => {
-    if (e instanceof HttpError && e.status === 404) return { ...nueva, ya_no_la_ves: true };
+    if (e instanceof HttpError && e.status === 403) return { ...nueva, ya_no_la_ves: true };
     throw e;
   });
 }
@@ -579,7 +604,7 @@ const azar = () => [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.
 
 export async function adjuntarNc(env: Env, ctx: Ctx, id: number, archivos: File[]) {
   canWrite(ctx);
-  await ncVisible(env.DB, ctx.user, id);
+  await ncEditable(env.DB, ctx.user, id);
   if (!archivos.length) throw new HttpError(400, 'Elegí al menos un archivo.');
   const ya = (await env.DB.prepare('SELECT COUNT(*) AS n FROM no_conformidad_adjuntos WHERE nc_id = ? AND deleted_at IS NULL').bind(id).first<{ n: number }>())?.n ?? 0;
   if (ya + archivos.length > MAX_ADJUNTOS) throw new HttpError(400, `Una no conformidad lleva hasta ${MAX_ADJUNTOS} archivos${ya ? ` (ya tiene ${ya})` : ''}.`);
@@ -645,10 +670,10 @@ export async function ncAbiertasDePedidos(db: D1Database, user: User, ids: numbe
 // ---------- Bitácora (parte 4, P1) ----------
 
 // Una nota fechada, con autor, en la no conformidad. Es un mensaje de la conversación del pedido marcado con la NC: se ve
-// en los dos lugares, y nombrar a alguien (@[Nombre](id)) le manda el aviso de siempre. La escribe quien la ve.
+// en los dos lugares, y nombrar a alguien (@[Nombre](id)) le manda el aviso de siempre. La escribe quien la ve (Logística no, en las que solo mira).
 export async function notaNc(env: Env, ctx: Ctx, id: number, d: { texto?: unknown; body?: unknown }) {
   canWrite(ctx);
-  const n = await ncVisible(env.DB, ctx.user, id);
+  const n = await ncEditable(env.DB, ctx.user, id);
   if (!n.record_id) throw new HttpError(400, `${n.codigo} no tiene pedido: quien gestiona las no conformidades se lo pone y después se le pueden sumar notas.`);
   const m = await escribir(env.DB, ctx, n.record_id, { body: d.texto ?? d.body, nc_id: id });
   await env.DB.prepare('UPDATE no_conformidades SET updated_by = ?, updated_at = ? WHERE id = ?').bind(ctx.user.id, now(), id).run();

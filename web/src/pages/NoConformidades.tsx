@@ -418,6 +418,8 @@ export function DetalleNc({ id, onClose, onCambio }: { id: number; onClose: () =
             {n.vendedor ? ` · Cuenta de ${n.vendedor}` : ''}{n.unidad ? ` · ${n.unidad}` : ''}
           </div>
 
+          {!ed && meta.me.role !== 'viewer' && <p className="small muted">La lleva Producción: la podés ver, pero no cambiar.</p>}
+
           <h3>El reclamo</h3>
           <div className="nc-grid">
             <label className="field">Fecha del reclamo<input className="input" type="date" disabled={!ed} value={v('fecha_reclamo') ?? ''} onChange={(e) => set('fecha_reclamo', e.target.value)} /></label>
@@ -516,7 +518,7 @@ export function DetalleNc({ id, onClose, onCambio }: { id: number; onClose: () =
           <label className="field">Qué le ofrecimos<textarea className="input" rows={2} disabled={!cl} placeholder="Reponer las 50 unidades el jueves, sin cargo" value={v('cliente_oferta') ?? ''} onChange={(e) => set('cliente_oferta', e.target.value || null)} /></label>
           {v('cliente_acepto') === 'No' && <p className="small nc-aviso">Si el cliente no aceptó, no se puede dar por resuelta: hay que ofrecerle otra cosa.</p>}
           <label className="field">Qué dijo<input className="input" disabled={!cl} value={v('satisfaccion_obs') ?? ''} onChange={(e) => set('satisfaccion_obs', e.target.value || null)} /></label>
-          <MensajesCliente n={n} oferta={v('cliente_oferta')} />
+          {ed && <MensajesCliente n={n} oferta={v('cliente_oferta')} />}
 
           <h4>Reclamo al proveedor</h4>
           <div className="nc-grid">
@@ -527,7 +529,7 @@ export function DetalleNc({ id, onClose, onCambio }: { id: number; onClose: () =
           <label className="field">Qué respondió<textarea className="input" rows={2} disabled={!tr} placeholder="Reconoce la falla y repone sin cargo / descuenta en la próxima factura…" value={v('proveedor_respuesta') ?? ''} onChange={(e) => set('proveedor_respuesta', e.target.value || null)} /></label>
           <p className="small muted">Lo que nos devuelva o descuente va en «Recuperado del proveedor», arriba.</p>
 
-          <Parecidas id={id} onCambio={() => { res.reload(); onCambio?.(); }} />
+          <Parecidas id={id} puedeReabrir={ed} onCambio={() => { res.reload(); onCambio?.(); }} />
 
           <h3>Bitácora</h3>
           {n.notas.length ? (
@@ -572,7 +574,7 @@ function MensajesCliente({ n, oferta }: { n: Detalle; oferta: string | null }) {
 
 // Las parecidas de los últimos 12 meses (P9). Si una cerrada como «Eficaz» se repite, se ofrece reabrirla.
 interface Parecida { id: number; codigo: string; estado: string; causa: string | null; severidad: string | null; fecha_reclamo: string; cliente: string | null; motivos: string[]; reabrir_sugerida: boolean }
-function Parecidas({ id, onCambio }: { id: number; onCambio: () => void }) {
+function Parecidas({ id, puedeReabrir, onCambio }: { id: number; puedeReabrir: boolean; onCambio: () => void }) {
   const toast = useToast();
   const res = useAsync(() => http<{ items: Parecida[] }>('GET', `/no-conformidades/${id}/parecidas`), [id]);
   const xs = res.data?.items ?? [];
@@ -589,7 +591,7 @@ function Parecidas({ id, onCambio }: { id: number; onCambio: () => void }) {
         <li key={p.id} className={p.reabrir_sugerida ? 'nc-reabrir' : undefined}>
           <a href={`/no-conformidades?nc=${p.id}`}>{p.codigo}</a> · {fmtDate(p.fecha_reclamo)}{p.cliente ? ` · ${p.cliente}` : ''} · {p.causa ?? 'sin causa'} <Estado e={p.estado} />
           <div className="muted">{p.motivos.join(' · ')}</div>
-          {p.reabrir_sugerida && <div>La cerraron como «Eficaz» y volvió a pasar. <button type="button" className="btn sm" onClick={() => reabrir(p)}>Marcar como no eficaz y reabrir</button></div>}
+          {p.reabrir_sugerida && <div>La cerraron como «Eficaz» y volvió a pasar.{puedeReabrir && <> <button type="button" className="btn sm" onClick={() => reabrir(p)}>Marcar como no eficaz y reabrir</button></>}</div>}
         </li>
       ))}</ul>
     </>

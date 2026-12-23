@@ -2,8 +2,8 @@ import type { Ctx, Profile, User } from './env';
 import { PROFILES } from './env';
 import { HttpError } from './env';
 import type { RecordRow } from './records';
-import type { Meta } from './meta';
-import { assertDealVisible } from './pipelines';
+import { Meta } from './meta';
+import { assertDealVisible, canSee } from './pipelines';
 import { UNIDADES } from './records';
 import { esProveedorSql } from './relacion';
 
@@ -103,9 +103,10 @@ export const equipoInternoSql = (al = '') => `(${al ? `${al}.` : ''}role = 'admi
 export const esBackoffice = (u: User) => u.role !== 'admin' && tienePerfil(u, 'backoffice');
 // Marketing (pedido de Rodrigo del 01/12/2026, «armemos un perfil para marketing y dáselo a Eros»). Trabaja con la base
 // comercial para campañas, no con los pedidos ni con operaciones. Va solo (como Admin: elegirlo saca los demás perfiles).
-//   - Contactos y empresas: todos. Crea, importa y exporta; edita los suyos y los sin propietario (los leads), no los de una
-//     vendedora (los ve, como «Solo para ver»). Lo que crea queda a su nombre.
-//   - Negocios: todos (de todos los pipelines), para medir de dónde vienen y cuántos se cierran; solo mirar (no crea ni edita).
+//   - Contactos, empresas y negocios (de todos los pipelines): todos. Crea leads y se los asigna a cualquier comercial (Rodrigo,
+//     23/12/2026: «es el gerente de marketing, así que creación de leads y demás debería poder manejar sin problema»); edita y
+//     asigna los suyos y los sin propietario, no los de una vendedora (los ve, como «Solo para ver»). Sin elegir, queda suyo.
+//   - Importa contactos y empresas; no exporta.
 //   - Pedidos: ninguno (ni en la ficha de la empresa).
 //   - Documentos, toda la biblioteca y los enlaces; Analíticas → Consultas por WhatsApp (todas); Notas de productos, mirar.
 //   - Sin Producción, Cronograma, Recorridos, Entregas ni Configuración.
@@ -314,17 +315,40 @@ export async function assertActividadVisible(db: D1Database, user: User, activit
   if (!ok) throw new HttpError(403, esOperaciones(user) || esMarketing(user) ? `Esta actividad es de registros que no están en el perfil ${nombrePerfil(user)}.` : 'Esta actividad es de registros de otra vendedora.', { ajeno: true });
 }
 
-// Marketing: ¿lo puede cambiar? Contactos y empresas suyos o sin propietario; negocios y pedidos, no. Como propietario se
-// pone solo a sí mismo (o lo deja sin).
-export async function marketingPuedeCambiar(db: D1Database, user: User, rec: { object_type?: string; name: string; owner_id: number | null }, props?: Record<string, unknown>) {
+// A quién se le quiere poner el registro. `hubspot_owner_id` es el mismo campo con el nombre de HubSpot (records.ts,
+// validateProps): los controles de propietario miran los dos.
+export const propietariosPedidos = (props?: Record<string, unknown>) => [props?.owner_id, props?.hubspot_owner_id].filter((o) => o != null && o !== '');
+
+// Marketing: a quién le puede asignar leads y tareas (23/12/2026): a sí mismo o a un comercial activo. No a quien solo mira, ni a
+// Back office (atiende a otras, no recibe leads), ni al usuario del agente de facturación, que tiene perfil Comercial.
+export async function marketingPuedeAsignar(db: D1Database, user: User, ownerId: unknown): Promise<User | null> {
+  if (Number(ownerId) === Number(user.id)) return user;
+  const u = await db.prepare('SELECT * FROM users WHERE id = ? AND active = 1 AND deleted_at IS NULL').bind(Number(ownerId) || 0).first<User>();
+  return u && u.role !== 'viewer' && u.role !== 'admin' && !u.agente_facturacion && tienePerfil(u, 'comercial') ? u : null;
+}
+export const MARKETING_ASIGNA = 'En el perfil Marketing podés asignar a cualquier comercial activo, a vos o dejarlo sin propietario. Para asignárselo a otra persona, pedíselo a un administrador.';
+
+// Marketing: ¿lo puede cambiar? Contactos, empresas y negocios suyos o sin propietario; pedidos, no. Como propietario pone a
+// un comercial o a sí mismo (o lo deja sin); en un negocio, tiene que ser alguien que vea ese pipeline.
+export async function marketingPuedeCambiar(db: D1Database, user: User, rec: { object_type?: string; name: string; owner_id: number | null; pipeline_id?: string | null }, props?: Record<string, unknown>) {
   if (!esMarketing(user)) return;
-  if (rec.object_type === 'deal' || rec.object_type === 'order') throw new HttpError(403, `${rec.object_type === 'deal' ? 'Los negocios' : 'Los pedidos'} en el perfil Marketing son para mirar.`);
+  if (rec.object_type === 'order') throw new HttpError(403, 'Los pedidos no están en el perfil Marketing.');
   if (rec.owner_id != null && Number(rec.owner_id) !== user.id) {
     const de = (await duenio(db, rec.owner_id)) ?? 'otra persona';
     throw new HttpError(403, `«${rec.name}» es de ${de}: lo puede cambiar ella o un administrador.`);
   }
-  const owner = props?.owner_id;
-  if (owner != null && owner !== '' && Number(owner) !== user.id) throw new HttpError(403, 'En el perfil Marketing podés ponerte vos como propietario o dejarlo sin. Para asignárselo a otra persona, pedíselo a un administrador.');
+  // El N° de PDV ata el negocio con su pedido (vinculos.ts), y los pedidos no son de este perfil.
+  if (rec.object_type === 'deal' && props?.pdv_finnegans != null && props.pdv_finnegans !== '') throw new HttpError(403, 'El N° de PDV ata el negocio con un pedido: los pedidos no están en el perfil Marketing.');
+  for (const owner of propietariosPedidos(props)) {
+    if (Number(owner) === Number(user.id)) continue;
+    const para = await marketingPuedeAsignar(db, user, owner);
+    if (!para) throw new HttpError(403, MARKETING_ASIGNA);
+    if (rec.object_type !== 'deal') continue;
+    // Si no ve el pipeline, el negocio le quedaría a su nombre y sin poder abrirlo.
+    const ref = String(props?.pipeline ?? rec.pipeline_id ?? 'default');
+    const p = (await new Meta(db).pipelines()).find((x) => x.id === ref || x.label.toLowerCase() === ref.toLowerCase());
+    if (p && !canSee(para, p)) throw new HttpError(400, `${para.name} no ve el pipeline «${p.label}»: elegí uno de los suyos para asignarle el negocio.`);
+  }
 }
 
 // Pantallas y funciones que Ventas no tiene.

@@ -2,6 +2,7 @@
 // «Nuevo boceto». El Boceteador es otra página (repo boceteador-de-logos): acá va uno simulado que habla los mismos mensajes; con
 // BOCETEADOR_HTML=<generador-bocetos.html> (y BOCETO_PDF=<una ficha>) corre con el de verdad, y con CAPTURAS=<carpeta> guarda
 // las imágenes. Datos inventados; Drive simulado.
+import { BETA } from '../src/worker/betaLista.ts';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -33,10 +34,27 @@ const FALSO = `<!doctype html><meta charset="utf-8"><body><pre id="v"></pre><scr
       if (m.pdf && new TextDecoder().decode(m.pdf).includes('CURVAS')) { parent.postMessage({ tipo: 'hub-error', id: m.id, ilegible: true, error: 'Este PDF no tiene los datos como texto.' }, '*'); return; }
       h = ['']; poner(m.datos || (m.pdf ? { f_pdv: '90210', f_cantidad: '100 unidades', f_producto: 'Taza de cerámica' } : {})); ok({ resumen: res(), avisos: [] });
     } else if (m.tipo === 'hub-campos') { poner(m.campos); ok({ resumen: res() }); }
+    else if (m.tipo === 'hub-producto') { c.producto = { claves: m.claves, foto: m.foto }; poner({ f_producto: m.nombre, ...m.campos }); ok({ resumen: res() }); }
+    else if (m.tipo === 'hub-logo') { poner({ logo: m.archivo ? { nombre: m.nombre, bytes: m.archivo.byteLength, auto: m.auto } : null }); ok({ puesto: true }); }
+    else if (m.tipo === 'hub-volver') editor(false);
     else if (m.tipo === 'hub-guardar') ok({ nombre: 'Boceto ' + c.f_pdv + '.pdf', pdf: new TextEncoder().encode('%PDF-1.4 ' + JSON.stringify(c)).buffer, datos: JSON.stringify(c), resumen: res() });
   });
-  addEventListener('load', () => parent.postMessage({ tipo: 'hub-abierto' }, '*'));
-</script>`;
+  const editor = (abierto) => parent.postMessage({ tipo: 'hub-editor', abierto }, '*');
+  addEventListener('load', () => parent.postMessage({ tipo: 'hub-abierto', sabe: SABE }, '*'));
+</script><button id="openBoceto" onclick="editor(true)">Editar</button><button id="bocetoVolver" onclick="editor(false)">Volver</button>`;
+const falso = (sabe) => FALSO.replace('SABE', JSON.stringify(sabe));
+const TODO = ['producto', 'logo', 'editor'];
+// El de verdad necesita su catálogo y las fotos: van inventados.
+const FOTO = (color) => `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000"><rect width="1000" height="1000" fill="#fff"/><rect x="330" y="90" width="340" height="820" rx="50" fill="${color}"/><rect x="390" y="40" width="220" height="90" rx="20" fill="#222"/></svg>`;
+const CATALOGO = { productos: [{ id: 101, sku: 'DEMO_100-1', raiz: 'DEMO_100', nombre: 'Botella Demo 750 ml', color: 'Azul marino', material: 'Acero', fotos: ['/upload/azul.jpg', '/upload/azul2.jpg'],
+  medidas: [9.4, 24], medidasTexto: 'Medidas: 9,4 × 24 cm.', areas: [{ nombre: 'Frente', w: 5, h: 8 }],
+  areasProv: [{ n: 'Frente', cm: [5, 8], z: [0.4, 0.35, 0.2, 0.32], foto: '/upload/azul.jpg', tec: [['Grabado láser', null, null]], principal: 1 }] }] };
+const servir = (p, sabe = TODO) => p.route('https://formas-bocetos-con-logo.pages.dev/**', (r) => {
+  const u = new URL(r.request().url());
+  if (BOCETEADOR_HTML && u.pathname === '/catalogo-shop.json') return r.fulfill({ json: CATALOGO });
+  if (BOCETEADOR_HTML && u.pathname.startsWith('/api/')) return u.searchParams.has('img') ? r.fulfill({ contentType: 'image/svg+xml', body: FOTO(u.search.includes('cotization') ? '#8a6b45' : '#1B2A4A') }) : r.fulfill({ status: 404, json: {} });
+  return r.fulfill({ contentType: 'text/html; charset=utf-8', body: BOCETEADOR_HTML ? readFileSync(BOCETEADOR_HTML, 'utf8') : falso(sabe) });
+});
 
 test('repetir con cambios y nuevo boceto', browser ? {} : { skip: 'sin Chromium' }, async (t) => {
   if (!(await api('GET', '/integrations/bocetos')).cuenta_de_servicio) { t.skip('sin GOOGLE_SA_JSON de prueba'); return; }
@@ -63,7 +81,7 @@ test('repetir con cambios y nuevo boceto', browser ? {} : { skip: 'sin Chromium'
   p.setDefaultTimeout(12000);
   const errores = [];
   p.on('pageerror', (e) => errores.push(e.message));
-  await p.route('https://formas-bocetos-con-logo.pages.dev/**', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: BOCETEADOR_HTML ? readFileSync(BOCETEADOR_HTML, 'utf8') : FALSO }));
+  await servir(p);
   const foto = async (n) => { if (CAPTURAS) { await p.waitForTimeout(1200); await p.screenshot({ path: `${CAPTURAS}/${n}.png` }); } };
 
   await p.goto(`${CRM}/orders/${nuevo.id}`);
@@ -95,7 +113,7 @@ test('repetir con cambios y nuevo boceto', browser ? {} : { skip: 'sin Chromium'
   await corta.getByRole('button', { name: 'Guardar en el pedido' }).click();
   await corta.waitFor({ state: 'hidden', timeout: 60000 });
   const [b] = (await api('GET', `/records/order/${nuevo.id}/bocetos`)).bocetos;
-  assert.deepEqual([b.producto, b.estado, b.tipo, b.origen_id, b.tiene_datos], [TAZ, 'para_aprobar', 'tecnico', b0.id, 1]);
+  assert.deepEqual([b.producto, b.estado, b.tipo, b.origen_id, b.tiene_datos], [TAZ, 'aprobado', 'tecnico', b0.id, 1]);
   if (!BOCETO_PDF) assert.equal(b.nota, 'Repite el de PDV 90210 · Café del Puerto. Cambia: cantidad 100 unidades → 250 unidades, observaciones del producto. Logo, medida y boceto iguales.');
   const datos = await api('GET', `/bocetos/${b.id}/datos`);
   assert.deepEqual([datos.f_pdv, datos.f_cantidad, datos.f_obsprod], ['90455', BOCETO_PDF ? '250' : '250 unidades', 'Entregar en cajas de 25']);
@@ -117,9 +135,14 @@ test('repetir con cambios y nuevo boceto', browser ? {} : { skip: 'sin Chromium'
   await entero.waitFor({ state: 'hidden' });
 
   // Uno nuevo, con los datos del pedido.
-  await p.getByRole('button', { name: 'Nuevo boceto' }).click();
+  const cab = p.locator('.productos-cab');
+  const boton = cab.getByRole('button', { name: 'Boceto', exact: true });
+  const menu = p.getByRole('menu', { name: 'Boceto' });
+  await boton.click();
+  await menu.getByRole('menuitem', { name: 'Nuevo boceto' }).click();
   const nb = p.getByRole('dialog', { name: 'Nuevo boceto' });
   await nb.getByRole('button', { name: 'Guardar en el pedido' }).and(p.locator(':enabled')).waitFor();
+  if (BETA.some((f) => f.clave === 'boceteador')) assert.equal(await nb.locator('.modal-head .beta').innerText(), 'Beta');
   await nb.getByRole('button', { name: 'Producto del pedido' }).or(nb.getByLabel('Producto del pedido')).first().click();
   await p.getByRole('option', { name: 'Cuaderno A5' }).click();
   await foto('4-nuevo');
@@ -135,19 +158,30 @@ test('repetir con cambios y nuevo boceto', browser ? {} : { skip: 'sin Chromium'
     await entero.getByRole('button', { name: 'Cancelar' }).click();
   } else await nb.getByRole('button', { name: 'Cancelar' }).click();
 
-  // Los botones de «Productos», cada uno con su ícono, los dos de bocetos siempre a la par y sin salirse de la tarjeta (Ro, 22/12/2026).
-  const cab = p.locator('.productos-cab');
+  // La NP va junto a la OC del producto. El menú de bocetos queda dentro de la pantalla incluso en la tarjeta angosta.
+  const panel = p.locator('.productos-pedido');
   for (const [ancho, tema] of [[1920, 'light'], [1360, 'light'], [1360, 'dark'], [1100, 'light'], [820, 'light'], [390, 'light'], [390, 'dark'], [340, 'light']]) {
     await p.setViewportSize({ width: ancho, height: 900 });
     await p.emulateMedia({ colorScheme: tema });
     await p.evaluate((x) => localStorage.setItem('crm-tema', x), tema);
     await p.goto(`${CRM}/orders/${nuevo.id}`);
-    await cab.getByRole('button', { name: 'NP proveedor' }).waitFor();
-    await cab.getByRole('button', { name: 'Subir bocetos' }).waitFor();
-    const m = await cab.evaluate((e) => ({ borde: e.getBoundingClientRect().right,
-      botones: [...e.querySelectorAll('button')].map((b) => ({ icono: !!b.querySelector('svg'), y: Math.round(b.getBoundingClientRect().top), der: b.getBoundingClientRect().right })) }));
-    assert.equal(m.botones.length, 3);
-    assert.ok(m.botones.every((b) => b.icono && b.der <= m.borde) && m.botones[1].y === m.botones[2].y, `${ancho}: ${JSON.stringify(m)}`);
+    await panel.getByRole('button', { name: 'NP proveedor' }).first().waitFor();
+    await boton.click();
+    await menu.getByRole('menuitem', { name: 'Subir bocetos' }).waitFor();
+    await menu.getByRole('menuitem', { name: 'Nuevo boceto' }).waitFor();
+    assert.ok(await panel.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), `Panel de ${ancho}`);
+    const caja = await menu.boundingBox();
+    assert.ok(caja && caja.x >= 0 && caja.x + caja.width <= ancho + 1, `Menú de ${ancho}`);
+    if (ancho === 1360 && tema === 'light') {
+      const [selector] = await Promise.all([p.waitForEvent('filechooser'), menu.getByRole('menuitem', { name: 'Subir bocetos' }).click()]);
+      assert.ok(selector.isMultiple());
+      assert.ok(await selector.element().evaluate((e) => e.isConnected));
+      await selector.setFiles([]);
+    } else {
+      await p.keyboard.press('Escape');
+      assert.ok(await boton.evaluate((e) => document.activeElement === e));
+    }
+    await menu.waitFor({ state: 'hidden' });
     if (CAPTURAS) { await p.waitForTimeout(500); await p.locator('.panel', { has: cab }).last().screenshot({ path: `${CAPTURAS}/botones-${ancho}-${tema}.png` }); }
   }
   await p.emulateMedia({ colorScheme: 'light' });
@@ -158,6 +192,114 @@ test('repetir con cambios y nuevo boceto', browser ? {} : { skip: 'sin Chromium'
   await corta.getByText('Queda igual').waitFor();
   await foto('5-celular');
   assert.ok(await corta.evaluate((e) => e.querySelector('.modal-body').scrollWidth <= e.clientWidth + 1));
+  assert.deepEqual(errores, []);
+  await p.close();
+});
+
+// Ro, 23/12/2026: el producto elegido y su logo se cargan solos, y el editor ocupa todo el cuadro.
+test('nuevo boceto: viene cargado con el producto y su logo, y el editor usa todo el cuadro', browser ? {} : { skip: 'sin Chromium' }, async (t) => {
+  if (!(await api('GET', '/integrations/bocetos')).cuenta_de_servicio) { t.skip('sin GOOGLE_SA_JSON de prueba'); return; }
+  await api('PUT', '/integrations/bocetos', { carpeta: '0ARaizDeBocetos123', usuario: 'rodrigo.mateus@formaspublicitarias.com' });
+  const emp = await api('POST', '/records/company', { props: { name: 'Café del Puerto' } });
+  const pedido = async (pdv, renglones) => {
+    const o = await api('POST', '/records/order', { props: { hs_order_name: `PDV ${pdv} · Café del Puerto`, pdv_finnegans: pdv }, associations: [emp.id] });
+    execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command',
+      `INSERT INTO line_items (record_id, position, code, name, quantity) VALUES ${renglones.map(([c, n, q], i) => `(${o.id}, ${i}, '${c}', '${n}', ${q})`).join(', ')};
+       INSERT INTO line_item_sync (record_id, fetched_at, error, source, talles_v) VALUES (${o.id}, '2999-01-01T00:00:00Z', NULL, 'clickup', 999)`], { stdio: 'pipe' });
+    return o;
+  };
+  const varios = await pedido('90501', [['DEMO_100-1', 'Botella 750 azul', 250], [`GE_${RUN}`, 'Bolso reforzado', 10], [`GE_${RUN}`, 'Mochila plegable', 25]]);
+  const uno = await pedido('90502', [['DEMO_100-1', 'Botella 750 azul', 40]]);
+  const fd = new FormData();
+  fd.append('archivo', new File(['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 80"><rect x="10" y="10" width="60" height="60" rx="14" fill="#8EE021"/><path d="M90 20h90v14H90zM90 46h60v14H90z" fill="#8EE021"/></svg>'], 'Logo color.svg', { type: 'image/svg+xml' }));
+  fd.append('producto', 'DEMO_100-1');
+  const logo = await api('POST', `/records/order/${varios.id}/logos`, fd);
+
+  const p = await browser.newPage({ viewport: { width: 1360, height: 900 }, deviceScaleFactor: CAPTURAS ? 2 : 1 });
+  p.setDefaultTimeout(12000);
+  const errores = [], preguntas = [];
+  p.on('pageerror', (e) => errores.push(e.message));
+  p.on('dialog', (d) => { preguntas.push(d.message()); d.accept(); });
+  await servir(p);
+  const foto = async (n) => { if (CAPTURAS) { await p.waitForTimeout(1200); await p.screenshot({ path: `${CAPTURAS}/${n}.png` }); } };
+  const nb = p.getByRole('dialog', { name: 'Nuevo boceto' });
+  const marco = nb.frameLocator('iframe');
+  const abrir = async (o, q = '') => { await p.goto(`${CRM}/orders/${o.id}?boceteador=1${q}`); await nb.getByRole('button', { name: 'Guardar en el pedido' }).and(p.locator(':enabled')).waitFor(); };
+  // Lo que recibió el simulado sale en lo que devuelve al guardar; con el de verdad se miran los campos de la ficha.
+  const datos = async (o) => {
+    await nb.getByRole('button', { name: 'Guardar en el pedido' }).click();
+    await nb.waitFor({ state: 'hidden', timeout: 60000 });
+    return api('GET', `/bocetos/${(await api('GET', `/records/order/${o.id}/bocetos`)).bocetos.reduce((a, b) => (a.id > b.id ? a : b)).id}/datos`);
+  };
+  const elegir = async (nombre) => {
+    await nb.getByRole('button', { name: 'Producto del pedido' }).or(nb.getByLabel('Producto del pedido')).first().click();
+    await p.getByRole('option', { name: nombre }).click();
+  };
+
+  // Un solo producto: ya viene elegido y cargado. Sin logo elegido para ese pedido, el de la empresa solo se ofrece.
+  await abrir(uno);
+  if (BOCETEADOR_HTML) await marco.locator('#shopNote.ok').waitFor();
+  await foto('6-precargado-sin-logo');
+  if (!BOCETEADOR_HTML) {
+    const d = await datos(uno);
+    assert.deepEqual([d.producto.claves, d.f_producto, d.f_cantidad, d.f_pdv, d.logo], [['DEMO_100-1'], 'Botella 750 azul', '40 unidades', '90502', undefined]);
+  }
+
+  // Con varios se elige: el logo es el de ese producto.
+  await abrir(varios);
+  await elegir('Botella 750 azul');
+  if (BOCETEADOR_HTML) {
+    await marco.locator('#shopNote.ok').waitFor();
+    await marco.locator('#box_logo img').waitFor();
+    assert.deepEqual(await Promise.all(['#f_producto', '#f_cantidad', '#f_colorprod_nom', '#f_obsprod'].map((x) => marco.locator(x).inputValue())),
+      ['Botella Demo 750 ml', '250 unidades', 'Azul marino', 'Material: Acero · Medidas: 9,4 × 24 cm.']);
+    assert.ok(await marco.locator('.panel h1').isHidden());
+  }
+  await foto('7-precargado');
+
+  // «Editar» ocupa todo el cuadro, y el cuadro casi toda la pantalla; volver no lo cierra ni pregunta nada.
+  const caja = () => nb.locator('iframe').boundingBox();
+  const antes = await caja();
+  await marco.locator('#openBoceto').click();
+  await nb.locator('.boceteador-marco.editando').waitFor();
+  const [editor, cuadro] = [await caja(), await nb.boundingBox()];
+  assert.ok(editor.width > antes.width && editor.height > 850 && Math.abs(editor.height - cuadro.height) <= 2 && Math.abs(editor.width - cuadro.width) <= 2, JSON.stringify([antes, editor, cuadro]));
+  if (BOCETEADOR_HTML) await marco.locator('.logoItem:not(.selCtl)').waitFor();
+  await foto('8-editor');
+  await marco.locator('#bocetoVolver').click();
+  await nb.locator('.boceteador-marco:not(.editando)').waitFor();
+  assert.deepEqual(await caja(), antes);
+  assert.deepEqual(preguntas, []);
+  if (BOCETEADOR_HTML) {
+    await marco.locator('#hubSeguir').click();
+    await marco.locator('#applyBtn').click();
+    await marco.locator('#openBoceto', { hasText: 'Editar el boceto' }).waitFor();
+    await foto('9-aplicado');
+  }
+
+  // Dos genéricos con el mismo código son dos opciones, cada una con su nombre y su cantidad. El logo del otro producto se va.
+  await elegir('Mochila plegable');
+  if (BOCETEADOR_HTML) {
+    await marco.locator('#shopNote', { hasText: 'no está en formas.shop' }).waitFor();
+    assert.deepEqual([await marco.locator('#f_producto').inputValue(), await marco.locator('#f_cantidad').inputValue(), await marco.locator('#f_medida_w').inputValue()], ['Mochila plegable', '25 unidades', '']);
+    await marco.locator('#box_logo img').waitFor({ state: 'detached' });   // tampoco el logo del otro
+    await foto('10-generico');
+    await nb.getByRole('button', { name: 'Cancelar' }).click();
+  } else {
+    await nb.getByLabel('Logo del cliente').first().click();
+    await p.getByRole('option', { name: /Logo color · en curvas/ }).click();
+    const d = await datos(varios);
+    assert.deepEqual([d.f_producto, d.f_cantidad, d.producto.claves, d.logo.nombre, d.logo.auto], ['Mochila plegable', '25 unidades', [`GE_${RUN}`], logo.nombre, false]);
+    // Con el código solo no se sabe cuál de los dos es: no elige.
+    await abrir(varios, `&producto=GE_${RUN}`);
+    await nb.getByText('Elegí el producto').waitFor();
+    // Un Boceteador que todavía no entiende los mensajes nuevos: nombre y cantidad, como antes.
+    await p.unroute('https://formas-bocetos-con-logo.pages.dev/**');
+    await servir(p, []);
+    await abrir(uno);
+    const v = await datos(uno);
+    assert.deepEqual([v.producto, v.f_producto, v.f_cantidad], [undefined, 'Botella 750 azul', '40 unidades']);
+  }
   assert.deepEqual(errores, []);
   await p.close();
 });

@@ -1,3 +1,4 @@
+import { EMPRESA, tieneOperaciones, tieneSeccion } from '../empresa';
 import { etapasPorUnidad, nombreEtapaPedido } from './etapasPedido';
 import { facturacionPedido } from './facturado';
 import type { Ctx, Env, ObjectType, Profile, User } from './env';
@@ -12,6 +13,7 @@ import { campanasParaClaude } from './campanasActividad';
 import { createActivity, getActivity, listTasks, timeline, updateActivity, ACTIVITY_TYPES } from './activities';
 import { applyBundle, type Bundle } from './upsert';
 import { orderProducts } from './productos';
+import { detalleLegible } from './estadoVentas';
 import { comentar, comentarios, resumenTareas } from './tareas';
 import { canSee, visiblePipelineIds } from './pipelines';
 import { buscarConsultas, cargarConversacion, CATALOGO, OCASIONES, pendientesDeRespuesta } from './darwin';
@@ -19,6 +21,7 @@ import { cambiarEstadoIdea, listarIdeas } from './ideas';
 import { DOCUMENTOS_TOOLS } from './documentosMcp';
 import { NC_TOOLS } from './noConformidadesMcp';
 import { MARKETING_TOOLS } from './marketingMcp';
+import { SECUENCIAS_TOOLS } from './secuenciasMcp';
 import { NOTIFICACIONES_TOOLS } from './notificacionesMcp';
 import { PRODUCCION_TOOLS } from './produccionMcp';
 import { CRONOGRAMA_TOOLS } from './cronogramaMcp';
@@ -27,12 +30,13 @@ import { DEPOSITO_TOOLS } from './depositoMcp';
 import { CONFIGURACION_TOOLS } from './configuracionMcp';
 import { FICHA_TOOLS } from './fichaMcp';
 import { INTERMEDIARIOS_TOOLS } from './intermediariosMcp';
+import { BOCETOS_TOOLS } from './bocetosMcp';
 import { CALENDARIO_TOOLS } from './calendarioMcp';
 import { RECORRIDOS_TOOLS } from './recorridosMcp';
 import { MUESTRAS_TOOLS } from './muestrasMcp';
 import { ANALITICAS_TOOLS } from './analiticasMcp';
 import { CHARLAS_TOOLS } from './charlasMcp';
-import { llamarApi, type Exec } from './mcpPuente';
+import { ConImagen, llamarApi, type Exec } from './mcpPuente';
 import { CONVERSACION_TOOLS } from './conversacionMcp';
 import { PEDIDOS_TOOLS } from './pedidosMcp';
 import { VISTAS_TOOLS } from './vistasMcp';
@@ -41,11 +45,13 @@ import { TAREA_CLIENTE_TOOLS } from './tareaClienteMcp';
 import { sumarContactoPrincipal } from './tareaVinculos';
 import { saludoDe } from './apodo';
 import { SALUD_TOOLS } from './saludMcp';
+import { BETA_TOOLS } from './betaMcp';
 import { anotarFalla, esFalla } from './errores';
 import { TAREAS_AUTO_TOOLS } from './tareasAutoMcp';
 import { BANDEJA_TOOLS } from './bandejaMcp';
+import { COTIZACIONES_TOOLS } from './cotizacionesMcp';
 import { emitiendo, esperar, mailAgente, mensajeAgente, pendientesAgente, preguntar, proponer, resultado, tomar } from './facturacion';
-import { assertActividadVisible, assertVisible, atiende, esDeposito, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, nombrePerfil, perfilesDe, puedeVer, restringido, soloLogistica, visibleSql } from './alcance';
+import { assertActividadVisible, assertVisible, atiende, esDeposito, esDeSuEquipo, esMarketing, MARKETING_ASIGNA, marketingPuedeAsignar, marketingPuedeCambiar, esOperaciones, esSuyo, nombrePerfil, perfilesDe, puedeVer, restringido, soloLogistica, visibleSql } from './alcance';
 import { hayCupo, MENSAJE_FRENO } from './frenoConector';
 
 // Servidor MCP (Streamable HTTP, respuestas JSON) para que Claude y Cowork lean y actualicen el CRM.
@@ -65,7 +71,9 @@ const FILTER_SCHEMA = {
   },
 };
 
-const OBJ = { type: 'string', enum: OBJECT_TYPES, description: 'contact (contacto), company (empresa), deal (negocio), order (pedido)' };
+// Los tipos que usa esta empresa (src/empresa.ts).
+const TIPOS = OBJECT_TYPES.filter((t) => tieneSeccion(t === 'company' ? 'companies' : `${t}s`));
+const OBJ = { type: 'string', enum: TIPOS, description: 'contact (contacto), company (empresa), deal (negocio), order (pedido)' };
 const IDS = { type: 'array', items: { type: 'integer' } };
 
 interface Tool {
@@ -91,11 +99,11 @@ function slim(base: string, r: ReturnType<typeof rowToRecord>, props?: string[])
     ...(r.type === 'order' ? { facturacion: facturacionPedido(r.props) } : {}) };
 }
 
-const TOOLS: Tool[] = [
+const TODAS: Tool[] = [
   {
     name: 'search_records',
     description: 'Busca contactos, empresas, negocios o pedidos. Texto libre (nombre, mail, dominio, teléfono, id) y/o filtros por propiedad. Devuelve total y registros con link al CRM. Para ver qué propiedades existen usá list_properties. '
-      + 'Contactos y empresas tienen tipo_de_relacion («Relación», de varias opciones separadas por «;»): cliente (o vacío), proveedor (de artículos), impresor, equipo (gente de Formas) u otro. '
+      + 'Contactos y empresas tienen tipo_de_relacion («Relación», de varias opciones separadas por «;»): cliente (o vacío), proveedor (de artículos), impresor, equipo (gente de la casa) u otro. '
       + 'Una empresa puede ser varias a la vez, por ejemplo "cliente;impresor": al cambiarla mandá la lista entera. Para clientes y prospectos (prospectar, '
       + 'seguimientos, listados comerciales) filtrá con { prop: "__relacion", op: "in", values: ["cliente"] }: los proveedores y el equipo no son clientes. '
       + '{ prop: "__relacion", values: ["proveedor", "impresor"] } trae las que tienen alguna de esas relaciones (aunque además sean clientes). '
@@ -425,13 +433,24 @@ const TOOLS: Tool[] = [
     readOnly: true,
     inputSchema: { type: 'object', properties: {} },
     run: async (_a, ctx, env) => {
-      const { results } = await env.DB.prepare('SELECT u.id, u.name, u.apodo, u.email, u.role, u.profile, u.perfiles AS lista, u.active, u.aprueba_facturas, u.agente_facturacion, u.aprueba_propias_campanas, t.name AS team FROM users u LEFT JOIN teams t ON t.id = u.team_id WHERE u.deleted_at IS NULL ORDER BY u.active DESC, u.name').all<Record<string, unknown>>();
+      const { results } = await env.DB.prepare('SELECT u.id, u.name, u.apodo, u.email, u.role, u.profile, u.perfiles AS lista, u.active, u.aprueba_facturas, u.agente_facturacion, u.aprueba_propias_campanas, u.cambia_empresa, t.name AS team FROM users u LEFT JOIN teams t ON t.id = u.team_id WHERE u.deleted_at IS NULL ORDER BY u.active DESC, u.name').all<Record<string, unknown>>();
       // Las marcas de facturación (Configuración → Facturación), para poder ver desde Claude por qué alguien no pide o no
       // aprueba facturas (07/12/2026: una admin marcada como agente no veía «Facturar»).
-      const users = results.map(({ lista, aprueba_facturas, agente_facturacion, aprueba_propias_campanas, ...u }) => ({ ...u, perfiles: perfilesDe({ profile: u.profile as Profile, perfiles: lista == null ? null : String(lista) }),
+      const users = results.map(({ lista, aprueba_facturas, agente_facturacion, aprueba_propias_campanas, cambia_empresa, ...u }) => ({ ...u, perfiles: perfilesDe({ profile: u.profile as Profile, perfiles: lista == null ? null : String(lista) }),
         ...(aprueba_facturas ? { aprueba_facturas: true } : {}), ...(agente_facturacion ? { agente_facturacion: true } : {}),
-        ...(aprueba_propias_campanas ? { aprueba_propias_campanas: true } : {}) }));
+        ...(aprueba_propias_campanas ? { aprueba_propias_campanas: true } : {}), ...(cambia_empresa ? { cambia_empresa: true } : {}) }));
       return { me: { id: ctx.user.id, name: ctx.user.name, ...(atiende(ctx.user).length ? { atiende: atiende(ctx.user) } : {}) }, users };
+    },
+  },
+  {
+    name: 'usuario_cambia_empresa',
+    description: 'Solo administradores: da o saca a un usuario (user_id, de list_users) el pase al Hub de la otra empresa del grupo en su menú. '
+      + 'No le crea usuario en el otro Hub. Quiénes lo tienen sale en list_users (cambia_empresa).',
+    inputSchema: { type: 'object', properties: { user_id: { type: 'integer' }, si: { type: 'boolean' } }, required: ['user_id', 'si'] },
+    run: async (a, ctx, env, _base, exec) => {
+      if (typeof a.si !== 'boolean') throw new HttpError(400, 'Falta si: true para darlo, false para sacarlo.');
+      await llamarApi(env, ctx, exec, 'PATCH', `/users/${Number(a.user_id)}`, { body: { cambia_empresa: a.si } });
+      return { ok: true, user_id: Number(a.user_id), cambia_empresa: a.si };
     },
   },
   {
@@ -450,6 +469,20 @@ const TOOLS: Tool[] = [
         : await llamarApi(env, ctx, exec, 'PATCH', `/users/${id}`, { body: { apodo: a.apodo ?? null } });
       const u = await env.DB.prepare('SELECT id, name, apodo FROM users WHERE id = ?').bind(id).first<{ id: number; name: string; apodo: string | null }>();
       return { ok: !!(r as { ok?: boolean }).ok, ...u, saludo: `Hola, ${saludoDe(u ?? {})}` };
+    },
+  },
+  {
+    name: 'usuario_mail_cambiar',
+    description: 'Cambia el mail con el que una persona entra al Hub («Ingresar con Google»), como tocar el mail en Configuración → Usuarios. Solo administradores. '
+      + 'Es el mismo usuario: conserva permisos, registros e historial. Con el mail anterior deja de entrar, así que confirmá el nuevo con el usuario antes. '
+      + 'No sirve para el propio, y el de un superadmin o de quien factura solo lo cambia un superadmin. Un mail de afuera de Formas, solo con permiso «Solo mira».',
+    inputSchema: { type: 'object', properties: {
+      user_id: { type: 'integer', description: 'De quién (ver list_users).' },
+      email: { type: 'string', description: 'El mail nuevo, completo.' } }, required: ['user_id', 'email'] },
+    run: async (a, ctx, env, _base, exec) => {
+      const id = Number(a.user_id);
+      await llamarApi(env, ctx, exec, 'PATCH', `/users/${id}`, { body: { email: String(a.email ?? '') } });
+      return { ok: true, ...(await env.DB.prepare('SELECT id, name, email FROM users WHERE id = ?').bind(id).first<{ id: number; name: string; email: string }>()) };
     },
   },
   {
@@ -557,7 +590,7 @@ const TOOLS: Tool[] = [
         negocios_ganados: deals.filter((d) => d.ganado).slice(0, 5),
         pedidos: assoc.order.slice(0, 10).map((o) => ({ id: o.id, name: o.name, estado: o.props.hs_pipeline_stage == null ? null
           : nombreEtapaPedido(o.props.hs_pipeline_stage, orderStage.get(String(o.props.hs_pipeline_stage)) ?? String(o.props.hs_pipeline_stage), [o.props.unidad_de_negocio]),
-          entrega_prometida: o.props.fecha_de_entrega ?? null, entregado_el: o.props.entregado_el ?? null, detalle_produccion: o.props.detalle_produccion ?? null,
+          entrega_prometida: o.props.fecha_de_entrega ?? null, entregado_el: o.props.entregado_el ?? null, detalle_produccion: detalleLegible(o.props.detalle_produccion),
           evento: o.props.tipo_de_pedido === 'EVENTO', factura: o.props.factura_numero ?? null, facturacion: facturacionPedido(o.props), url: link(base, 'order', o.id) })),
         tareas_abiertas: tl.activities.filter((x) => x.type === 'task' && x.status !== 'COMPLETED').map((x) => ({ id: x.id, subject: x.subject, vence: x.due_at, owner_id: x.owner_id })),
         actividad_reciente: tl.activities.filter((x) => x.type !== 'task').map((x) => ({ id: x.id, type: x.type, when: x.occurred_at, direction: x.direction, subject: x.subject, body: x.body.slice(0, 700) })),
@@ -661,16 +694,21 @@ const TOOLS: Tool[] = [
   ...DOCUMENTOS_TOOLS,
   ...NC_TOOLS,
   ...MARKETING_TOOLS,
+  // Secuencias (secuenciasMcp.ts): tandas de un mail desde la casilla de cada comercial.
+  ...SECUENCIAS_TOOLS,
   // Herramientas que pasan por las rutas de la pantalla (mcpPuente.ts): mismos permisos de perfil y validaciones.
   ...NOTIFICACIONES_TOOLS,
   ...TAREAS_AUTO_TOOLS,
   ...BANDEJA_TOOLS,
+  // Cotizaciones de formas.shop (cotizacionesMcp.ts): verlas, ponerlas en su negocio y la conexión con STP.
+  ...COTIZACIONES_TOOLS,
   ...PRODUCCION_TOOLS,
   ...CRONOGRAMA_TOOLS,
   ...DEPOSITO_TOOLS,
   ...CONFIGURACION_TOOLS,
   ...FICHA_TOOLS,
   ...INTERMEDIARIOS_TOOLS,
+  ...BOCETOS_TOOLS,
   ...CALENDARIO_TOOLS,
   ...RECORRIDOS_TOOLS,
   ...MUESTRAS_TOOLS,
@@ -684,6 +722,7 @@ const TOOLS: Tool[] = [
   ...TAREA_CLIENTE_TOOLS,
   // Salud del Hub (saludMcp.ts, errores.ts): los errores anotados y marcarlos resueltos. Solo administradores.
   ...SALUD_TOOLS,
+  ...BETA_TOOLS,
   // Charla semanal con la IA (charlasMcp.ts): agenda, transcripción y aprobar o descartar lo que propone.
   ...CHARLAS_TOOLS,
   // Facturación desde el Hub (facturacion.ts, docs/FACTURACION.md): solo para el agente de facturación (o un administrador).
@@ -910,9 +949,9 @@ async function alcanceVentas(tool: string, a: Record<string, any>, ctx: Ctx, env
   // El alta inteligente busca y completa registros existentes por mail, teléfono o dominio, sean de quien sean.
   if (tool === 'upsert_bundle') throw new HttpError(403, 'El alta inteligente (upsert_bundle) no está en tu perfil: buscá con search_records y creá con create_record.');
   if (esOperaciones(ctx.user) && tool === 'create_record' && a.object_type === 'deal') throw new HttpError(403, `Los negocios no están en el perfil ${nombrePerfil(ctx.user)}.`);
-  // Marketing (alcance.ts): negocios y pedidos, solo mirar.
-  if (esMarketing(ctx.user)) {
-    if (tool === 'create_record' && (a.object_type === 'deal' || a.object_type === 'order')) throw new HttpError(403, 'Los negocios y los pedidos en el perfil Marketing son para mirar.');
+  // Marketing (alcance.ts): cambia lo suyo y lo sin propietario. Al crear un lead o una tarea lo puede asociar con lo de una
+  // comercial, como en la pantalla (la ruta de alta revisa los negocios); los pedidos, no.
+  if (esMarketing(ctx.user) && tool !== 'create_record') {
     for (const id of [...(EDITA[tool]?.(a) ?? []), ...(tool === 'associate_records' ? [a.to_id] : [])]) {
       if (id == null) continue;
       const r = await getRow(env.DB, Number(id));
@@ -939,12 +978,17 @@ async function soloLoSuyo(tool: string, a: Record<string, any>, ctx: Ctx, env: E
   }
   // Asignar a otra persona, no: desde Claude cada uno se asigna a sí mismo (o lo deja sin propietario).
   const owner = tool === 'create_record' || tool === 'update_record' ? a.properties?.owner_id : a.owner_id;
-  if (owner != null && owner !== '' && owner !== 'me' && Number(owner) !== me && !(await esDeSuEquipo(env.DB, ctx.user, owner))) {
+  // Marketing reparte leads y tareas entre las comerciales (23/12/2026).
+  const marketing = esMarketing(ctx.user);
+  if (marketing && owner != null && owner !== '' && owner !== 'me' && !(await marketingPuedeAsignar(env.DB, ctx.user, owner))) throw new HttpError(403, MARKETING_ASIGNA);
+  if (!marketing && owner != null && owner !== '' && owner !== 'me' && Number(owner) !== me && !(await esDeSuEquipo(env.DB, ctx.user, owner))) {
     throw new HttpError(403, 'Desde Claude podés asignarte cosas a vos (y, si sos back office, a las personas que atendés). Para asignarle algo a otra persona, hacelo en el CRM.');
   }
   if (Array.isArray(a.colaboradores) && a.colaboradores.some((u: unknown) => Number(u) !== me)) {
     throw new HttpError(403, 'Desde Claude solo podés sumarte vos como colaborador. Para sumar a otras personas, hacelo en el CRM.');
   }
+  // Marketing: el lead o la tarea nueva puede ir sobre el contacto o la empresa de una comercial, sin cambiarlos.
+  if (marketing && (tool === 'create_record' || tool === 'create_task')) return;
   for (const id of EDITA[tool]?.(a) ?? []) {
     const row = await getRow(env.DB, Number(id));
     // Asociar algo tuyo con una empresa o un contacto ajeno se puede (solo se toca lo tuyo); el resto, solo si es tuyo.
@@ -958,6 +1002,21 @@ async function soloLoSuyo(tool: string, a: Record<string, any>, ctx: Ctx, env: E
     if (act && act.owner_id !== me && act.created_by !== me) throw new HttpError(403, 'Desde Claude solo podés cambiar tus tareas y actividades.');
   }
 }
+
+// Las herramientas de lo que esta empresa no usa (src/empresa.ts) no existen: ni salen en la lista ni se pueden llamar.
+const nombres = (...grupos: Tool[][]) => grupos.flat().map((t) => t.name);
+const APAGADAS = new Set([
+  ...(tieneOperaciones ? [] : [
+    ...nombres(NC_TOOLS, PRODUCCION_TOOLS, CRONOGRAMA_TOOLS, DEPOSITO_TOOLS, RECORRIDOS_TOOLS, MUESTRAS_TOOLS, PEDIDOS_TOOLS, ANALITICAS_TOOLS, BANDEJA_TOOLS, TAREAS_AUTO_TOOLS, COTIZACIONES_TOOLS),
+    ...nombres(TODAS.filter((t) => /^(facturacion_|bocetos?(_|$)|logos?(_|$)|productos_|notas?_de_producto|darwin_|hubspot_|tareas_viejas_|usados_|usar_de_|cargar_usado|cargar_conversacion_darwin|chat_interno_pedidos|mensajes_cliente|tarea_contactar_cliente)/.test(t.name))),
+  ]),
+  ...(tieneSeccion('deals') ? [] : ['list_pipelines', 'pipeline_tarea_etapa', 'buscar_consultas', 'pendientes_de_respuesta', 'cargar_referido']),
+  ...(tieneSeccion('charla') ? [] : nombres(CHARLAS_TOOLS)),
+  ...(tieneSeccion('ideas') ? [] : ['ideas_del_hub', 'marcar_idea']),
+]);
+const TOOLS = TODAS.filter((t) => !APAGADAS.has(t.name));
+
+const INSTRUCCIONES_EMPRESA = `CRM propio de ${EMPRESA.nombreCompleto}${EMPRESA.clave === 'formas' ? ' (reemplazo de HubSpot)' : ''}. Objetos: ${TIPOS.join(', ')}. `;
 
 // Si la herramienta le aparece: la regla de cada una (`ver`) y, al perfil Depósito, solo las suyas (deposito_*): las demás
 // llaman directo a funciones del Hub que no pasan por la lista cerrada de api.ts (DEPOSITO_PUEDE).
@@ -974,16 +1033,20 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
         protocolVersion: msg.params?.protocolVersion && ['2025-06-18', '2025-03-26', '2024-11-05'].includes(msg.params.protocolVersion) ? msg.params.protocolVersion : PROTOCOL,
         capabilities: { tools: { listChanged: false } },
         // El ícono del Hub, para que el conector se distinga en claude.ai (MCP: serverInfo.icons).
-        serverInfo: { name: 'formas-crm', title: 'Formas Hub', version: '1.0.0', websiteUrl: base,
-          icons: [{ src: `${base}/hub-192.png`, mimeType: 'image/png', sizes: ['192x192'] }, { src: `${base}/hub-512.png`, mimeType: 'image/png', sizes: ['512x512'] }] },
-        instructions: 'CRM propio de Formas Publicitarias (reemplazo de HubSpot). Objetos: contact, company, deal, order. '
+        serverInfo: { name: `${EMPRESA.clave}-crm`, title: EMPRESA.hub, version: '1.0.0', websiteUrl: base,
+          icons: [{ src: `${base}${EMPRESA.iconos}hub-192.png`, mimeType: 'image/png', sizes: ['192x192'] }, { src: `${base}${EMPRESA.iconos}hub-512.png`, mimeType: 'image/png', sizes: ['512x512'] }] },
+        instructions: INSTRUCCIONES_EMPRESA
           + 'Antes de crear, buscá (search_records) para no duplicar, o usá upsert_bundle. Usá list_properties para nombres internos y opciones válidas, '
           + 'list_pipelines para etapas y list_users para propietarios. Todo lo que hagas queda en el historial con origen "mcp". '
           + 'Salvo los administradores, cada usuario puede cambiar desde acá solo lo suyo (lo que tiene de propietario o sin propietario, y sus tareas). '
+          + 'El perfil Marketing, además, crea leads (contacto, empresa, negocio y tarea) a nombre de cualquier comercial: si el contacto o la empresa ya es de alguien, no se cambia; se le deja una tarea a esa persona. '
           + 'Documentos (PDF con seguimiento de lectura): documentos, crear_enlace_documento, quien_vio, documento_vistas y vistas_sin_comercial. '
           + 'Vistas de las listas (pestañas, «Todos», «Míos»): vistas y vista_guardar. '
-          + 'Menú lateral de cada uno (orden y secciones ocultas de CRM, Marketing, Operaciones, Recursos y Reportes): menu_lateral y menu_lateral_guardar. Apodo con el que el Hub saluda a cada uno: apodo_guardar (el propio; el de otros, administradores). '
+          + 'Menú lateral de cada uno (orden y secciones ocultas de CRM, Marketing, Operaciones, Recursos y Reportes): menu_lateral y menu_lateral_guardar. Apodo con el que el Hub saluda a cada uno: apodo_guardar (el propio; el de otros, administradores). Mail con el que entra una persona: usuario_mail_cambiar (administradores). '
+          + 'Qué está en prueba (beta) y puede cambiar o fallar: funciones_beta. '
           + 'Email marketing (perfil Marketing y administradores): herramientas marketing_*; empezá por marketing_opciones. '
+          + 'Secuencias (un mail con catálogo a muchos contactos propios, desde la casilla de cada comercial): herramientas secuencia*; antes de programar, mostrá siempre el mail y a cuántos sale. '
+          + 'Bocetos: bocetos_buscar encuentra uno por cliente, PDV o producto; boceto_archivo lo muestra y da el link para bajarlo; boceto_mandar lo manda por mail con el archivo adjunto (primero el borrador, y sale solo si la persona lo confirma); usar_de_antes lo pone en la conversación. '
           + 'Salud del Hub (administradores): errores anotados del servidor, la pantalla, las tareas y el conector con salud_errores y salud_error_marcar; chequeos de datos con salud_chequeos (arreglar con salud_chequeo_arreglar, solo si el usuario lo pide); la prueba de humo con salud_humo; la solidez de la base (consultas pesadas, índices que faltan, tablas que crecen, tamaño, tareas que se pisan) con salud_base; todo junto y el riesgo de falla en 7 días con salud_resumen (empezar por ahí). '
           + 'Valen los mismos permisos de perfil que en la pantalla: si una herramienta contesta que algo no está en tu perfil, es así también en el Hub.',
       });
@@ -1006,6 +1069,8 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
         if (!tool.readOnly && ctx.user.role !== 'admin') await soloLoSuyo(tool.name, msg.params?.arguments ?? {}, ctx, env);
         if (!tool.readOnly && !(await hayCupo(env.FRENO_CONECTOR, (ctx.realUser ?? ctx.user).id))) throw new HttpError(429, MENSAJE_FRENO);
         const result = await tool.run(msg.params?.arguments ?? {}, ctx, env, base, exec);
+        // Con imagen, sin structuredContent: hay clientes que, si viene, muestran solo eso y Claude no ve la imagen.
+        if (result instanceof ConImagen) return ok({ content: [{ type: 'image', data: result.imagen.base64, mimeType: result.imagen.mime }, { type: 'text', text: JSON.stringify(result.datos, null, 1) }] });
         return ok({ content: [{ type: 'text', text: JSON.stringify(result, null, 1) }], structuredContent: Array.isArray(result) ? { results: result } : result });
       } catch (e) {
         // Base ocupada: se cuenta (Salud del Hub, parte 5; Analytics Engine, no D1), con la herramienta y el usuario.

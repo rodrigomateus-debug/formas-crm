@@ -120,7 +120,7 @@ test('servicios: vienen marcados, no cuentan en Producción ni en el estado del 
   assert.equal((await api('PUT', `/records/order/${o.id}/products/tipo`, { code: '1161', tipo: 'producto' })).status, 200);
   const pr2 = (await api('GET', `/records/order/${o.id}/products`)).data;
   assert.equal(pr2.items.find((i) => i.code === '1161').tipo, 'producto', 'en este pedido es mercadería');
-  assert.equal(pr2.items.find((i) => i.code === '1161').status, 'ingreso de pedido', 'y vuelve a tener su estado');
+  assert.equal(pr2.items.find((i) => i.code === '1161').status, 'listo para producción', 'y vuelve a tener su estado (el de ventas: Producción no lo movió)');
   assert.equal(pr2.items.find((i) => i.code === ARTE).tipo, 'servicio', 'el otro servicio sigue igual');
   // Como producto, vuelve a pesar: falta entregarlo.
   await sync();

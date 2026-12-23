@@ -220,7 +220,7 @@ function SoloPedidos({ sinPedidos }: { sinPedidos: boolean }) {
 function CreateMenu() {
   const { meta } = useMeta();
   const produccion = esOperaciones(meta.me);
-  // Marketing: contactos y empresas (negocios y pedidos los mira; los encargos de Recorridos no son de su perfil).
+  // Marketing: contactos, empresas y negocios (leads; los pedidos y los encargos de Recorridos no son de su perfil).
   const marketing = esMarketing(meta.me);
   const encargos = meta.me.role !== 'viewer' && !marketing;
   // Solo Logística: no crea pedidos (pedido de Rodrigo del 10/12/2026); le queda el encargo.
@@ -241,7 +241,7 @@ function CreateMenu() {
       <button className="btn" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open}><Icon name="plus" size={16} />Crear</button>
       {open && (
         <div className="popover" style={{ right: 0, top: 42 }}>
-          {(Object.keys(OBJECTS) as ObjectType[]).filter((t) => (!produccion || t === 'order') && (!marketing || t === 'contact' || t === 'company') && !(sinPedido && t === 'order')).map((t) => (
+          {(Object.keys(OBJECTS) as ObjectType[]).filter((t) => (!produccion || t === 'order') && (!marketing || t !== 'order') && !(sinPedido && t === 'order')).map((t) => (
             <div key={t} className="opt" {...opcionMenu(() => { setType(t); setOpen(false); })}><Icon name={t} size={16} />{OBJECTS[t].single}</div>
           ))}
           {encargos && <div className="opt" {...opcionMenu(() => { setEncargo(true); setOpen(false); })}><Icon name="route" size={16} />Encargo</div>}

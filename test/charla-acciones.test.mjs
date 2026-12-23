@@ -98,11 +98,13 @@ test('temas: sacar, agregar, escribirle al cliente y pasárselo a su Claude', as
   assert.deepEqual(Object.keys(des.acciones.escritos), [String(a)], 'queda a la vista que ya le escribió');
 
   // Lo que le pasó a su Claude se ve, y se puede deshacer. «Que lo haga Claude» aparece cuando su Claude pasó por Prioridades.
-  await ok('POST', '/bandeja/delegar', { clave: `negocio:${b}` }, yo);
+  // Sin una pasada de su Claude, no se le puede pasar (Prioridades por perfil, 22/12/2026).
+  assert.equal((await call('POST', '/bandeja/delegar', { clave: `negocio:${b}` }, yo)).status, 409);
   const token = (await ok('POST', '/tokens', { name: `MCP ${RUN}`, source: 'mcp', user_id: vera.id })).token;
   const herramienta = async (name, args) => (await (await fetch(`${CRM}/mcp/${token}`, { method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })).json()).result;
   await herramienta('bandeja', {});
+  await ok('POST', '/bandeja/delegar', { clave: `negocio:${b}` }, yo);
   const d = await ok('GET', '/charlas/mia', undefined, yo);
   assert.equal(d.acciones.claude, true);
   assert.equal(d.acciones.delegados[b].hecho, false);

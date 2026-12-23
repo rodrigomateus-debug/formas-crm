@@ -17,6 +17,7 @@ import { normalizarUbicacion } from '../../web/src/localidades';
 import { esProveedorSql, tieneRelacion } from './relacion';
 import { conAdjuntos } from './encargoAdjuntos';
 import { likeContiene, likeEmpieza } from './like';
+import { validarDestinos } from '../../web/src/destinosExpreso';
 
 // Recorridos (pedido de Rodrigo del 13/11/2026): reemplaza la planilla «Recorridos» de Logística. Vendedoras, backoffice,
 // producción, compras y administración cargan lo que el chofer tiene que llevar o retirar un día (muestras, sobres,
@@ -364,8 +365,13 @@ export async function guardarDestino(env: Env, ctx: Ctx, id: number | null, b: R
   const campos = { localidad: texto(b.localidad, 80), provincia: texto(b.provincia, 80), codigo_postal: texto(b.codigo_postal, 12), sucursal: texto(b.sucursal, 120),
     horario: texto(b.horario, 160), contacto: texto(b.contacto, 160), telefono: texto(b.telefono, 60), whatsapp: texto(b.whatsapp, 60), email: texto(b.email, 160),
     observaciones: texto(b.observaciones, 600),
-    // De un expreso: a qué ciudades y provincias lleva (la agenda de expresos del Cronograma).
-    destinos: texto(b.destinos, 400) };
+    // De un expreso: a qué provincias y localidades lleva, del listado (la agenda de expresos del Cronograma).
+    destinos: null as string | null };
+  if (b.destinos !== undefined) {
+    const d = validarDestinos(b.destinos);
+    if (!d.ok) throw new HttpError(400, d.error);
+    campos.destinos = d.json;
+  }
   if (campos.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(campos.email)) throw new HttpError(400, 'El mail no parece válido.');
   // Elegida de Google Maps: el servidor le vuelve a pedir el lugar a Google (calle y altura, localidad, provincia, CP y el punto).
   let google: Awaited<ReturnType<typeof lugarGoogle>> | null = null;

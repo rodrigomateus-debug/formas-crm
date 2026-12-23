@@ -13,6 +13,7 @@ import { direccionDeEntrega } from '../../scripts/pedidos-totales.mjs';
 import { clavesDeTareas, direccionDesdeRuta, direccionesDePedidos, lugar as lugarGoogle, productosDelPedido, type DireccionPedido } from './direcciones';
 import { MODELO } from './remitos';
 import { normalizarUbicacion } from '../../web/src/localidades';
+import { destinoDeDireccion, leerDestinos, textoDestino, type DestinoExpreso } from '../../web/src/destinosExpreso';
 import { empresaDePedidos, notasPara, type NotaLogistica } from './logistica';
 import { npDeArticulos } from './npproveedor';
 import { compararTalles, nombreSinTalle, talleCanonico } from './talles';
@@ -2493,17 +2494,9 @@ async function marcarInterior(db: D1Database, paradas: Parada[], cfg: Cronograma
 async function expresosDeLibreta(db: D1Database): Promise<ExpresoLibreta[]> {
   const { results } = await db.prepare("SELECT id, nombre, direccion, localidad, zona, provincia, horario, destinos FROM lugares WHERE activo = 1 AND tipo = 'expreso' ORDER BY nombre LIMIT 80")
     .all<{ id: number; nombre: string; direccion: string | null; localidad: string | null; zona: string | null; provincia: string | null; horario: string | null; destinos: string | null }>();
-  return results.map((l) => ({ id: l.id, nombre: l.nombre, direccion: l.direccion ? direccionLugar(l) : null, horario: l.horario, destinos: l.destinos }));
+  return results.map((l) => ({ id: l.id, nombre: l.nombre, direccion: l.direccion ? direccionLugar(l) : null, horario: l.horario, destinos: leerDestinos(l.destinos) }));
 }
-export interface ExpresoLibreta { id: number; nombre: string; direccion: string | null; horario: string | null; destinos: string | null }
-
-// Las ciudades o provincias de la agenda de un expreso («Córdoba, Río Cuarto, Villa María»), comparables con norm.
-export const destinosDe = (s: string | null) => String(s ?? '').split(/[,;\n/]+/).map((x) => norm(x).replace(/[.]/g, '')).filter((x) => x.length >= 3);
-// Si una dirección cae en alguno de esos destinos: la palabra entera («Córdoba» no es «Cordobés»). Devuelve el más largo.
-export function destinoEn(direccion: string, destinos: string[]) {
-  const t = ` ${norm(direccion).replace(/[.,()]/g, ' ').replace(/\s+/g, ' ')} `;
-  return destinos.filter((d) => t.includes(` ${d} `)).sort((a, b) => b.length - a.length)[0] ?? null;
-}
+export interface ExpresoLibreta { id: number; nombre: string; direccion: string | null; horario: string | null; destinos: DestinoExpreso[] }
 
 // El expreso propuesto de cada entrega al interior (pedido de Rodrigo del 21/12/2026): primero el último expreso con el
 // que se le mandó a esa empresa (entrega_expresos de otro pedido suyo); si no hay, el de la agenda que lleva a esa ciudad
@@ -2522,14 +2515,15 @@ async function proponerExpresos(db: D1Database, paradas: Parada[], libreta: Expr
     for (const r of results) if (!ultimo.has(r.company_id)) ultimo.set(r.company_id, r);
   }
   const horarioDe = (nombre: string) => libreta.find((l) => norm(l.nombre) === norm(nombre))?.horario ?? null;
-  const agenda = libreta.map((l) => ({ l, destinos: destinosDe(l.destinos) })).filter((x) => x.destinos.length);
+  const agenda = libreta.filter((l) => l.destinos.length);
   for (const p of paradas) {
     const u = p.company_id ? ultimo.get(p.company_id) : undefined;
     if (u) { p.expreso_propuesto = { nombre: u.expreso, motivo: `El último envío a esta empresa fue por ${u.expreso} (${fechaCorta(u.at)}).`, horario: horarioDe(u.expreso) }; continue; }
     if (!p.direccion) continue;
-    let mejor: { l: ExpresoLibreta; d: string } | null = null;
-    for (const a of agenda) { const d = destinoEn(p.direccion, a.destinos); if (d && (!mejor || d.length > mejor.d.length)) mejor = { l: a.l, d }; }
-    if (mejor) p.expreso_propuesto = { nombre: mejor.l.nombre, motivo: `Según la agenda, lleva a ${mejor.l.destinos!.split(/[,;\n/]+/).map((x) => x.trim()).find((x) => norm(x).replace(/[.]/g, '') === mejor!.d) ?? mejor.d}.`, horario: mejor.l.horario };
+    // El destino más específico gana: una localidad antes que una provincia entera.
+    let mejor: { l: ExpresoLibreta; destino: DestinoExpreso; puntaje: number } | null = null;
+    for (const l of agenda) { const d = destinoDeDireccion(p.direccion, l.destinos); if (d && (!mejor || d.puntaje > mejor.puntaje)) mejor = { l, ...d }; }
+    if (mejor) p.expreso_propuesto = { nombre: mejor.l.nombre, motivo: `Según la agenda, lleva a ${textoDestino(mejor.destino)}.`, horario: mejor.l.horario };
   }
 }
 const fechaCorta = (iso: string) => { const [, m, d] = iso.slice(0, 10).split('-'); return `${Number(d)}/${Number(m)}`; };

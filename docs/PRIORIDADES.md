@@ -175,6 +175,18 @@ Texto para la tarea programada (cada mañana, en el Claude de cada uno):
 Rutas: `GET /api/bandeja`, `POST /api/bandeja/cargar` (`items`), `POST /api/bandeja/elegir` (`clave`, `opcion`), `POST /api/bandeja/descartar` (`clave`), `POST /api/bandeja/borrador` (`clave`), `POST /api/bandeja/mandar` (`clave`, `asunto`, `texto`),
 `POST /api/bandeja/posponer` (`clave`, `hasta`), `POST /api/bandeja/delegar` (`clave`) y `POST /api/bandeja/resolver` (`clave`).
 
+## Por perfil (22/12/2026)
+
+Cada uno ve lo suyo: sus tareas, sus WhatsApp, sus negocios frenados y los avisos que le carga su propio Claude (privados,
+también para los administradores). Lo que cambia según el perfil y según si su Claude pasa:
+- **Plata** es del lado comercial. Producción, Logística, Depósito y Marketing no ven la pestaña (la ruta da 403). Si la
+  tenían abierta, la app abre en Decisiones. `GET /bandeja` lo dice en `puede.plata`.
+- **«Que lo haga Claude»** y todo lo que queda para la próxima pasada (opciones de avisos que hace su Claude, «Otra cosa…»)
+  solo aparece si su Claude pasó por Prioridades en los últimos 7 días: una lectura de `bandeja` o una carga con
+  `bandeja_cargar` por el conector. Si no, no se ofrece y la recomendada pasa a ser la siguiente que sirve (escribirle, ya la
+  hice, abrir). La API también lo rechaza (409). `GET /bandeja` lo dice en `puede.claude`. Lo que escribe el Hub en el
+  momento (mail y WhatsApp para aprobar) sigue para todos.
+
 ## La app
 
 `web/prioridades`, compilada con `vite.prioridades.config.ts` a `dist/prioridades` y servida en **hub.formas.ar/prioridades**.

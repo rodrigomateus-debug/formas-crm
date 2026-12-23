@@ -8,7 +8,9 @@ export interface Item {
 }
 // «En manos de Claude»: lo que la persona le pasó a su Claude (en curso) y lo que terminó hoy (listo, con qué hizo).
 export interface EnManos { clave: string; titulo: string; link: string | null; estado: 'en_curso' | 'listo'; eleccion?: string; resultado?: string; delegado_at: string; hecho_at?: string }
-export interface Bandeja { items: Item[]; hoy: string; en_manos?: EnManos[]; pasada?: { ultima: string | null; proxima: string | null } }
+export interface Bandeja { items: Item[]; hoy: string; en_manos?: EnManos[]; pasada?: { ultima: string | null; proxima: string | null };
+  // Según el perfil y si su Claude pasa por Prioridades.
+  puede?: { plata: boolean; claude: boolean } }
 export interface PedidoPlata { id: number; nombre: string; monto: number; fecha: string | null; link: string }
 export interface Montos { total: number; n: number; pedidos: PedidoPlata[] }
 export interface BloquePlata {
@@ -59,6 +61,6 @@ export async function http<T>(metodo: 'GET' | 'POST', ruta: string, cuerpo?: unk
   if (res.status === 429 && data?.reintentar) {
     throw new BaseOcupada(data.error ?? 'La base está ocupada.', Number(res.headers.get('retry-after')));
   }
-  if (!res.ok) throw new Error(data?.error || 'No se pudo cargar.');
+  if (!res.ok) throw Object.assign(new Error(data?.error || 'No se pudo cargar.'), { status: res.status });
   return data as T;
 }

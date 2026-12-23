@@ -95,9 +95,12 @@ interface BloquePlata {
   comparar?: { mes: Comparacion; anio: Comparacion };
 }
 
+// Quién ve la pestaña Plata (la app la esconde a los demás; la ruta igual da 403).
+export const veoPlata = (u: Ctx['user']) => !(esMarketing(u) || esOperaciones(u) || esDeposito(u));
+
 export async function plata(db: D1Database, ctx: Ctx) {
   const u = ctx.user;
-  if (esMarketing(u) || esOperaciones(u) || esDeposito(u)) throw new HttpError(403, 'La plata es del lado comercial: no está en tu perfil.');
+  if (!veoPlata(u)) throw new HttpError(403, 'La plata es del lado comercial: no está en tu perfil.');
   const gt = gerenciaDe(u);
   let enteras = false;
   let unidades: UnidadEos[];

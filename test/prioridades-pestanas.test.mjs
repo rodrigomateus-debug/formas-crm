@@ -47,6 +47,7 @@ after(() => falso?.close());
 
 test('prioridades: WhatsApp que espera respuesta, Claude lo escribe y sale por Darwin desde el mismo canal', async () => {
   const vera = await usuario('vera-wa', { profile: 'comercial' });
+  await mcpDe(await tokenDe(vera))('bandeja');   // su Claude pasa por Prioridades
   const otra = await usuario('otra-wa', { profile: 'comercial' });
   const darwin = (await call('POST', '/tokens', { name: `Darwin ${RUN}`, source: 'darwin' })).data;
   const h = { authorization: `Bearer ${darwin.token}` };
@@ -111,6 +112,7 @@ test('prioridades: WhatsApp que espera respuesta, Claude lo escribe y sale por D
 test('prioridades: negocio frenado se resuelve con un toque (seguimiento o cierre) y Plata muestra lo de cada uno', async () => {
   const vera = await usuario('vera-plata', { profile: 'comercial', teams: [SHOP] });
   const otra = await usuario('otra-plata', { profile: 'comercial', teams: [SHOP] });
+  await mcpDe(await tokenDe(vera))('bandeja');   // su Claude pasa por Prioridades
   const deal = (await call('POST', '/records/deal', { props: { dealname: `Botellas ${RUN}`, amount: 500000, owner_id: vera.id } }, como(vera))).data;
   assert.ok(deal?.id, JSON.stringify(deal));
   // Frenado: 30 días en la etapa y 20 sin actividad, sin tareas. Va a Decisiones con seguimiento recomendado.
@@ -380,4 +382,37 @@ test('prioridades: sugerencia de mover un negocio (lo que leyó tu Claude) se ha
   const b = (await call('GET', '/bandeja', undefined, como(vera))).data;
   assert.ok(!b.items.some((i) => i.clave === it.clave), 'sale de la lista');
   assert.ok(!b.decididos.some((d) => d.clave === it.clave), 'no queda para tu Claude: ya está hecho');
+});
+
+test('prioridades por perfil: Plata solo del lado comercial y «Que lo haga Claude» solo con su Claude pasando', async () => {
+  // Producción no ve Plata: la bandeja lo dice y la ruta da 403.
+  const prod = await usuario('prod-prio', { profile: 'produccion' });
+  const bp = (await call('GET', '/bandeja', undefined, como(prod))).data;
+  assert.equal(bp.puede.plata, false);
+  assert.equal((await call('GET', '/bandeja/plata', undefined, como(prod))).status, 403);
+  // Una comercial sin su Claude: la tarea no ofrece «Que lo haga Claude» y la recomendada es la siguiente que sirve.
+  const luz = await usuario('luz-prio', { profile: 'comercial' });
+  const t = (await call('POST', '/activities', { type: 'task', subject: `Llamar a Vivero Las Lilas ${RUN}`, owner_id: luz.id, due_at: new Date().toISOString() }, como(luz))).data;
+  let b = (await call('GET', '/bandeja', undefined, como(luz))).data;
+  assert.deepEqual(b.puede, { plata: true, claude: false });
+  let it = b.items.find((i) => i.clave === `tarea:${t.id}`);
+  assert.ok(!it.acciones.some((a) => a.clave === 'claude'), 'sin Claude no se ofrece');
+  assert.equal(it.recomendada, 'hecho');
+  assert.equal(it.recomendacion, '');
+  // También en la API: nada queda para una pasada que no va a llegar.
+  const d = await call('POST', '/bandeja/delegar', { clave: `tarea:${t.id}` }, como(luz));
+  assert.equal(d.status, 409);
+  assert.match(d.data.error, /Tu Claude no está pasando/);
+  // Cuando su Claude pasa (por el conector), aparece.
+  const mcp = mcpDe(await tokenDe(luz));
+  assert.ok(!(await mcp('bandeja')).isError);
+  b = (await call('GET', '/bandeja', undefined, como(luz))).data;
+  assert.equal(b.puede.claude, true);
+  it = b.items.find((i) => i.clave === `tarea:${t.id}`);
+  assert.equal(it.recomendada, 'claude');
+  assert.equal((await call('POST', '/bandeja/delegar', { clave: `tarea:${t.id}` }, como(luz))).status, 200);
+  // Una pasada de hace más de 7 días ya no cuenta.
+  sql(`UPDATE settings SET value = '${new Date(Date.now() - 8 * 86_400_000).toISOString()}' WHERE key = 'bandeja_pasada:${luz.id}'`);
+  b = (await call('GET', '/bandeja', undefined, como(luz))).data;
+  assert.equal(b.puede.claude, false);
 });

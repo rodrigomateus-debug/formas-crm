@@ -389,6 +389,16 @@ Cada boceto es de un producto del pedido. En una primera etapa producción sigue
 
 - **«Nuevo boceto»** (en «Productos» del pedido y en «Bocetos» del negocio) abre el Boceteador con el PDV, el cliente, el
   ejecutivo, el producto y la cantidad ya puestos. Al guardar, el PDF queda en el pedido, para aprobar.
+- **Qué se carga solo en uno nuevo** (Ro, 23/12/2026). Al elegir el «Producto del pedido» (con uno solo ya viene elegido) se trae de
+  formas.shop por su código exacto: nombre, color, material, medidas, todas las fotos de ese color y, si el proveedor las tiene, el área de
+  impresión y una técnica sugerida. Del pedido: PDV, cliente, ejecutivo, cantidad y fecha. El logo elegido para ese producto entra
+  solo; los demás de la empresa se ofrecen en «Logo del cliente», sin aplicarse (la regla de `docs/LOGOS.md`). A mano: la
+  posición, los colores de impresión y las observaciones del logo, y confirmar técnica, lugar y tamaño.
+- **Si el código no está en formas.shop** (un genérico, uno muy nuevo): van el nombre y la foto del pedido, lo dice, y ofrece los del
+  mismo modelo sin elegir ninguno. Se puede cambiar por otro con el buscador. Lo escrito a mano no se pisa al cambiar de producto.
+- **Dos renglones con el mismo código** y distinto nombre (genéricos) son dos opciones, cada una con su cantidad (`opcionesDeBoceto`).
+- **El editor** («Creá el boceto» o «Editar el boceto») ocupa el cuadro entero, que crece a toda la pantalla. «Volver a la ficha» o Escape
+  no pierden lo hecho; si no se aplicó a la ficha, lo avisa ahí y al guardar.
 - **«Repetir con cambios»** (en «Usados antes» de la conversación, al elegir un boceto en PDF): el logo, la medida y el boceto
   quedan igual. El PDV sale del pedido y se cambian la cantidad y las observaciones del producto y del logo, viendo la ficha al
   lado. Si cambió otra cosa, «abrir el Boceteador» sigue ahí con lo ya escrito.

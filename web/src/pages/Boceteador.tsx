@@ -6,18 +6,20 @@ import { Modal } from '../components';
 import { Select } from '../Select';
 import { subir, type Boceto } from './Bocetos';
 import { EVENTO_ARCHIVOS } from './CargarAdjunto';
-import { productosParaElegir, type RenglonPedido } from '../talles';
+import { nombreLogo, type Logo, type LogosRes } from './Logos';
+import { opcionesDeBoceto, type RenglonPedido } from '../talles';
 
 // El Boceteador de Formas adentro del Hub (Ro, 21/12/2026). «Nuevo boceto» lo abre entero con los datos del pedido; «Repetir con
 // cambios» muestra solo la ficha del boceto anterior al lado de lo poco que cambia (cantidad y observaciones; el PDV sale del
 // pedido), con el logo, la medida y el boceto fijos. Al guardar, el PDF queda en el pedido para aprobar, junto con sus datos
-// para volver a abrirlo. El Boceteador es una página aparte (repo boceteador-de-logos) y se habla con mensajes.
+// para volver a abrirlo. Uno nuevo se carga solo con lo que ya se sabe (Ro, 23/12/2026): el producto elegido, traído de
+// formas.shop por su código, y el logo que ese producto ya tiene elegido. El Boceteador es una página aparte (repo boceteador-de-logos) y se habla con mensajes.
 
 const PAGINA = 'https://formas-bocetos-con-logo.pages.dev';
 const URL_BOCETEADOR = `${PAGINA}/generador-bocetos`;
 
 interface Hoja { medida: string; tecnica: string; posicion: string; obslogo: string; logo: string | null; foto: boolean; fondo: string; colores: string; nombres: boolean }
-interface Resumen { pdv: string; fecha: string; cliente: string; ejecutivo: string; producto: string; cantidad: string; color: string; obsprod: string; hojas: Hoja[] }
+interface Resumen { pdv: string; fecha: string; cliente: string; ejecutivo: string; producto: string; cantidad: string; color: string; obsprod: string; hojas: Hoja[]; sin_aplicar?: boolean }
 interface Datos {
   pdv: string; cliente: string; ejecutivo: string; fecha: string;
   repetir: { clave: string; boceto_id: number | null; nombre: string; url: string; tiene_datos: boolean; producto: string | null; producto_nombre: string | null; de: string | null; mismo: boolean; version: number | null } | null;
@@ -37,10 +39,13 @@ function usePuente() {
   const abierto = useRef<{ listo: Promise<void>; avisar: () => void } | null>(null);
   if (!abierto.current) { let avisar = () => {}; const listo = new Promise<void>((r) => { avisar = r; }); abierto.current = { listo, avisar }; }
   const n = useRef(0);
+  const sabe = useRef<string[]>([]);
+  const [editor, setEditor] = useState(false);
   useEffect(() => {
     const h = (e: MessageEvent) => {
       if (e.origin !== PAGINA || e.source !== marco.current?.contentWindow || !e.data) return;
-      if (e.data.tipo === 'hub-abierto') { abierto.current!.avisar(); return; }
+      if (e.data.tipo === 'hub-abierto') { sabe.current = Array.isArray(e.data.sabe) ? e.data.sabe : []; abierto.current!.avisar(); return; }
+      if (e.data.tipo === 'hub-editor') { setEditor(!!e.data.abierto); return; }
       const p = espera.current.get(e.data.id);
       if (!p) return;
       espera.current.delete(e.data.id);
@@ -57,12 +62,13 @@ function usePuente() {
     marco.current?.contentWindow?.postMessage({ tipo, id, ...datos }, PAGINA);
     return Promise.race([r, corte(segundos, 'El Boceteador tardó demasiado. Probá de nuevo.')]);
   }, []);
-  return { marco, pedir };
+  const volver = useCallback(() => marco.current?.contentWindow?.postMessage({ tipo: 'hub-volver' }, PAGINA), []);
+  return { marco, pedir, sabe, editor, volver };
 }
 
-async function bajar(url: string) {
+async function bajar(url: string, falla = 'No se pudo leer el boceto anterior.') {
   const r = await fetch(url, { credentials: 'same-origin', headers: cabecerasVerComo() });
-  if (!r.ok) throw new Error(((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? 'No se pudo leer el boceto anterior.');
+  if (!r.ok) throw new Error(((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? falla);
   return r;
 }
 
@@ -79,6 +85,7 @@ export function Boceteador({ type, recordId, repetir, entero, producto, cantidad
     onEntero={(x) => { setLlevar(x); setCorta(false); }} />;
 }
 
+const EN_CURVAS: Record<Logo['curvas'], string> = { ok: 'en curvas', textos: 'con textos sin curvas', sin_verificar: 'curvas sin verificar', no_vectorial: 'imagen' };
 const numero = (s: string) => s.replace(/\D/g, '');
 const unidades = (n: number) => `${n.toLocaleString('es-AR', { maximumFractionDigits: 2 })} unidades`;
 
@@ -86,12 +93,16 @@ function Cuadro({ type, recordId, repetir, corta, producto: prod0, cantidad: can
   type: ObjectType; recordId: number; corta: boolean; onClose: () => void; onGuardado: (b: Boceto) => void; onEntero: (x: AbrirBoceteador) => void;
 }) {
   const toast = useToast();
-  const { marco, pedir } = usePuente();
+  const { marco, pedir, sabe, editor, volver } = usePuente();
   const info = useAsync(() => http<Datos>('GET', `/records/${type}/${recordId}/boceteador${repetir ? `?repetir=${encodeURIComponent(repetir)}` : ''}`), [type, recordId, repetir]);
   const prods = useAsync(() => (type === 'order' ? http<{ items: Array<RenglonPedido & { quantity: number | null }>; grupos?: Record<string, { nombre: string }> }>('GET', `/records/order/${recordId}/products`)
     : Promise.resolve({ items: [], grupos: undefined })), [type, recordId]);
-  const productos = useMemo(() => productosParaElegir(prods.data?.items ?? [], prods.data?.grupos), [prods.data]);
-  const [producto, setProducto] = useState(prod0 ?? '');
+  const productos = useMemo(() => opcionesDeBoceto(prods.data?.items ?? [], prods.data?.grupos), [prods.data]);
+  // El logo se ofrece en uno nuevo; al repetir o cambiar uno, el suyo ya está puesto.
+  const logos = useAsync(() => (repetir ? Promise.resolve(null) : http<LogosRes>('GET', `/records/${type}/${recordId}/logos`)), [type, recordId, repetir]);
+  const [producto, setProducto] = useState(prod0 ?? '');   // en un pedido, el id de la opción
+  const [logo, setLogo] = useState<number | null>(null);
+  const [conLogo, setConLogo] = useState(false);
   const [cantidad, setCantidad] = useState(cant0 ?? '');
   const [obsProd, setObsProd] = useState(obs_producto ?? '');
   const [obsLogo, setObsLogo] = useState<string[]>([]);
@@ -101,30 +112,49 @@ function Cuadro({ type, recordId, repetir, corta, producto: prod0, cantidad: can
   const [guardando, setGuardando] = useState<string | null>(null);
   const r = info.data?.repetir ?? null;
 
-  // La cantidad de un producto en el pedido (la suma de sus talles).
-  const cantidadDe = (key: string) => {
-    const claves = productos.find((p) => p.key === key)?.claves ?? [];
-    const xs = (prods.data?.items ?? []).filter((i) => claves.includes(i.code || i.name) && i.quantity != null);
-    return xs.length ? unidades(xs.reduce((s, i) => s + (i.quantity ?? 0), 0)) : '';
+  const cantidadDe = (id: string) => { const c = productos.find((p) => p.id === id)?.cantidad; return c != null ? unidades(c) : ''; };
+
+  // El producto y su logo, al Boceteador. No frena la pantalla: las fotos se bajan mientras se mira la ficha.
+  const autoLogo = useRef(true);   // hasta que la persona elige uno a mano, sigue al producto
+  const pedidoLogo = useRef(0);
+  const mandarLogo = async (l: Logo | null, auto: boolean) => {
+    const n = ++pedidoLogo.current;
+    setLogo(l?.id ?? null);
+    try {
+      const archivo = l ? await (await bajar(`/api/logos/${l.id}/archivo`, 'No se pudo bajar el logo.')).arrayBuffer() : null;
+      if (n !== pedidoLogo.current) return;   // ya se eligió otro
+      const x = await pedir<{ puesto?: boolean }>('hub-logo', { archivo, auto, nombre: l?.nombre ?? '', mime: l?.mime ?? '' });
+      if (n === pedidoLogo.current && x.puesto === false) setLogo(null);   // ya había uno cargado a mano: queda ese
+    } catch (e) { if (n === pedidoLogo.current) setLogo(null); toast((e as Error).message, true); }
   };
+  const logoDe = (claves: string[]) => {
+    const id = logos.data?.elegidos.find((e) => claves.includes(e.producto))?.logo_id;
+    return logos.data?.logos.find((l) => l.id === id && l.vista) ?? null;
+  };
+  const mandarProducto = (p: (typeof productos)[number], cant: string) => pedir('hub-producto', { claves: p.claves, nombre: p.nombre, foto: p.foto, campos: { f_cantidad: cant } });
 
   // Abrir: los datos del pedido y, si repite, el boceto anterior (sus datos si los tiene; si no, leído de su PDF).
   const cargado = useRef(false);
   useEffect(() => {
-    if (cargado.current || !info.data || (!prods.data && !prods.error)) return;
+    if (cargado.current || !info.data || (!prods.data && !prods.error) || (!repetir && !logos.data && !logos.error)) return;
     cargado.current = true;
     const d = info.data;
     (async () => {
       const de = d.repetir;
-      const p = productos.find((x) => x.key === prod0 || x.claves.includes(prod0 ?? '')) ?? (de ? productos.find((x) => x.claves.includes(de.producto ?? '')) : undefined)
+      // Con el mismo código en dos productos distintos (genéricos), el código no alcanza: decide el nombre o se elige a mano.
+      const deClave = (clave: string, nombre?: string | null) => {
+        const xs = clave ? productos.filter((x) => x.claves.includes(clave)) : [];
+        return xs.length > 1 ? xs.find((x) => x.nombre === nombre) : xs[0];
+      };
+      const p = productos.find((x) => x.id === prod0) ?? deClave(prod0 ?? '') ?? (de ? deClave(de.producto ?? '', de.producto_nombre) : undefined)
         ?? (productos.length === 1 ? productos[0] : undefined);
-      const key = p?.key ?? (type === 'deal' ? prod0 || de?.producto_nombre || '' : '');
+      const key = p?.id ?? (type === 'deal' ? prod0 || de?.producto_nombre || '' : '');
       setProducto(key);
-      let cant = cant0 || (p && !de?.mismo ? cantidadDe(p.key) : '');   // el de este pedido ya tiene la suya
+      let cant = cant0 || (p && !de?.mismo ? cantidadDe(p.id) : '');   // el de este pedido ya tiene la suya
       const campos: Campos = { f_fecha: d.fecha };
       if (d.pdv) campos.f_pdv = d.pdv;
       if (d.ejecutivo) campos.f_ejecutivo = d.ejecutivo;
-      if (!de) { campos.f_cliente = d.cliente; if (p) campos.f_producto = p.nombre; }
+      if (!de) campos.f_cliente = d.cliente;
       if (obs_producto != null) campos.f_obsprod = obs_producto;
       try {
         let origen: Record<string, unknown> = {};
@@ -135,23 +165,38 @@ function Cuadro({ type, recordId, repetir, corta, producto: prod0, cantidad: can
         if (obs_logo != null) campos.obslogo = obs;
         // Escrita como en el anterior: «250» si decía «100», «250 unidades» si decía «100 unidades».
         if (!cant0 && /^[\d.,]+$/.test(a.resumen.cantidad.trim())) cant = cant.replace(' unidades', '');
-        if (cant) campos.f_cantidad = cant;
+        const trae = !de && !!p && sabe.current.includes('producto');   // sin eso (un Boceteador sin actualizar), van el nombre y la cantidad
+        if (!trae && !de && p) campos.f_producto = p.nombre;
+        if (!trae && cant) campos.f_cantidad = cant;
         await pedir('hub-campos', { campos });
+        if (trae) await mandarProducto(p, cant);
+        if (!de && sabe.current.includes('logo')) {
+          setConLogo(true);
+          const l = logoDe(p?.claves ?? (key ? [key] : []));
+          if (l) mandarLogo(l, true);
+        }
         setAntes(a.resumen); setAvisos(a.avisos ?? []); setObsLogo(obs);
         setCantidad(cant || a.resumen.cantidad);
         if (obs_producto == null) setObsProd(a.resumen.obsprod);
       } catch (e) { setError({ texto: (e as Error).message, ilegible: !!(e as { ilegible?: boolean }).ilegible }); }
     })();
-  }, [info.data, prods.data, prods.error]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [info.data, prods.data, prods.error, logos.data, logos.error]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Lo que se escribe se ve en la ficha.
   const cambiar = (campos: Campos) => { pedir('hub-campos', { campos }).catch((e) => toast((e as Error).message, true)); };
   const elegirProducto = (key: string) => {
     setProducto(key);
     const c = /^[\d.,]+$/.test(antes?.cantidad.trim() ?? '') ? cantidadDe(key).replace(' unidades', '') : cantidadDe(key);
+    const p = productos.find((x) => x.id === key);
+    if (c) setCantidad(c);
+    if (!r && p && sabe.current.includes('producto')) {
+      mandarProducto(p, c).catch((e) => toast((e as Error).message, true));
+      if (conLogo && autoLogo.current) { const l = logoDe(p.claves); if ((l?.id ?? null) !== logo) mandarLogo(l, true); }
+      return;
+    }
     const campos: Campos = {};
-    if (c) { setCantidad(c); campos.f_cantidad = c; }
-    if (!r && key) campos.f_producto = productos.find((p) => p.key === key)?.nombre ?? key;
+    if (c) campos.f_cantidad = c;
+    if (!r && key) campos.f_producto = p?.nombre ?? key;
     if (Object.keys(campos).length) cambiar(campos);
   };
 
@@ -161,7 +206,10 @@ function Cuadro({ type, recordId, repetir, corta, producto: prod0, cantidad: can
     setGuardando('Armando el PDF…');
     try {
       const x = await pedir<{ nombre: string; pdf: ArrayBuffer; datos: string; resumen: Resumen }>('hub-guardar', {}, 180);
-      const p = productos.find((q) => q.key === producto);
+      const falta = x.resumen.sin_aplicar ? 'Lo que hiciste en el editor todavía no está en la ficha (falta «Aplicar a la ficha»).'
+        : !r && x.resumen.hojas.some((h) => !h.foto) ? 'La ficha todavía no tiene la foto con el logo.' : '';
+      if (falta && !confirm(`${falta} ¿Guardar igual?`)) { setGuardando(null); return; }
+      const p = productos.find((q) => q.id === producto);
       const nombre = p?.nombre ?? (producto || x.resumen.producto);
       const b = await subir(type, recordId, {
         file: new File([x.pdf], x.nombre, { type: 'application/pdf' }), producto: p?.key ?? (type === 'deal' ? nombre : ''), productoNombre: nombre, tipo: 'tecnico',
@@ -174,6 +222,7 @@ function Cuadro({ type, recordId, repetir, corta, producto: prod0, cantidad: can
   };
   const cerrar = () => {
     if (guardando) return;
+    if (editor) { volver(); return; }   // Escape con el editor abierto vuelve a la ficha
     if (antes && !confirm('¿Cerrar sin guardar el boceto?')) return;
     onClose();
   };
@@ -184,11 +233,11 @@ function Cuadro({ type, recordId, repetir, corta, producto: prod0, cantidad: can
   const selector = type === 'order'
     ? <Select className="input" value={producto} onChange={(e) => elegirProducto(e.target.value)} aria-label="Producto del pedido" disabled={!antes || !!guardando}>
         <option value="">{productos.length ? 'Elegí el producto' : 'El pedido no tiene productos'}</option>
-        {productos.map((p) => <option key={p.key} value={p.key}>{p.nombre}</option>)}
+        {productos.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
       </Select>
     : <input className="input" value={producto} placeholder="Ej. Abanico Standard" aria-label="Producto" disabled={!antes || !!guardando} onChange={(e) => setProducto(e.target.value)} />;
   const ficha = (
-    <div className={`boceteador-marco${corta ? '' : ' entero'}`}>
+    <div className={`boceteador-marco${corta ? '' : ' entero'}${editor ? ' editando' : ''}`}>
       <iframe ref={marco} src={`${URL_BOCETEADOR}#${corta ? 'hub-hoja' : 'hub'}`} title={corta ? 'Cómo queda el boceto' : 'Boceteador'} />
       {(!antes || guardando) && !falla && <div className="boceteador-tapa"><Cargando texto={guardando ?? (r ? 'Abriendo el boceto anterior…' : 'Abriendo el Boceteador…')} /></div>}
     </div>
@@ -243,7 +292,15 @@ function Cuadro({ type, recordId, repetir, corta, producto: prod0, cantidad: can
           {ficha}
         </div>
       ) : <>
-        <label className="boceteador-producto"><span className="small muted">{type === 'order' ? 'Producto del pedido' : 'Producto'}</span>{selector}</label>
+        <div className="boceteador-datos">
+          <label className="boceteador-producto"><span className="small muted">{type === 'order' ? 'Producto del pedido' : 'Producto'}</span>{selector}</label>
+          {!repetir && !!logos.data?.logos.length && <label className="boceteador-producto"><span className="small muted">Logo del cliente</span>
+            <Select className="input" value={logo ?? ''} aria-label="Logo del cliente" disabled={!conLogo || !!guardando}
+              onChange={(e) => { autoLogo.current = false; mandarLogo(logos.data!.logos.find((l) => String(l.id) === e.target.value) ?? null, false); }}>
+              <option value="">{logos.data.logos.length === 1 ? 'Sin elegir (hay 1)' : `Sin elegir (hay ${logos.data.logos.length})`}</option>
+              {logos.data.logos.map((l) => <option key={l.id} value={l.id} disabled={!l.vista}>{nombreLogo(l)} · {l.vista ? EN_CURVAS[l.curvas] : `${l.formato.toUpperCase()}, no se abre acá`}</option>)}
+            </Select></label>}
+        </div>
         {avisos.map((a) => <div key={a} className="boceteador-aviso small">{a}</div>)}
         {ficha}
       </>}

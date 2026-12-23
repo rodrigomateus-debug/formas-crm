@@ -1138,11 +1138,19 @@ table.grid tr:hover td.name .peek { background: var(--ui-surface); box-shadow: -
 .boceteador-logo { flex: none; width: 88px; height: 56px; padding: 6px; border-radius: var(--r-control); border: 1px solid var(--ui-line); display: grid; place-items: center; }
 .boceteador-logo img { max-width: 100%; max-height: 44px; object-fit: contain; }
 .boceteador-aviso { padding: 8px 10px; border-radius: var(--r-control); background: var(--ui-surface-sunken); }
-.boceteador-producto { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.boceteador-producto .input { width: min(420px, 100%); }
+.boceteador-datos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 12px; }
+.boceteador-producto { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 520px; }
+/* Con el editor abierto, el Boceteador ocupa el cuadro entero, que crece a toda la pantalla (Ro, 23/12/2026). Solo cambia el
+   estilo: mover el iframe de lugar lo recargaría. */
+.modal:has(.boceteador-marco.editando) { position: relative; width: calc(100% - 32px); max-width: none; height: calc(100dvh - 32px); max-height: none; }
+.overlay.center:has(.boceteador-marco.editando) { padding-top: 16px; }
+.boceteador-marco.editando { position: absolute; inset: 0; z-index: 3; height: auto; min-height: 0; border: 0; border-radius: var(--r-panel); }
 @media (max-width: 860px) {
   .boceteador-corta { grid-template-columns: 1fr; }
   .boceteador-marco, .boceteador-marco.entero { height: 64vh; }
+  .boceteador-marco.editando { height: auto; border-radius: 0; }
+  .modal:has(.boceteador-marco.editando) { width: 100%; height: 100dvh; border-radius: 0; }
+  .overlay.center:has(.boceteador-marco.editando) { padding: 0; }
   .boceteador-pie { visibility: hidden; height: 0; }
 }
 /* Logos del cliente (pages/Logos.tsx): en la empresa, la fichita en cada producto y el cuadro para elegir. */

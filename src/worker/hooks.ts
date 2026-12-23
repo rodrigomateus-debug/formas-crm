@@ -4,6 +4,7 @@ import { aplicarRazones, type RazonFin } from './cambiosFinnegans';
 import { revisarAnulados } from './anuladosFin';
 import { aplicarAnulados, aplicarPedidos, avisoDeFinnegans, type PedidoFin } from './pedidosfin';
 import { servirAdjuntoChofer } from './encargoAdjuntos';
+import { formPermitido, MENSAJE_FRENO_FORM } from './frenoForm';
 import { aplicarEntregas, ubicarEntregas } from './entregasFin';
 import { Hono } from 'hono';
 import { guiaDelChofer, hoyBsAs, marcarParada, pedidosDeParada, rutaDelChofer } from './cronograma';
@@ -19,6 +20,7 @@ import { FP_DEMO, finnegansState } from './finnegans';
 import { anotarErrorPdf, completarId, NO_ESTA } from './facturaPdf';
 import { gmailConfig, syncAll } from './gmail';
 import { avisosConfig, correrAvisos } from './avisos';
+import { servirFotoFirmada } from './avisosEntrega';
 import { aplicarCompras, empresasParaCruce, guardarHistorico, historico } from './clientes';
 import { refrescarFce } from './facturar';
 import { aplicarSaldos, aplicarTotales } from './totales';
@@ -707,6 +709,8 @@ hooks.get('/clickup/salida', async (c) => {
 });
 
 // Avisos por mail: configuración, estado y envío a pedido (`?resumen=1` manda el resumen de tareas aunque no sea la hora).
+// La foto propia de un producto en los mails de entregas: el link firmado muestra solo esa foto (avisosEntrega.ts).
+hooks.get('/foto-producto/:firma', async (c) => servirFotoFirmada(c.env, c.req.param('firma')));
 hooks.get('/avisos', async (c) => {
   await adminToken(c.env, c.req.raw);
   const db = c.env.DB;
@@ -740,6 +744,8 @@ hooks.post('/form/:slug', async (c) => {
   const slug = c.req.param('slug');
   const body = await readBody(c.req.raw);
   if (body._gotcha) return new Response(null, { status: 204, headers: cors() });
+  const ip = c.req.header('cf-connecting-ip') ?? 'sin-ip';
+  if (!(await formPermitido(c.env.FRENO_FORM, ip))) return Response.json({ ok: false, error: MENSAJE_FRENO_FORM }, { status: 429, headers: cors() });
   const cfgRow = await c.env.DB.prepare('SELECT value FROM settings WHERE key = ?').bind(`form:${slug}`).first<{ value: string }>();
   if (!cfgRow) return Response.json({ ok: false, error: 'Formulario desconocido.' }, { status: 404, headers: cors() });
   const cfg = JSON.parse(cfgRow.value) as { name: string; owner_id?: number; user_id: number; contact_defaults?: Record<string, unknown>; deal?: Record<string, unknown> };

@@ -5,6 +5,7 @@ import { actualizarLugares, claveDireccion, direccionLugar, hoyBsAs, puedeEditar
 import { firmaDe } from './destinosia';
 import { normalizarUbicacion } from '../../web/src/localidades';
 import { tieneRelacion } from './relacion';
+import { leerDestinos } from '../../web/src/destinosExpreso';
 
 // La base de destinos (pestaña Destinos de Recorridos), rediseñada el 18/11/2026 para que los destinos estén bien:
 //
@@ -209,7 +210,7 @@ export async function listarDestinos(env: Env, user: User) {
       company_id: l.empresa ? l.company_id : null, empresa: l.empresa, dominio: l.empresa ? l.dominio?.trim().toLowerCase() || null : null, empresa_origen: l.empresa ? l.empresa_origen : null,
       direccion: l.direccion, localidad: l.localidad, provincia: l.provincia, codigo_postal: l.codigo_postal, zona: l.zona, completa: dir, place_id: l.place_id,
       lat: mapa === 'ok' ? g!.lat : null, lng: mapa === 'ok' ? g!.lng : null, mapa, punto_manual: !!g?.manual,
-      horario: l.horario, contacto: l.contacto, telefono: l.telefono, whatsapp: l.whatsapp, email: l.email, observaciones: l.observaciones, destinos: l.destinos,
+      horario: l.horario, contacto: l.contacto, telefono: l.telefono, whatsapp: l.whatsapp, email: l.email, observaciones: l.observaciones, destinos: l.destinos ? leerDestinos(l.destinos) : null,
       viajes: { seis: x?.seis ?? 0, total: x?.total ?? 0, ultimo: x?.ultimo ?? null, proximo: prox.get(l.id) ?? null },
       origen: l.origen, editado: !!l.editado, faltan,
       ia_estado: l.ia_estado, ia_nota: l.ia_nota, ia_antes: json(l.ia_antes), ia_sugerida: json(l.ia_sugerida),

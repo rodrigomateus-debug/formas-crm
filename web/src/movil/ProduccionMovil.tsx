@@ -28,6 +28,7 @@ interface Articulo {
   cantidad_fin?: number | null;  // cambió la cantidad en Finnegans con el artículo ya arrancado: se usa o se mantiene en la computadora
 }
 interface Pdv extends Articulo {
+  entrega_editable?: boolean;   // false: varios artículos, la entrega real sale de ellos y no se cambia en el PDV (entregaPdv.ts)
   npdv: string | null; unidad: string | null; vendedor: string | null; record_id: number | null; pedido: string | null; owner_id: number | null;
   entrega_prometida: string | null; etapa: string | null; listos: number; total: number; editable: boolean; asignados_todos: number[]; articulos: Articulo[]; cliente: string | null;
   grupos?: Record<string, { nombre: string }>;   // el nombre sin el talle de cada producto con talles
@@ -150,7 +151,7 @@ function TarjetaPdv({ p, v, hoy }: { p: Pdv; v: Vista; hoy: string }) {
           {p.entrega_real ? `Real ${dia(p.entrega_real)}` : p.entrega_prometida ? `Pactada ${dia(p.entrega_prometida)}` : 'Sin fecha'}{c ? ` · +${c} d` : ''}{atr ? ' · atrasado' : ''}
         </small>
         <span className="m-pdv-pie">
-          {etapa ? <EtapaPedido value={p.etapa} label={etapa} /> : <span className="small muted">Sin arrancar</span>}
+          {etapa ? <EtapaPedido sobria value={p.etapa} label={etapa} /> : <span className="small muted">Sin arrancar</span>}
           <span className="small muted">{p.listos}/{p.total} listos</span>
         </span>
         <span className="m-barra" aria-hidden="true"><i style={{ width: `${p.total ? (p.listos / p.total) * 100 : 0}%` }} /></span>
@@ -338,7 +339,7 @@ export function FichaPdv() {
       <div className="m-ficha-tit">
         <h1>PDV {p.npdv ?? '—'}</h1>
         <p className="muted">{[lindo(p.cliente), vendedor && `vende ${vendedor}`, p.unidad && lindo(p.unidad)].filter(Boolean).join(' · ')}</p>
-        <div className="m-pedido-estado">{etapa ? <EtapaPedido value={p.etapa} label={etapa} /> : <span className="small muted">Sin arrancar</span>}
+        <div className="m-pedido-estado">{etapa ? <EtapaPedido sobria value={p.etapa} label={etapa} /> : <span className="small muted">Sin arrancar</span>}
           <span className="small muted">{p.listos} de {p.total} listos</span></div>
       </div>
       {!ed && v.puede_editar && <div className="m-fallo chico m-motivo">{lindo(p.unidad) || 'Esta unidad'} se sigue trabajando en ClickUp: acá solo se reasigna.</div>}
@@ -346,10 +347,14 @@ export function FichaPdv() {
       <section className="m-sec" aria-label="Fechas y quién lo tiene">
         <div className="m-datos">
           <div className="m-dato m-dato-fijo"><span className="m-dato-et">Pactada</span><span className="m-dato-val">{dia(p.entrega_prometida) || '—'}</span></div>
-          <button type="button" className="m-dato" disabled={!ed} onClick={() => setHoja('real')} aria-label={`Entrega real: ${dia(p.entrega_real) || 'sin fecha'}${ed ? ', cambiar' : ''}`}>
+          {p.entrega_editable === false ? <div className="m-dato m-dato-fijo">
             <span className="m-dato-et">Entrega real</span>
-            <span className={`m-dato-val${atrasado(p, hoy) ? ' overdue' : ''}`}>{dia(p.entrega_real) || (ed ? 'Poner fecha' : '—')}{c ? <span className="m-pill aviso">+{c} d</span> : null}</span>
-          </button>
+            <span className={`m-dato-val${atrasado(p, hoy) ? ' overdue' : ''}`}>{dia(p.entrega_real) || '—'}{c ? <span className="m-pill aviso">+{c} d</span> : null}
+              <small className="muted m-dato-nota">La más alta de sus artículos</small></span>
+          </div> : <button type="button" className="m-dato" disabled={!ed} onClick={() => setHoja('real')} aria-label={`Entrega real: ${dia(p.entrega_real) || 'sin fecha'}${ed ? ', cambiar' : ''}`}>
+              <span className="m-dato-et">Entrega real</span>
+              <span className={`m-dato-val${atrasado(p, hoy) ? ' overdue' : ''}`}>{dia(p.entrega_real) || (ed ? 'Poner fecha' : '—')}{c ? <span className="m-pill aviso">+{c} d</span> : null}</span>
+            </button>}
           <button type="button" className="m-dato" disabled={!v.puede_editar} onClick={() => setHoja('asignados')} aria-label="Quién lo tiene, cambiar">
             <span className="m-dato-et">Lo tiene</span><span className="m-dato-val"><Personas ids={p.asignados} v={v} /></span>
           </button>

@@ -724,6 +724,7 @@ const paths: Record<string, string> = {
   task: 'M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11',
   note: 'M4 4h12l4 4v12H4zM8 10h8M8 14h8M8 18h5',
   email: 'M3 5h18v14H3zM3 6l9 7 9-7',
+  megafono: 'M4 9v6h4l9 5V4L8 9zM8 15v5h3v-3.4M20 9.5v5',
   call: 'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2',
   meeting: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
   whatsapp: 'M4 20l1.3-3.9A8 8 0 1 1 8 19zM9 9c0 3 2 6 6 6l1-1.5-2-1-1 1c-1-.5-2-1.5-2.5-2.5l1-1-1-2z',

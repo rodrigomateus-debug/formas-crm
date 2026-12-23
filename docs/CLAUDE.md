@@ -22,6 +22,9 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   office, también lo de las personas que atiende, y se lo puede asignar a ellas ([PERFILES.md](PERFILES.md#back-office)). Combinar
   registros y el alta inteligente (`upsert_bundle`, que completa registros existentes sean de quien sean) quedan para los
   administradores. Todo queda en el historial a nombre de la persona, con origen «Claude».
+  Marketing (23/12/2026) crea leads (`create_record`: contacto, empresa, negocio) y tareas (`create_task`) a nombre de cualquier
+  comercial, y le asigna lo suyo o lo sin propietario; lo que ya es de una comercial no lo cambia
+  ([PERFILES.md](PERFILES.md#perfil-marketing-pedido-de-rodrigo-del-01122026)).
 - **Documentos** (`documentosMcp.ts`): ver la biblioteca, crear enlaces y preguntar quién leyó qué, con los mismos
   permisos que la pantalla ([DOCUMENTOS.md](DOCUMENTOS.md#desde-claude-y-mapa-de-calor-fase-3-documentosmcpts)).
 - **Email marketing** (`marketingMcp.ts`): todo el módulo (estado y supresión, importar con permiso, segmentos, plantillas,
@@ -72,6 +75,9 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   y pedidos de la semana). Cada uno lo suyo.
 - **Apodo** (`mcp.ts`): `apodo_guardar` (el propio, como «Cómo te saludamos»; el de otro, solo administradores, como
   Configuración → Usuarios). `list_users` trae el `apodo` de cada uno.
+- **Mail de ingreso** (`mcp.ts`): `usuario_mail_cambiar`, como tocar el mail en Configuración → Usuarios. Solo administradores.
+- **Cambiar de empresa** (`mcp.ts`): `usuario_cambia_empresa`, la columna «Empresas» de Configuración → Usuarios. Solo administradores.
+  `list_users` trae `cambia_empresa`.
 - **Salud del Hub** (`saludMcp.ts`, [SALUD.md](SALUD.md)): `salud_errores` (errores del servidor, la pantalla, las tareas
   y el conector, agrupados), `salud_error_marcar` (resuelto o reabrir, con nota), `salud_chequeos` (chequeos de datos) y
   `salud_chequeo_arreglar` (solo los de arreglo seguro y solo si el usuario lo pide), `salud_humo` (la última prueba de

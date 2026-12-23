@@ -1,3 +1,4 @@
+import { EMPRESA } from '../empresa';
 import type { Ctx, Env } from './env';
 import { createActivity } from './activities';
 import { associate, primaryCompanyId } from './associations';
@@ -20,7 +21,7 @@ import { comercialDeLaEmpresa, equipoPorTamano, ficha, interesado, jefeDe, sumar
 const FUERTE_MS = 3 * 60_000;
 const FUERTE_PCT = 50;
 const FUERTE_VISITAS = 3;
-const DOMINIOS = (env: Env) => (env.LOGIN_DOMINIOS ?? 'formas.ar,formaspublicitarias.com,soutex.com.ar').split(',').map((d) => d.trim().toLowerCase()).filter(Boolean);
+const DOMINIOS = (env: Env) => (env.LOGIN_DOMINIOS ?? EMPRESA.dominiosInternos.join(',')).split(',').map((d) => d.trim().toLowerCase()).filter(Boolean);
 
 async function ctxDocumentos(env: Env): Promise<Ctx> {
   return { ...(await systemCtx(env)), source: 'documentos', sourceDetail: 'Documentos' };

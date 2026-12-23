@@ -158,6 +158,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent-ink); w
 .me-menu .opt .check { margin-left: auto; color: var(--accent-ink); }
 .me-menu .sep { height: 1px; background: var(--ui-line); margin: 6px 4px; }
 .me-menu a.opt { color: inherit; text-decoration: none; }
+.me-menu .opt.empresa img { width: 20px; height: 20px; object-fit: contain; border-radius: 4px; flex: none; }
+.me-menu .opt.empresa.actual { font-weight: 500; cursor: default; }
+.me-menu .opt.empresa.actual:hover { background: none; }
 .me-menu a.opt.salir { color: var(--ui-negative-ink); font-weight: 500; }
 .me-menu a.opt.salir:hover { background: var(--ui-negative-soft); }
 .main { display: flex; flex-direction: column; min-width: 0; height: 100%; overflow: hidden; }
@@ -4402,6 +4405,8 @@ body.movil .llamada-chica { right: 10px; left: 10px; width: auto; bottom: calc(7
 /* El código de ingreso bajo el nombre de alguien de Depósito (Configuración → Usuarios). */
 .codigo-link { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; font: 500 12px var(--font); color: var(--accent-ink); cursor: pointer; text-align: left; }
 .codigo-link:hover { text-decoration: underline; }
+.mail-link { display: block; max-width: 100%; padding: 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
+.mail-link:hover, .mail-link:focus-visible { text-decoration: underline; }
 .codigo-link.falta { color: var(--ui-warning-ink); font-weight: 600; }
 
 /* NP del proveedor en los productos del pedido (NpProveedor.tsx). */

@@ -1,7 +1,7 @@
+import { EMPRESA, NOMBRE_INTERNOS } from '../empresa';
 import type { Ctx, Env, User } from './env';
 import { HttpError } from './env';
 import { esMarketing } from './alcance';
-import { DOMINIOS_FORMAS } from './relacion';
 import { normEmail, temasConfig } from './marketing';
 import { consultaSegmento, contarSegmento } from './segmentos';
 import { armar, catalogos, datosDeContactos, guardarPlantilla, leerMarca, leerPie, todosLosBloques, vistaPrevia, type Bloque } from './plantillas';
@@ -122,10 +122,10 @@ async function transicion(db: D1Database, c: FilaCampana, ctx: Ctx, sets: string
 }
 
 async function remitente(db: D1Database, userId: number | null) {
-  if (!userId) return 'Formas';
+  if (!userId) return EMPRESA.nombre;
   const u = await db.prepare('SELECT name FROM users WHERE id = ?').bind(userId).first<{ name: string }>();
   const nombre = (u?.name ?? '').trim().split(/\s+/)[0];
-  return nombre ? `${nombre} de Formas` : 'Formas';
+  return nombre ? `${nombre} de ${EMPRESA.nombre}` : EMPRESA.nombre;
 }
 
 // Quién puede aprobar: Admin o Marketing (no Solo mira), y no quien la creó, la cambió por última vez o pidió la revisión,
@@ -333,7 +333,7 @@ export function conUtm(html: string, texto: string, campana: string, salvo?: str
     let u: URL;
     try { u = new URL(raw); } catch { return m; }
     if (!vistos.has(raw)) {
-      u.searchParams.set('utm_source', 'formas_hub');
+      u.searchParams.set('utm_source', EMPRESA.utmSource);
       u.searchParams.set('utm_medium', 'email');
       u.searchParams.set('utm_campaign', campana);
       u.searchParams.set('utm_content', `link-${vistos.size + 1}`);
@@ -382,6 +382,16 @@ export async function vistaPreviaCampana(db: D1Database, ctx: Ctx, origin: strin
 }
 
 // Prueba (CAM-02): el mail tal cual, a casillas de Formas, con los datos de un contacto real si se elige uno.
+// Sale por Gmail desde la casilla de quien la pide. Si no se puede (el Hub no tiene Gmail, o esa casilla es de otra empresa del
+// grupo: Eros entra a Soutex Hub con la de Formas), sale por SES desde la dirección de los newsletters, aunque el envío real esté
+// apagado: solo llega a casillas de la casa.
+export function viaPrueba(env: Pick<Env, 'GOOGLE_SA_JSON' | 'AWS_SES_ACCESS_KEY_ID' | 'AWS_SES_SECRET_ACCESS_KEY'>, email: string, cfg: Pick<ConfigEnvio, 'desde' | 'responder_a'>): 'gmail' | 'ses' {
+  const propia = EMPRESA.dominiosEnvian.includes(normEmail(email).split('@')[1] ?? '');
+  if (propia && env.GOOGLE_SA_JSON) return 'gmail';
+  if (env.AWS_SES_ACCESS_KEY_ID && env.AWS_SES_SECRET_ACCESS_KEY && cfg.desde && cfg.responder_a) return 'ses';
+  if (!propia) throw new HttpError(400, `Con una casilla que no es de ${EMPRESA.nombre}, la prueba sale desde la dirección de los newsletters: falta configurarla en Email marketing → Envío.`);
+  throw new HttpError(400, 'Gmail no está conectado al Hub, así que no se pueden mandar pruebas.');
+}
 export async function mandarPrueba(env: Env, ctx: Ctx, origin: string, id: number, body: { version?: string; emails?: unknown[]; contact_id?: number }) {
   asegurarArmar(ctx.user);
   const db = env.DB;
@@ -389,14 +399,20 @@ export async function mandarPrueba(env: Env, ctx: Ctx, origin: string, id: numbe
   exigirVersion(c, body.version);
   const emails = [...new Set((body.emails?.length ? body.emails : [ctx.user.email]).map(normEmail).filter(Boolean))];
   if (emails.length > MAX_PRUEBAS) throw new HttpError(400, `Hasta ${MAX_PRUEBAS} casillas por prueba.`);
-  const deFormas = (e: string) => DOMINIOS_FORMAS.includes(e.split('@')[1] ?? '');
-  const afuera = emails.filter((e) => !deFormas(e));
-  if (afuera.length) throw new HttpError(400, `Las pruebas van solo a casillas de Formas: ${afuera.join(', ')}.`);
-  if (!deFormas(normEmail(ctx.user.email))) throw new HttpError(400, 'La prueba sale desde tu casilla, y tiene que ser de Formas.');
-  if (!env.GOOGLE_SA_JSON) throw new HttpError(400, 'Gmail no está conectado al Hub, así que no se pueden mandar pruebas.');
+  const afuera = emails.filter((e) => !EMPRESA.dominiosInternos.includes(e.split('@')[1] ?? ''));
+  if (afuera.length) throw new HttpError(400, `Las pruebas van solo a casillas de ${NOMBRE_INTERNOS}: ${afuera.join(', ')}.`);
+  const cfg = await leerEnvio(db);
+  const via = viaPrueba(env, ctx.user.email, cfg);
   const m = await mailDe(db, ctx, origin, c, { contact_id: body.contact_id ? Number(body.contact_id) : undefined });
   if (m.errores.length) throw new HttpError(400, m.errores.join(' '));
-  for (const to of emails) await mandarPorGmail(env, ctx.user.email, to, `[Prueba] ${m.asunto}`, m.texto, m.html, m.remitente);
+  if (via === 'ses') {
+    const rem = await remitenteReal(db, c, cfg);
+    for (const para of emails) {
+      try {
+        await mandarSes(env, cfg, { para, de: rem.de, responder_a: rem.responder_a, asunto: `[Prueba] ${m.asunto}`, html: m.html, texto: m.texto, encabezados: [], etiquetas: [{ Name: 'campana', Value: String(id) }] });
+      } catch (e) { throw new HttpError(502, `No se pudo mandar la prueba a ${para}. Amazon SES contestó: ${(e as Error).message}`); }
+    }
+  } else for (const to of emails) await mandarPorGmail(env, ctx.user.email, to, `[Prueba] ${m.asunto}`, m.texto, m.html, m.remitente);
   await evento(db, id, 'prueba', ctx.user.id, { emails, contact_id: body.contact_id ?? null }).run();
   return { enviados: emails };
 }
@@ -659,7 +675,7 @@ async function remitenteReal(db: D1Database, c: FilaCampana, cfg: ConfigEnvio) {
   const nombre = await remitente(db, c.remitente_user_id);
   const u = c.remitente_user_id ? await db.prepare('SELECT email FROM users WHERE id = ? AND active = 1').bind(c.remitente_user_id).first<{ email: string }>() : null;
   const suyo = normEmail(u?.email);
-  const deFormas = !!suyo && DOMINIOS_FORMAS.includes(suyo.split('@')[1] ?? '');
+  const deFormas = !!suyo && EMPRESA.dominiosEnvian.includes(suyo.split('@')[1] ?? '');
   return { de: remitenteSes(nombre, cfg.desde), responder_a: [deFormas ? suyo : cfg.responder_a] };
 }
 

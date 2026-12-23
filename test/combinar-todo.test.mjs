@@ -30,7 +30,7 @@ const OTRA_COSA = new Set([
   'user_id', 'team_id', 'owner_id', 'vendedor_id', 'responsable_id', 'comercial_id', 'jefe_id', 'obs_user_id', 'asignada_user_id',
   'remitente_user_id', 'cargo_id', 'usuario_id', 'clickup_id', 'hs_owner_id',
   // actividades (tareas, notas) y mensajes: activity_links y mensajes pasan con su registro
-  'activity_id', 'tarea_id', 'agradecer_tarea_id', 'nota_id', 'mensaje_id', 'comentario_id', 'thread_id',
+  'activity_id', 'tarea_id', 'agradecer_tarea_id', 'nota_id', 'mensaje_id', 'aviso_id', 'comentario_id', 'thread_id',
   // hijas de una fila que sí pasa, o cosas con su propia tabla
   'pipeline_id', 'stage_id', 'encargo_id', 'idea_id', 'document_id', 'nc_id', 'muestra_id', 'origen_id', 'file_id', 'remito_id', 'token_id',
   'adjunto_id', 'direccion_id', 'lugar_id', 'grupo_id', 'logo_id', 'link_id', 'session_id', 'facturacion_id', 'bloqueo_id', 'segmento_id',

@@ -58,6 +58,7 @@ export const PASA: Regla[] = [
   { tabla: 'entrega_expresos', col: 'record_id', tipos: PEDIDO, que: 'Envíos por expreso' },
   { tabla: 'direcciones_revisadas', col: 'record_id', tipos: PEDIDO, que: 'Direcciones revisadas', unica: [] },
   { tabla: 'direcciones_finnegans', col: 'record_id', tipos: PEDIDO, que: 'Direcciones de Finnegans', unica: [] },
+  { tabla: 'entregas_avisadas', col: 'record_id', tipos: PEDIDO, que: 'Última entrega avisada', unica: [] },
   { tabla: 'remitos', col: 'record_id', tipos: TODOS, que: 'Remitos' },
   { tabla: 'remito_pedidos', col: 'record_id', tipos: TODOS, que: 'Remitos de varios pedidos', unica: ['remito_id'] },
   { tabla: 'remito_asignaciones', col: 'record_id', tipos: PEDIDO, que: 'Remitos asignados a productos', unica: ['clave'] },

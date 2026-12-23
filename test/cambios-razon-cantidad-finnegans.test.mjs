@@ -14,7 +14,8 @@ const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
 const NPDV = String(90000 + Math.floor(Math.random() * 9000));
 const STAGE = { confirmado: '4b27b500-f031-4927-9811-68a0b525cbae' };
-const GORRA = `GOR${RUN}`.toUpperCase(), BOLSO = `BOL${RUN}`.toUpperCase();
+// La gorra es de un importador: el Hub le pone el proveedor por el SKU, y eso no cuenta como arrancado (23/12/2026).
+const GORRA = `ZEC_${RUN}`.toUpperCase(), BOLSO = `BOL${RUN}`.toUpperCase();
 async function call(method, path, body, headers = {}) {
   const res = await fetch(`${CRM}/api${path}`, { method, headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
   const t = await res.text();
@@ -70,12 +71,14 @@ test('cambió la cantidad en Finnegans: lo que no arrancó se actualiza solo, lo
   sql(`UPDATE records SET props = json_set(props, '$.pedido_finnegans', 'PEDVTAFP - ${NPDV}') WHERE id = ${p.id}`);
   sql(`INSERT INTO line_items (record_id, position, code, description, quantity) VALUES (${p.id}, 0, '${GORRA}', 'Gorra ${RUN}', 100), (${p.id}, 1, '${BOLSO}', 'Bolso ${RUN}', 20)`);
   sql(`INSERT INTO line_item_sync (record_id, fetched_at, error, source, talles_v) VALUES (${p.id}, '2999-01-01T00:00:00Z', NULL, 'finnegans', 999)`);
+  sql(`INSERT OR IGNORE INTO produccion_opciones (campo, option_id, nombre, orden) VALUES ('proveedor', 'zecat-${RUN}', 'Zecat', 98)`);
   await call('POST', '/integrations/clickup/sync', {});
   let pdv = await pdvDe();
   assert.ok(pdv, 'el Hub armó el PDV');
   const art = (nombre) => pdv.articulos.find((a) => a.nombre.startsWith(nombre));
   const [gorra, bolso] = [art('Gorra'), art('Bolso')];
   assert.deepEqual([gorra.cantidad, bolso.cantidad], [100, 20]);
+  assert.ok(gorra.proveedor && gorra.proveedor_sku, 'la gorra, con el proveedor de su SKU');
   sql(`INSERT OR IGNORE INTO produccion_opciones (campo, option_id, nombre, orden) VALUES ('proveedor', 'prov-${RUN}', 'Proveedor ${RUN}', 99)`);
   assert.equal((await call('PATCH', `/produccion/${bolso.task_id}`, { campo: 'proveedor', valor: `prov-${RUN}` })).status, 200);
 

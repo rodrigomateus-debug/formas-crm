@@ -300,11 +300,12 @@ export function TareaPanel({ id, onClose, onChange }: { id: number; onClose: () 
 
 // ---------- Nueva tarea ----------
 
-export function NuevaTarea({ onClose, onCreated, inicial }: { onClose: () => void; onCreated: (t: Activity) => void; inicial?: { owner_id?: number; links?: Activity['links'] } }) {
+export function NuevaTarea({ onClose, onCreated, inicial }: { onClose: () => void; onCreated: (t: Activity) => void; inicial?: { owner_id?: number; links?: Activity['links']; subject?: string; task_type?: string } }) {
   const { meta } = useMeta();
   const toast = useToast();
   const manana = new Date(Date.now() + 86_400_000); manana.setHours(10, 0, 0, 0);
-  const [f, setF] = useState({ subject: '', body: '', owner_id: meta.me.id as number, due_at: manana.toISOString(), priority: 'none', task_type: 'todo', status: 'NOT_STARTED', ...(inicial?.owner_id ? { owner_id: inicial.owner_id } : {}) });
+  const [f, setF] = useState({ subject: '', body: '', owner_id: meta.me.id as number, due_at: manana.toISOString(), priority: 'none', task_type: 'todo', status: 'NOT_STARTED', ...(inicial?.owner_id ? { owner_id: inicial.owner_id } : {}),
+    ...(inicial?.subject ? { subject: inicial.subject } : {}), ...(inicial?.task_type ? { task_type: inicial.task_type } : {}) });
   const [cols, setCols] = useState<string[]>([]);
   const [rels, setRels] = useState<Activity['links']>(inicial?.links ?? []);
   const [relacionando, setRelacionando] = useState(false);

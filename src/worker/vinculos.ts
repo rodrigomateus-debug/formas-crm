@@ -73,7 +73,8 @@ export async function vincularNegocio(db: D1Database, ctx: Ctx, dealId: number, 
 
 // Cuando entra un pedido (o para los que siguen sin negocio): el negocio que tiene su número; si ninguno lo tiene, el único
 // negocio de su empresa que está esperando pedido. Devuelve el negocio al que quedó asociado, si alguno.
-export async function vincularPedido(db: D1Database, ctx: Ctx, orderId: number): Promise<number | null> {
+// `soloNumero`: sin la segunda regla (para pedidos viejos; controlFin.ts).
+export async function vincularPedido(db: D1Database, ctx: Ctx, orderId: number, opts: { soloNumero?: boolean } = {}): Promise<number | null> {
   const o = await db.prepare(`SELECT r.id, json_extract(r.props, '$.pdv_finnegans') AS pdv, json_extract(r.props, '$.unidad_de_negocio') AS unidad,
       EXISTS (SELECT 1 FROM associations x JOIN records d ON d.id = x.to_id AND d.archived = 0 WHERE x.from_id = r.id AND x.to_type = 'deal') AS con_negocio,
       (SELECT x.to_id FROM associations x WHERE x.from_id = r.id AND x.to_type = 'company' ORDER BY x.is_primary DESC, x.created_at LIMIT 1) AS empresa
@@ -100,7 +101,7 @@ export async function vincularPedido(db: D1Database, ctx: Ctx, orderId: number):
   }
   // 2. Sin número: el único negocio de su empresa que espera pedido (etapa que pide el PDV, o ganado), sin pedidos todavía,
   //    de los últimos 90 días y de la misma unidad.
-  if (!o.empresa) return null;
+  if (!o.empresa || opts.soloNumero) return null;
   // CROSS JOIN: arranca por lo asociado a la empresa. Sin eso, SQLite partía de todos los negocios de los últimos 90 días
   // por cada pedido (guardia del 23/12/2026).
   const { results } = await db.prepare(`SELECT d.id, d.pipeline_id FROM associations a CROSS JOIN records d ON d.id = a.to_id AND d.object_type = 'deal' AND d.archived = 0

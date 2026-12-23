@@ -20,7 +20,7 @@ const RAIZ = new URL('../', import.meta.url).pathname;
 const GRANDES = new Set(['records', 'associations', 'activities', 'activity_links', 'changes', 'files', 'line_items',
   'produccion', 'mensajes', 'produccion_cambios', 'darwin_eventos', 'darwin_mensajes', 'document_page_views',
   'document_sessions', 'mk_envios', 'mk_ses_eventos', 'mk_segmento_contactos', 'mk_historial', 'inbound_log',
-  'tarea_lecturas', 'hub_errores']);
+  'tarea_lecturas', 'hub_errores', 'sec_envios', 'sec_eventos']);
 
 // Recorridos que ya estaban el 17/12/2026, por «archivo: tabla». Solo puede achicarse.
 const PENDIENTES = {

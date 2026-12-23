@@ -1,3 +1,4 @@
+import { EMPRESA } from '../empresa';
 import type { Ctx, Env, User } from './env';
 import { now } from './env';
 import { createActivity } from './activities';
@@ -6,6 +7,7 @@ import { updateRecord, type Props } from './records';
 import { Budget, OutOfBudget } from './budget';
 import { serviceToken } from './google';
 import { esSobrecargaD1, Sobrecarga } from './sobrecarga';
+import { CABECERA_ENVIO, ID_ENVIO } from './secuenciasMail';
 
 // Registro automático de mails, como la conexión de bandeja de HubSpot: cada 10 minutos lee los Gmail del equipo
 // (cuenta de servicio con delegación de dominio, solo lectura) y guarda en el CRM los mails con contactos.
@@ -28,7 +30,7 @@ export interface GmailConfig {
 
 export const DEFAULT_GMAIL: GmailConfig = {
   enabled: false,
-  internal_domains: ['formaspublicitarias.com', 'formas.ar', 'soutex.com.ar'],
+  internal_domains: EMPRESA.dominiosInternos,
   ignore_domains: ['google.com', 'hubspot.com', 'mercadolibre.com', 'mercadolibre.com.ar', 'afip.gob.ar', 'arca.gob.ar', 'clickup.com', 'getdarwin.ai'],
   ignore_addresses: [],
   create_contacts_on_sent: true,
@@ -219,12 +221,15 @@ export async function syncMailbox(env: Env, user: User, cfg: GmailConfig, b: Bud
     already.set(id, Math.floor(Number(m.internalDate) / 1000));
     // Desde el listado hasta la lectura alguien pudo descartar el mail.
     if (m.labelIds?.some((l) => ['TRASH', 'SPAM', 'CATEGORY_PROMOTIONS', 'CATEGORY_SOCIAL'].includes(l))) continue;
-    const messageId = header(m, 'Message-ID') || `${user.email}:${m.id}`;
     const from = addresses(header(m, 'From'))[0];
     if (!from) continue;
     const to = addresses(header(m, 'To'));
     const cc = addresses(header(m, 'Cc'));
     const outgoing = from.email === user.email.toLowerCase() || (m.labelIds ?? []).includes('SENT');
+    // Los mails de una secuencia ya están en la ficha con su propio id (secuencias.ts): si Gmail les cambió el Message-ID al
+    // mandarlos, ese encabezado evita que queden dos veces. Solo en los que salieron de esta casilla.
+    const deSecuencia = outgoing ? header(m, CABECERA_ENVIO) : '';
+    const messageId = (ID_ENVIO.test(deSecuencia) && deSecuencia) || header(m, 'Message-ID') || `${user.email}:${m.id}`;
     const external = (outgoing ? [...to, ...cc] : [from]).filter((a) => !internal(a.email) && !ignored(a.email));
     if (!external.length) continue;
     const links = await vinculosGoogle(db, ctx, external.slice(0, 10),

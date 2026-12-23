@@ -1,3 +1,4 @@
+import { EMPRESA } from '../../src/empresa';
 import type { CSSProperties } from 'react';
 
 // Marcas de color de la relación con una empresa o un contacto (pedido de Rodrigo del 17/12/2026: «ponele colores a los
@@ -10,7 +11,7 @@ export const MARCAS: Record<Marca, { nombre: string; color: string }> = {
   cliente: { nombre: 'Cliente', color: '#2563eb' },
   proveedor: { nombre: 'Proveedor', color: '#d97706' },
   impresor: { nombre: 'Impresor', color: '#9333ea' },
-  equipo: { nombre: 'Equipo Formas', color: '#0d9488' },
+  equipo: { nombre: `Equipo ${EMPRESA.nombre}`, color: '#0d9488' },
   otro: { nombre: 'Otro', color: '#64748b' },
 };
 

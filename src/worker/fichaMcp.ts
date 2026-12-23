@@ -101,10 +101,29 @@ export const FICHA_TOOLS: Tool[] = [
   {
     name: 'bocetos',
     description: 'Los bocetos de un negocio o pedido (y, en un pedido, los de sus negocios), con estado (para_aprobar, aprobado), tipo y producto. '
-      + 'Se suben desde la pantalla.',
+      + 'nota: qué cambió si repite otro. tiene_datos: se hizo con el Boceteador y se puede volver a abrir. Se suben desde la pantalla; para hacer o repetir uno, boceto_preparar.',
     readOnly: true,
     inputSchema: { type: 'object', properties: { type: TIPO, id: ID }, required: ['type', 'id'] },
     run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', `/records/${tipoDe(a.type)}/${Number(a.id)}/bocetos`),
+  },
+  {
+    name: 'boceto_preparar',
+    description: 'Prepara un boceto en un pedido o negocio y devuelve el `link` que lo abre con todo cargado. Con `repetir` (una clave de usados_antes o de un boceto del mismo '
+      + 'registro, como «boceto:12»; tiene que ser PDF) abre «Repetir con cambios»: logo, medida y boceto quedan igual y cambian el PDV (sale del pedido), la cantidad y las '
+      + 'observaciones. Sin `repetir`, abre el Boceteador para uno nuevo. NO lo guarda: el PDF se dibuja en el navegador, así que la persona abre el link, lo mira y toca '
+      + '«Guardar en el pedido». producto: la clave de productos_logo_boceto.',
+    readOnly: true,
+    inputSchema: {
+      type: 'object',
+      properties: { type: TIPO, id: ID, repetir: { type: 'string' }, producto: { type: 'string' }, cantidad: { type: 'string', description: 'Como va en el boceto: «250 unidades»' },
+        obs_producto: { type: 'string' }, obs_logo: { type: 'string' } },
+      required: ['type', 'id'],
+    },
+    run: (a, ctx, env, _b, exec) => {
+      const q = new URLSearchParams();
+      for (const k of ['repetir', 'producto', 'cantidad', 'obs_producto', 'obs_logo']) if (a[k] != null && a[k] !== '') q.set(k, String(a[k]));
+      return llamarApi(env, ctx, exec, 'GET', `/records/${tipoDe(a.type)}/${Number(a.id)}/boceteador?${q}`);
+    },
   },
   {
     name: 'boceto_cambiar',
@@ -129,7 +148,7 @@ export const FICHA_TOOLS: Tool[] = [
   {
     name: 'productos_logo_boceto',
     description: 'Cada producto de un pedido (sin los servicios; una prenda con talles es un producto) con su foto y si ya tiene logo y boceto, '
-      + 'como la lista de «Cargar en un producto» de la conversación: logo elegido, principal (no se eligió y va el de la empresa) o falta; '
+      + 'como la lista de «Cargar en un producto» de la conversación: logo elegido, sugerido (no se eligió; la empresa tiene logos y logo_id es el primero que se sugiere) o falta; '
       + 'boceto aprobado, para_aprobar o falta. `producto` es la clave para logo_cambiar y boceto_cambiar.',
     readOnly: true,
     inputSchema: { type: 'object', properties: { id: { type: 'number', description: 'Id del pedido' } }, required: ['id'] },
@@ -146,7 +165,7 @@ export const FICHA_TOOLS: Tool[] = [
   },
   {
     name: 'logo_cambiar',
-    description: 'Elegir el logo de un producto de un negocio o pedido (type, id, producto, logo_id; null = el principal; en un pedido sale a '
+    description: 'Elegir el logo de un producto de un negocio o pedido (type, id, producto, logo_id; null = ninguno; en un pedido sale a '
       + 'ClickUp), o cambiar un logo de la empresa (logo_id con etiqueta o principal: true).',
     inputSchema: {
       type: 'object',
@@ -238,15 +257,15 @@ export function logoYBocetoPorProducto(prods: { items?: Renglon[]; grupos?: Reco
     lista.push(p);
   }
   const nombre = (l: LogoRes['logos'][number]) => l.etiqueta || l.nombre.replace(/\.[a-z0-9]+$/i, '');
-  const principal = logos.logos.find((l) => l.principal) ?? logos.logos[0] ?? null;
+  const sugerido = logos.logos.find((l) => l.principal) ?? logos.logos[0] ?? null;
   return lista.map(({ claves, ...p }) => {
     const bs = bocetos.bocetos.filter((b) => b.producto != null && claves.includes(b.producto));
     const idElegido = logos.elegidos.find((e) => claves.includes(e.producto))?.logo_id;
     const elegido = idElegido ? logos.logos.find((l) => l.id === idElegido) ?? null : null;
-    const logo = elegido ?? principal;
+    const logo = elegido ?? sugerido;
     return {
       ...p,
-      logo: elegido ? 'elegido' : logo ? 'principal' : 'falta',
+      logo: elegido ? 'elegido' : logo ? 'sugerido' : 'falta',
       logo_id: logo?.id ?? null, logo_nombre: logo ? nombre(logo) : null, logo_curvas: logo?.curvas ?? null,
       boceto: bs.some((b) => b.estado === 'aprobado') ? 'aprobado' : bs.length ? 'para_aprobar' : 'falta',
       bocetos: bs.map((b) => ({ id: b.id, estado: b.estado, tipo: b.tipo, version: b.version })),

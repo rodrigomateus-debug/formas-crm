@@ -8,6 +8,7 @@ import { articulosDelPdv, articulosLivianos, generalStage, systemCtx, type Artic
 import { estadosPec, PRODUCCION_TARJETA_SQL, produccionDePedido, type Persona } from './produccion';
 import { clavePedido } from './totales';
 import { HttpError } from './env';
+import { esSobrecargaD1, Sobrecarga } from './sobrecarga';
 import { estadosSinServicios, pedirRelectura, TIPO_SQL, tipoPorDefecto } from './servicios';
 import { admiteNotas, avisarNotasDelPedido, resumenNotas, skuDe } from './notasproducto';
 import { ocsDeCodigo, ocsDePedidos } from './ordenescompra';
@@ -137,7 +138,7 @@ async function articulosDeRenglones(db: D1Database, renglones: Array<{ code?: st
 // Los renglones que quedaron sin su artículo de ClickUp se vuelven a atar con lo que ya está guardado (los artículos que
 // guardó Producción, tabla `produccion`, y las fichas), sin consultar Finnegans ni ClickUp. Aviso de Rodrigo del
 // 17/11/2026: los pedidos leídos antes de atar por la ficha seguían sin estado ni OC hasta la relectura de las 6 horas.
-// Va al abrir el pedido y, cada hora, con los pedidos que tengan renglones sin atar (reatarPendientes).
+// Va al abrir el pedido y en las tandas de mantenimiento (reatarPendientes).
 export async function reatarRenglones(db: D1Database, recordId: number) {
   const [lis, prod] = await db.batch([
     db.prepare(`SELECT li.id, li.code, li.description, li.quantity, li.clickup_task FROM line_items li WHERE li.record_id = ? ORDER BY li.position`).bind(recordId),
@@ -160,15 +161,37 @@ export async function reatarRenglones(db: D1Database, recordId: number) {
   return cambios.length;
 }
 
-// Cada hora, una tanda de pedidos con renglones sin atar y artículos de Producción sin renglón (solo la base de datos).
-export async function reatarPendientes(db: D1Database, limit = 60) {
-  const { results } = await db.prepare(`SELECT DISTINCT li.record_id FROM line_items li
-      WHERE li.clickup_task IS NULL AND EXISTS (SELECT 1 FROM produccion pr WHERE pr.record_id = li.record_id AND pr.es_pdv = 0
-        AND pr.task_id NOT IN (SELECT x.clickup_task FROM line_items x WHERE x.record_id = li.record_id AND x.clickup_task IS NOT NULL))
-      ORDER BY RANDOM() LIMIT ?`).bind(limit).all<{ record_id: number }>();
-  let atados = 0;
-  for (const r of results) atados += await reatarRenglones(db, r.record_id).catch((e) => { console.error('productos: reatar', r.record_id, (e as Error).message); return 0; });
-  return { pedidos: results.length, atados };
+// Acotar los pedidos ANTES de buscar sus artículos. Avanzar incluso si ninguno tiene un artículo
+// disponible o si el vínculo es ambiguo. En la próxima vuelta se reconsideran los cambios tardíos.
+export async function reatarPendientes(db: D1Database, limite: number) {
+  const tramo = 100;
+  const { results } = await db.prepare(`WITH tramo AS MATERIALIZED (
+      SELECT DISTINCT record_id FROM line_items INDEXED BY line_items_sin_articulo
+      WHERE clickup_task IS NULL AND record_id > COALESCE(
+        (SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'reatar_cursor'), 0)
+      ORDER BY record_id LIMIT ?
+    )
+    SELECT t.record_id, EXISTS (SELECT 1 FROM produccion pr WHERE pr.record_id = t.record_id AND pr.es_pdv = 0
+      AND pr.task_id NOT IN (SELECT x.clickup_task FROM line_items x WHERE x.record_id = t.record_id AND x.clickup_task IS NOT NULL)
+    ) AS pendiente FROM tramo t ORDER BY t.record_id`).bind(tramo).all<{ record_id: number; pendiente: number }>();
+  let pedidos = 0, atados = 0, cursor = 0;
+  for (const r of results) {
+    cursor = r.record_id;
+    if (!r.pendiente) continue;
+    try {
+      atados += await reatarRenglones(db, cursor);
+    } catch (e) {
+      // Con D1 saturada cortar toda la corrida. Los vínculos ya guardados no se pisan al retomar.
+      if (e instanceof Sobrecarga || esSobrecargaD1(e)) throw e;
+      console.error('productos: reatar', cursor, (e as Error).message);
+    }
+    if (++pedidos >= limite) break;
+  }
+  const mas = results.length === tramo || cursor !== (results.at(-1)?.record_id ?? 0);
+  await db.prepare(`INSERT INTO settings (key, value) VALUES ('reatar_cursor', ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE settings.value <> excluded.value`)
+    .bind(String(mas ? cursor : 0)).run();
+  return { pedidos, atados, mas };
 }
 
 // La ficha de cada producto (nombre, descripción y foto), si no se leyó en los últimos 30 días.
@@ -196,8 +219,10 @@ export async function orderProducts(env: Env, recordId: number, props: Record<st
   const taskId = String(props.url_clickup ?? '').match(/\/t\/([A-Za-z0-9]+)/)?.[1] ?? null;
   const configured = !!(env.FINNEGANS_CLIENT_ID && env.FINNEGANS_CLIENT_SECRET);
   const canRead = (pedido && configured) || (taskId && !!env.CLICKUP_TOKEN);
-  let sync = await db.prepare('SELECT fetched_at, error, source, talles_v FROM line_item_sync WHERE record_id = ?').bind(recordId)
-    .first<{ fetched_at: string; error: string | null; source: string | null; talles_v?: number }>();
+  let sync = await db.prepare(`SELECT fetched_at, error, source, talles_v,
+      EXISTS (SELECT 1 FROM line_items li WHERE li.record_id = s.record_id AND li.clickup_task IS NULL) AS sueltos
+    FROM line_item_sync s WHERE s.record_id = ?`).bind(recordId)
+    .first<{ fetched_at: string; error: string | null; source: string | null; talles_v?: number; sueltos?: number }>();
   // Si la última vez falló, se reintenta a los 10 minutos.
   const stale = !sync || opts.refresh || Date.now() - Date.parse(sync.fetched_at) > (sync.error ? 10 * 60_000 : RENGLONES_HORAS * 3600_000);
   // Cómo estaban los renglones (con su artículo) antes de releerlos: para ver qué se sacó o se sumó en Finnegans
@@ -233,8 +258,10 @@ export async function orderProducts(env: Env, recordId: number, props: Record<st
       if (!error) await avisarNotasDelPedido(db, recordId).catch((e) => console.error('notas de producto: aviso', recordId, (e as Error).message));
     }
   }
-  // Los renglones sin su artículo de ClickUp, con lo que ya está guardado (sin consultas).
-  await reatarRenglones(db, recordId).catch((e) => console.error('productos: reatar', recordId, (e as Error).message));
+  // Si todo estaba vinculado, ahorrar las dos lecturas de la tanda. Al releer pueden entrar productos nuevos.
+  if (sync?.sueltos !== 0 || (canRead && stale)) {
+    await reatarRenglones(db, recordId).catch((e) => console.error('productos: reatar', recordId, (e as Error).message));
+  }
   // Releído de Finnegans: los productos que se sacaron o se sumaron después de armado el PDV (cambiosFinnegans.ts).
   if (releido === 'finnegans' && antes.length) {
     await revisarCambiosFinnegans(env, recordId, antes).catch((e) => console.error('productos: cambios en Finnegans', recordId, (e as Error).message));

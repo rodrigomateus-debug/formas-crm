@@ -430,7 +430,7 @@ function TarjetaPedido({ r }: { r: Con }) {
 }
 
 interface Renglon { code: string | null; name: string; image_url: string | null; quantity: number | null; status?: string | null; status_color?: string | null; tipo?: 'producto' | 'servicio'; talle?: string | null; grupo?: string | null }
-interface Archivo { id: number; kind: string; name: string; ready: boolean; meta: Record<string, any>; created_at: string }
+interface Archivo { id: number; kind: string; name: string; ready: boolean; meta: Record<string, any>; created_at: string; pdf?: { estado: string } }
 
 export function FichaPedido() {
   const { id = '0' } = useParams();
@@ -535,7 +535,7 @@ function DetallePedido({ r, a, empresa }: { r: CrmRecord; a: Assoc; empresa?: Cr
             <button key={f.id} type="button" className="m-item m-item-link m-item-boton" disabled={!f.ready} onClick={() => setVer(f)}>
               <Icon name={f.kind === 'factura' ? 'receipt' : 'truck'} size={18} />
               <span className="m-item-txt"><b>{f.kind === 'factura' ? `Factura ${f.meta.numero ?? ''}` : f.kind === 'remito' ? 'Remito' : f.name}</b>
-                <small className="muted">{f.ready ? fmtDate(f.meta.fecha ?? f.meta.date ?? f.created_at) : 'En camino'}</small></span>
+                <small className="muted">{f.ready ? fmtDate(f.meta.fecha ?? f.meta.date ?? f.created_at) : f.pdf?.estado === 'no_llego' ? 'El PDF no llegó' : f.pdf?.estado === 'espera_cae' ? 'Falta el CAE' : 'En camino'}</small></span>
             </button>
           ))}
         </section>

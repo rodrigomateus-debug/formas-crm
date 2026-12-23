@@ -4,6 +4,7 @@ import { http, useAsync, useToast, fmtDate, Icon, type ObjectType, cabecerasVerC
 import { Modal, teclasAlSalir } from '../components';
 import { Select } from '../Select';
 import { LogoProducto, useLogos, type LogosRes } from './Logos';
+import { Boceteador, useBoceteadorDeLink, usePuedeBocetear, type AbrirBoceteador } from './Boceteador';
 
 // Bocetos de producción (pedido de Rodrigo del 6/11/2026): por producto del pedido, PDF o imagen, guardados en Drive.
 // Referencia (una foto o un boceto rápido para avanzar) o técnico (el final, con las medidas); varias versiones; el aprobado
@@ -13,6 +14,7 @@ export interface Boceto {
   id: number; record_id: number; producto: string | null; producto_nombre: string | null; tipo: 'referencia' | 'tecnico'; estado: 'para_aprobar' | 'aprobado';
   version: number; nombre: string; mime: string | null; size: number | null; drive_id: string; drive_link: string | null; origen_id: number | null;
   clickup_task: string | null; clickup_at: string | null; created_at: string; negocio?: string;
+  nota?: string | null; tiene_datos?: number;
 }
 export interface BocetosRes { bocetos: Boceto[]; de_negocios: Boceto[]; configurado: boolean }
 // Un producto del pedido: `key` es lo que se guarda en el boceto (el código, o el nombre si no tiene).
@@ -90,6 +92,10 @@ export function subir(type: ObjectType, recordId: number, p: Pendiente, onAvance
     if (p.producto) fd.append('producto', p.producto);
     if (p.productoNombre) fd.append('producto_nombre', p.productoNombre);
     fd.append('tipo', p.tipo);
+    // Los del Boceteador: sus datos para volver a abrirlos, qué cambió y de cuál salieron.
+    if (p.datos) fd.append('datos', new File([p.datos], 'boceto.json', { type: 'application/json' }));
+    if (p.nota) fd.append('nota', p.nota);
+    if (p.repite) fd.append('repite', String(p.repite));
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `/api/records/${type}/${recordId}/bocetos`);
     for (const [k, v] of Object.entries(cabecerasVerComo())) xhr.setRequestHeader(k, v);
@@ -107,7 +113,7 @@ export function subir(type: ObjectType, recordId: number, p: Pendiente, onAvance
 
 // ---------- Subir (uno o varios, con su producto) ----------
 
-interface Pendiente { file: File; producto: string; productoNombre: string; tipo: 'referencia' | 'tecnico' }
+interface Pendiente { file: File; producto: string; productoNombre: string; tipo: 'referencia' | 'tecnico'; datos?: string; nota?: string; repite?: number }
 
 // Cómo va la subida (aviso de Rodrigo del 13/11/2026: subías un PDF y parecía que no hacía nada hasta el «subido»).
 // Leyendo: pdf.js lee el PDF para proponer el producto. Subiendo: el archivo va al CRM (con el %). Guardando: el CRM lo
@@ -284,7 +290,7 @@ export function BocetoChips({ lista, onAbrir }: { lista: Boceto[]; onAbrir: (b: 
     <div className="boceto-chips">
       {lista.map((b) => (
         <button key={b.id} type="button" className={`boceto-chip${b.estado === 'aprobado' ? ' ok' : ''}`} onClick={() => onAbrir(b)}
-          title={`${b.nombre} · ${TIPO_LABEL[b.tipo]} · ${b.estado === 'aprobado' ? 'Aprobado' : 'Para aprobar'}${b.clickup_at ? ' · adjunto en ClickUp' : ''}`}>
+          title={`${b.nombre} · ${TIPO_LABEL[b.tipo]} · ${b.estado === 'aprobado' ? 'Aprobado' : 'Para aprobar'}${b.clickup_at ? ' · adjunto en ClickUp' : ''}${b.nota ? ` · ${b.nota}` : ''}`}>
           <span className="boceto-ext">{esPdf(b) ? 'PDF' : 'IMG'}</span>
           v{b.version} · {TIPO_LABEL[b.tipo]}
           {b.estado === 'aprobado' ? <Icon name="check" size={12} /> : <span className="boceto-pend" aria-label="Para aprobar" />}
@@ -296,10 +302,11 @@ export function BocetoChips({ lista, onAbrir }: { lista: Boceto[]; onAbrir: (b: 
 
 // El boceto grande, con lo que se puede hacer: aprobar, cambiar tipo o producto, abrir en Drive, descargar, quitar.
 // Recién subidos (`subidos`): se abre solo con el primero para revisarlo y, si fueron varios, se pasa al siguiente con ‹ ›.
-export function BocetoVisor({ b, productos, esPedido, onClose, onCambio, logos, subidos, onIr }: {
+export function BocetoVisor({ b, productos, esPedido, onClose, onCambio, logos, subidos, onIr, onBoceteador }: {
   b: Boceto; productos?: ProductoRef[]; esPedido: boolean; onClose: () => void; onCambio: () => void;
   logos?: { type: ObjectType; recordId: number; res: LogosRes | null | undefined; onCambio: () => void };
   subidos?: Boceto[]; onIr?: (b: Boceto) => void;
+  onBoceteador?: (b: Boceto) => void;   // abrirlo en el Boceteador para cambiarle algo (queda una versión nueva)
 }) {
   const i = subidos ? subidos.findIndex((y) => y.id === b.id) : -1;
   const toast = useToast();
@@ -319,6 +326,7 @@ export function BocetoVisor({ b, productos, esPedido, onClose, onCambio, logos, 
       <button className="btn ghost danger" onClick={quitar}>Quitar</button>
       <span className="grow" />
       {x.drive_link && <a className="btn" href={x.drive_link} target="_blank" rel="noreferrer"><Icon name="external" size={14} />Abrir en Drive</a>}
+      {onBoceteador && esPdf(x) && x.tipo === 'tecnico' && <button className="btn" onClick={() => onBoceteador(x)} title="Abrirlo en el Boceteador para cambiarle algo: queda una versión nueva"><Icon name="edit" size={14} />Cambiar</button>}
       <a className="btn" href={urlArchivo(x, true)}><Icon name="download" size={14} />Descargar</a>
       {x.estado === 'aprobado'
         ? <button className="btn" disabled={guardando} onClick={() => cambiar({ estado: 'para_aprobar' }, 'Volvió a «Para aprobar»')}>Volver a «Para aprobar»</button>
@@ -344,6 +352,7 @@ export function BocetoVisor({ b, productos, esPedido, onClose, onCambio, logos, 
           <div className="eyebrow">Archivo</div>
           <div className="small" style={{ overflowWrap: 'anywhere' }}>{x.nombre}</div>
           <div className="small muted">Subido el {fmtDate(x.created_at)}</div>
+          {x.nota && <div className="boceteador-aviso small">{x.nota}</div>}
           <label className="field">Producto
             {productos
               ? <Select className="input sm" value={x.producto ?? ''} onChange={(e) => { const p = productos.find((q) => q.key === e.target.value); cambiar({ producto: p?.key ?? null, producto_nombre: p?.nombre ?? null }, 'Producto cambiado'); }}>
@@ -395,13 +404,19 @@ export function BocetosNegocioCard({ dealId, empresas = '' }: { dealId: number; 
   const lg = useLogos('deal', dealId, empresas);
   const logos = { type: 'deal' as const, recordId: dealId, res: lg.data, onCambio: () => lg.reload() };
   const lista = res.data?.bocetos ?? [];
+  const puedeBocetear = usePuedeBocetear() && !!res.data?.configurado;
+  const [boceteador, setBoceteador] = useState<AbrirBoceteador | null>(null);
+  useBoceteadorDeLink(`/deals/${dealId}`, puedeBocetear, setBoceteador);
   const grupos = new Map<string, Boceto[]>();
   for (const b of lista) { const k = b.producto_nombre || 'Sin producto'; grupos.set(k, [...(grupos.get(k) ?? []), b]); }
   return (
     <SoltarBocetos className="panel assoc-card soltar" onArchivos={sub.elegir}>
       <div className="panel-head">
         <h3>Bocetos <span className="muted small">({lista.length})</span></h3>
-        {res.data?.configurado && <BotonArchivos onArchivos={sub.elegir} disabled={sub.subiendo}>{sub.subiendo ? 'Subiendo…' : '+ Subir'}</BotonArchivos>}
+        <span className="row" style={{ gap: 6 }}>
+          {puedeBocetear && <button type="button" className="btn sm" onClick={() => setBoceteador({})} title="Hacer un boceto con el Boceteador, sin salir del Hub">Nuevo boceto</button>}
+          {res.data?.configurado && <BotonArchivos onArchivos={sub.elegir} disabled={sub.subiendo}>{sub.subiendo ? 'Subiendo…' : '+ Subir'}</BotonArchivos>}
+        </span>
       </div>
       {sub.progreso && !sub.cuadro && <div className="panel-body" style={{ paddingTop: 0 }}><AvisoSubida p={sub.progreso} /></div>}
       {res.data && !res.data.configurado && <div className="panel-body small muted">Para subir bocetos falta elegir la carpeta de Drive (Configuración → Integraciones).</div>}
@@ -417,7 +432,9 @@ export function BocetosNegocioCard({ dealId, empresas = '' }: { dealId: number; 
       {res.data?.configurado && !lista.length && !sub.progreso && <div className="panel-body small muted">Arrastrá acá los PDF o las fotos de referencia. Cuando llegue el pedido, los usás desde su ficha.</div>}
       {sub.cuadro}
       {ver && <BocetoVisor key={ver.id} b={ver} esPedido={false} subidos={subidos} onIr={(b) => setVer(lista.find((y) => y.id === b.id) ?? b)}
-        onClose={() => abrir(null)} onCambio={() => res.reload()} logos={logos} />}
+        onClose={() => abrir(null)} onCambio={() => res.reload()} logos={logos}
+        onBoceteador={puedeBocetear ? (b) => { abrir(null); setBoceteador({ repetir: `boceto:${b.id}`, entero: true, producto: b.producto_nombre ?? undefined }); } : undefined} />}
+      {boceteador && <Boceteador type="deal" recordId={dealId} {...boceteador} onClose={() => setBoceteador(null)} onGuardado={(b) => { setBoceteador(null); res.reload(); abrir(b, [b]); }} />}
     </SoltarBocetos>
   );
 }

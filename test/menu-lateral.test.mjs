@@ -1,6 +1,7 @@
 // Menú lateral a gusto de cada uno (src/worker/menu.ts, MenuLateral.tsx, menuMcp.ts; pedido de Rodrigo del 15/12/2026).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -60,9 +61,9 @@ test('menú lateral desde Claude: menu_lateral y menu_lateral_guardar, con los p
 
   assert.deepEqual(claves(ok(await deVera('menu_lateral')).grupos, 'crm'), ['contacts', 'companies', 'deals', 'orders']);
   // Solo ocultos: el orden queda como estaba.
-  const g = ok(await deVera('menu_lateral_guardar', { grupo: 'recursos', ocultos: ['documentos'] })).grupos;
-  assert.equal(g.find((x) => x.clave === 'recursos').secciones.find((s) => s.clave === 'documentos').oculta, true);
-  assert.equal((await call('GET', '/meta', undefined, como(vera))).data.menu.recursos.ocultos[0], 'documentos', 'lo mismo que ve la pantalla');
+  const g = ok(await deVera('menu_lateral_guardar', { grupo: 'marketing', ocultos: ['documentos'] })).grupos;
+  assert.equal(g.find((x) => x.clave === 'marketing').secciones.find((s) => s.clave === 'documentos').oculta, true);
+  assert.equal((await call('GET', '/meta', undefined, como(vera))).data.menu.marketing.ocultos[0], 'documentos', 'lo mismo que ve la pantalla');
   // Lo que la pantalla no deja, Claude tampoco (mismo mensaje).
   const no = await deVera('menu_lateral_guardar', { grupo: 'operaciones', ocultos: ['produccion'] });
   const p = await call('PUT', '/menu/operaciones', { ocultos: ['produccion'] }, como(vera));
@@ -72,4 +73,47 @@ test('menú lateral desde Claude: menu_lateral y menu_lateral_guardar, con los p
   const t = ok(await deVera('menu_lateral_guardar', { volver_a_como_viene: true })).grupos;
   assert.ok(t.every((x) => !x.personalizado));
   assert.deepEqual((await call('GET', '/meta', undefined, como(vera))).data.menu, {});
+});
+
+// 21/12/2026: Email marketing (antes «Marketing», en CRM) y Documentos (antes en Recursos) pasan al grupo Marketing.
+test('grupo Marketing: Email marketing y Documentos, cada perfil ve lo mismo que antes', async () => {
+  const grupos = async (nombre, extra) => (await call('GET', '/menu', undefined, como(await usuario(nombre, extra)))).data.grupos;
+  const admin = await grupos('ada-mk', { role: 'admin' });
+  assert.deepEqual(admin.map((g) => g.nombre), ['CRM', 'Marketing', 'Operaciones', 'Recursos', 'Reportes']);
+  assert.deepEqual(admin.find((g) => g.clave === 'marketing').secciones.map((s) => [s.nombre, s.ruta]), [['Email marketing', '/marketing'], ['Documentos', '/documentos']]);
+  assert.deepEqual(claves(admin, 'recursos'), ['productos']);
+  assert.deepEqual(claves(await grupos('eva-mk', { profile: 'marketing' }), 'marketing'), ['marketing', 'documentos']);
+  // Ventas y Back office: el grupo solo con Documentos. Producción y Logística: ni el título.
+  for (const profile of ['comercial', 'backoffice']) assert.deepEqual(claves(await grupos(`${profile}-mk`, { profile }), 'marketing'), ['documentos'], profile);
+  for (const profile of ['produccion', 'logistica']) assert.equal(claves(await grupos(`${profile}-mk`, { profile }), 'marketing'), undefined, profile);
+});
+
+test('lo que cada uno guardó antes del grupo Marketing sigue valiendo', async () => {
+  const u = await usuario('ana-mk', { role: 'admin' });
+  const o = await usuario('oli-mk', { profile: 'comercial' });
+  // Como quedaba guardado antes del cambio: directo en la base, porque la API ya no deja guardar una sección en el grupo viejo.
+  const viejo = JSON.stringify({ crm: { orden: ['marketing', 'orders', 'deals', 'contacts', 'companies'], ocultos: ['marketing', 'companies'] }, recursos: { orden: ['documentos', 'productos'], ocultos: ['documentos'] } });
+  const viejoO = JSON.stringify({ recursos: { orden: ['documentos', 'productos'], ocultos: [] } });
+  const sql = `INSERT INTO menu_usuario (user_id, config, updated_at) VALUES (${u.id}, '${viejo}', '2026-12-20'), (${o.id}, '${viejoO}', '2026-12-20')`;
+  let r;
+  for (let i = 0; i < 5; i++) {
+    r = spawnSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', sql], { encoding: 'utf8' });
+    if (r.status === 0) break;
+    await new Promise((ok) => setTimeout(ok, 1000));
+  }
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+
+  const esperado = { crm: { orden: ['orders', 'deals', 'contacts', 'companies'], ocultos: ['companies'] }, marketing: { orden: [], ocultos: ['marketing', 'documentos'] } };
+  assert.deepEqual((await call('GET', '/meta', undefined, como(u))).data.menu, esperado, 'lo que lee la pantalla');
+  const g = (await call('GET', '/menu', undefined, como(u))).data.grupos;
+  assert.deepEqual(claves(g, 'crm'), ['orders', 'deals', 'contacts', 'companies']);
+  assert.ok(g.find((x) => x.clave === 'marketing').secciones.every((s) => s.oculta), 'lo oculto sigue oculto');
+  // Solo había cambiado el orden de Recursos, que ahora tiene una sola sección: queda como viene.
+  assert.deepEqual((await call('GET', '/meta', undefined, como(o))).data.menu, {});
+
+  // Mostrar Documentos otra vez: lo guardado viejo no lo vuelve a esconder.
+  assert.equal((await call('PUT', '/menu/marketing', { orden: ['documentos', 'marketing'], ocultos: ['marketing'] }, como(u))).status, 200);
+  assert.deepEqual((await call('GET', '/meta', undefined, como(u))).data.menu, { crm: esperado.crm, marketing: { orden: ['documentos', 'marketing'], ocultos: ['marketing'] } });
+  assert.equal((await call('DELETE', '/menu/marketing', undefined, como(u))).status, 200);
+  assert.deepEqual((await call('GET', '/meta', undefined, como(u))).data.menu, { crm: esperado.crm });
 });

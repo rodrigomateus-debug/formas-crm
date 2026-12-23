@@ -459,13 +459,14 @@ export async function adjuntoDeposito(db: D1Database, ctx: Ctx, pedido: number, 
   return subirAdjunto(db, ctx, r.id, archivo, medidas);
 }
 // Ver un archivo del chat: solo de un mensaje interno (o uno propio que todavía no se mandó).
-export async function verAdjuntoDeposito(db: D1Database, ctx: Ctx, id: number) {
+export async function verAdjuntoDeposito(env: Env, ctx: Ctx, id: number) {
+  const db = env.DB;
   const fila = await db.prepare(`SELECT a.record_id, a.mensaje_id, a.nombre, m.interno FROM mensaje_adjuntos a LEFT JOIN mensajes m ON m.id = a.mensaje_id WHERE a.id = ?`)
     .bind(Number(id) || 0).first<{ record_id: number; mensaje_id: number | null; nombre: string; interno: number | null }>();
   // De la conversación con los comerciales, solo los bocetos (los que la mesa ve en la tarjeta; conBocetosDeLaConversacion).
   if (!fila || (fila.mensaje_id != null && !fila.interno && !esNombreDeBoceto(fila.nombre))) throw new HttpError(404, 'No existe el archivo.');
   await pedidoDeLaMesa(db, ctx.user, fila.record_id);
-  return adjunto(db, ctx, id);
+  return adjunto(env, ctx, id);
 }
 
 // ---------- Parte 2: el control de la mesa (OK o Problema por producto, cuántos llegaron y los bultos) ----------

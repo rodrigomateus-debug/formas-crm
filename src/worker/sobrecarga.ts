@@ -10,6 +10,14 @@ const REINTENTABLE = /overloaded|exceeded its CPU time limit|was reset|too many 
 
 export const esSobrecargaD1 = (e: unknown) => REINTENTABLE.test(String((e as Error)?.message ?? e));
 
+// «ReadableStream received over RPC disconnected prematurely» (guardia del 22/12/2026): D1 cortó la conexión mientras mandaba
+// la respuesta. También es pasajero, pero no dice si la consulta llegó a correr: solo se repite solo lo que lee. Un cambio
+// sigue contestando el error de siempre, para no hacerlo dos veces.
+const RESPUESTA_CORTADA = /ReadableStream received over RPC disconnected prematurely/i;
+
+export const esPasajeroD1 = (metodo: string, e: unknown) => esSobrecargaD1(e)
+  || (/^(GET|HEAD)$/i.test(metodo) && RESPUESTA_CORTADA.test(String((e as Error)?.message ?? e)));
+
 export const REINTENTAR_EN_S = 60;
 
 export class Sobrecarga extends HttpError {

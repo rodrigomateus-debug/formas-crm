@@ -118,6 +118,8 @@ function describir(n: Notificacion, quien: string): { titulo: ReactNode; detalle
     case 'pdv_sin_avanzar': return { titulo: <>Sigue sin avanzar: {reg}</>, detalle: n.texto, icono: 'alert', destino: aReg };
     // Ya está en el impresor y Producción marcó que le falta el boceto (bocetoProduccion.ts): a la comercial y su back office.
     case 'pdv_sin_boceto': return { titulo: <>Falta el boceto en {reg}</>, detalle: n.texto, icono: 'alert', destino: aReg };
+    // Producción vio que el boceto cargado está mal y lo pasó a «para aprobar» (bocetoProduccion.ts, avisarBocetoMal).
+    case 'pdv_boceto_mal': return { titulo: <>Hay que corregir el boceto de {reg}</>, detalle: n.texto, icono: 'alert', destino: aReg };
     case 'facturado': return { titulo: <>Ya está facturado {reg}</>, detalle: n.texto ? `${n.texto} · ver la factura` : 'Ver la factura', icono: 'receipt', destino: aReg };
     // La charla semanal con la IA (charlas.ts): lista para hacerla o con cambios para revisar.
     // No conformidades (ncAvisos.ts): el texto trae «NC-0001 · Cliente · PDV 123: para qué área, causa y qué pasó».

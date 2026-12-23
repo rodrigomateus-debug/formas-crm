@@ -38,7 +38,7 @@ import { itemsAntesDe } from './itemsPedido';
 import { asignarChofer, esDia, colgarMovimiento, revisarColgados, guardarEnviado, guardarBultos, direccionesSemana, guardarHora, guardarExpreso, guardarInterior, guardarTransportista, quitarTransportista, soltarPunto, actualizarLugares, buscarLugares, guardarLugaresConfig, lugaresConfig, puedeEditarCronograma, borrarNota, cronogramaConfig, dividirEntrega, fijarPunto, guardarCronogramaConfig, guardarDireccion, guardarFeriado, guardarNota, guardarRutas, marcarHecho, moverMovimiento, resolverSugerencia, rutaDelDia, vistaCronograma, filtrarPorComercial } from './cronograma';
 import { cronogramaVentas, diasVentas, direccionesVentas } from './cronogramaVentas';
 import { resolverCantidad, resolverQuitado } from './cambiosFinnegans';
-import { avisarFaltaBoceto, marcarBoceto } from './bocetoProduccion';
+import { avisarBocetoMal, avisarFaltaBoceto, marcarBoceto } from './bocetoProduccion';
 import { agregarOpcion, combinarOpciones, guardarMailProduccion, buscarEmpresasParaOpcion, listaOpciones, agregarPieza, borrarPieza, fotoPieza, renombrarPieza, servirFotoPieza, editarProduccion, editarProduccionGrupo, editarProduccionLote, guardarProduccionConfig, produccionConfig, produccionDeEmpresa, produccionDePedido, puedeEditarProduccion, replicaClickup, vistaProduccion } from './produccion';
 import { adjuntosSql, armarAdjuntos, armarFotos, extrasDePedidos, fotosSql, orderProducts, type Adjuntos } from './productos';
 import { cambiarTipo, pedirRelectura } from './servicios';
@@ -2160,6 +2160,7 @@ api.patch('/bocetos/:id', async (c) => {
   const b0 = await bocetoPorId(c.env.DB, Number(c.req.param('id')));
   const rec = await registroVisible(c, b0.record_id);
   const b = await actualizarBoceto(c.env.DB, b0.id, await c.req.json(), c.get('ctx').user.id);
+  await avisarBocetoMal(c.env.DB, c.get('ctx'), b0, b.estado);
   bocetoAClickup(c, rec, b);
   return c.json(b);
 });

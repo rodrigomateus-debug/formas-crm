@@ -127,7 +127,7 @@ export const FICHA_TOOLS: Tool[] = [
   },
   {
     name: 'boceto_cambiar',
-    description: 'Cambiar un boceto: estado (aprobado, como arrancan todos, o para_aprobar si está mal), tipo (referencia o tecnico), producto '
+    description: 'Cambiar un boceto: estado (aprobado, como arrancan todos, o para_aprobar si está mal; si lo pasa Producción en un pedido, le avisa a la comercial), tipo (referencia o tecnico), producto '
       + 'y producto_nombre. Con `usar_en` (id de un pedido), lo usa en ese pedido.',
     inputSchema: {
       type: 'object',

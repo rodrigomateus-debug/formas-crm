@@ -223,6 +223,8 @@ La marca (`src/worker/bocetoRegla.ts`, la misma regla en el servidor y en la pan
 - Marcar «está aprobado» un producto con un boceto cargado sin aprobar aprueba ese archivo.
 - Volver a «boceto pendiente» borra el «aprobado» o «no lleva» que se había marcado a mano.
 - **Sin boceto (N)**, arriba de la tabla, deja solo los que faltan, están para aprobar o no se sabe. Se guarda con la vista.
+- **Aviso de boceto mal** (tipo `pdv_boceto_mal`): cuando Producción o un administrador pasa un boceto de un pedido a «para aprobar»,
+  a la comercial y su back office, en el momento. Si lo vuelve a aprobar antes de que salga el mail, el aviso se saca.
 - **Aviso a la comercial** y a su back office (campanita y mail, tipo `pdv_sin_boceto`): cuando un producto marcado «falta»
   está en el impresor, unos 10 minutos después de marcarlo, una vez por producto y juntos por pedido. Los que ya estaban en
   el impresor cuando se publicó esto no avisan: nadie dijo que les falte.

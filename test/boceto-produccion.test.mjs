@@ -24,7 +24,7 @@ const tokenDe = async (u, source = 'api') => (await call('POST', '/tokens', { na
 let antes = null;
 after(async () => {
   if (antes) await call('PUT', '/produccion/config', { replica_clickup: antes.replica_clickup, unidades: antes.unidades });
-  sql(`UPDATE avisos SET sent_at = '2026-01-01T00:00:00Z', error = 'prueba' WHERE sent_at IS NULL AND kind = 'pdv_sin_boceto'; DELETE FROM produccion_opciones WHERE option_id = 'imp-sl-${RUN}'`);
+  sql(`UPDATE avisos SET sent_at = '2026-01-01T00:00:00Z', error = 'prueba' WHERE sent_at IS NULL AND kind IN ('pdv_sin_boceto', 'pdv_boceto_mal'); DELETE FROM produccion_opciones WHERE option_id = 'imp-sl-${RUN}'`);
 });
 
 test('la regla: el archivo manda, después lo último que se marcó', () => {
@@ -109,6 +109,16 @@ test('avanzar sin boceto, marcarlo, aprobar la impresión y avisar', async () =>
   assert.equal((await marcar(['Taza'], 'para_aprobar')).status, 200);
   assert.equal((await art('Taza')).boceto, 'para_aprobar');
   assert.equal((await pasar('Taza', 'impresión aprobada')).status, 409);
+  // La comercial se entera de que hay que corregirlo; si se vuelve a aprobar antes de que salga el mail, el aviso se saca.
+  const mal = () => filas(`SELECT user_id, by_user, detalle, sent_at FROM avisos WHERE kind = 'pdv_boceto_mal' AND record_id = ${ped.id}`);
+  const m1 = mal();
+  assert.deepEqual(m1.map((x) => [x.user_id, x.by_user]), [[vera.id, ceci.id]]);
+  assert.match(m1[0].detalle, new RegExp(`PDV ${npdv}.*mal el boceto de ${N('Taza')}`));
+  assert.equal((await call('PATCH', `/bocetos/${filas(`SELECT id FROM bocetos WHERE drive_id = 'dr-${RUN}'`)[0].id}`, { estado: 'aprobado' }, C)).status, 200);
+  assert.deepEqual(mal(), []);
+  // Que lo cambie la propia comercial no le avisa a nadie.
+  assert.equal((await call('PATCH', `/bocetos/${filas(`SELECT id FROM bocetos WHERE drive_id = 'dr-${RUN}'`)[0].id}`, { estado: 'para_aprobar' }, V)).status, 200);
+  assert.deepEqual(mal(), []);
   sql(`INSERT INTO bocetos (record_id, producto, producto_nombre, tipo, estado, version, nombre, mime, size, drive_id) VALUES (${ped.id}, 'TAZ${RUN}', '${N('Taza')}', 'referencia', 'aprobado', 2, 'taza2.pdf', 'application/pdf', 10, 'dr2-${RUN}')`);
   assert.deepEqual([(await art('Taza')).boceto, (await art('Taza')).boceto_archivo], ['aprobado', true]);
   assert.equal((await marcar(['Taza'], 'aprobado')).status, 200);

@@ -1,4 +1,4 @@
-import { actualizarBoceto } from './bocetos';
+import { actualizarBoceto, bocetoPorId } from './bocetos';
 import { bocetoDe, EN_IMPRESOR, ESPERA_BOCETO, MARCAS_BOCETO, preguntaBoceto, type Boceto, type EligeBoceto, type MarcaBoceto } from './bocetoRegla';
 import { comercialesYBackoffice } from './entregaReal';
 import type { Ctx, Env } from './env';
@@ -99,9 +99,15 @@ function choca(x: BocetoArticulo | undefined, marca: MarcaBoceto): string | null
   return marca === 'falta' && x.archivos.length ? 'ya tiene un boceto cargado en el pedido, para aprobar.' : null;
 }
 
+async function cambiarArchivo(db: D1Database, ctx: Ctx, id: number, estado: 'aprobado' | 'para_aprobar') {
+  const antes = await bocetoPorId(db, id);
+  await actualizarBoceto(db, id, { estado }, ctx.user.id);
+  await avisarBocetoMal(db, ctx, antes, estado);
+}
+
 async function ponerMarca(db: D1Database, ctx: Ctx, taskId: string, x: BocetoArticulo | undefined, marca: MarcaBoceto) {
   // Aprobado con un archivo para aprobar: se aprueba ese archivo (el último), así el pedido y Producción dicen lo mismo.
-  if (marca === 'aprobado' && x?.archivos.length && x.archivos[0].estado !== 'aprobado') await actualizarBoceto(db, x.archivos[0].id, { estado: 'aprobado' }, ctx.user.id);
+  if (marca === 'aprobado' && x?.archivos.length && x.archivos[0].estado !== 'aprobado') await cambiarArchivo(db, ctx, x.archivos[0].id, 'aprobado');
   await guardar(db, taskId, marca, ctx.user.id).run();
 }
 
@@ -133,7 +139,7 @@ export async function marcarBoceto(env: Env, ctx: Ctx, b: { tareas?: unknown; bo
     const error = !cfg.unidades.includes(a.unidad ?? '') ? `los PDV de ${a.unidad ?? 'esta unidad'} no se editan desde el Hub.`
       : elige === 'para_aprobar' ? (x?.archivos.length ? null : 'no tiene un boceto cargado en el pedido. Si falta, marcá que falta.') : elige ? choca(x, elige) : null;
     if (error) { fallas.push({ task_id: a.task_id, nombre: a.nombre, error: `${a.nombre}: ${error}` }); continue; }
-    if (elige === 'para_aprobar') await actualizarBoceto(db, x!.archivos[0].id, { estado: 'para_aprobar' }, ctx.user.id);
+    if (elige === 'para_aprobar') await cambiarArchivo(db, ctx, x!.archivos[0].id, 'para_aprobar');
     if (elige && elige !== 'para_aprobar') await ponerMarca(db, ctx, a.task_id, x, elige);
     else await db.prepare('DELETE FROM produccion_boceto WHERE task_id = ?').bind(a.task_id).run();
     cambiados++;
@@ -165,6 +171,26 @@ export async function anotarBoceto(db: D1Database, ctx: Ctx, taskId: string, est
 }
 
 // ---------- El aviso a la comercial ----------
+
+// Producción pasó un boceto de un pedido a «para aprobar» porque está mal (desde la marca o desde el visor): a la comercial del
+// pedido y su back office, para que carguen el corregido. Si lo vuelve a aprobar antes de que salga el mail (se tocó sin querer),
+// el aviso se saca. `antes`: el boceto como estaba.
+export async function avisarBocetoMal(db: D1Database, ctx: Ctx, antes: { id: number; record_id: number; estado: string; producto_nombre: string | null; nombre: string }, estado: string) {
+  if (antes.estado === estado) return;
+  const datos = json({ boceto: antes.id });
+  if (estado === 'aprobado') {
+    await db.prepare("DELETE FROM avisos WHERE kind = 'pdv_boceto_mal' AND record_id = ? AND datos = ? AND sent_at IS NULL").bind(antes.record_id, datos).run();
+    return;
+  }
+  if (!puedeEditarProduccion(ctx.user)) return;
+  const ped = await db.prepare("SELECT json_extract(props, '$.pdv_finnegans') AS npdv FROM records WHERE id = ? AND object_type = 'order' AND archived = 0").bind(antes.record_id).first<{ npdv: string | null }>();
+  if (!ped) return;
+  const { todos } = await comercialesYBackoffice(db, antes.record_id);
+  const a = todos.filter((u) => u !== ctx.user.id);
+  if (!a.length) return;
+  const texto = [ped.npdv ? `PDV ${ped.npdv}` : null, `${ctx.user.name} vio que está mal el boceto de ${antes.producto_nombre || antes.nombre}. Hay que cargar el corregido`].filter(Boolean).join(' · ').slice(0, 300);
+  await db.batch(a.map((u) => db.prepare("INSERT INTO avisos (user_id, kind, record_id, by_user, detalle, datos) VALUES (?, 'pdv_boceto_mal', ?, ?, ?, ?)").bind(u, antes.record_id, ctx.user.id, texto, datos)));
+}
 
 // Un producto que ya está en el impresor y del que Producción dijo que falta el boceto: a la comercial del pedido y su back
 // office, en la campanita y, a quien tiene «Avisos por mail», por mail. Una vez por producto; los del mismo pedido van juntos.

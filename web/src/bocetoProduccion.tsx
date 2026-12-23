@@ -63,7 +63,7 @@ export function VentanaBoceto({ p, onCerrar }: { p: PreguntaDeBoceto; onCerrar: 
       <p style={{ margin: 0 }}>{marcar ? p.texto : <>{p.texto} pasa a <b>{p.estado?.replace('entergar', 'entregar')}</b>{cargado ? ' y el boceto cargado está para aprobar.' : imprimir ? ' y no figura un boceto aprobado.' : '.'}</>}</p>
       <div className="boceto-ops">
         {opcion('aprobado', 'Sí, está aprobado', cargado ? 'Vale el último cargado en el pedido' : 'Aunque no esté cargado en el pedido')}
-        {marcar && p.archivo && opcion('para_aprobar', 'Está mal, pasarlo a «Para aprobar»', 'Queda a la vista. Cuando se cargue el corregido, vuelve a aprobado solo')}
+        {marcar && p.archivo && opcion('para_aprobar', 'Está mal, pasarlo a «Para aprobar»', 'Le avisamos a la comercial. Cuando se cargue el corregido, vuelve a aprobado solo')}
         {marcar ? !cargado && opcion('falta', 'Todavía falta', 'Puede avanzar igual. Cuando esté en el impresor le avisamos a la comercial')
           : cargado ? opcion('falta', 'Pasarlo igual', 'Sigue a la vista que está para aprobar')
           : opcion('falta', imprimir ? 'Pasarlo igual, sin boceto' : 'Todavía falta', imprimir ? 'Queda a la vista que falta el boceto' : 'Puede avanzar igual. Cuando esté en el impresor le avisamos a la comercial')}

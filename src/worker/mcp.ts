@@ -144,7 +144,7 @@ const TOOLS: Tool[] = [
       const hidden = visible ? (await meta.pipelines()).map((p) => p.id).filter((id) => !visible.includes(id)) : [];
       const assoc = await associationsOf(env.DB, row.id, hidden, ctx.user);
       const lim = a.activity_limit ?? 15;
-      const tl = lim ? await timeline(env.DB, row.id, { limit: lim, hiddenPipelines: hidden, user: ctx.user }) : null;
+      const tl = lim ? await timeline(env.DB, row, { limit: lim, hiddenPipelines: hidden, user: ctx.user }) : null;
       return {
         ...slim(base, rowToRecord(row)),
         archived: !!row.archived,
@@ -530,7 +530,7 @@ const TOOLS: Tool[] = [
       const meta = new Meta(db);
       const first = await getRow(db, Number(a.id));
       await assertVisible(db, meta, ctx.user, first);
-      const companyId = first.object_type === 'company' ? first.id : await primaryCompanyId(db, first.id);
+      const companyId = first.object_type === 'company' ? null : await primaryCompanyId(db, first.id);
       const company = companyId ? await getRow(db, companyId) : null;
       const row = company && await puedeVer(db, ctx.user, company) ? company : first;
       const visible = await visiblePipelineIds(meta, ctx.user);
@@ -545,7 +545,7 @@ const TOOLS: Tool[] = [
         return { id: d.id, name: d.name, url: link(base, 'deal', d.id), etapa: await stageLabel(d.props.dealstage), abierto: !st?.is_closed, ganado: !!st?.is_won,
           monto: d.props.amount ?? null, cierre: d.props.closedate ?? null, ultimo_contacto: d.props.notes_last_contacted ?? null };
       }));
-      const tl = await timeline(db, row.id, { limit: 25, hiddenPipelines: hidden, user: ctx.user });
+      const tl = await timeline(db, row, { limit: 25, hiddenPipelines: hidden, user: ctx.user });
       const COMPRAS = ['estado_cliente', 'grupo', 'estado_propio', 'fecha_ultima_compra', 'fecha_primera_compra', 'cantidad_de_compras', 'compra_12m_usd', 'compra_historica_usd',
         'ticket_promedio_usd', 'cada_cuanto_compra', 'saldo_pendiente', 'saldo_vencido', 'vendedora_finnegans', 'unidad_finnegans'];
       return {

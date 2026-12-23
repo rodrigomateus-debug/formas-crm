@@ -47,6 +47,24 @@ facturar lado a lado (tocando cobrar se abren los pedidos); vendedoras con barra
 van abreviados en castellano (`$ 114,6 M`, `$ 1.790 M`, nunca «B»; `$ 950 mil`) y tocándolos se ven enteros. Flechas ▲ ▼ con
 color, nunca color solo.
 
+El año a hoy (22/12, Ro: «agregá en Plata, según cada vista, cuánto vamos en el año, total e YTD»): debajo del mes, con la misma
+forma: lo vendido desde el 1.° de enero (pedidos del Hub, sin IVA, con el mismo recorte de quién ve qué), el objetivo del año (la
+suma de los meses cargados en Finnegans; si faltan meses, lo dice) y la marca de dónde tendría que ir hoy (meses cerrados enteros
+y el mes en curso por los días que pasaron), con el semáforo del mes. En Total, una barra del año por unidad
+(`objetivos.ts objetivoDelAnio`). Las vendedoras de Corporate ven la suma de sus objetivos personales del año.
+De dónde sale lo vendido: a quien ve la unidad entera, la venta por día de Finnegans (`ventas_dia`) más los pedidos del Hub de
+los días que la lectura todavía no trajo. A una vendedora, los meses cerrados de la venta por vendedora de Finnegans
+(`ventasPorVendedora` en scripts/pedidos-totales.mjs → settings `ventas_vendedoras`; la corrida de cada hora solo reemplaza los
+meses que cubre enteros) y el mes en curso, de sus pedidos del Hub. El Hub tiene los pedidos recién desde marzo de 2026 (al
+22/12: Corporate 1 en enero, 2 en febrero, 14 en marzo; Shop desde marzo), por eso el año no puede salir solo del Hub.
+Mientras Finnegans no trajo la venta de esa vendedora (o la venta por día de la unidad), el bloque del año no se muestra: con
+los pedidos del Hub solos, el cumplimiento saldría más bajo que el real. El total muestra el año solo si todas las unidades lo tienen.
+
+Por cerrar (22/12, Ro: «lo que falta por cobrar sacáselo a las vendedoras de Corporate; agregale ahí qué tienen por cerrar de
+negocios»): una vendedora de Corporate (que no ve la unidad entera) no ve «Por cobrar · facturar»; en su lugar, «Por cerrar»: la
+suma y la cantidad de sus negocios abiertos de la unidad, y tocándolo los tres más grandes con su etapa. La gerencia y Dirección
+siguen viendo cobrar y facturar.
+
 Contra el año pasado (20/12, Ro: «mismo período YTD año anterior y mismo mes año anterior en pesos IPC y un toggle en dólar
 MEP», `ventasComparar.ts`):
 - El Hub no tiene los pedidos del año pasado: la corrida de Finnegans (`scripts/pedidos-totales.mjs`, `ventasPorDia`) manda la

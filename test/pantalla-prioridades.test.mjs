@@ -260,7 +260,7 @@ test('Plata en el celular: nada se sale a lo ancho, el selector de unidades qued
   await grande.click();
   assert.match(await grande.textContent(), /^\$\s\d{1,3}(\.\d{3})+$/, 'entero al tocarlo');
   await unidades.getByRole('tab', { name: 'Total', exact: true }).click();
-  await page.getByRole('region', { name: / por unidad$/ }).waitFor();
+  await page.getByRole('region', { name: /^[A-Z][a-z]+ por unidad$/ }).waitFor();
   if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/plata-celular.png`, fullPage: true });
   await ctx.close();
 });

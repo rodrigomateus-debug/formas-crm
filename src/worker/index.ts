@@ -10,6 +10,7 @@ import { ensureSeeded } from './meta';
 import { api } from './api';
 import { compat } from './compat';
 import { hooks } from './hooks';
+import { stpHook } from './stp';
 import { handleMcp } from './mcp';
 import { migrate } from './migrate';
 import { syncAll } from './gmail';
@@ -20,6 +21,7 @@ import { Budget } from './budget';
 import { actualizarFotos } from './fotos';
 import { procesarSalidaClickup, syncClickup } from './clickup';
 import { recordatoriosProduccion } from './produccionhub';
+import { avisarFaltaBoceto } from './bocetoProduccion';
 import { avisarPedidosNuevos, recordarSinAvanzar } from './produccionAvisos';
 import { asignarAlListo } from './produccionAsignar';
 import { revisarRemitos, syncFacturas } from './finnegans';
@@ -51,12 +53,14 @@ import { despertarAgente } from './facturacionDisparo';
 import { anotarFalla, limpiarErrores, rutaLimpia } from './errores';
 import { limpiarCambios } from './cambiosUnicos';
 import { correrChequeos } from './chequeos';
+import { revisarBeta } from './beta';
 import { limpiarCorridas, medirCorrida, nombrePaso } from './saludBase';
 import { medirApi } from './medirApi';
 import { contarSobrecarga, origenDePedido } from './sobrecargaCuenta';
 import { servirImagen, servirTapa } from './plantillas';
 import { correrCampanas } from './campanas';
 import { bajaDeSecuencia, correrSecuencias, paginaBajaSecuencia } from './secuencias';
+import { aperturaDeSecuencia } from './secuenciasResultados';
 import { permisoPorDefecto } from './marketing';
 import { bajaDesdeMail, enlaceCatalogo, guardarPreferencias, idDeToken, paginaPreferencias, preferencias, recibirSes } from './envio';
 
@@ -126,6 +130,8 @@ app.use('/hooks/migrate/*', async (c, next) => {
 app.route('/hooks/migrate', migrate);
 // Los avisos de Amazon SES por SNS (envio.ts): entregas, rebotes y quejas. La clave de la dirección la da Email marketing → Envío.
 app.post('/hooks/ses/:clave', async (c) => c.json(await recibirSes(c.env, c.req.param('clave'), await c.req.text())));
+// Lo que usa STP (formas.shop) para mandar las cotizaciones: con su propia clave, que no abre nada más (stp.ts).
+app.route('/hooks/stp', stpHook);
 app.route('/hooks', hooks);
 
 // MCP para Claude. El token puede ir en el header Authorization o en la URL (/mcp/fcrm_…),
@@ -202,6 +208,11 @@ app.on(['GET', 'HEAD'], '/d/mk/l/:t/:n/:f', async (c) => {
   if (!d) return c.text('Este link no sirve: puede que esté cortado.', 404);
   aparte(c, registrarClic(c.env, d.id, n, d.url, visita(c)));
   return new Response(null, { status: 302, headers: { location: d.url, 'cache-control': 'no-store, private', 'referrer-policy': 'no-referrer' } });
+});
+// La imagen que cuenta las aperturas de una secuencia (secuenciasResultados.ts).
+app.on(['GET', 'HEAD'], '/d/sec/o/:archivo', (c) => {
+  aparte(c, aperturaDeSecuencia(c.env, c.req.param('archivo').replace(/\.gif$/, ''), visita(c)));
+  return new Response(PIXEL, { headers: { 'content-type': 'image/gif', 'cache-control': 'no-store, private', 'content-length': String(PIXEL.length) } });
 });
 // La baja desde el mail de una secuencia (secuencias.ts): el link abre una página con el botón (un antivirus que prueba el
 // link no da de baja a nadie) y el POST la hace, también el de un clic de Gmail (RFC 8058).
@@ -306,6 +317,8 @@ export default {
         await safe(() => asignarAlListo(env));
         await safe(() => avisarPedidosNuevos(env));
         await safe(() => recordarSinAvanzar(env));
+        // Lo que ya está en el impresor y Producción marcó que le falta el boceto: a la comercial (bocetoProduccion.ts).
+        await safe(() => avisarFaltaBoceto(env));
         // No conformidades (ncPlazos.ts): lo que vence hoy o venció, a cada responsable, y lo atrasado escalado (una vez por día).
         await safe(() => recordatoriosNc(env));
         await safe(() => correrAvisos(env, b));
@@ -371,6 +384,8 @@ export default {
         if (turno === 1 && hora === 7) await safe(() => limpiarCambios(env.DB));
         // Salud del Hub, parte 2: los chequeos de datos (chequeos.ts), a las 4:20 de Buenos Aires, cuando nadie usa el Hub.
         if (turno === 2 && hora === 7) await safe(() => correrChequeos(env.DB));
+        // Lo que está en beta: avisa cuando una función ya cumplió todo para sacarle la etiqueta (beta.ts).
+        if (turno === 2 && hora === 7) await safe(() => revisarBeta(env));
         // A los :20, de lunes a viernes de 9 a 20 de Buenos Aires: el workflow de GitHub que carga las fotos y el costo del logo
         // de los productos, si su cron no corrió en la última hora (sincrostp.ts).
         const ahora = new Date(event.scheduledTime);

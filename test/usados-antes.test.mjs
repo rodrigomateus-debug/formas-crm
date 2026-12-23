@@ -72,11 +72,11 @@ test('usados antes: se sugieren, se elige uno, entra al chat y se carga en un pr
   assert.deepEqual([r.sugerir, r.items.find((i) => i.tipo === 'logo' && i.id === logo.id).en_este], [false, true]);
   await api('PUT', `/records/order/${nuevo.id}/logos/producto`, { producto: 'GORRA-1', logo_id: logo.id });
 
-  // El boceto aprobado del otro pedido: queda para aprobar en este, con el mismo archivo de Drive.
+  // El boceto aprobado del otro pedido: queda aprobado en este, con el mismo archivo de Drive.
   const mb = (await api('POST', `/records/order/${nuevo.id}/usados-antes`, { clave: `boceto:${boceto.id}` })).data;
   const b = await api('POST', `/records/order/${nuevo.id}/bocetos/desde-adjunto`, { adjunto_id: mb.adjuntos[0].id, producto: 'GORRA-1', producto_nombre: 'Gorra' });
   assert.equal(b.status, 201, JSON.stringify(b.data));
-  assert.deepEqual([b.data.estado, b.data.drive_id, b.data.origen_id], ['para_aprobar', boceto.drive_id, boceto.id]);
+  assert.deepEqual([b.data.estado, b.data.drive_id, b.data.origen_id], ['aprobado', boceto.drive_id, boceto.id]);
   assert.equal(g.drive.archivos.length, antes, 'no se subió ninguna copia');
   // Los dos con su marca de «ya cargado».
   const { asignados } = (await api('GET', `/records/order/${nuevo.id}/conversacion`)).data;

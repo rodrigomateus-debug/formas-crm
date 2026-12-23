@@ -47,7 +47,7 @@ export function logoDe(res: LogosRes | null | undefined, producto: string | null
 
 // En los PDF (y los AI guardados compatibles con PDF), si hay textos: pdf.js lee el texto de las primeras páginas; si no
 // encuentra nada, los textos están en curvas.
-async function curvasPdf(file: File): Promise<Curvas | null> {
+export async function curvasPdf(file: File): Promise<Curvas | null> {
   const cabeza = new Uint8Array(await file.slice(0, 1024).arrayBuffer());
   if (!String.fromCharCode(...cabeza).includes('%PDF-')) return null;
   try {
@@ -222,7 +222,8 @@ export function BajarLogo({ logo, className = 'btn ghost xs icon logo-bajar' }: 
 
 // La fichita del logo de un producto: cuál va y cómo está; un clic abre el cuadro para elegir otro o subir uno nuevo. Al
 // lado, para bajarlo.
-export function LogoProducto({ type, recordId, producto, productoNombre, res, onCambio }: {
+export function LogoProducto({ type, recordId, producto, productoNombre, res, onCambio, compacto }: {
+  compacto?: boolean;
   type: ObjectType; recordId: number; producto: string; productoNombre: string; res: LogosRes | null | undefined; onCambio: () => void;
 }) {
   const [abierto, setAbierto] = useState(false);
@@ -236,7 +237,9 @@ export function LogoProducto({ type, recordId, producto, productoNombre, res, on
   if (!logo) return (
     <>
       <button type="button" className="btn ghost sm agregar boceto-mas" onClick={() => setAbierto(true)} title={sugerido ? `Sin elegir. Sugerido: ${nombreLogo(sugerido)}` : 'Este producto no tiene logo: elegí o subí el original en curvas'}>
-        <Icon name="plus" size={14} />Logo{sugerido && <span className="muted ellipsis" style={{ maxWidth: 140, fontWeight: 400 }}>sugerido: {nombreLogo(sugerido)}</span>}</button>
+        {compacto && sugerido ? <><Icon name="image" size={16} />Logo sugerido<span className="mostrar-flecha"><Icon name="chevron" size={13} /></span></>
+          : <><Icon name="plus" size={14} />Logo{sugerido && <span className="muted ellipsis" style={{ maxWidth: 140, fontWeight: 400 }}>sugerido: {nombreLogo(sugerido)}</span>}</>}
+      </button>
       {cuadro}
     </>
   );

@@ -2,6 +2,7 @@ import type { Ctx, Env } from './env';
 import { HttpError, now } from './env';
 import { bajarArchivo } from './drive';
 import { estadosPec } from './produccion';
+import { colorVisible, LISTO_PRODUCCION } from './estadoVentas';
 import { equipoInterno, equipoInternoSql, mailVisibleSql, visibleSql } from './alcance';
 import { asignacionesDe, type Asignacion, type BocetoBase, type LogoElegidoBase, type RenglonBase } from './adjuntosAsignados';
 import { compararTalles, nombreSinTalle, talleCanonico } from './talles';
@@ -222,7 +223,7 @@ export async function conversacion(db: D1Database, ctx: Ctx, recordId: number, o
     .map(({ leido_interno_hasta, ...p }) => ({ ...p, siguiendo: !!p.siguiendo, ...(equipo ? { leido_interno_hasta } : {}) }));
   const yo = participantes.find((p) => p.user_id === ctx.user.id);
   // Los estados de producción con su color de ClickUp, para pintar los cambios de los artículos (solo al abrirla).
-  const estados = desde ? undefined : (await estadosPec(db)).map((e) => ({ status: e.status, color: e.color }));
+  const estados = desde ? undefined : (await estadosPec(db)).map((e) => ({ status: e.status, color: e.status === 'pdv' ? colorVisible(LISTO_PRODUCCION, [])! : e.color }));
   // `interno`: si a quien mira le toca la pestaña «Interno» (pedidos, y del equipo).
   const interno = equipo && rec.object_type === 'order';
   return { ahora, nombre: rec.name, items, participantes, siguiendo: !!yo?.siguiendo, leido_hasta: yo?.leido_hasta ?? 0,

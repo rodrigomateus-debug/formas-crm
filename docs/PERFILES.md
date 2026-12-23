@@ -28,7 +28,7 @@ cualquier cambio. La pantalla lo esconde en vez de dejarlo tocar:
 (`soloMira` en `web/src/lib.tsx`.)
 
 **Secuencias** (22/12/2026, [SECUENCIAS.md](SECUENCIAS.md#quién)): Comercial, Back office y Admin mandan desde su propia casilla a
-los contactos que pueden editar; Marketing las mira. Las prende y habilita a cada persona un administrador.
+los contactos que pueden editar; Marketing las mira. Están en el menú, en Marketing → Secuencias. Cada uno ve los resultados de las secuencias que puede ver. Las prende y habilita a cada persona un administrador.
 
 ## Perfil Ventas (pedido de Rodrigo del 12/11/2026)
 
@@ -172,6 +172,18 @@ porque está asociada a lo suyo no la habilita a editarla ni a quedársela. Un c
 otra vendedora queda sin empresa (antes se asociaba solo y la empresa le quedaba a la vista y a mano). Es la misma regla
 que ya tenía Claude para todos. Prueba: `test/ventas-lo-suyo.test.mjs`.
 
+## Cotizaciones de formas.shop (23/12/2026, [STP-API.md](STP-API.md))
+
+| Quién | Qué ve | Qué puede hacer |
+|---|---|---|
+| Admin | Las de cualquier negocio, las sin negocio de todos y la conexión con la tienda | Ponerlas en un negocio, sacarlas, descartarlas, elegir qué opciones son el monto, crear y apagar claves, decir de quién es un mail |
+| Comercial y Back office | Las de los negocios que ve; sin negocio, las suyas y las de quienes atiende | Ponerlas en un negocio suyo, sacarlas, descartarlas o elegir qué opciones son el monto |
+| Marketing y «Solo mira» | Las de los negocios que ve | Mirar |
+| Producción, Logística y Depósito | No | No |
+
+El PDF lo abre quien ve el negocio; sin negocio, su comercial y los administradores. En la tienda, cada comercial elige entre
+sus propios negocios: ni la gerencia ni el back office ven ahí los de otros (en el Hub, sí).
+
 ## Mails según permisos (pedido de Rodrigo del 09/12/2026)
 
 «Cada uno debería ver los mails según su permiso: si Martín le manda un mail a un cliente de Andrea, Andrea no debería poder
@@ -214,6 +226,8 @@ Producción trabaja con los pedidos, no con la parte comercial:
   pedido** (el cliente y sus contactos). En la ficha del cliente no aparecen sus negocios.
 - **Inicio**: sus tareas, sin los números de ventas. **Crear**: solo pedidos.
 - **Tareas, actividad y conversaciones**: las suyas y las de lo que ve.
+- **Boceto de cada producto** (23/12/2026): lo marcan Producción y los administradores. Logística lo ve en Producción sin
+  cambiarlo, y Ventas en los productos de sus pedidos, cuando falta o está para aprobar.
 
 Se controla en el mismo lugar que Ventas (`src/worker/alcance.ts`, `esProduccion`), también con Claude.
 
@@ -349,8 +363,8 @@ ve quien ve el pedido. Desde Claude, `boceto_preparar`, igual.
 ## NP del proveedor (pedido de Rodrigo del 16/12/2026)
 
 El número de pedido o de retiro que da el proveedor (`npproveedor.ts`, `NpProveedor.tsx`). Se carga en los productos del
-pedido con «NP proveedor» (al lado de «Subir bocetos»): uno para todo el pedido y, si hace falta, uno por producto, que le
-gana al general.
+pedido con «NP proveedor», junto a la orden de compra. Se puede indicar un número para todo el pedido y uno distinto
+por producto. El número del producto tiene prioridad sobre el general.
 
 - **Lo ve** quien ve el pedido, y además: Producción en la tabla y el tablero (cada producto y la fila del PDV),
   Logística y Producción en el Cronograma (en lo que llega del proveedor o se le va a buscar) y Depósito en «Hoy en el
@@ -485,6 +499,8 @@ y los que parecen repetidos.
 - El nombre es el de la empresa (uno solo). El **«Mail para Producción»** (a donde va el mail al impresor) lo cambian ahí
   Producción y administradores, aunque la empresa no sea suya. Los demás lo ven; en la ficha de la empresa vale el permiso
   de siempre.
+- El **mail al impresor** (Producción, el sobre del artículo) lo arman y lo mandan solo Producción y administradores, cada una
+  desde su casilla (23/12/2026). Desde ahí también cargan el boceto o el logo que le falta a un producto.
 - **Agregar eligiendo una empresa del Hub.** Al escribir uno nuevo (en Producción, el celular o esta pantalla), primero
   aparecen los de la lista; si no hay ninguno, las empresas del Hub con ese nombre o CUIT, también clientes, para elegir
   una y no duplicarla. La empresa suma la marca Proveedor o Impresor y sigue siendo cliente. Producción y administradores
@@ -562,6 +578,11 @@ Registro de errores del Hub ([SALUD.md](SALUD.md)). La lista (Configuración →
 administradores; desde Claude, `salud_errores` y `salud_error_marcar`, también solo administradores. Todos los perfiles
 (también «Solo mira», Depósito y «Ver como») avisan los errores de su pantalla sin ver la lista: no cambia datos.
 Los chequeos de datos (misma pantalla; `salud_chequeos` y `salud_chequeo_arreglar`) también son solo de administradores, igual que la prueba de humo (`salud_humo`) y la solidez de la base (`salud_base`; el informe lo manda el workflow con el token de un administrador).
+
+## Etiqueta «Beta» (pedido de Rodrigo del 23/12/2026)
+
+La ve cada perfil en las pantallas que ya ve; no cambia permisos. Qué le falta a cada función (Configuración → Salud del Hub), solo
+administradores; sacarla de beta, solo superadmins ([BETA.md](BETA.md)). Desde Claude, `funciones_beta` y `beta_cambiar`, igual.
 
 ## N° de PDV de un negocio elegido de la lista (pedido de Rodrigo del 17/12/2026)
 

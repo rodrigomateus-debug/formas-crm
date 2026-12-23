@@ -354,7 +354,7 @@ test('productos: el pedido de los PDV viejos y, si Finnegans no tiene renglones,
   const prods = (await api('GET', `/records/order/${b.id}/products`)).data;
   assert.equal(prods.source, 'clickup');
   assert.equal(prods.items.length, 1);
-  assert.deepEqual([prods.items[0].name, prods.items[0].quantity, prods.items[0].code, prods.items[0].status, prods.items[0].unit_price], ['Taza 0', 150, 'TAZA_0', 'pdv', null]);
+  assert.deepEqual([prods.items[0].name, prods.items[0].quantity, prods.items[0].code, prods.items[0].status, prods.items[0].unit_price], ['Taza 0', 150, 'TAZA_0', 'pedido confirmado', null]);
 });
 
 test('total sin IVA de Finnegans en los pedidos y el pie de las columnas del tablero', async () => {
@@ -519,7 +519,7 @@ test('bocetos: el aprobado se adjunta en ClickUp a la subtarea de su artículo, 
     await api('PUT', '/integrations/bocetos', { carpeta: '0ARaizDeBocetos123', usuario: 'rodrigo.mateus@formaspublicitarias.com' });
     // Cada producto con su estado y su subtarea de ClickUp (el PDV junta productos en estados distintos).
     const prods = (await api('GET', `/records/order/${b.id}/products?refresh=1`)).data;
-    assert.deepEqual([prods.items[0].code, prods.items[0].status, prods.items[0].clickup_task], ['TAZA_0', 'pdv', 'cuB-0']);
+    assert.deepEqual([prods.items[0].code, prods.items[0].status, prods.items[0].clickup_task], ['TAZA_0', 'pedido confirmado', 'cuB-0']);
     const fd = new FormData();
     fd.append('archivo', new File([Buffer.from(`%PDF-1.4 boceto taza ${RUN}`)], `Boceto taza ${RUN}.pdf`, { type: 'application/pdf' }));
     fd.append('producto', 'TAZA_0');
@@ -527,8 +527,7 @@ test('bocetos: el aprobado se adjunta en ClickUp a la subtarea de su artículo, 
     const res = await fetch(`${BASE}/api/records/order/${b.id}/bocetos`, { method: 'POST', body: fd });
     const bo = await res.json();
     assert.equal(res.status, 201, JSON.stringify(bo));
-    assert.equal(cu.adjuntos.length, 0, 'sin aprobar no va a ClickUp');
-    await api('PATCH', `/bocetos/${bo.id}`, { estado: 'aprobado' });
+    assert.equal(bo.estado, 'aprobado', 'arranca aprobado: va solo a ClickUp');
     let x;
     for (let i = 0; i < 40; i++) {
       x = (await api('GET', `/records/order/${b.id}/bocetos`)).data.bocetos.find((y) => y.id === bo.id);

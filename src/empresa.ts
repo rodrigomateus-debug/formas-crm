@@ -13,7 +13,7 @@ export type ClaveEmpresa = 'formas' | 'soutex';
 
 // Las partes del Hub que una empresa puede no usar. Las del menú se llaman como en src/worker/menu.ts; «charla» es la charla
 // semanal, «ideas» el buzón de Chispín, «celular» la versión para el teléfono de cada perfil (la completa también se adapta).
-export const SECCIONES = ['contacts', 'companies', 'deals', 'orders', 'marketing', 'documentos', 'produccion', 'proveedores', 'cronograma',
+export const SECCIONES = ['contacts', 'companies', 'deals', 'orders', 'marketing', 'secuencias', 'documentos', 'produccion', 'proveedores', 'cronograma',
   'deposito', 'recorridos', 'entregas', 'facturacion', 'choferes', 'no-conformidades', 'productos', 'analiticas', 'charla', 'ideas', 'celular'] as const;
 export type ClaveSeccion = (typeof SECCIONES)[number];
 

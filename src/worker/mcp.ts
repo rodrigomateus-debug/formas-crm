@@ -13,6 +13,7 @@ import { campanasParaClaude } from './campanasActividad';
 import { createActivity, getActivity, listTasks, timeline, updateActivity, ACTIVITY_TYPES } from './activities';
 import { applyBundle, type Bundle } from './upsert';
 import { orderProducts } from './productos';
+import { detalleLegible } from './estadoVentas';
 import { comentar, comentarios, resumenTareas } from './tareas';
 import { canSee, visiblePipelineIds } from './pipelines';
 import { buscarConsultas, cargarConversacion, CATALOGO, OCASIONES, pendientesDeRespuesta } from './darwin';
@@ -42,9 +43,11 @@ import { TAREA_CLIENTE_TOOLS } from './tareaClienteMcp';
 import { sumarContactoPrincipal } from './tareaVinculos';
 import { saludoDe } from './apodo';
 import { SALUD_TOOLS } from './saludMcp';
+import { BETA_TOOLS } from './betaMcp';
 import { anotarFalla, esFalla } from './errores';
 import { TAREAS_AUTO_TOOLS } from './tareasAutoMcp';
 import { BANDEJA_TOOLS } from './bandejaMcp';
+import { COTIZACIONES_TOOLS } from './cotizacionesMcp';
 import { emitiendo, esperar, mailAgente, mensajeAgente, pendientesAgente, preguntar, proponer, resultado, tomar } from './facturacion';
 import { assertActividadVisible, assertVisible, atiende, esDeposito, esDeSuEquipo, esMarketing, MARKETING_ASIGNA, marketingPuedeAsignar, marketingPuedeCambiar, esOperaciones, esSuyo, nombrePerfil, perfilesDe, puedeVer, restringido, soloLogistica, visibleSql } from './alcance';
 import { hayCupo, MENSAJE_FRENO } from './frenoConector';
@@ -585,7 +588,7 @@ const TODAS: Tool[] = [
         negocios_ganados: deals.filter((d) => d.ganado).slice(0, 5),
         pedidos: assoc.order.slice(0, 10).map((o) => ({ id: o.id, name: o.name, estado: o.props.hs_pipeline_stage == null ? null
           : nombreEtapaPedido(o.props.hs_pipeline_stage, orderStage.get(String(o.props.hs_pipeline_stage)) ?? String(o.props.hs_pipeline_stage), [o.props.unidad_de_negocio]),
-          entrega_prometida: o.props.fecha_de_entrega ?? null, entregado_el: o.props.entregado_el ?? null, detalle_produccion: o.props.detalle_produccion ?? null,
+          entrega_prometida: o.props.fecha_de_entrega ?? null, entregado_el: o.props.entregado_el ?? null, detalle_produccion: detalleLegible(o.props.detalle_produccion),
           evento: o.props.tipo_de_pedido === 'EVENTO', factura: o.props.factura_numero ?? null, facturacion: facturacionPedido(o.props), url: link(base, 'order', o.id) })),
         tareas_abiertas: tl.activities.filter((x) => x.type === 'task' && x.status !== 'COMPLETED').map((x) => ({ id: x.id, subject: x.subject, vence: x.due_at, owner_id: x.owner_id })),
         actividad_reciente: tl.activities.filter((x) => x.type !== 'task').map((x) => ({ id: x.id, type: x.type, when: x.occurred_at, direction: x.direction, subject: x.subject, body: x.body.slice(0, 700) })),
@@ -695,6 +698,8 @@ const TODAS: Tool[] = [
   ...NOTIFICACIONES_TOOLS,
   ...TAREAS_AUTO_TOOLS,
   ...BANDEJA_TOOLS,
+  // Cotizaciones de formas.shop (cotizacionesMcp.ts): verlas, ponerlas en su negocio y la conexión con STP.
+  ...COTIZACIONES_TOOLS,
   ...PRODUCCION_TOOLS,
   ...CRONOGRAMA_TOOLS,
   ...DEPOSITO_TOOLS,
@@ -713,6 +718,7 @@ const TODAS: Tool[] = [
   ...TAREA_CLIENTE_TOOLS,
   // Salud del Hub (saludMcp.ts, errores.ts): los errores anotados y marcarlos resueltos. Solo administradores.
   ...SALUD_TOOLS,
+  ...BETA_TOOLS,
   // Charla semanal con la IA (charlasMcp.ts): agenda, transcripción y aprobar o descartar lo que propone.
   ...CHARLAS_TOOLS,
   // Facturación desde el Hub (facturacion.ts, docs/FACTURACION.md): solo para el agente de facturación (o un administrador).
@@ -997,7 +1003,7 @@ async function soloLoSuyo(tool: string, a: Record<string, any>, ctx: Ctx, env: E
 const nombres = (...grupos: Tool[][]) => grupos.flat().map((t) => t.name);
 const APAGADAS = new Set([
   ...(tieneOperaciones ? [] : [
-    ...nombres(NC_TOOLS, PRODUCCION_TOOLS, CRONOGRAMA_TOOLS, DEPOSITO_TOOLS, RECORRIDOS_TOOLS, MUESTRAS_TOOLS, PEDIDOS_TOOLS, ANALITICAS_TOOLS, BANDEJA_TOOLS, TAREAS_AUTO_TOOLS),
+    ...nombres(NC_TOOLS, PRODUCCION_TOOLS, CRONOGRAMA_TOOLS, DEPOSITO_TOOLS, RECORRIDOS_TOOLS, MUESTRAS_TOOLS, PEDIDOS_TOOLS, ANALITICAS_TOOLS, BANDEJA_TOOLS, TAREAS_AUTO_TOOLS, COTIZACIONES_TOOLS),
     ...nombres(TODAS.filter((t) => /^(facturacion_|bocetos?(_|$)|logos?(_|$)|productos_|notas?_de_producto|darwin_|hubspot_|tareas_viejas_|usados_|usar_de_|cargar_usado|cargar_conversacion_darwin|chat_interno_pedidos|mensajes_cliente|tarea_contactar_cliente)/.test(t.name))),
   ]),
   ...(tieneSeccion('deals') ? [] : ['list_pipelines', 'pipeline_tarea_etapa', 'buscar_consultas', 'pendientes_de_respuesta', 'cargar_referido']),
@@ -1033,6 +1039,7 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
           + 'Documentos (PDF con seguimiento de lectura): documentos, crear_enlace_documento, quien_vio, documento_vistas y vistas_sin_comercial. '
           + 'Vistas de las listas (pestañas, «Todos», «Míos»): vistas y vista_guardar. '
           + 'Menú lateral de cada uno (orden y secciones ocultas de CRM, Marketing, Operaciones, Recursos y Reportes): menu_lateral y menu_lateral_guardar. Apodo con el que el Hub saluda a cada uno: apodo_guardar (el propio; el de otros, administradores). Mail con el que entra una persona: usuario_mail_cambiar (administradores). '
+          + 'Qué está en prueba (beta) y puede cambiar o fallar: funciones_beta. '
           + 'Email marketing (perfil Marketing y administradores): herramientas marketing_*; empezá por marketing_opciones. '
           + 'Secuencias (un mail con catálogo a muchos contactos propios, desde la casilla de cada comercial): herramientas secuencia*; antes de programar, mostrá siempre el mail y a cuántos sale. '
           + 'Salud del Hub (administradores): errores anotados del servidor, la pantalla, las tareas y el conector con salud_errores y salud_error_marcar; chequeos de datos con salud_chequeos (arreglar con salud_chequeo_arreglar, solo si el usuario lo pide); la prueba de humo con salud_humo; la solidez de la base (consultas pesadas, índices que faltan, tablas que crecen, tamaño, tareas que se pisan) con salud_base; todo junto y el riesgo de falla en 7 días con salud_resumen (empezar por ahí). '

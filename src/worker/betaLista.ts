@@ -1,0 +1,124 @@
+// Lo que está en prueba en el Hub (pedido de Rodrigo del 23/12/2026; docs/BETA.md). ES EL ÚNICO LUGAR: la etiqueta «Beta» del menú
+// y del título (web/src/beta.tsx), Salud del Hub, el aviso de «ya se puede sacar» y el conector salen de esta lista.
+//
+// Una función nueva que se publica sin terminar se agrega acá, con lo que tiene que pasar para darla por terminada:
+// - `sql`: se mide solo. Devuelve { n }; se cumple al llegar a `meta` (o, con `maximo`, si no la pasa).
+// - `hecho`: algo que falta construir o probar. Lo pasa a true el PR que lo completa.
+// Sin imports: también lo leen las pruebas (test/beta.test.mjs).
+
+export type Criterio =
+  | { texto: string; sql: string; meta: number; maximo?: boolean; pct?: boolean }
+  | { texto: string; hecho: boolean };
+export interface FuncionBeta {
+  clave: string;          // la de <Beta de="…" />
+  nombre: string;
+  ruta?: string;          // su pantalla; sin ella, se abre adentro de otra (la etiqueta va en su ventana)
+  desde: string;          // AAAA-MM-DD; si una función vuelve a entrar en beta, fecha nueva
+  criterios: Criterio[];
+}
+
+const DIAS_SIN_ERRORES = 14;
+// Ningún error del Hub que la nombre (ruta, mensaje o detalle) en las últimas dos semanas, y al menos dos semanas en prueba.
+const sinErrores = (palabra: string): Criterio => ({
+  texto: `Errores en los últimos ${DIAS_SIN_ERRORES} días`,
+  sql: `SELECT COUNT(*) AS n FROM hub_errores WHERE ultima >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-${DIAS_SIN_ERRORES} days')
+    AND instr(lower(COALESCE(ruta, '') || ' ' || mensaje || ' ' || COALESCE(detalle, '')), '${palabra}') > 0`,
+  meta: 0, maximo: true,
+});
+const dias = (desde: string, meta: number): Criterio => ({
+  texto: 'Días en prueba', sql: `SELECT CAST(julianday('now', '-3 hours') - julianday('${desde}') AS INTEGER) AS n`, meta,
+});
+// Las charlas que terminaron de verdad, sin las de los administradores (son pruebas).
+const CHARLAS_HECHAS = `charlas c JOIN users u ON u.id = c.user_id WHERE u.role <> 'admin' AND c.estado IN ('para_revisar', 'revisada')`;
+
+// Los bocetos que se hicieron con el Boceteador del Hub, sin los de los administradores.
+const BOCETOS_HECHOS = `bocetos b JOIN users u ON u.id = b.user_id WHERE u.role <> 'admin' AND b.datos_drive_id IS NOT NULL`;
+
+// Los mails de las secuencias, sin los de los administradores.
+const MAILS_SECUENCIAS = `sec_tandas t JOIN users u ON u.id = t.user_id AND u.role <> 'admin' CROSS JOIN sec_envios e ON e.tanda_id = t.id AND e.estado = 'enviado'`;
+
+// Los mails al impresor, sin los de los administradores.
+const MAILS_IMPRESOR = `produccion_mails m JOIN users u ON u.id = m.user_id WHERE u.role <> 'admin'`;
+
+export const BETA: FuncionBeta[] = [
+  {
+    clave: 'charla', nombre: 'Charla semanal', ruta: '/charla', desde: '2026-12-23',
+    criterios: [
+      { texto: 'La charla de los lunes, prendida', sql: "SELECT COUNT(*) AS n FROM settings WHERE key = 'charlas' AND json_extract(value, '$.activa') = 1", meta: 1 },
+      { texto: 'Comerciales que ya la hicieron', sql: `SELECT COUNT(DISTINCT c.user_id) AS n FROM ${CHARLAS_HECHAS}`, meta: 6 },
+      { texto: 'Semanas en que la hicieron 3 comerciales o más',
+        sql: `SELECT COUNT(*) AS n FROM (SELECT c.semana FROM ${CHARLAS_HECHAS} GROUP BY c.semana HAVING COUNT(DISTINCT c.user_id) >= 3)`, meta: 3 },
+      // De lo que revisaron: si descartan mucho, la charla todavía entiende mal. Con menos de 20 revisados no dice nada (sin dato).
+      { texto: 'Cambios propuestos que aprobaron', pct: true, meta: 70,
+        sql: `SELECT CASE WHEN COUNT(*) >= 20 THEN CAST(100.0 * SUM(p.estado = 'aprobada') / COUNT(*) AS INTEGER) END AS n
+          FROM charla_propuestas p WHERE p.estado IN ('aprobada', 'descartada', 'error')
+            AND p.charla_id IN (SELECT c.id FROM charlas c JOIN users u ON u.id = c.user_id WHERE u.role <> 'admin')` },
+      dias('2026-12-23', 14),
+      sinErrores('charla'),
+    ],
+  },
+  {
+    clave: 'secuencias', nombre: 'Secuencias', ruta: '/secuencias', desde: '2026-12-23',
+    criterios: [
+      { texto: 'Los envíos, prendidos', sql: "SELECT COUNT(*) AS n FROM settings WHERE key = 'secuencias' AND json_extract(value, '$.activo') = 1", meta: 1 },
+      { texto: 'Comerciales que terminaron de mandar una',
+        sql: "SELECT COUNT(DISTINCT t.user_id) AS n FROM sec_tandas t JOIN users u ON u.id = t.user_id WHERE t.estado = 'enviada' AND u.role <> 'admin'", meta: 3 },
+      { texto: 'Mails enviados', sql: `SELECT COUNT(*) AS n FROM ${MAILS_SECUENCIAS}`, meta: 500 },
+      { texto: 'Mails que rebotaron', pct: true, maximo: true, meta: 3,
+        sql: `SELECT CASE WHEN COUNT(*) >= 100 THEN round(100.0 * SUM(e.rebote_at IS NOT NULL) / COUNT(*), 1) END AS n
+          FROM ${MAILS_SECUENCIAS}` },
+      { texto: 'La parte de interesados (la tarea para seguir a quien miró el catálogo)', hecho: false },
+      dias('2026-12-23', 14),
+      sinErrores('secuencia'),
+    ],
+  },
+  {
+    // «Nuevo boceto» y «Repetir con cambios» sin salir del Hub. `datos_drive_id`: se hizo ahí y se puede volver a abrir; el que se
+    // toma de un negocio lleva el mismo, por eso se cuentan distintos.
+    clave: 'boceteador', nombre: 'Boceteador en el Hub', desde: '2026-12-23',
+    criterios: [
+      { texto: 'Personas que guardaron un boceto', sql: `SELECT COUNT(DISTINCT b.user_id) AS n FROM ${BOCETOS_HECHOS}`, meta: 3 },
+      { texto: 'Bocetos guardados', sql: `SELECT COUNT(DISTINCT b.datos_drive_id) AS n FROM ${BOCETOS_HECHOS}`, meta: 10 },
+      { texto: 'De esos, repetidos con cambios', sql: `SELECT COUNT(DISTINCT b.datos_drive_id) AS n FROM ${BOCETOS_HECHOS} AND b.nota IS NOT NULL`, meta: 3 },
+      dias('2026-12-23', 14),
+      sinErrores('boceteador'),
+    ],
+  },
+  {
+    // El mail al impresor que sale desde el Hub, con fotos y adjuntos (mailImpresor.ts): sin los de los administradores.
+    clave: 'mail-impresor', nombre: 'Mail al impresor', desde: '2026-12-23',
+    criterios: [
+      { texto: 'Personas de Producción que mandaron uno', sql: `SELECT COUNT(DISTINCT m.user_id) AS n FROM ${MAILS_IMPRESOR} AND m.estado = 'enviado'`, meta: 2 },
+      { texto: 'Mails enviados', sql: `SELECT COUNT(*) AS n FROM ${MAILS_IMPRESOR} AND m.estado = 'enviado'`, meta: 10 },
+      // Uno que se cortó queda así para siempre: cuentan los de las últimas dos semanas.
+      { texto: `Mails que Gmail no confirmó en los últimos ${DIAS_SIN_ERRORES} días`,
+        sql: `SELECT COUNT(*) AS n FROM ${MAILS_IMPRESOR} AND m.estado <> 'enviado' AND m.at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-${DIAS_SIN_ERRORES} days')`, meta: 0, maximo: true },
+      dias('2026-12-23', 14),
+      sinErrores('-impresor'),   // las rutas: borrador-impresor y mail-impresor
+    ],
+  },
+  {
+    // Las cotizaciones de formas.shop (docs/STP-API.md): la tienda todavía no tiene su parte.
+    clave: 'cotizaciones', nombre: 'Cotizaciones de formas.shop', desde: '2026-12-23',
+    criterios: [
+      { texto: 'Comerciales con cotizaciones en sus negocios', sql: 'SELECT COUNT(DISTINCT owner_id) AS n FROM cotizaciones WHERE deal_id IS NOT NULL', meta: 3 },
+      { texto: 'Cotizaciones que entraron solas', sql: 'SELECT COUNT(*) AS n FROM cotizaciones', meta: 20 },
+      { texto: 'Montos elegidos desde una cotización', sql: 'SELECT COUNT(*) AS n FROM cotizaciones WHERE elegido IS NOT NULL', meta: 5 },
+      dias('2026-12-23', 14),
+      sinErrores('cotizacion'),
+    ],
+  },
+];
+
+export interface CriterioMedido { texto: string; ok: boolean; valor: string }
+
+// Cómo está un criterio: `n` es lo que dio su consulta (null: todavía no hay con qué medirlo, no se da por cumplido).
+export function medirCriterio(c: Criterio, n: number | null | undefined): CriterioMedido {
+  if ('hecho' in c) return { texto: c.texto, ok: c.hecho, valor: c.hecho ? 'Hecho' : 'Falta' };
+  if (n == null) return { texto: c.texto, ok: false, valor: 'Sin datos todavía' };
+  const f = (x: number) => `${x.toLocaleString('es-AR')}${c.pct ? ' %' : ''}`;
+  const ok = c.maximo ? n <= c.meta : n >= c.meta;
+  const valor = c.maximo ? (c.meta ? `${f(n)} (máximo ${f(c.meta)})` : f(n))
+    : c.meta === 1 && !c.pct ? (ok ? 'Sí' : 'No') : c.pct ? `${f(n)} (mínimo ${f(c.meta)})` : `${f(n)} de ${f(c.meta)}`;
+  return { texto: c.texto, ok, valor };
+}

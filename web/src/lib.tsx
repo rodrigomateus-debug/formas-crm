@@ -100,7 +100,9 @@ export interface Meta {
   // Los pedidos vienen de Finnegans (src/worker/pedidosAMano.ts): solo con la llave de Configuración, y solo administradores.
   crea_pedidos?: boolean;
   // Los Hubs de las otras empresas del grupo (src/worker/otrosHubs.ts).
-  otros_hubs?: Array<{ clave: string; empresa: string; nombre: string; icono: string; url: string }> }
+  otros_hubs?: Array<{ clave: string; empresa: string; nombre: string; icono: string; url: string }>;
+  // Lo que está en prueba (src/worker/betaLista.ts): lleva la etiqueta «Beta» (beta.tsx).
+  beta?: string[] }
 // Por qué no hay «Crear pedido» (el mismo texto que devuelve el servidor).
 export const SIN_CREAR_PEDIDOS = 'Los pedidos vienen de Finnegans: no se crean a mano en el Hub. Cargalo en Finnegans y entra solo (en Producción, «Traer pedidos nuevos» lo trae ya). Acá se pueden mover y editar.';
 // unidad: la unidad de negocio de un contacto (la de su empresa), que manda el servidor en las listas.

@@ -502,7 +502,7 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
       : r.kind === 'pdv_completo' || r.kind === 'pdv_entregado' || r.kind === 'pdv_vence' || r.kind === 'pdv_cambio_fin' || r.kind === 'pdv_razon_fin' || r.kind === 'pdv_anulado_fin'
       ? { titulo: r.rec_name || 'Pedido', detalle: r.detalle ?? '', url: `${APP_URL(env)}/orders/${r.record_id}` }
       // A Producción (produccionAvisos.ts): un pedido nuevo listo para producción, o que sigue sin avanzar.
-      : r.kind === 'pdv_nuevo' || r.kind === 'pdv_sin_avanzar'
+      : r.kind === 'pdv_nuevo' || r.kind === 'pdv_sin_avanzar' || r.kind === 'pdv_sin_boceto' || r.kind === 'pdv_boceto_mal'
       ? { titulo: r.rec_name || 'Pedido', detalle: r.detalle ?? '', url: `${APP_URL(env)}/orders/${r.record_id}` }
       : r.kind === 'entrega'
       ? { titulo: r.rec_name || 'Pedido', detalle: r.entrega === 'diferencias' ? `con diferencias${r.falta ? ` · falta ${r.falta}` : ''}` : `falta ${r.falta ?? 'entregar'}`, url: `${APP_URL(env)}/orders/${r.record_id}` }
@@ -542,7 +542,7 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
       ? (rows[0].detalle ?? 'Tu charla de la semana').slice(0, 120)
       : pdvs.length === rows.length
       ? (rows.length === 1 ? `${rows[0].kind === 'pdv_entregado' ? 'Entrega completada' : rows[0].kind === 'pdv_vence' ? 'Vence mañana' : rows[0].kind === 'pdv_cambio_fin' ? 'Cambió el pedido en Finnegans' : rows[0].kind === 'pdv_anulado_fin' ? 'Se anuló en Finnegans' : rows[0].kind === 'pdv_razon_fin' ? 'Cambió la razón social en Finnegans' : rows[0].kind === 'pdv_nuevo' ? 'Pedido nuevo para producción'
-        : rows[0].kind === 'pdv_sin_avanzar' ? 'Sigue sin avanzar' : 'Artículos completos'}: ${rows[0].rec_name ?? 'un pedido'}`
+        : rows[0].kind === 'pdv_sin_boceto' ? 'Falta el boceto' : rows[0].kind === 'pdv_boceto_mal' ? 'Hay que corregir el boceto' : rows[0].kind === 'pdv_sin_avanzar' ? 'Sigue sin avanzar' : 'Artículos completos'}: ${rows[0].rec_name ?? 'un pedido'}`
         : `${rows.length} novedades de Producción`)
       : facturados.length === rows.length
       ? (rows.length === 1 ? `Ya está facturado: ${rows[0].rec_name ?? 'tu pedido'}` : `${rows.length} pedidos tuyos ya están facturados`)
@@ -581,6 +581,8 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
       ['Cambió la razón social del pedido en Finnegans', lineas.filter((_, i) => rows[i].kind === 'pdv_razon_fin')],
       ['Pedidos nuevos listos para producción', lineas.filter((_, i) => rows[i].kind === 'pdv_nuevo')],
       ['Siguen sin avanzar (listos para producción desde antes de hoy)', lineas.filter((_, i) => rows[i].kind === 'pdv_sin_avanzar')],
+      ['Ya están en el impresor y falta el boceto', lineas.filter((_, i) => rows[i].kind === 'pdv_sin_boceto')],
+      ['Hay que corregir el boceto', lineas.filter((_, i) => rows[i].kind === 'pdv_boceto_mal')],
       ['Facturación', lineas.filter((_, i) => rows[i].kind === 'facturacion')],
       ['Charla semanal', lineas.filter((_, i) => rows[i].kind === 'charla')],
       ['No conformidades', lineas.filter((_, i) => rows[i].kind === 'nc')],

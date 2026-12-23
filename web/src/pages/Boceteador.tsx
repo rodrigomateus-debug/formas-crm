@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Cargando, http, useAsync, useMeta, useToast, Icon, cabecerasVerComo, type ObjectType } from '../lib';
+import { Beta } from '../beta';
 import { Modal } from '../components';
 import { Select } from '../Select';
 import { subir, type Boceto } from './Bocetos';
@@ -10,7 +11,7 @@ import { productosParaElegir, type RenglonPedido } from '../talles';
 
 // El Boceteador de Formas adentro del Hub (Ro, 21/12/2026). «Nuevo boceto» lo abre entero con los datos del pedido; «Repetir con
 // cambios» muestra solo la ficha del boceto anterior al lado de lo poco que cambia (cantidad y observaciones; el PDV sale del
-// pedido), con el logo, la medida y el boceto fijos. Al guardar, el PDF queda en el pedido para aprobar, junto con sus datos
+// pedido), con el logo, la medida y el boceto fijos. Al guardar, el PDF queda en el pedido, aprobado, junto con sus datos
 // para volver a abrirlo. El Boceteador es una página aparte (repo boceteador-de-logos) y se habla con mensajes.
 
 const PAGINA = 'https://formas-bocetos-con-logo.pages.dev';
@@ -168,7 +169,7 @@ function Cuadro({ type, recordId, repetir, corta, producto: prod0, cantidad: can
         datos: x.datos, nota: r && antes ? notaDe(r, antes, x.resumen, corta) : undefined, repite: r?.boceto_id ?? undefined,
       }, (pct) => setGuardando(pct >= 1 ? 'Guardando en Drive…' : `Subiendo… ${Math.round(pct * 100)} %`));
       window.dispatchEvent(new CustomEvent(EVENTO_ARCHIVOS, { detail: recordId }));
-      toast('Boceto guardado: queda para aprobar');
+      toast('Boceto guardado');
       onGuardado(b);
     } catch (e) { toast((e as Error).message, true); setGuardando(null); }
   };
@@ -194,11 +195,11 @@ function Cuadro({ type, recordId, repetir, corta, producto: prod0, cantidad: can
     </div>
   );
   return createPortal(
-    <Modal wide title={corta ? 'Repetir con cambios' : r ? 'Cambiar en el Boceteador' : 'Nuevo boceto'} onClose={cerrar} footer={falla ? <>
+    <Modal wide title={corta ? 'Repetir con cambios' : r ? 'Cambiar en el Boceteador' : 'Nuevo boceto'} tag={<Beta de="boceteador" />} onClose={cerrar} footer={falla ? <>
       {falla.ilegible && <span className="grow" />}
       <button className="btn" onClick={onClose}>Cerrar</button>
     </> : <>
-      <span className="small muted grow boceteador-pie">Queda en {donde}, para aprobar.</span>
+      <span className="small muted grow boceteador-pie">Queda en {donde}, aprobado.</span>
       <button className="btn" onClick={cerrar} disabled={!!guardando}>Cancelar</button>
       <button className="btn primary" onClick={guardar} disabled={!antes || !!guardando}>{guardando ? 'Guardando…' : `Guardar en ${donde}`}</button>
     </>}>

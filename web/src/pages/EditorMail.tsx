@@ -1,3 +1,4 @@
+import { EMPRESA } from '../../../src/empresa';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSalidaMarketing } from './useSalidaMarketing';
 import { Link, useNavigate } from 'react-router-dom';
@@ -52,18 +53,18 @@ interface Doc { nombre: string; asunto: string; preheader: string; secciones: Se
 interface Vista { asunto: string; preheader: string; html: string; texto: string; kb: number; max_kb?: number; errores: string[]; avisos: string[]; riesgo?: string[];
   ocultos?: number; condiciones?: Array<{ donde: string; condicion: string }>; datos?: Record<string, string | null> }
 
-const MARCA = { navy: '#000085', verde: '#8cc63f', texto: '#1f2333', suave: '#5b6070', fondo: '#f2f3f7', linea: '#e3e5ec' };
+const MARCA = { navy: EMPRESA.colores.principal, verde: EMPRESA.colores.acento, texto: '#1f2333', suave: '#5b6070', fondo: '#f2f3f7', linea: '#e3e5ec' };
 // Parte 4.5: la marca que carga Admin (src/worker/plantillas.ts). El lienzo la usa para parecerse al mail que sale.
 export interface Marca { principal: string; acento: string; texto: string; fondo: string; boton: string; boton_texto: string; redondeo: number;
   encabezado: 'color' | 'blanco'; logo_claro: string; logo_color: string }
-export const MARCA_DEFAULT: Marca = { principal: MARCA.navy, acento: MARCA.verde, texto: MARCA.texto, fondo: MARCA.fondo, boton: MARCA.navy, boton_texto: '#ffffff', redondeo: 8,
+export const MARCA_DEFAULT: Marca = { principal: MARCA.navy, acento: MARCA.verde, texto: MARCA.texto, fondo: MARCA.fondo, boton: EMPRESA.colores.boton, boton_texto: '#ffffff', redondeo: 8,
   encabezado: 'color', logo_claro: '', logo_color: '' };
 const MarcaCtx = createContext<Marca>(MARCA_DEFAULT);
 // Las secciones guardadas del equipo (src/worker/secciones.ts).
 export interface Guardada { id: number; nombre: string; seccion: Seccion; version: number; sincronizada: boolean; quien: string | null; updated_at: string; usos: number }
 const sinRef = (s: Seccion) => { const { guardada: _g, ...r } = s; return JSON.stringify(r); };
 const copiaDe = (g: Guardada): Seccion => ({ ...clon(g.seccion), ...(g.sincronizada ? { guardada: { id: g.id, version: g.version } } : {}) });
-const PALETA = ['#000085', '#8cc63f', '#1f2333', '#5b6070', '#f2f3f7', '#eef6e4', '#e8e8ff', '#fff4d6', '#ffffff'];
+const PALETA = [EMPRESA.colores.principal, EMPRESA.colores.acento, '#1f2333', '#5b6070', '#f2f3f7', EMPRESA.colores.suave, '#e8e8ff', '#fff4d6', '#ffffff'];
 const REDES: Record<string, string> = { instagram: 'Instagram', linkedin: 'LinkedIn', facebook: 'Facebook', whatsapp: 'WhatsApp', youtube: 'YouTube', web: 'Sitio web' };
 const EJEMPLO: Record<string, string> = { nombre: 'Lucía', apellido: 'Pérez', empresa: 'Acme S.A.', comercial: 'Martina Gómez' };
 const VARIABLES: Array<[string, string]> = [['{{nombre|Hola}}', 'Nombre'], ['{{apellido|}}', 'Apellido'], ['{{empresa}}', 'Empresa'], ['{{comercial}}', 'Comercial']];
@@ -517,7 +518,7 @@ function Lienzo({ d, sel, setSel, modo, puede, arrastrando, acciones }: { d: Doc
   return (
     <div className="mkc-fondo" onClick={() => setSel(null)}>
       <div className={`mkc-mail${modo === 'movil' ? ' movil' : ''}`}>
-        <div className="mkc-cabecera" style={{ background: blanca ? '#ffffff' : m.principal }}><img src={blanca ? m.logo_color : m.logo_claro || '/d/formas-logo-white.png'} alt="Formas" /></div>
+        <div className="mkc-cabecera" style={{ background: blanca ? '#ffffff' : m.principal }}><img src={blanca ? m.logo_color : m.logo_claro || EMPRESA.logoClaro} alt={EMPRESA.nombre} /></div>
         <div className="mkc-franja" style={{ background: m.acento }} />
         <div style={{ height: 20 }} />
         {puede && <Soltar id="entre-0" data={{ zona: 'entre', i: 0 }} />}
@@ -643,7 +644,7 @@ function Contenido({ b, al, tam, ancho }: { b: Bloque; al?: Alinear; tam?: numbe
     case 'productos': return <div className="mkc-productos">{(b.items ?? []).map((it, i) => (
       <div key={i}>{it.src ? <img src={it.src} alt={it.alt || it.nombre} /> : <Hueco texto="Foto" alto={100} />}<b>{it.nombre || 'Producto'}</b>{it.detalle && <span>{it.detalle}</span>}</div>))}</div>;
     case 'catalogo': return <div className="mkc-caja row" style={{ gap: 14 }}><Hueco texto="Tapa" alto={110} /><div><b className="mkc-cajat">{b.titulo || 'Catálogo'}</b>{b.texto && <div className="mkc-texto" dangerouslySetInnerHTML={{ __html: textoAHtml(b.texto) }} />}<span className="mkc-boton">{b.boton || 'Ver el catálogo'}</span></div></div>;
-    case 'firma': return <p className="mkc-firma"><b>Martina Gómez</b><br />Formas Publicitarias<br /><u>martina@formas.ar</u><br />WhatsApp +54 9 11 5555-0000<br /><span className="small muted">(el comercial de cada contacto)</span></p>;
+    case 'firma': return <p className="mkc-firma"><b>Martina Gómez</b><br />{EMPRESA.nombreCompleto}<br /><u>martina@{EMPRESA.dominio}</u><br />WhatsApp +54 9 11 5555-0000<br /><span className="small muted">(el comercial de cada contacto)</span></p>;
     case 'separador': return <hr className="mkc-hr" />;
     case 'espaciador': return <div className="mkc-espacio" style={{ height: b.alto ?? 24 }} />;
     case 'redes': return <div style={{ textAlign: al ?? 'center' }}>{(b.links ?? []).map((l, i) => <span key={i} className="mkc-red">{REDES[l.red] ?? 'Red'}</span>)}</div>;
@@ -759,7 +760,7 @@ function AyudaAsunto({ asunto, preheader, vista }: { asunto: string; preheader: 
       <div className="mkc-bandeja">
         <span className="mkc-avatar">F</span>
         <div style={{ minWidth: 0 }}>
-          <div className="row" style={{ gap: 6 }}><b className="grow">Formas</b><span className="muted">10:24</span></div>
+          <div className="row" style={{ gap: 6 }}><b className="grow">{EMPRESA.nombre}</b><span className="muted">10:24</span></div>
           <div className="mkc-cortar"><b>{a || 'Sin asunto'}</b></div>
           <div className="mkc-cortar muted">{conEjemplo(preheader).trim() || 'El principio del mail…'}</div>
         </div>
@@ -774,7 +775,7 @@ function Colores({ value, onChange, disabled, vacio = 'De la marca' }: { value?:
     <div className="row wrap" style={{ gap: 4, alignItems: 'center' }}>
       <button type="button" disabled={disabled} className={`mkc-color nada${!value ? ' on' : ''}`} onClick={() => onChange(undefined)} title={vacio}>×</button>
       {PALETA.map((c) => <button key={c} type="button" disabled={disabled} className={`mkc-color${value?.toLowerCase() === c ? ' on' : ''}`} style={{ background: c }} onClick={() => onChange(c)} title={c} aria-label={c} />)}
-      <input type="color" disabled={disabled} value={value || '#000085'} onChange={(e) => onChange(e.target.value)} title="Otro color" style={{ width: 30, height: 26, padding: 0, border: 0, background: 'none' }} />
+      <input type="color" disabled={disabled} value={value || EMPRESA.colores.principal} onChange={(e) => onChange(e.target.value)} title="Otro color" style={{ width: 30, height: 26, padding: 0, border: 0, background: 'none' }} />
     </div>
   );
 }
@@ -1008,7 +1009,7 @@ function CamposBloque({ b, puede, onChange }: { b: Bloque; puede: boolean; onCha
       <input className="input" placeholder="Texto del botón" {...f('boton')} />
       <span className="small muted">Al mandarlo, cada contacto recibe su propio enlace de Documentos, así se ve quién lo leyó.</span>
     </>;
-    case 'firma': return <span className="small muted">El nombre, el mail y el WhatsApp del comercial de cada contacto. Sin comercial, firma «El equipo de Formas».</span>;
+    case 'firma': return <span className="small muted">El nombre, el mail y el WhatsApp del comercial de cada contacto. Sin comercial, firma «El equipo de {EMPRESA.nombre}».</span>;
     case 'espaciador': return <span className="small muted">Un espacio en blanco. El alto se cambia en Estilo.</span>;
     default: return <span className="small muted">Una línea para separar.</span>;
   }

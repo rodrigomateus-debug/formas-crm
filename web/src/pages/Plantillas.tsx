@@ -1,3 +1,4 @@
+import { EMPRESA } from '../../../src/empresa';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { CampoImagen, EditorMail, MARCA_DEFAULT, type Marca, type Plantilla } from './EditorMail';
@@ -131,7 +132,7 @@ function MarcaModal({ onClose }: { onClose: () => void }) {
   const blanca = m?.encabezado === 'blanco' && !!m.logo_color;
   return (
     <Modal title="Marca de los mails" wide onClose={onClose} footer={<>
-      {puede && <button className="btn ghost" onClick={() => setM({ ...(d?.defecto ?? MARCA_DEFAULT) })}>Volver a la de Formas</button>}
+      {puede && <button className="btn ghost" onClick={() => setM({ ...(d?.defecto ?? MARCA_DEFAULT) })}>Volver a la de {EMPRESA.nombre}</button>}
       <span className="grow" />
       <button className="btn" onClick={onClose}>{puede ? 'Cancelar' : 'Cerrar'}</button>
       {puede && <button className="btn primary" onClick={async () => {
@@ -155,7 +156,7 @@ function MarcaModal({ onClose }: { onClose: () => void }) {
               <button type="button" disabled={!puede} className={`chip${m.encabezado === 'color' ? ' on' : ''}`} onClick={() => set({ encabezado: 'color' })}>Con el color principal</button>
               <button type="button" disabled={!puede} className={`chip${m.encabezado === 'blanco' ? ' on' : ''}`} onClick={() => set({ encabezado: 'blanco' })}>Blanco</button>
             </div></div>
-          <div className="field small">Logo claro (para el encabezado de color; vacío: el de Formas)<CampoImagen src={m.logo_claro} puede={puede} onChange={(v) => set({ logo_claro: v })} /></div>
+          <div className="field small">Logo claro (para el encabezado de color; vacío: el de {EMPRESA.nombre})<CampoImagen src={m.logo_claro} puede={puede} onChange={(v) => set({ logo_claro: v })} /></div>
           <div className="field small">Logo a color (para el encabezado blanco)<CampoImagen src={m.logo_color} puede={puede} onChange={(v) => set({ logo_color: v })} /></div>
           {d.cambios.length > 0 && <p className="small muted" style={{ margin: 0 }}>Último cambio: {fmtDate(d.cambios[0].created_at)}{d.cambios[0].quien ? `, ${d.cambios[0].quien}` : ''}.</p>}
         </div>

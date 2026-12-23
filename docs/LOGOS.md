@@ -23,8 +23,8 @@ textos convertidos a trazos) en el formato que sea.
 - **Producción**: al lado del nombre del artículo, «Logo» en rojo si el logo cargado tiene textos sin curvas o no es
   vectorial. No se muestra en los artículos ya listos, entregados o anulados. El «Sin logo» de los artículos sin logo
   cargado se sacó el 16/12/2026 (confundía y no se usaba).
-- **Producto sin logo en el pedido** (16/12/2026): en vez de «Falta logo» en naranja, «+ Logo» como «+ Boceto»; abre el
-  mismo cuadro para elegir o subir el original.
+- En **Productos**, «Logo sugerido» abre el cuadro para revisar la propuesta de la empresa. La sugerencia se
+  aplica al elegirla. Si no hay una sugerencia, «+ Logo» abre el mismo cuadro para elegir o subir el original.
 
 ## Usados antes (Ro, 21/12/2026)
 

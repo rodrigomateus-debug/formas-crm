@@ -27,7 +27,6 @@ const BOTONES = {
   'src/ContactarCliente.tsx': 1,        // «Escribirle» (el texto del botón)
   'src/pages/Produccion.tsx': 1,        // «Traer pedidos nuevos» (el texto del botón)
   'src/pages/Settings.tsx': 1,          // «Traer fotos de Google» (el texto del botón)
-  'src/pages/RecordPage.tsx': 1,        // `empty` de los productos: se muestra con <Cargando chico texto={empty} />
   'src/pages/CronogramaRuta.tsx': 1,    // etiqueta «Buscando en el mapa…» de una parada
   'src/pages/PedidosProductos.tsx': 1,  // comentario
 };

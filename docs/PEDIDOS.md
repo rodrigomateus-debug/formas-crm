@@ -273,6 +273,13 @@ La posición se guarda en `settings.reatar_cursor`. Al terminar la vuelta se vue
 que llegaron más tarde. Los casos ambiguos quedan pendientes y dejan avanzar al resto. Si D1 se satura, la tanda se
 retoma desde la última posición guardada, respetando los vínculos ya hechos.
 
+### Panel de productos
+
+La ficha, la vista previa y la versión celular comparten el panel de `web/src/pages/ProductosPedido.tsx`.
+El primer producto pendiente se abre al entrar. Tocá el nombre para desplegar o plegar cada artículo
+por separado. Los entregados siguen al final. El total incluye todos los renglones del pedido, incluso
+los plegados. Cuando el único subtotal coincide con el total, el importe se muestra una sola vez al pie.
+
 ### La OC de cada producto
 
 En «Productos» del pedido, cada producto (no los servicios) muestra su orden de compra de Finnegans como un botón
@@ -340,9 +347,10 @@ borra la que había; `GET /hooks/productos/imagenes` dice qué llegó la última
 Pedido de Rodrigo del 6/11/2026: los bocetos (PDF, o una foto de referencia) que producción le manda a los impresores.
 Cada boceto es de un producto del pedido. En una primera etapa producción sigue trabajando en ClickUp.
 
-- **En el pedido**, en «Productos»: cada producto muestra su estado en ClickUp (cada artículo tiene el suyo; el del PDV junta
-  los de todos) y sus bocetos. «+ Boceto» sube uno para ese producto; «Subir bocetos» o soltar archivos encima del recuadro sube
-  varios: el CRM lee cada PDF (el boceto de producción dice «PRODUCTO» y el nombre) y propone a qué producto va.
+- En **Productos**, el menú **+ Boceto** permite crear uno nuevo o subir archivos. También se pueden soltar
+  sobre el panel. El CRM lee cada PDF y propone el producto a partir del nombre. Cuando hay varios productos,
+  el botón **+ Boceto** de un artículo permite subir un archivo directamente a ese artículo. Con la fila plegada
+  se ve el último boceto. Al desplegarla se ven todas sus versiones y las acciones de logo y notas.
 - **Mientras sube** (aviso de Rodrigo del 13/11/2026: parecía que no hacía nada hasta el «subido»): arriba del recuadro y en
   el renglón del producto se ve qué está haciendo, con una barrita: «Leyendo…» (el PDF, para proponer el producto),
   «Subiendo… 45 %» y «Guardando en Drive…» (lo que más tarda); con varios, «1 de 3». **Al terminar se abre solo el visor**

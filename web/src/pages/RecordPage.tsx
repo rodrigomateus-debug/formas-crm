@@ -1,26 +1,19 @@
-import { ChipGenerico, type TipoGenerico } from '../genericos';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ProductsCard } from './ProductosPedido';
 import { EncargosCard } from './Recorridos';
-import { juntarTalles, productosParaElegir, textoTalles } from '../talles';
+import { juntarTalles, textoTalles } from '../talles';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import {
-  http, qs, useMeta, SIN_CREAR_PEDIDOS, esVentas, esMarketing, esOperaciones, soloLogistica, tienePerfil, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, recordUrl, stageOf, fmtDate, fmtHaceDias, fmtFechaCorta, fmtMoney, cobroPedido, facturacionPedido, Icon, ACTIVITY_LABEL, safeUrl, TagChips, type Activity, type CrmRecord, type ObjectType, type Property, missingFor, type Stage, whatsappUrl, Cargando, KEY_PROPS, keyPropsFor,
-  soloMira, puedeIntentarBorrar,
-} from '../lib';
+import { http, qs, useMeta, SIN_CREAR_PEDIDOS, esVentas, esMarketing, esOperaciones, soloLogistica, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, recordUrl, stageOf, fmtDate, fmtHaceDias, fmtFechaCorta, fmtMoney, cobroPedido, facturacionPedido, Icon, ACTIVITY_LABEL, safeUrl, TagChips, type Activity, type CrmRecord, type ObjectType, type Property, missingFor, type Stage, whatsappUrl, Cargando, KEY_PROPS, keyPropsFor, soloMira, puedeIntentarBorrar } from '../lib';
 import { MarcasRelacion, esProveedor, marcasDe } from '../relacionMarcas';
 import { MostrarOcultar } from '../botones';
 import { AnterioresFicha, PROP_ANTERIORES } from '../propietariosAnteriores';
 import { BotonSincronizar, UltimaSincro } from '../SincronizarPedido';
-import { Avatar, EditarEnLinea, alEsc, useCierreAlta, ChatDarwin, ChatWhatsApp, telDeDarwin, CreateRecord, Drawer, EstadoCliente, EtapaPedido, Modal, EstadoClickup, PersonaProd, TallesProducto, PropertyInput, QuienProduce, MultiPick, RecordPicker, StageSelect, toLocalInput, UserChip, userOption, ValorEditable, NombreEditable, WhatsAppLink, type PersonaProduccion, type OcRef } from '../components';
+import { Avatar, EditarEnLinea, alEsc, useCierreAlta, ChatDarwin, ChatWhatsApp, telDeDarwin, CreateRecord, Drawer, EstadoCliente, EtapaPedido, Modal, PropertyInput, QuienProduce, MultiPick, RecordPicker, StageSelect, toLocalInput, UserChip, userOption, ValorEditable, NombreEditable, WhatsAppLink, type PersonaProduccion } from '../components';
 import { StageProps } from './Board';
-import { LogoProducto, LogosCard, useLogos } from './Logos';
+import { LogosCard } from './Logos';
 import { MarketingCard } from './EmailMarketing';
-import { Boceteador, useBoceteadorDeLink, usePuedeBocetear, type AbrirBoceteador } from './Boceteador';
-import { AvisoSubida, BocetoChips, BocetosNegocioCard, BocetoVisor, BotonArchivos, claveEmpresas, SoltarBocetos, useBocetos, useSubirBocetos, type Boceto, type ProductoRef } from './Bocetos';
-import { useCambioArchivos } from './CargarAdjunto';
+import { BocetosNegocioCard, claveEmpresas } from './Bocetos';
 import { Select, useFloating } from '../Select';
-import { MenuMas, type AccionMas } from '../MenuMas';
-import { BotonNp, ChipNpProducto, ModalNp, useNp } from './NpProveedor';
 import { RemitosCard } from './Remitos';
 import { NcDePedido } from './NoConformidades';
 import { MuestrasCard } from './RecorridosMuestras';
@@ -29,7 +22,6 @@ import { VisitantesCard } from './Documentos';
 import { ConsultasCard } from './Consultas';
 import { ConversacionPanel, useNoLeidosDe } from './Conversacion';
 import { TareaPanel } from '../TareaPanel';
-import { NotasDelProducto, useCambioNotas, type ResumenNotas } from '../notasProducto';
 import { siFestejaPedido, siGano } from '../Chispin';
 import { MailActividad } from '../MailActividad';
 import { CampanaActividad, conCampanas, type CampanaEnActividad } from '../CampanaActividad';
@@ -99,7 +91,7 @@ export default function RecordPage() {
           {(type === 'deal' || type === 'order') && !esMarketing(yo) && <EncargosCard tipo={type} record={record} />}
           {type === 'order' && <PagoFinnegansCard record={record} onChange={refresh} />}
           {(type === 'order' || type === 'deal' || type === 'company') && <RazonSocialCard type={type} recordId={record.id} clave={claveEmpresas(associations)} onCambio={refresh} />}
-          {type === 'order' && <ProductsCard recordId={record.id} max={5} empresas={claveEmpresas(associations)} />}
+          {type === 'order' && <ProductsCard key={record.id} recordId={record.id} max={5} empresas={claveEmpresas(associations)} />}
           {type === 'order' && !facturaPendiente && <div className="solo-ancho"><FacturacionCard record={record} /></div>}
           {type === 'order' && <RemitosCard record={record} onChange={refresh} />}
           {/* No conformidades del pedido y «Reportar un problema» (NoConformidades.tsx). Marketing no las tiene. */}
@@ -888,337 +880,6 @@ function RazonSocialCard({ type, recordId, clave, onCambio }: { type: ObjectType
   );
 }
 
-// La orden de compra de Finnegans de cada producto (por su código, ordenescompra.ts): acceso directo a la OC en Finnegans
-// GO, o «Sin OC» si todavía no tiene ninguna (pedido de Rodrigo del 17/11/2026).
-function OcProducto({ ocs }: { ocs?: OcRef[] }) {
-  if (!ocs?.length) return <span className="oc-boton sin" title="Ninguna orden de compra de Finnegans tiene este producto para este pedido">Sin OC</span>;
-  return <>{ocs.map((o) => {
-    const title = [o.nombre, o.proveedor].filter(Boolean).join(' · ');
-    return o.url
-      ? <a key={o.nombre ?? o.numero} href={o.url} target="_blank" rel="noreferrer" className="btn ghost sm oc-boton" title={`${title} — abrir en Finnegans`}>{o.numero} ↗</a>
-      : <span key={o.nombre ?? o.numero} className="oc-boton" title={title}>{o.numero}</span>;
-  })}</>;
-}
-
-interface ProductRow { code: string | null; name: string; description: string | null; image_url: string | null; quantity: number | null; unit_price: number | null; discount: number; currency: string; subtotal: number | null; status?: string | null; status_color?: string | null; asignados?: PersonaProduccion[]; oc?: OcRef[];
-  tipo?: 'producto' | 'servicio';   // servicio: envío, setup, un adicional… no se produce, así que va sin logo, boceto ni estado
-  clickup_task?: string | null;
-  sku?: string | null; notas?: ResumenNotas | null;   // las notas de Producción del SKU (notasProducto.tsx); los genéricos no tienen
-  talle?: string | null; grupo?: string | null       // una prenda en varios talles (talles.ts): los talles de un producto comparten `grupo`
-  sin_renglon?: boolean                               // un artículo de Producción que no está en el pedido de Finnegans: va sin precio
-  quitado_fin?: string | null;                        // se sacó del pedido en Finnegans y Producción todavía no lo anuló (cambiosFinnegans.ts)
-  generico?: TipoGenerico | null }                     // SKU genérico: el nombre es la descripción del renglón y va el tipo corto (genericos.tsx)
-interface OrderProducts { pedido: string | null; configured: boolean; clickup?: boolean; source?: 'finnegans' | 'clickup' | null; error: string | null; items: ProductRow[]; total: number; currency: string; tax_included: boolean; cotizacion_fotos?: string[];
-  produccion?: { asignados: PersonaProduccion[]; listos: number; total: number } | null;
-  grupos?: Record<string, { nombre: string }> }   // el nombre sin el talle de cada producto con talles
-
-// Productos con talle (pedido de Rodrigo del 20/11/2026; talles.ts, docs/TALLES.md): una prenda en varios talles es un solo
-// producto, con un logo y un boceto, la cantidad de todos los talles y el desglose («XS 3 · S 4 · M 8»). «Ver talles» muestra
-// cada renglón. Solo junta talles del mismo producto, color y material.
-type EntradaProducto = { k: 'item'; it: ProductRow } | { k: 'grupo'; clave: string; nombre: string; talles: ProductRow[] };
-function entradasDe(d: OrderProducts | undefined): EntradaProducto[] {
-  const out: EntradaProducto[] = [];
-  for (const it of d?.items ?? []) {
-    const g = it.grupo ? d?.grupos?.[it.grupo] : undefined;
-    const ult = out[out.length - 1];
-    if (!g) out.push({ k: 'item', it });
-    else if (ult?.k === 'grupo' && ult.clave === it.grupo) ult.talles.push(it);
-    else out.push({ k: 'grupo', clave: it.grupo!, nombre: g.nombre, talles: [it] });
-  }
-  return out;
-}
-// Entregado: el estado de Producción del producto (el de todos sus talles). Los entregados van al final, plegados y en gris
-// (pedido de Rodrigo del 17/12/2026: «deberían aparecer todos los productos, incluso los entregados»).
-const esEntregado = (it: ProductRow) => /^entregad/i.test((it.status ?? '').trim());
-const entradaEntregada = (x: EntradaProducto) => (x.k === 'item' ? esEntregado(x.it) : x.talles.every(esEntregado));
-const claveEntrada = (x: EntradaProducto) => (x.k === 'item' ? `i-${x.it.clickup_task || x.it.code || x.it.name}` : `g-${x.clave}`);
-// El boceto y el logo de un producto van con su código (o su nombre); el de un producto con talles, con el de su primer talle.
-const claveProducto = (it: ProductRow) => it.code || it.name;
-// Productos del pedido, de Finnegans: foto, nombre, descripción, cantidad y precio. Si Finnegans no tiene los renglones,
-// los artículos del PDV de ClickUp (producto, cantidad, código y estado de producción, sin precio).
-// En la vista previa se ven los primeros 3 productos y en la ficha los primeros 5; «Ver más» despliega el resto.
-// El total es siempre el de todos. `onCambio`: se subió, aprobó, cambió o quitó un boceto (en la vista previa, el tablero
-// se vuelve a pedir para que el «3/5» de la tarjeta se actualice enseguida; aviso de Rodrigo del 13/11/2026).
-function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: number; max: number; onCambio?: () => void; empresas?: string }) {
-  const res = useAsync(() => http<OrderProducts>('GET', `/records/order/${recordId}/products`), [recordId]);
-  // Se cargó o cambió una nota de producto: el aviso del producto se actualiza.
-  useCambioNotas(() => res.reload());
-  const [all, setAll] = useState(false);
-  const d = res.data;
-  const items = d?.items ?? [];
-  // Cada producto una vez: los talles de una prenda, juntos.
-  const entradas = useMemo(() => entradasDe(d), [d]);
-  // Primero los que faltan entregar (de ellos, los primeros `max`); los entregados, siempre, plegados al final.
-  const pendientes = useMemo(() => entradas.filter((x) => !entradaEntregada(x)), [entradas]);
-  const entregadas = useMemo(() => entradas.filter(entradaEntregada), [entradas]);
-  const shown = all ? pendientes : pendientes.slice(0, max);
-  const [abiertas, setAbiertas] = useState<Set<string>>(new Set());
-  const [verTalles, setVerTalles] = useState<Set<string>>(new Set());
-  // Bocetos de cada producto (PDF o foto en Drive); se suben con el botón o soltándolos encima del recuadro.
-  const toast = useToast();
-  const bo = useBocetos('order', recordId, empresas);
-  const [ver, setVer] = useState<Boceto | null>(null);
-  const [subidos, setSubidos] = useState<Boceto[] | undefined>();
-  const abrir = (b: Boceto | null, recien?: Boceto[]) => { setSubidos(recien); setVer(b); };
-  const cambio = () => { bo.reload(); onCambio?.(); };
-  // Los servicios (envío, setup de logo, un adicional) no llevan boceto ni logo.
-  const esServicio = (it: ProductRow) => it.tipo === 'servicio';
-  const productosNp = useMemo(() => productosParaElegir(d?.items ?? [], d?.grupos), [d]);
-  const productos: ProductoRef[] = productosNp;
-  // NP del proveedor (NpProveedor.tsx): uno general y, si hace falta, uno por producto. `npFoco`: abierto desde un producto.
-  const np = useNp(recordId);
-  const [npAbierto, setNpAbierto] = useState<{ foco: string | null } | null>(null);
-  const clavesDe = (clave: string) => productosNp.find((p) => p.claves.includes(clave))?.claves ?? [clave];
-  const chipNp = (clave: string) => <ChipNpProducto np={np.data} claves={clavesDe(clave)} onAbrir={() => setNpAbierto({ foco: productosNp.find((p) => p.claves.includes(clave))?.key ?? null })} />;
-  const nServicios = items.filter(esServicio).length;
-  const nProductos = entradas.filter((x) => x.k === 'grupo' || !esServicio(x.it)).length;
-  const me = useMeta().meta.me;
-  const admin = me.role === 'admin';
-  // Notas de producto: las escriben Producción y los administradores (notasproducto.ts).
-  const puedeNotas = me.role !== 'viewer' && (admin || tienePerfil(me, 'produccion'));
-  // Solo un administrador cambia el tipo de un renglón; vale para ese código en este pedido.
-  const cambiarTipo = async (it: ProductRow) => {
-    const tipo = esServicio(it) ? 'producto' : 'servicio';
-    try {
-      await http('PUT', `/records/order/${recordId}/products/tipo`, { code: it.code, tipo });
-      toast(tipo === 'servicio' ? 'Queda como servicio: no se produce ni lleva logo' : 'Queda como producto');
-      res.reload(); onCambio?.();
-    } catch (e) { toast((e as Error).message, true); }
-  };
-  // Al terminar de subir, se abre el primero en el visor para ver que quedó bien.
-  const sub = useSubirBocetos('order', recordId, productos, (s) => { cambio(); abrir(s[0], s); });
-  // El logo original de cada producto (logos.ts): el elegido, o el que se sugiere de la empresa.
-  const lg = useLogos('order', recordId, empresas);
-  // Se cargó un boceto o un logo desde la conversación del pedido (CargarAdjunto.tsx).
-  useCambioArchivos(recordId, () => { bo.reload(); lg.reload(); onCambio?.(); });
-  const bocetos = bo.data?.bocetos ?? [];
-  const deProducto = (...k: string[]) => bocetos.filter((b) => b.producto != null && k.includes(b.producto));
-  // Sin producto: los que no son de ningún renglón (los de cualquier talle de un producto son de ese producto).
-  const sinProducto = bocetos.filter((b) => !items.some((it) => claveProducto(it) === b.producto));
-  const puedeSubir = !!bo.data?.configurado;
-  // El Boceteador adentro del Hub: uno nuevo, o cambiarle algo a uno del pedido (Boceteador.tsx).
-  const puedeBocetear = usePuedeBocetear() && puedeSubir;
-  const [boceteador, setBoceteador] = useState<AbrirBoceteador | null>(null);
-  useBoceteadorDeLink(`/orders/${recordId}`, puedeBocetear, setBoceteador);
-  const usar = async (b: Boceto, key: string) => {
-    const p = productos.find((x) => x.key === key);
-    try { await http('POST', `/bocetos/${b.id}/usar`, { order_id: recordId, producto: p?.key ?? null, producto_nombre: p?.nombre ?? b.producto_nombre }); toast('Boceto agregado al pedido'); cambio(); }
-    catch (e) { toast((e as Error).message, true); }
-  };
-  const pg = sub.progreso;
-  const qty = (n: number | null) => (n == null ? '' : n.toLocaleString('es-AR', { maximumFractionDigits: 2 }));
-  const deClickup = d?.source === 'clickup';
-  const empty = res.loading ? 'Buscando los productos…'
-    : res.error ? res.error
-    : d?.error ? `No se pudieron leer los productos: ${d.error}`
-    : !d?.pedido && !d?.clickup ? 'Este pedido no tiene pedido de Finnegans ni PDV de ClickUp asociado.'
-    : !d?.configured && !d?.clickup ? 'Falta conectar Finnegans (Configuración → Integraciones).'
-    : 'Ni Finnegans ni ClickUp tienen productos para este pedido (pasa con los anulados).';
-  // Las acciones del «⋯» de cada renglón (pedido de Rodrigo del 16/12/2026): por ahora solo para administradores, y es
-  // donde van las acciones del producto que se sumen. Sin acciones, el «⋯» no aparece.
-  const accionesProducto = (it: ProductRow): AccionMas[] => {
-    const out: AccionMas[] = [];
-    if (admin && it.code) {
-      out.push(esServicio(it)
-        ? { label: 'Pasar a producto', icon: 'box', title: 'En este pedido, este renglón es mercadería que se produce y se entrega', onClick: () => cambiarTipo(it) }
-        : { label: 'Pasar a servicio', icon: 'receipt', title: 'No es un producto sino un cobro (envío, setup, un adicional): no se produce ni lleva logo', onClick: () => cambiarTipo(it) });
-    }
-    return out;
-  };
-  // Un renglón del pedido (un producto sin talles, o un servicio).
-  const fila = (it: ProductRow) => (
-        <div className="assoc-item product-item">
-          {it.image_url
-            ? <a href={it.image_url} target="_blank" rel="noreferrer" className="product-img" title="Ver la foto"><img src={it.image_url} alt="" loading="lazy" onError={(e) => { (e.currentTarget.parentElement as HTMLElement).classList.add('broken'); }} /></a>
-            : <span className="product-img none" aria-hidden><Icon name="order" size={18} /></span>}
-          <div className="grow" style={{ minWidth: 0 }}>
-            <div className="product-name">{it.name}<ChipGenerico g={it.generico} />{esServicio(it) && <span className="chip-servicio" title="No es un producto: no se produce ni se entrega, así que no lleva logo ni boceto y no cuenta en Producción. Suma en el total y se factura igual.">Servicio</span>}
-              {it.sin_renglon && (it.quitado_fin
-                ? <span className="chip-servicio chip-quitado-fin" title={`Se sacó del pedido de venta en Finnegans el ${new Date(it.quitado_fin).toLocaleDateString('es-AR')}. Producción lo anula o lo mantiene desde su pantalla.`}>Quitado en Finnegans</span>
-                : <span className="chip-servicio chip-sin-renglon" title="Está en Producción pero no en el pedido de venta de Finnegans: va sin precio y no suma en el total.">No está en Finnegans</span>)}</div>
-            <div className="small muted">{it.unit_price != null
-              ? <>{qty(it.quantity)} × {fmtMoney(it.unit_price, it.currency)}{it.discount ? ` · ${qty(it.discount)} % de descuento` : ''}</>
-              : it.quantity != null ? `${qty(it.quantity)} unidades` : 'Cantidad sin cargar'}{it.code && it.code !== it.name ? ` · ${it.code}` : ''}</div>
-            {(it.status || (it.asignados?.length ?? 0) > 0) && (
-              <div className="small row" style={{ gap: 6, flexWrap: 'wrap' }}>
-                {it.status && <EstadoClickup estado={it.status} color={it.status_color} />}
-                {it.asignados?.map((p) => <span key={p.id} className="user-inline" title={`Lo tiene ${p.nombre}`}><PersonaProd p={p} size="xs" />{p.nombre.split(' ')[0]}</span>)}
-              </div>
-            )}
-            {it.description && <div className="small muted clamp-2" title={it.description}>{it.description}</div>}
-            {!esServicio(it) && (
-            <div className="row" style={{ gap: 6, marginTop: 4, flexWrap: 'wrap' }}>
-              <OcProducto ocs={it.oc} />
-              {chipNp(claveProducto(it))}
-              <NotasDelProducto sku={it.sku} resumen={it.notas} nombre={it.name} foto={it.image_url} recordId={recordId} taskId={it.clickup_task} puedeAgregar={puedeNotas} />
-              <BocetoChips lista={deProducto(it.code || it.name)} onAbrir={(b) => abrir(b)} />
-              <LogoProducto type="order" recordId={recordId} producto={it.code || it.name} productoNombre={it.name} res={lg.data} onCambio={() => lg.reload()} />
-              {pg && pg.fase !== 'leyendo' && pg.producto === (it.code || it.name)
-                ? <span className="boceto-subiendo" aria-hidden><span className="spinner"><Cargando icono /></span>{pg.fase === 'subiendo' ? `Subiendo… ${Math.round(pg.pct * 100)} %` : 'Guardando en Drive…'}</span>
-                : puedeSubir && <BotonArchivos className="btn ghost sm agregar boceto-mas" multiple={false} disabled={sub.subiendo} title={`Subir un boceto de ${it.name}`}
-                  onArchivos={(f) => sub.elegir(f, { key: it.code || it.name, nombre: it.name })}><Icon name="plus" size={14} />Boceto</BotonArchivos>}
-            </div>
-            )}
-          </div>
-          {it.subtotal != null && <b className="num" style={{ whiteSpace: 'nowrap' }}>{fmtMoney(it.subtotal, it.currency)}</b>}
-          <MenuMas label={`Más acciones de ${it.name}`} items={accionesProducto(it)} />
-        </div>
-  );
-  // Un producto (o una prenda con sus talles) con todo: estado, OC, NP, notas, bocetos y logo.
-  const entrada = (x: EntradaProducto) => (x.k === 'item' ? fila(x.it) : (
-        <ProductoConTalles key={`g-${x.clave}`} x={x} abierto={verTalles.has(x.clave)} qty={qty}
-          onVerTalles={() => setVerTalles((v) => { const n = new Set(v); if (n.has(x.clave)) n.delete(x.clave); else n.add(x.clave); return n; })}>
-          {/* Lo del producto entero: un boceto y un logo (con la clave de su primer talle), las OC y las notas de cualquiera de sus talles. */}
-          <OcProducto ocs={[...new Map(x.talles.flatMap((t) => t.oc ?? []).map((o) => [o.nombre ?? o.numero, o])).values()]} />
-          {chipNp(claveProducto(x.talles[0]))}
-          {(() => { const n = x.talles.find((t) => t.notas) ?? x.talles[0]; return <NotasDelProducto sku={n.sku} resumen={n.notas} nombre={x.nombre} foto={n.image_url} recordId={recordId} taskId={n.clickup_task} puedeAgregar={puedeNotas} />; })()}
-          <BocetoChips lista={deProducto(...x.talles.map(claveProducto))} onAbrir={(b) => abrir(b)} />
-          <LogoProducto type="order" recordId={recordId} producto={claveProducto(x.talles[0])} productoNombre={x.nombre} res={lg.data} onCambio={() => lg.reload()} />
-          {pg && pg.fase !== 'leyendo' && pg.producto === claveProducto(x.talles[0])
-            ? <span className="boceto-subiendo" aria-hidden><span className="spinner"><Cargando icono /></span>{pg.fase === 'subiendo' ? `Subiendo… ${Math.round(pg.pct * 100)} %` : 'Guardando en Drive…'}</span>
-            : puedeSubir && <BotonArchivos className="btn ghost sm agregar boceto-mas" multiple={false} disabled={sub.subiendo} title={`Subir un boceto de ${x.nombre} (vale para todos sus talles)`}
-              onArchivos={(f) => sub.elegir(f, { key: claveProducto(x.talles[0]), nombre: x.nombre })}><Icon name="plus" size={14} />Boceto</BotonArchivos>}
-        </ProductoConTalles>
-  ));
-  return (
-    <SoltarBocetos className="panel assoc-card soltar" onArchivos={(f) => (puedeSubir ? sub.elegir(f) : toast('Para subir bocetos falta elegir la carpeta de Drive (Configuración → Integraciones).', true))}>
-      <div className="panel-head productos-cab"><h3>Productos <span className="muted small">({nProductos}{nServicios ? ` + ${nServicios} ${nServicios === 1 ? 'servicio' : 'servicios'}` : ''}{entregadas.length ? ` · ${entregadas.length} ${entregadas.length === 1 ? 'entregado' : 'entregados'}` : ''})</span></h3>
-        {productosNp.length > 0 && <BotonNp np={np.data} onAbrir={() => setNpAbierto({ foco: null })} />}
-        {puedeSubir && productos.length > 0 && <span className="productos-acciones">
-          {puedeBocetear && <button type="button" className="btn sm" onClick={() => setBoceteador({})} title="Hacer un boceto con el Boceteador, sin salir del Hub"><Icon name="boceto" size={14} />Nuevo boceto</button>}
-          <BotonArchivos onArchivos={sub.elegir} disabled={sub.subiendo} title="Subir bocetos (PDF o fotos); también podés soltarlos encima"><Icon name="upload" size={14} />{sub.subiendo ? 'Subiendo…' : 'Subir bocetos'}</BotonArchivos>
-        </span>}
-      </div>
-      {pg && !sub.cuadro && <div className="panel-body" style={{ paddingTop: 0 }}><AvisoSubida p={pg} /></div>}
-      {/* Quién lo tiene en producción (asignado en ClickUp), con su foto: a quién preguntarle cómo viene. */}
-      {deClickup && items.length > 0 && <div className="panel-body small muted" style={{ paddingTop: 0 }}>Según ClickUp: {d?.pedido ? `el pedido ${d.pedido} no tiene renglones en Finnegans` : 'este PDV no tiene pedido de Finnegans'}, así que van sin precio.</div>}
-      {shown.map((x) => <Fragment key={claveEntrada(x)}>{entrada(x)}</Fragment>)}
-      {entregadas.map((x) => {
-        const k = claveEntrada(x);
-        const abierta = abiertas.has(k);
-        const it = x.k === 'item' ? x.it : x.talles[0];
-        const cant = x.k === 'item' ? it.quantity : x.talles.some((t) => t.quantity != null) ? x.talles.reduce((n, t) => n + (t.quantity ?? 0), 0) : null;
-        return (
-          <div key={k} className={`producto-entregado${abierta ? ' abierto' : ''}`}>
-            <button type="button" className="assoc-item producto-entregado-cab" aria-expanded={abierta} title={abierta ? 'Plegar' : 'Ver el detalle'}
-              onClick={() => setAbiertas((v) => { const n = new Set(v); if (n.has(k)) n.delete(k); else n.add(k); return n; })}>
-              <span className={`mostrar-flecha${abierta ? ' abierta' : ''}`}><Icon name="chevron" size={14} /></span>
-              <span className="grow ellipsis">{x.k === 'item' ? it.name : x.nombre}{cant != null && <span className="muted"> · {qty(cant)} u.</span>}</span>
-              <span className="chip-entregado"><Icon name="check" size={12} />Entregado</span>
-            </button>
-            {abierta && entrada(x)}
-          </div>
-        );
-      })}
-      {(d?.cotizacion_fotos?.length ?? 0) > 0 && (
-        <div className="assoc-item" style={{ flexDirection: 'column', gap: 6 }}>
-          <div className="small muted">{items.length ? 'Fotos de la cotización del STP que no se pudieron atribuir a un producto' : 'Fotos de la cotización del STP'}</div>
-          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-            {d!.cotizacion_fotos!.map((u) => (
-              <a key={u} href={u} target="_blank" rel="noreferrer" className="product-img" title="Ver la foto"><img src={u} alt="" loading="lazy" onError={(e) => { (e.currentTarget.parentElement as HTMLElement).classList.add('broken'); }} /></a>
-            ))}
-          </div>
-        </div>
-      )}
-      {pendientes.length > max && (
-        <div className="panel-body"><MostrarOcultar abierto={all} onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver más (${pendientes.length - max})`}</MostrarOcultar></div>
-      )}
-      {items.length > 0 && !deClickup && (
-        <div className="assoc-item product-total">
-          <span className="grow">Total{d!.tax_included ? '' : ' sin IVA'}</span>
-          <b className="num">{fmtMoney(d!.total, d!.currency)}</b>
-        </div>
-      )}
-      {!items.length && <div className="panel-body muted small">{res.loading ? <Cargando chico texto={empty} /> : empty}</div>}
-      {sinProducto.length > 0 && (
-        <div className="assoc-item" style={{ flexDirection: 'column', gap: 4 }}>
-          <div className="small muted">Bocetos sin producto (abrilos para elegir a cuál van)</div>
-          <BocetoChips lista={sinProducto} onAbrir={(b) => abrir(b)} />
-        </div>
-      )}
-      {(bo.data?.de_negocios.length ?? 0) > 0 && (
-        <div className="assoc-item" style={{ flexDirection: 'column', gap: 6 }}>
-          <div className="small muted">Bocetos de negocios de esta empresa (hechos antes del pedido)</div>
-          {bo.data!.de_negocios.map((b) => (
-            <div key={b.id} className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-              <BocetoChips lista={[b]} onAbrir={(x) => abrir(x)} />
-              <span className="small ellipsis grow" title={`Negocio: ${b.negocio}`}>{b.producto_nombre || b.nombre} · {b.negocio}</span>
-              <Select className="input sm" style={{ width: 170 }} value="" aria-label="Usar en el producto" onChange={(e) => e.target.value && usar(b, e.target.value)}>
-                <option value="">Usar para…</option>
-                {productos.map((p) => <option key={p.key} value={p.key}>{p.nombre}</option>)}
-              </Select>
-            </div>
-          ))}
-        </div>
-      )}
-      {bo.data && !puedeSubir && items.length > 0 && <div className="panel-body small muted">Para subir bocetos falta elegir la carpeta de Drive (Configuración → Integraciones).</div>}
-      {sub.cuadro}
-      {npAbierto && np.data && (np.data.puede_cargar
-        ? <ModalNp recordId={recordId} np={np.data} productos={productosNp} foco={npAbierto.foco} onClose={() => setNpAbierto(null)} onGuardado={() => { np.reload(); onCambio?.(); }} />
-        : null)}
-      {ver && <BocetoVisor key={ver.id} b={ver} esPedido productos={productos} subidos={subidos} onIr={(b) => setVer(bocetos.find((y) => y.id === b.id) ?? b)}
-        onClose={() => abrir(null)} onCambio={cambio} logos={{ type: 'order', recordId, res: lg.data, onCambio: () => lg.reload() }}
-        onBoceteador={puedeBocetear ? (b) => { abrir(null); setBoceteador({ repetir: `boceto:${b.id}`, entero: true, producto: b.producto ?? undefined }); } : undefined} />}
-      {boceteador && <Boceteador type="order" recordId={recordId} {...boceteador} onClose={() => setBoceteador(null)} onGuardado={(b) => { setBoceteador(null); cambio(); abrir(b, [b]); }} />}
-    </SoltarBocetos>
-  );
-}
-
-// Un producto con talles en los productos del pedido: foto, nombre sin el talle, cantidad y precio de todos los talles, el
-// desglose y el estado (el de todos o, si son distintos, cada uno). `children`: lo del producto entero (OC, notas, boceto,
-// logo). «Ver talles» abre cada renglón: talle, cantidad, precio, estado y código.
-function ProductoConTalles({ x, abierto, onVerTalles, qty, children }: {
-  x: Extract<EntradaProducto, { k: 'grupo' }>; abierto: boolean; onVerTalles: () => void; qty: (n: number | null) => string; children: ReactNode;
-}) {
-  const ts = x.talles;
-  const cant = ts.reduce((n, t) => n + (t.quantity ?? 0), 0);
-  const subtotal = ts.every((t) => t.subtotal == null) ? null : ts.reduce((n, t) => n + (t.subtotal ?? 0), 0);
-  const moneda = ts[0].currency;
-  const unPrecio = ts.every((t) => t.unit_price != null && t.unit_price === ts[0].unit_price && t.discount === ts[0].discount);
-  const estados = [...new Map(ts.filter((t) => t.status).map((t) => [t.status!, t])).values()];
-  const asignados = [...new Map(ts.flatMap((t) => t.asignados ?? []).map((p) => [p.id, p])).values()];
-  const foto = ts.find((t) => t.image_url)?.image_url;
-  return (
-    <div className="assoc-item product-item">
-      {foto
-        ? <a href={foto} target="_blank" rel="noreferrer" className="product-img" title="Ver la foto"><img src={foto} alt="" loading="lazy" onError={(e) => { (e.currentTarget.parentElement as HTMLElement).classList.add('broken'); }} /></a>
-        : <span className="product-img none" aria-hidden><Icon name="order" size={18} /></span>}
-      <div className="grow" style={{ minWidth: 0 }}>
-        <div className="product-name">{x.nombre}</div>
-        <div className="small muted">{unPrecio
-          ? <>{qty(cant)} × {fmtMoney(ts[0].unit_price!, moneda)}{ts[0].discount ? ` · ${qty(ts[0].discount)} % de descuento` : ''}</>
-          : `${qty(cant)} unidades`} · {ts.length} talles</div>
-        <TallesProducto talles={ts.map((t) => ({ talle: t.talle, quantity: t.quantity }))} />
-        {(estados.length > 0 || asignados.length > 0) && (
-          <div className="small row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
-            {estados.map((t) => <EstadoClickup key={t.status} estado={t.status!} color={t.status_color} />)}
-            {asignados.map((p) => <span key={p.id} className="user-inline" title={`Lo tiene ${p.nombre}`}><PersonaProd p={p} size="xs" />{p.nombre.split(' ')[0]}</span>)}
-          </div>
-        )}
-        <div className="row" style={{ gap: 6, marginTop: 4, flexWrap: 'wrap' }}>
-          {children}
-          <MostrarOcultar abierto={abierto} onClick={onVerTalles}>{abierto ? 'Ocultar talles' : 'Ver talles'}</MostrarOcultar>
-        </div>
-        {abierto && (
-          <div className="product-talles-lista">
-            {ts.map((t, i) => (
-              <div key={i} className="product-talle-fila small"
-                title={[`Talle ${t.talle}`, t.unit_price != null ? `${qty(t.quantity)} × ${fmtMoney(t.unit_price, t.currency)}` : null, t.code].filter(Boolean).join(' · ')}>
-                <span className="prod-talle grande">{t.talle}</span>
-                <span className="num">{qty(t.quantity)} u.</span>
-                <span className="grow" />
-                {t.status && <EstadoClickup estado={t.status} color={t.status_color} />}
-                {t.subtotal != null && <span className="num muted">{fmtMoney(t.subtotal, t.currency)}</span>}
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-      {subtotal != null && <b className="num" style={{ whiteSpace: 'nowrap' }}>{fmtMoney(subtotal, moneda)}</b>}
-    </div>
-  );
-}
-
 interface FileRow { id: number; kind: string; name: string; source: string; created_at: string; ready: boolean; meta: Record<string, any>; pdf?: EstadoPdf }
 // Compras de la empresa en Finnegans (las calcula el CRM cada noche): estado, última compra, cuánto compra y cuánto debe.
 // Proveedor o impresor (produccion.ts): lo que tiene ahora en producción, con las fechas de ingreso y retiro.
@@ -1797,7 +1458,7 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
         {!esVentas(meta.me) && !esMarketing(meta.me) && type === 'company' && esProveedor(record.props) && <ProduccionProveedorCard companyId={record.id} />}
         {type === 'deal' && <FacturarCard record={record} />}
         {(type === 'order' || type === 'deal' || type === 'company') && <RazonSocialCard type={type} recordId={id} clave={claveEmpresas(associations)} onCambio={changed} />}
-        {type === 'order' && <ProductsCard recordId={id} max={3} onCambio={onChange} empresas={claveEmpresas(associations)} />}
+        {type === 'order' && <ProductsCard key={id} recordId={id} max={3} onCambio={onChange} empresas={claveEmpresas(associations)} />}
         {type === 'order' && !facturaPendiente && <FacturacionCard record={record} />}
         {/* Los remitos y qué falta entregar, igual que en la ficha (el camioncito de la tarjeta del tablero los cuenta). */}
         {type === 'order' && <RemitosCard record={record} onChange={changed} />}

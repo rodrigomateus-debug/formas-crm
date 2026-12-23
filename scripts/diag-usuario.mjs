@@ -27,3 +27,4 @@ for (const clave of ['gmail', 'calendar']) {
   const run = u ? JSON.parse(u.value) : {};
   for (const x of run.out ?? []) { const c = String(x.mailbox ?? x.calendar).toLowerCase(); if (c === m.v || c === m.n) console.log(clave, run.at, c === m.n ? 'nuevo' : 'viejo', tapar(JSON.stringify(x))); }
 }
+// segunda lectura

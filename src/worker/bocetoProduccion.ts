@@ -1,5 +1,5 @@
 import { actualizarBoceto } from './bocetos';
-import { bocetoDe, EN_IMPRESOR, ESPERA_BOCETO, MARCAS_BOCETO, preguntaBoceto, type Boceto, type MarcaBoceto } from './bocetoRegla';
+import { bocetoDe, EN_IMPRESOR, ESPERA_BOCETO, MARCAS_BOCETO, preguntaBoceto, type Boceto, type EligeBoceto, type MarcaBoceto } from './bocetoRegla';
 import { comercialesYBackoffice } from './entregaReal';
 import type { Ctx, Env } from './env';
 import { HttpError, now } from './env';
@@ -12,7 +12,7 @@ import { esGenerico, nombreSinTalle } from './talles';
 // se pide confirmar, y la comercial recibe un aviso si el producto ya está en el impresor.
 
 type Art = Pick<FilaDb, 'task_id' | 'pdv_task' | 'nombre' | 'estado' | 'codigo' | 'impresor' | 'record_id' | 'grupo_talle' | 'kit_task'>;
-export interface BocetoArticulo { boceto: Boceto | null; por: { quien: string | null; at: string } | null; archivos: Array<{ id: number; estado: string; version: number }> }
+export interface BocetoArticulo { boceto: Boceto | null; por: { quien: string | null; at: string } | null; archivos: Array<{ id: number; estado: string; version: number }> }   // el último cargado, primero
 
 const norm = (s: string | null | undefined) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 const json = (v: unknown) => JSON.stringify(v);
@@ -66,8 +66,8 @@ export async function bocetosDeArticulos(db: D1Database, arts: Art[]): Promise<M
     if (!archivos.length && kit) archivos = archivosDe(kit, [kit]);
     const marca = ultima(suyos) ?? (kit ? ultima([kit]) : null);
     const boceto = bocetoDe({ estado: a.estado, marca, sinLogo: !!a.impresor && sinLogo.has(a.impresor),
-      archivo: archivos.length ? { aprobado: archivos.some((b) => b.estado === 'aprobado'), nuevo: archivos.reduce((m, b) => (b.created_at > m ? b.created_at : m), '') } : null });
-    out.set(a.task_id, { boceto, por: marca && boceto === marca.marca && !archivos.some((b) => b.estado === 'aprobado') ? { quien: marca.quien, at: marca.at } : null,
+      archivo: archivos.length ? { aprobado: archivos[0].estado === 'aprobado', nuevo: archivos[0].created_at } : null });
+    out.set(a.task_id, { boceto, por: marca && boceto === marca.marca && archivos[0]?.estado !== 'aprobado' ? { quien: marca.quien, at: marca.at } : null,
       archivos: archivos.map(({ id, estado, version }) => ({ id, estado, version })) });
   }
   return out;
@@ -95,22 +95,22 @@ const guardar = (db: D1Database, taskId: string, marca: MarcaBoceto, userId: num
 // Por qué no se puede marcar así, o null. Lo cargado en el pedido manda: decir otra cosa acá sería contradecirlo.
 function choca(x: BocetoArticulo | undefined, marca: MarcaBoceto): string | null {
   if (marca === 'aprobado' || !x) return null;
-  if (x.archivos.some((b) => b.estado === 'aprobado')) return 'ya tiene un boceto aprobado cargado en el pedido. Si no va, quitalo o pasalo a «para aprobar» desde ahí.';
+  if (x.archivos[0]?.estado === 'aprobado') return 'ya tiene un boceto cargado en el pedido. Si está mal, pasalo a «para aprobar»; si no va, quitalo del pedido.';
   return marca === 'falta' && x.archivos.length ? 'ya tiene un boceto cargado en el pedido, para aprobar.' : null;
 }
 
 async function ponerMarca(db: D1Database, ctx: Ctx, taskId: string, x: BocetoArticulo | undefined, marca: MarcaBoceto) {
   // Aprobado con un archivo para aprobar: se aprueba ese archivo (el último), así el pedido y Producción dicen lo mismo.
-  if (marca === 'aprobado' && x?.archivos.length && !x.archivos.some((b) => b.estado === 'aprobado')) await actualizarBoceto(db, x.archivos[0].id, { estado: 'aprobado' }, ctx.user.id);
+  if (marca === 'aprobado' && x?.archivos.length && x.archivos[0].estado !== 'aprobado') await actualizarBoceto(db, x.archivos[0].id, { estado: 'aprobado' }, ctx.user.id);
   await guardar(db, taskId, marca, ctx.user.id).run();
 }
 
-// Marcar el boceto de uno o varios artículos: aprobado, falta, no lleva o nada (saca lo marcado y queda lo que digan los
-// archivos). En una prenda vale para todos sus talles; en un kit, para sus piezas. Producción y administradores.
+// Marcar el boceto de uno o varios artículos: aprobado, falta, no lleva, para aprobar (el último cargado está mal: hace falta que
+// haya uno) o nada (saca lo marcado y queda lo que digan los archivos). En una prenda vale para todos sus talles; en un kit, para sus piezas. Producción y administradores.
 export async function marcarBoceto(env: Env, ctx: Ctx, b: { tareas?: unknown; boceto?: unknown }) {
   const db = env.DB;
   if (!puedeEditarProduccion(ctx.user)) throw new HttpError(403, 'El boceto lo marcan las usuarias con perfil Producción y los administradores.');
-  const marca = leerMarca(b.boceto) ?? null;
+  const elige: EligeBoceto | null = b.boceto === 'para_aprobar' ? 'para_aprobar' : leerMarca(b.boceto) ?? null;
   const ids = [...new Set((Array.isArray(b.tareas) ? b.tareas : []).map((t) => String(t ?? '').trim()).filter(Boolean))];
   if (!ids.length) throw new HttpError(400, 'Elegí al menos un artículo.');
   if (ids.length > 300) throw new HttpError(400, 'Son demasiados juntos: hasta 300 por vez.');
@@ -130,9 +130,11 @@ export async function marcarBoceto(env: Env, ctx: Ctx, b: { tareas?: unknown; bo
   let cambiados = 0;
   for (const a of arts.filter((x) => van.has(x.task_id))) {
     const x = bocetos.get(a.task_id);
-    const error = !cfg.unidades.includes(a.unidad ?? '') ? `los PDV de ${a.unidad ?? 'esta unidad'} no se editan desde el Hub.` : marca ? choca(x, marca) : null;
+    const error = !cfg.unidades.includes(a.unidad ?? '') ? `los PDV de ${a.unidad ?? 'esta unidad'} no se editan desde el Hub.`
+      : elige === 'para_aprobar' ? (x?.archivos.length ? null : 'no tiene un boceto cargado en el pedido. Si falta, marcá que falta.') : elige ? choca(x, elige) : null;
     if (error) { fallas.push({ task_id: a.task_id, nombre: a.nombre, error: `${a.nombre}: ${error}` }); continue; }
-    if (marca) await ponerMarca(db, ctx, a.task_id, x, marca);
+    if (elige === 'para_aprobar') await actualizarBoceto(db, x!.archivos[0].id, { estado: 'para_aprobar' }, ctx.user.id);
+    if (elige && elige !== 'para_aprobar') await ponerMarca(db, ctx, a.task_id, x, elige);
     else await db.prepare('DELETE FROM produccion_boceto WHERE task_id = ?').bind(a.task_id).run();
     cambiados++;
   }
@@ -148,7 +150,7 @@ export async function controlarBoceto(db: D1Database, fila: FilaDb, estado: stri
   const x = (opts.bocetos ?? await bocetosDePdvs(db, [fila.pdv_task])).get(fila.task_id);
   const pregunta = preguntaBoceto(fila.estado, estado, x?.boceto);
   if (pregunta === 'imprimir' && !dice && !opts.libre) {
-    throw new HttpError(409, `${fila.nombre} ${x?.boceto === 'para_aprobar' ? 'tiene el boceto sin aprobar' : 'no tiene un boceto aprobado'}. Para pasarlo a «${estado}», decí cómo está el boceto (\`boceto\`): aprobado, no_lleva o falta (pasarlo igual).`,
+    throw new HttpError(409, `${fila.nombre} ${x?.boceto === 'para_aprobar' ? 'tiene el boceto para aprobar' : 'no tiene un boceto aprobado'}. Para pasarlo a «${estado}», decí cómo está el boceto (\`boceto\`): aprobado, no_lleva o falta (pasarlo igual).`,
       { falta_boceto: true });
   }
   return { x, pregunta };

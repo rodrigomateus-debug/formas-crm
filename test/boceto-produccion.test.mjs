@@ -36,7 +36,7 @@ test('la regla: el archivo manda, después lo último que se marcó', () => {
   assert.equal(b({ estado: 'en el impresor', sinLogo: true }), 'no_lleva');
   assert.equal(b({ archivo: A(true), marca: M('falta', '2026-12-09') }), 'aprobado');
   assert.equal(b({ archivo: A(false), marca: M('falta', '2026-12-09') }), 'para_aprobar', 'con uno cargado ya no «falta»');
-  assert.equal(b({ archivo: A(false), marca: M('aprobado') }), 'para_aprobar', 'un archivo más nuevo que la marca vuelve a pedir aprobación');
+  assert.equal(b({ archivo: A(false), marca: M('aprobado', '2026-12-09') }), 'para_aprobar', 'si el cargado está mal, un «aprobado» marcado antes no lo tapa');
   assert.equal(b({ archivo: A(false), marca: M('no_lleva', '2026-12-09') }), 'no_lleva');
   assert.equal(preguntaBoceto('en el impresor', 'impresión aprobada', 'falta'), 'imprimir');
   assert.equal(preguntaBoceto('en el impresor', 'impresión aprobada', 'aprobado'), null);
@@ -104,6 +104,20 @@ test('avanzar sin boceto, marcarlo, aprobar la impresión y avisar', async () =>
   assert.equal((await art('Taza')).boceto, 'aprobado');
   assert.equal(filas(`SELECT estado, aprobado_por FROM bocetos WHERE drive_id = 'dr-${RUN}'`)[0].estado, 'aprobado');
   assert.equal((await marcar(['Taza'], 'no_lleva')).status, 409);
+  // Producción ve que está mal: para aprobar, aunque esté marcado aprobado. El corregido (así entra todo lo que se carga) lo resuelve;
+  // y si el último está mal, no lo tapa uno anterior aprobado.
+  assert.equal((await marcar(['Taza'], 'para_aprobar')).status, 200);
+  assert.equal((await art('Taza')).boceto, 'para_aprobar');
+  assert.equal((await pasar('Taza', 'impresión aprobada')).status, 409);
+  sql(`INSERT INTO bocetos (record_id, producto, producto_nombre, tipo, estado, version, nombre, mime, size, drive_id) VALUES (${ped.id}, 'TAZ${RUN}', '${N('Taza')}', 'referencia', 'aprobado', 2, 'taza2.pdf', 'application/pdf', 10, 'dr2-${RUN}')`);
+  assert.deepEqual([(await art('Taza')).boceto, (await art('Taza')).boceto_archivo], ['aprobado', true]);
+  assert.equal((await marcar(['Taza'], 'aprobado')).status, 200);
+  sql(`UPDATE bocetos SET estado = 'aprobado' WHERE drive_id = 'dr-${RUN}'`);
+  assert.equal((await marcar(['Taza'], 'para_aprobar')).status, 200);
+  assert.deepEqual(filas(`SELECT estado FROM bocetos WHERE drive_id IN ('dr-${RUN}', 'dr2-${RUN}') ORDER BY id`).map((x) => x.estado), ['aprobado', 'para_aprobar']);
+  assert.equal((await art('Taza')).boceto, 'para_aprobar');
+  assert.equal((await marcar(['Libreta'], 'para_aprobar')).status, 409, 'sin ninguno cargado no hay qué corregir');
+  assert.equal((await marcar(['Taza'], 'aprobado')).status, 200);
   assert.equal((await pasar('Taza', 'impresión aprobada')).status, 200);
 
   // 5. Los talles van juntos: se marca uno y vale para todos; el cambio de estado del producto entero contesta una vez.

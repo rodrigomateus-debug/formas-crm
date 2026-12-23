@@ -329,7 +329,7 @@ export function BocetoVisor({ b, productos, esPedido, onClose, onCambio, logos, 
       {onBoceteador && esPdf(x) && x.tipo === 'tecnico' && <button className="btn" onClick={() => onBoceteador(x)} title="Abrirlo en el Boceteador para cambiarle algo: queda una versión nueva"><Icon name="edit" size={14} />Cambiar</button>}
       <a className="btn" href={urlArchivo(x, true)}><Icon name="download" size={14} />Descargar</a>
       {x.estado === 'aprobado'
-        ? <button className="btn" disabled={guardando} onClick={() => cambiar({ estado: 'para_aprobar' }, 'Volvió a «Para aprobar»')}>Volver a «Para aprobar»</button>
+        ? <button className="btn" disabled={guardando} onClick={() => cambiar({ estado: 'para_aprobar' }, 'Quedó «Para aprobar»')} title="Si está mal y hay que corregirlo">Pasar a «Para aprobar»</button>
         : <button className="btn primary" disabled={guardando} onClick={() => cambiar({ estado: 'aprobado' }, esPedido ? 'Aprobado: se adjunta en ClickUp al artículo' : 'Aprobado')}><Icon name="check" size={14} />Aprobar</button>}
     </>}>
       <div className="boceto-visor">
@@ -340,7 +340,7 @@ export function BocetoVisor({ b, productos, esPedido, onClose, onCambio, logos, 
           {i >= 0 && (
             <div className="boceto-recien">
               <b>{subidos!.length > 1 ? `Recién subido (${i + 1} de ${subidos!.length})` : 'Recién subido'}</b>
-              <span>Revisá que esté bien{x.estado === 'aprobado' ? '.' : ' y aprobalo.'}</span>
+              <span>{x.estado === 'aprobado' ? 'Quedó aprobado. Revisá que esté bien.' : 'Está para aprobar.'}</span>
               {subidos!.length > 1 && onIr && (
                 <div className="row" style={{ gap: 6 }}>
                   <button className="btn sm" disabled={i === 0} onClick={() => onIr(subidos![i - 1])} aria-label="Boceto anterior">‹ Anterior</button>

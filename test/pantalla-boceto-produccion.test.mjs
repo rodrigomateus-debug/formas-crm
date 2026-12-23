@@ -105,6 +105,16 @@ test('Producción: la marca del boceto y la pregunta al avanzar', opciones, asyn
   await espera('Gorra', 'impresión aprobada', 'no_lleva');
   await p.getByRole('button', { name: /^Sin boceto/ }).click();
 
+  // Un boceto cargado arranca aprobado (Ro 23/12/2026); si está mal, se pasa a «para aprobar» desde la marca. No se ofrece «falta».
+  sql(`INSERT INTO bocetos (record_id, producto, producto_nombre, tipo, estado, version, nombre, mime, size, drive_id) VALUES (${ped.id}, 'Taz${RUN}', 'Taza ${RUN}', 'tecnico', 'aprobado', 1, 'taza.pdf', 'application/pdf', 10, 'dp-${RUN}')`);
+  await p.reload();
+  await buscar(p);
+  await fila('Taza').locator('.prod-boceto').click();
+  assert.equal(await ventana('Boceto').getByRole('button', { name: /falta/ }).count(), 0);
+  await ventana('Boceto').getByRole('button', { name: /Está mal/ }).click();
+  await espera('Taza', 'impresión aprobada', 'para_aprobar');
+  await fila('Taza').getByText('Boceto para aprobar').waitFor();
+
   // En lote: una pregunta para los dos.
   for (const n of ['Botella', 'Libreta']) await fila(n).getByRole('checkbox').check();
   const barra = p.getByRole('region', { name: 'Editar en lote' });

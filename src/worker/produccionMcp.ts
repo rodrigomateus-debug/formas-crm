@@ -31,7 +31,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
       + '`para_avanzar` (true si el comercial lo pasó a «Listo para producción» y Producción todavía no movió ningún producto de «pdv»: la etiqueta «Para avanzar» de la pantalla; '
       + 'deja de serlo cuando un producto pasa a otro estado, asignarse no alcanza), `listo_desde` (desde cuándo espera) y `mensajes` (el «💬 N» de la pantalla: `total`, `conversacion`, `interno` y `ultimo`, la fecha del último; '
       + 'el chat interno solo se cuenta para Producción, Logística, Depósito y admin; sin mensajes, null). Los listos para avanzar vienen primero. '
-      + 'Cada artículo trae `boceto`, aparte del estado: falta, para_aprobar (hay uno cargado en el pedido sin aprobar), aprobado, no_lleva, sin_dato (ya está en el impresor y nadie dijo nada) '
+      + 'Cada artículo trae `boceto`, aparte del estado: falta, para_aprobar (el último cargado en el pedido está mal y hay que corregirlo), aprobado (así arranca todo boceto que se carga), no_lleva, sin_dato (ya está en el impresor y nadie dijo nada) '
       + 'o null (todavía no importa); con `boceto_por` si lo marcó alguien en Producción. Un producto puede avanzar sin boceto; `sin_boceto: true` deja solo los que no lo tienen aprobado. Se marca con produccion_boceto. '
       + 'Con `agrupar: "estado_producto"` devuelve en cambio `grupos`: los productos por su estado (como el tablero «Agrupar por: Estado del producto»), '
       + 'y dentro de cada estado juntos los del mismo proveedor (pedido al proveedor, ingreso proveedor) o impresor (en control de depósito, en el impresor, '
@@ -136,12 +136,12 @@ export const PRODUCCION_TOOLS: Tool[] = [
   {
     name: 'produccion_boceto',
     description: 'Dice cómo está el boceto de uno o varios productos de Producción, sin cambiar su estado (como tocar la marca del boceto en la tabla): `tareas` (task_id de artículos; en una prenda vale '
-      + 'para todos sus talles y en un kit para sus piezas) y `boceto`: aprobado (aunque el archivo no esté cargado; si hay uno para aprobar en el pedido, lo aprueba), falta, no_lleva o null (saca lo marcado y '
-      + 'queda lo que digan los archivos). Con «falta», cuando el producto está en el impresor le llega un aviso a la comercial. Lo cargado en el pedido manda: con un boceto aprobado ahí no se puede marcar falta. '
+      + 'para todos sus talles y en un kit para sus piezas) y `boceto`: aprobado (aunque el archivo no esté cargado; si hay uno para aprobar en el pedido, lo aprueba), para_aprobar (el último cargado en el pedido está mal; tiene que haber uno), falta, no_lleva o null (saca lo marcado y '
+      + 'queda lo que digan los archivos). Con «falta», cuando el producto está en el impresor le llega un aviso a la comercial. Lo cargado en el pedido manda: con un boceto aprobado ahí no se puede marcar falta: si está mal, para_aprobar. Al cargar el corregido, queda aprobado solo. '
       + 'Devuelve `cambiados`, `fallas` y cómo quedaron los PDV. Solo Producción y administradores.',
-    inputSchema: { type: 'object', properties: { tareas: { type: 'array', items: { type: 'string' } }, boceto: { type: ['string', 'null'], enum: ['aprobado', 'falta', 'no_lleva', null] } }, required: ['tareas', 'boceto'] },
+    inputSchema: { type: 'object', properties: { tareas: { type: 'array', items: { type: 'string' } }, boceto: { type: ['string', 'null'], enum: ['aprobado', 'para_aprobar', 'falta', 'no_lleva', null] } }, required: ['tareas', 'boceto'] },
     run: (a, ctx, env, _base, exec) => {
-      if (a.boceto === undefined) throw new HttpError(400, 'Falta `boceto`: aprobado, falta, no_lleva o null.');
+      if (a.boceto === undefined) throw new HttpError(400, 'Falta `boceto`: aprobado, para_aprobar, falta, no_lleva o null.');
       return llamarApi(env, ctx, exec, 'POST', '/produccion/boceto', { body: { tareas: a.tareas, boceto: a.boceto } });
     },
   },

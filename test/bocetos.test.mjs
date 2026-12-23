@@ -39,7 +39,7 @@ test('bocetos en el negocio y después en el pedido, guardados en Drive', async 
   // 1. En el negocio, antes del pedido: el técnico y una referencia (foto).
   const b1 = await api('POST', `/records/deal/${deal.id}/bocetos`, form({ producto_nombre: 'Abanico Standard' }));
   assert.equal(b1.status, 201, JSON.stringify(b1.data));
-  assert.deepEqual([b1.data.tipo, b1.data.estado, b1.data.version, b1.data.producto_nombre], ['tecnico', 'para_aprobar', 1, 'Abanico Standard']);
+  assert.deepEqual([b1.data.tipo, b1.data.estado, b1.data.version, b1.data.producto_nombre], ['tecnico', 'aprobado', 1, 'Abanico Standard']);
   const foto = await api('POST', `/records/deal/${deal.id}/bocetos`, form({ producto_nombre: 'Abanico Standard' }, Buffer.from([0xff, 0xd8, 0xff]), 'referencia.jpg', 'image/jpeg'));
   assert.deepEqual([foto.data.tipo, foto.data.version], ['referencia', 2], 'una foto es referencia; misma producto, versión siguiente');
   assert.equal((await api('POST', `/records/deal/${deal.id}/bocetos`, form({}, Buffer.from('hola'), 'nota.txt', 'text/plain'))).status, 400, 'solo PDF o imágenes');
@@ -55,7 +55,8 @@ test('bocetos en el negocio y después en el pedido, guardados en Drive', async 
   assert.equal(Buffer.compare(bajado.data, PDF), 0, 'se ve el mismo archivo');
 
   // 2. Aprobar en el negocio.
-  assert.equal((await api('PATCH', `/bocetos/${b1.data.id}`, { estado: 'aprobado' })).data.estado, 'aprobado');
+  // Arranca aprobado; se puede pasar a «para aprobar» y volver.
+  for (const estado of ['para_aprobar', 'aprobado', 'para_aprobar']) assert.equal((await api('PATCH', `/bocetos/${b1.data.id}`, { estado })).data.estado, estado);
   assert.equal((await api('PATCH', `/bocetos/${b1.data.id}`, { estado: 'otro' })).status, 400);
 
   // 3. Llega el pedido de la misma empresa: los bocetos del negocio aparecen para usarlos en un producto.

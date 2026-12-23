@@ -2110,6 +2110,10 @@ async function registroVisible(c: Context<App>, id: number, type?: ObjectType) {
   return row;
 }
 
+// Aprobado en un pedido (así arrancan todos): a ClickUp, a la subtarea del artículo, enseguida, sin esperar la próxima corrida.
+const bocetoAClickup = (c: Context<App>, rec: { object_type: string }, b: { estado: string; clickup_at: string | null }) => {
+  if (rec.object_type === 'order' && b.estado === 'aprobado' && !b.clickup_at) c.executionCtx.waitUntil(procesarSalidaClickup(c.env).catch(() => undefined));
+};
 // Los bocetos de un pedido o negocio; en un pedido, también los de los negocios de su empresa que todavía no se usaron.
 api.get('/records/:type/:id/bocetos', async (c) => {
   const rec = await registroVisible(c, Number(c.req.param('id')));
@@ -2132,8 +2136,10 @@ api.post('/records/:type/:id/bocetos', async (c) => {
   const editable = form.get('datos');
   const repite = Number(s('repite')) || null;
   if (repite) await registroVisible(c, (await bocetoPorId(c.env.DB, repite)).record_id);
-  return c.json(await subirBoceto(c.env, c.get('ctx'), rec, archivo, { producto: s('producto'), producto_nombre: s('producto_nombre'), tipo: s('tipo') ?? undefined,
-    editable: editable instanceof File ? editable : null, nota: s('nota'), origen_id: repite }), 201);
+  const b = await subirBoceto(c.env, c.get('ctx'), rec, archivo, { producto: s('producto'), producto_nombre: s('producto_nombre'), tipo: s('tipo') ?? undefined,
+    editable: editable instanceof File ? editable : null, nota: s('nota'), origen_id: repite });
+  bocetoAClickup(c, rec, b);
+  return c.json(b, 201);
 });
 // Con qué se abre el Boceteador (boceteador.ts): los datos del pedido o negocio y, con ?repetir=boceto:12, el boceto anterior.
 api.get('/records/:type/:id/boceteador', async (c) => {
@@ -2145,15 +2151,16 @@ api.get('/records/:type/:id/boceteador', async (c) => {
 api.post('/records/:type/:id/bocetos/desde-adjunto', async (c) => {
   canWrite(c.get('ctx'));
   const rec = await registroVisible(c, Number(c.req.param('id')));
-  return c.json(await bocetoDesdeAdjunto(c.env.DB, c.get('ctx'), rec, await c.req.json()), 201);
+  const b = await bocetoDesdeAdjunto(c.env.DB, c.get('ctx'), rec, await c.req.json());
+  bocetoAClickup(c, rec, b);
+  return c.json(b, 201);
 });
 api.patch('/bocetos/:id', async (c) => {
   canWrite(c.get('ctx'));
   const b0 = await bocetoPorId(c.env.DB, Number(c.req.param('id')));
   const rec = await registroVisible(c, b0.record_id);
   const b = await actualizarBoceto(c.env.DB, b0.id, await c.req.json(), c.get('ctx').user.id);
-  // Aprobado en un pedido: a ClickUp (a la subtarea del artículo) enseguida, sin esperar la próxima corrida.
-  if (rec.object_type === 'order' && b.estado === 'aprobado' && !b.clickup_at) c.executionCtx.waitUntil(procesarSalidaClickup(c.env).catch(() => undefined));
+  bocetoAClickup(c, rec, b);
   return c.json(b);
 });
 api.post('/bocetos/:id/usar', async (c) => {

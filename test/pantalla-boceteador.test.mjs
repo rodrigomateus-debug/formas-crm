@@ -95,7 +95,7 @@ test('repetir con cambios y nuevo boceto', browser ? {} : { skip: 'sin Chromium'
   await corta.getByRole('button', { name: 'Guardar en el pedido' }).click();
   await corta.waitFor({ state: 'hidden', timeout: 60000 });
   const [b] = (await api('GET', `/records/order/${nuevo.id}/bocetos`)).bocetos;
-  assert.deepEqual([b.producto, b.estado, b.tipo, b.origen_id, b.tiene_datos], [TAZ, 'para_aprobar', 'tecnico', b0.id, 1]);
+  assert.deepEqual([b.producto, b.estado, b.tipo, b.origen_id, b.tiene_datos], [TAZ, 'aprobado', 'tecnico', b0.id, 1]);
   if (!BOCETO_PDF) assert.equal(b.nota, 'Repite el de PDV 90210 · Café del Puerto. Cambia: cantidad 100 unidades → 250 unidades, observaciones del producto. Logo, medida y boceto iguales.');
   const datos = await api('GET', `/bocetos/${b.id}/datos`);
   assert.deepEqual([datos.f_pdv, datos.f_cantidad, datos.f_obsprod], ['90455', BOCETO_PDF ? '250' : '250 unidades', 'Entregar en cajas de 25']);

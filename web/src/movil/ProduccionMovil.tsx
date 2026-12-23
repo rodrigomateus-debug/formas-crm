@@ -11,8 +11,8 @@ import { BotonConversacion } from './VentasMovil';
 import { Fallo, useCarga, usePuedeEscribir } from './base';
 import { revisarFestejos } from '../Chispin';
 import { juntarTalles, textoTalles } from '../talles';
-import { ChipBoceto, quePreguntar, VentanaBoceto, type PreguntaDeBoceto } from '../bocetoProduccion';
-import { NOMBRE_BOCETO, type Boceto, type MarcaBoceto } from '../../../src/worker/bocetoRegla';
+import { ChipBoceto, conArchivo, quePreguntar, VentanaBoceto, type PreguntaDeBoceto } from '../bocetoProduccion';
+import { NOMBRE_BOCETO, type Boceto, type EligeBoceto, type MarcaBoceto } from '../../../src/worker/bocetoRegla';
 import { DatosEmpresa, buscarEmpresasElegibles, type EmpresaElegible } from '../proveedores';
 
 // Producción en el celular (versión celular, docs/MOVIL.md): lo que hacen Ceci y Sole con el producto en la mano, en el
@@ -26,7 +26,7 @@ interface Articulo {
   ingreso_proveedor: string | null; retiro_proveedor: string | null; egreso_impresor: string | null; retiro_impresor: string | null; ingreso_impresor: string | null; asignados: number[];
   url: string | null; foto?: string | null; logo?: string | null;
   talle?: string | null; grupo?: string | null;   // una prenda en varios talles es un producto (talles.ts)
-  piezas?: number; boceto?: Boceto | null; boceto_por?: { quien: string | null; at: string };   // cómo está el boceto, aparte del estado (bocetoProduccion.tsx)
+  piezas?: number; boceto?: Boceto | null; boceto_archivo?: boolean; boceto_por?: { quien: string | null; at: string };   // cómo está el boceto, aparte del estado (bocetoProduccion.tsx)
   quitado_fin?: string | null;   // se sacó del pedido en Finnegans (cambiosFinnegans.ts): en el celular se anula eligiendo «Anulado»
   cantidad_fin?: number | null;  // cambió la cantidad en Finnegans con el artículo ya arrancado: se usa o se mantiene en la computadora
 }
@@ -93,10 +93,11 @@ function useProduccion() {
     const arts = pdv.articulos.filter((a) => tareas.includes(a.task_id));
     const texto = arts.length > 1 ? pdv.grupos?.[arts[0].grupo ?? '']?.nombre ?? `${arts.length} productos` : arts[0]?.nombre ?? '';
     const motivo = campo === 'boceto' ? 'marcar' : campo === 'estado' ? quePreguntar(arts, String(valor)) : null;
-    if (motivo) setPregunta({ motivo, texto, estado: String(valor), actual: arts[0]?.boceto, responder: (b) => { if (motivo === 'marcar') marcar(tareas, b); else if (b) seguir(b); } });
+    const base = { texto, estado: String(valor), actual: arts[0]?.boceto, archivo: conArchivo(arts) };
+    if (motivo) setPregunta(motivo === 'marcar' ? { ...base, motivo, responder: (b) => { marcar(tareas, b); } } : { ...base, motivo, responder: seguir });
     return !!motivo;
   };
-  const marcar = async (tareas: string[], boceto: MarcaBoceto | null) => {
+  const marcar = async (tareas: string[], boceto: EligeBoceto | null) => {
     try {
       const r = await http<{ pdvs: Pdv[] }>('POST', '/produccion/boceto', { tareas, boceto });
       carga.setDatos((v) => v && { ...v, pdvs: v.pdvs.map((p) => r.pdvs.find((x) => x.task_id === p.task_id) ?? p) });

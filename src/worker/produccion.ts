@@ -801,6 +801,7 @@ export interface ArticuloVista {
   generico?: TipoGenerico; sin_detalle?: true;
   logo?: string | null;   // cómo está el logo del producto: ok, textos, no_vectorial, sin_verificar o falta (logos.ts)
   boceto?: Boceto | null;   // falta, para_aprobar, aprobado, no_lleva o sin_dato, aparte del estado (bocetoRegla.ts); null: no hay nada que decir
+  boceto_archivo?: true;   // sale de un boceto cargado en el pedido: si está mal, se pasa a «para aprobar»
   boceto_por?: { quien: string | null; at: string };   // si lo marcó alguien en Producción: quién y cuándo
   proveedor_sku: string | null;   // el SKU, si el proveedor lo puso el CRM por el SKU y sigue ese (completarProveedores)
   sku?: string | null;             // el SKU del artículo, si puede llevar notas de producto (no los genéricos)
@@ -1148,7 +1149,7 @@ const bocetosDe = (db: D1Database, arts: Array<FilaDb & { record_id: number | nu
 function conBoceto(p: PdvVista, bocetos: Map<string, BocetoArticulo>): PdvVista {
   return { ...p, articulos: p.articulos.map((a) => {
     const b = LISTOS.includes(a.estado) || CERRADOS.includes(a.estado) ? undefined : bocetos.get(a.task_id);
-    return { ...a, boceto: b?.boceto ?? null, ...(b?.por ? { boceto_por: b.por } : {}) };
+    return { ...a, boceto: b?.boceto ?? null, ...(b?.archivos.length ? { boceto_archivo: true as const } : {}), ...(b?.por ? { boceto_por: b.por } : {}) };
   }) };
 }
 

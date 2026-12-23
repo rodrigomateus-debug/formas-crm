@@ -5,6 +5,8 @@
 // sin_dato: ya está en el impresor y nadie cargó ni dijo nada del boceto (se pregunta, no se afirma que falta).
 export type Boceto = 'falta' | 'para_aprobar' | 'aprobado' | 'no_lleva' | 'sin_dato';
 export type MarcaBoceto = 'falta' | 'aprobado' | 'no_lleva';
+// Lo que se elige en la ventana: una marca o, si hay un archivo cargado que está mal, pasarlo a «para aprobar».
+export type EligeBoceto = MarcaBoceto | 'para_aprobar';
 export const MARCAS_BOCETO: readonly MarcaBoceto[] = ['aprobado', 'falta', 'no_lleva'];
 export const NOMBRE_BOCETO: Record<Boceto, string> = { falta: 'Falta boceto', para_aprobar: 'Boceto para aprobar', aprobado: 'Boceto aprobado', no_lleva: 'No lleva boceto', sin_dato: '¿Boceto?' };
 
@@ -28,12 +30,11 @@ export function preguntaBoceto(de: string, a: string, b: Boceto | null | undefin
   return apruebaImpresion(de, a) ? 'imprimir' : sigueSinBoceto(de, a) ? 'avanza' : null;
 }
 
-// El boceto de un artículo. Manda el archivo aprobado; después, lo último que pasó: lo que marcó Producción o un archivo para
-// aprobar más nuevo que esa marca. Una «falta» con un archivo cargado ya no es «falta»: está para aprobar.
+// El boceto de un artículo. Con archivos cargados manda el último: arranca aprobado, y si Producción lo pasó a «para aprobar» no
+// alcanza con que haya uno anterior aprobado. Lo único que le gana a uno para aprobar es un «no lleva» marcado después.
 export function bocetoDe(x: { estado: string; archivo: { aprobado: boolean; nuevo: string } | null; marca: { marca: MarcaBoceto; at: string } | null; sinLogo: boolean }): Boceto | null {
   if (x.archivo?.aprobado) return 'aprobado';
-  if (x.marca && x.marca.marca !== 'falta' && (!x.archivo || x.marca.at >= x.archivo.nuevo)) return x.marca.marca;
-  if (x.archivo) return 'para_aprobar';
+  if (x.archivo) return x.marca?.marca === 'no_lleva' && x.marca.at >= x.archivo.nuevo ? 'no_lleva' : 'para_aprobar';
   if (x.marca) return x.marca.marca;
   if (x.sinLogo) return 'no_lleva';
   return x.estado === ESPERA_BOCETO ? 'falta' : x.estado === EN_IMPRESOR ? 'sin_dato' : null;

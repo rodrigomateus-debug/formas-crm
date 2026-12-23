@@ -23,8 +23,8 @@ import { revisarFestejos } from '../Chispin';
 import { FAMILIAS, SUBFAMILIAS, subcategoriaDe } from '../iconosProducto';
 import { BotonColapsar, ElegirColumnas } from '../vistaControles';
 import { ChipInterno } from './Conversacion';
-import { BotonBoceto, ChipBoceto, quePreguntar, VentanaBoceto, type PreguntaDeBoceto } from '../bocetoProduccion';
-import { sinBoceto, type Boceto, type MarcaBoceto } from '../../../src/worker/bocetoRegla';
+import { BotonBoceto, ChipBoceto, conArchivo, quePreguntar, VentanaBoceto, type PreguntaDeBoceto } from '../bocetoProduccion';
+import { sinBoceto, type Boceto, type EligeBoceto, type MarcaBoceto } from '../../../src/worker/bocetoRegla';
 
 // Un clic en un renglón o una tarjeta abre la vista previa del pedido, salvo que sea en algo que se usa ahí mismo (un
 // desplegable, una fecha, un link, los asignados…).
@@ -44,6 +44,7 @@ interface Articulo {
   foto?: string | null;
   logo?: string | null;   // ok, textos, no_vectorial, sin_verificar o falta (logos.ts)
   boceto?: Boceto | null;          // cómo está el boceto, aparte del estado (bocetoProduccion.tsx)
+  boceto_archivo?: boolean;        // sale de uno cargado en el pedido
   boceto_por?: { quien: string | null; at: string };   // quién lo marcó en Producción, si no sale de un archivo
   proveedor_sku?: string | null;   // el SKU, si el proveedor lo puso el CRM por el SKU (completarProveedores)
   sku?: string | null;             // el SKU, si puede llevar notas de producto (no los genéricos)
@@ -397,12 +398,12 @@ export default function ProduccionPage() {
   const preguntar = (pdv: Pdv, tareas: string[], campo: Campo, valor: unknown, seguir: (b: MarcaBoceto) => void) => {
     const arts = pdv.articulos.filter((a) => tareas.includes(a.task_id));
     const texto = arts.length > 1 ? pdv.grupos?.[arts[0].grupo ?? '']?.nombre ?? `${arts.length} productos` : arts[0]?.nombre ?? '';
-    if (campo === 'boceto') { setPregunta({ motivo: 'marcar', texto, actual: arts[0]?.boceto, responder: (b) => marcarBoceto(pdv, tareas, b) }); return true; }
+    if (campo === 'boceto') { setPregunta({ motivo: 'marcar', texto, actual: arts[0]?.boceto, archivo: conArchivo(arts), responder: (b) => marcarBoceto(pdv, tareas, b) }); return true; }
     const motivo = campo === 'estado' ? quePreguntar(arts, String(valor)) : null;
-    if (motivo) setPregunta({ motivo, texto, estado: String(valor), responder: (b) => { if (b) seguir(b); } });
+    if (motivo) setPregunta({ motivo, texto, estado: String(valor), archivo: conArchivo(arts), responder: seguir });
     return !!motivo;
   };
-  const marcarBoceto = async (pdv: Pdv, tareas: string[], boceto: MarcaBoceto | null) => {
+  const marcarBoceto = async (pdv: Pdv, tareas: string[], boceto: EligeBoceto | null) => {
     const consulta = numeroCarga.current;
     try {
       const { resultado: r, ultimo } = await guardarPdv(pdv.task_id, () => http<{ pdvs: Pdv[] }>('POST', '/produccion/boceto', { tareas, boceto }));
@@ -1056,7 +1057,7 @@ function BarraLote({ v, arts, pdvs, nPdv, nProductos, onLimpiar, onCambio }: {
       else toast(`Listo: ${nombre} cambiado en ${texto}`);
     } catch (e) { toast((e as Error).message, true); } finally { setEnviando(false); }
   };
-  const marcar = async (boceto: MarcaBoceto | null) => {
+  const marcar = async (boceto: EligeBoceto | null) => {
     setEnviando(true);
     try {
       const r = await http<{ cambiados: number; fallas: FallaLote[]; pdvs: Pdv[] }>('POST', '/produccion/boceto', { tareas: arts, boceto });

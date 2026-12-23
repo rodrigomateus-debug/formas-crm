@@ -96,7 +96,7 @@ const herramientas = async (m) => {
 };
 
 test('Formas conserva todas las secciones y Soutex muestra solo las suyas, según el perfil', () => {
-  assert.equal(claves(formas, ADMIN).length, 16);
+  assert.equal(claves(formas, ADMIN).length, 17);
   assert.deepEqual(claves(soutex, ADMIN), ['contacts', 'companies', 'marketing', 'documentos']);
   assert.deepEqual(claves(soutex, COMERCIAL), ['contacts', 'companies', 'documentos'], 'Email marketing sigue siendo de Marketing y administradores');
 });

@@ -488,7 +488,8 @@ Amazon y no separa a los antivirus). En SES siguen apagados Opens y Clicks.
 - **Qué cuenta** (`mk_interacciones`, y lo primero en `mk_envios.abierto_at`/`clic_at`): de cada apertura o clic se guarda
   si fue una «persona», «apple» (Apple Mail baja las imágenes de todos los mails solo: la apertura es estimada) o
   «escaner» (antivirus, vistas previas y programas: no cuentan). Es escáner: HEAD, programas conocidos por el navegador,
-  un clic en los primeros 10 segundos después de salir o tres links distintos del mismo mail en 5 segundos. Un clic
+  todo lo de los primeros 2 minutos desde la entrega o dos links distintos del mismo mail con menos de 10 segundos (los dos
+  clics, también el primero: `revisarAutomaticos`; [BUGS.md](BUGS.md#17-un-robot-que-parece-una-persona)). También se guarda de qué red vino (`asn`, migración 0222), para afinar. Un clic
   cuenta también como apertura. Una apertura por minuto y por mail.
 - **La llave** «Medir aperturas y clics» (Email marketing → Envío): prendida de entrada; la cambia Admin (`mk_config_cambios`).
   Prendida, el pie del mail dice «Para mejorar lo que te mandamos, registramos si abrís este mail y qué links tocás.»
@@ -501,6 +502,12 @@ Amazon y no separa a los antivirus). En SES siguen apagados Opens y Clicks.
 - **En la ficha** (`CampanaMetricas.tsx`, campañas reales que ya salieron): tablero de resultados, «Cómo fue llegando»
   (aperturas y clics por hora), «Qué tocaron» (clics por link; WhatsApp se muestra con el texto que deja escrito) y
   «Quiénes» (clickearon, abrieron, no abrieron) con link al contacto, su comercial, orden por columna y buscador.
+- **Por estado del cliente** (Rodrigo, 23/12/2026: «aprovechar el CRM»): enviados, abrieron, clickearon y bajas según el
+  `estado_cliente` ([CLIENTES.md](CLIENTES.md#estado-del-cliente)) de la empresa principal de cada contacto. Es el estado de
+  **hoy** (no se guarda el del día del envío) y la pantalla lo dice; sin empresa o sin compras va a «Sin estado». Cada número,
+  también los del tablero, abre «Quiénes» con esa gente (contacto, empresa, estado, comercial, links a las fichas) y
+  «Crear tarea» la deja armada para su comercial. En la API, `por_estado` en `/metricas` y, en `/quienes`, `estado` y
+  `que` = clic, apertura, sin_abrir, enviados, rebotes o bajas: los dos cuentan con la misma regla (`CUENTA`). Igual por Claude.
 - **Mapa de calor** («Qué tocaron»): el mail como en la vista previa con datos de ejemplo (`GET
   /api/marketing/campanas/:id/mapa`, catálogos con su link marcado) y, encima, cada link pintado del verde al rojo según
   sus clics o sus personas, con el número y el %. Los clics se cruzan por destino (`claveLink`: sin UTM; los catálogos

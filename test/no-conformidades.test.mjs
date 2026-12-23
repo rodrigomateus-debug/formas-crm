@@ -93,14 +93,64 @@ test('quién ve qué: la ejecutiva, otra vendedora, Back office, Producción, Lo
   const ids = async (u) => (await lista(u)).data.items.map((x) => x.id);
   assert.ok((await ids(st.ana)).includes(st.nc.id));
   assert.ok(!(await ids(st.bea)).includes(st.nc.id), 'otra vendedora no la ve');
-  assert.equal((await call('GET', `/no-conformidades/${st.nc.id}`, undefined, como(st.bea))).status, 404);
+  assert.equal((await call('GET', `/no-conformidades/${st.nc.id}`, undefined, como(st.bea))).status, 403);
   assert.equal((await call('POST', '/no-conformidades', { record_id: st.pedido.id, destino: 'Producción', descripcion: 'x' }, como(st.bea))).status, 403, 'ni carga en un pedido que no ve');
   assert.ok((await ids(st.bo)).includes(st.nc.id), 'Back office ve todas');
   assert.ok((await ids(st.pia)).includes(st.nc.id), 'Producción ve todas');
-  assert.ok(!(await ids(st.lu)).includes(st.nc.id), 'Logística, solo las de su área');
+  assert.ok((await ids(st.lu)).includes(st.nc.id), 'Logística ve las que van a Producción');
+  assert.ok(!(await ids(st.lu)).includes(st.nc2.id), 'pero no las que van a Administración');
   assert.equal((await lista(st.ma)).status, 403, 'Marketing no las tiene');
   // «Solo mira» ve según su perfil y no cambia nada.
   assert.equal((await call('POST', '/no-conformidades', { record_id: st.pedido.id, destino: 'Producción', descripcion: 'x' }, como(st.vic))).status, 403);
+});
+
+test('Logística mira las que lleva Producción, sin cambiarlas; de las demás, un «no tenés permiso» sin datos', async () => {
+  const id = st.nc.id, lu = como(st.lu);
+  const ver = () => call('GET', `/no-conformidades/${id}`, undefined, lu);
+  const enLista = async () => (await call('GET', `/no-conformidades?q=${RUN}`, undefined, lu)).data.items.some((x) => x.id === id);
+  const area = async (a) => assert.equal((await call('PATCH', `/no-conformidades/${id}`, { area: a }, como(st.pia))).status, 200);
+  // Sin área, va a Producción: la ve y no puede nada más.
+  let r = await ver();
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual(r.data.puede, { editar: false, tratar: false, borrar: false, cliente: false, tomar: false });
+  assert.equal((await call('PATCH', `/no-conformidades/${id}`, { descripcion: 'otra cosa' }, lu)).status, 403);
+  assert.equal((await call('PATCH', `/no-conformidades/${id}`, { estado: 'En proceso' }, lu)).status, 403);
+  assert.equal((await call('POST', `/no-conformidades/${id}/notas`, { texto: 'nota' }, lu)).status, 403);
+  assert.equal((await call('POST', `/no-conformidades/${id}/tomar`, undefined, lu)).status, 403);
+  assert.equal((await call('DELETE', `/no-conformidades/${id}`, undefined, lu)).status, 403);
+  const fd = new FormData();
+  fd.append('archivo', new Blob(['x'], { type: 'application/pdf' }), 'a.pdf');
+  assert.equal((await fetch(`${CRM}/api/no-conformidades/${id}/adjuntos`, { method: 'POST', body: fd, headers: lu })).status, 403);
+  // Los números y el conector cuentan lo mismo que la lista.
+  const total = (await call('GET', '/no-conformidades?abiertas=1&limit=1', undefined, lu)).data.total;
+  assert.equal((await call('GET', '/no-conformidades/numeros', undefined, lu)).data.abiertas, total);
+  const deLu = herramienta(mcpDe(await tokenDe(st.lu)));
+  assert.ok(json(await deLu('no_conformidades', { q: RUN })).items.some((x) => x.id === id));
+  assert.equal(json(await deLu('no_conformidad', { id })).puede.editar, false);
+  assert.equal((await deLu('no_conformidad_nota', { id, texto: 'nota' })).isError, true);
+  // Con área manda el área: Producción sí, Ventas no.
+  await area('Producción');
+  assert.ok(await enLista());
+  await area('Ventas');
+  assert.ok(!(await enLista()));
+  r = await ver();
+  assert.equal(r.status, 403);
+  assert.match(r.data.error, /No tenés permiso/);
+  assert.ok(!JSON.stringify(r.data).includes(RUN), 'sin datos de la no conformidad');
+  // La que va a Administración pero está en el área Producción, también.
+  assert.equal((await call('PATCH', `/no-conformidades/${st.nc2.id}`, { area: 'Producción' }, como(st.pia))).status, 200);
+  assert.equal((await call('GET', `/no-conformidades/${st.nc2.id}`, undefined, lu)).status, 200);
+  assert.equal((await call('PATCH', `/no-conformidades/${st.nc2.id}`, { area: null }, como(st.pia))).status, 200);
+  // De responsable, la completa y la trata; al sacársela, vuelve a solo mirar.
+  await area(null);
+  assert.equal((await call('PATCH', `/no-conformidades/${id}`, { responsable_id: st.lu.id }, como(st.pia))).status, 200);
+  r = await ver();
+  assert.deepEqual([r.data.puede.editar, r.data.puede.tratar], [true, true]);
+  assert.equal((await call('POST', `/no-conformidades/${id}/notas`, { texto: `Lo retiramos mañana ${RUN}` }, lu)).status, 201);
+  assert.equal((await call('PATCH', `/no-conformidades/${id}`, { responsable_id: null }, como(st.pia))).status, 200);
+  assert.equal((await ver()).data.puede.editar, false);
+  // Una que no existe sigue diciendo eso.
+  assert.equal((await call('GET', '/no-conformidades/99999999', undefined, lu)).status, 404);
 });
 
 test('el tratamiento lo cambian Producción, el responsable y el área; el cambio cruzado avisa', async () => {
@@ -152,7 +202,7 @@ test('adjuntos en R2: los ve quien ve la NC y los saca quien los subió', async 
   const fd2 = new FormData();
   fd2.append('archivo', new Blob([png], { type: 'image/png' }), 'otra.png');
   const a2 = (await (await fetch(`${CRM}/api/no-conformidades/${st.nc2.id}/adjuntos`, { method: 'POST', body: fd2, headers: como(st.ana) })).json()).adjuntos[0];
-  assert.equal((await fetch(`${CRM}/api/no-conformidades/adjuntos/${a2.id}`, { headers: como(st.bea) })).status, 404);
+  assert.equal((await fetch(`${CRM}/api/no-conformidades/adjuntos/${a2.id}`, { headers: como(st.bea) })).status, 403);
   assert.equal((await call('DELETE', `/no-conformidades/adjuntos/${adj.id}`, undefined, como(st.bea))).status, 403, 'no lo subió ella');
   assert.equal((await call('DELETE', `/no-conformidades/adjuntos/${adj.id}`, undefined, como(st.ana))).status, 200);
   assert.equal((await call('GET', `/no-conformidades/${id}`, undefined, como(st.ana))).data.adjuntos.length, 0);

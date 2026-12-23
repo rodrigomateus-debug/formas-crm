@@ -77,6 +77,7 @@ import { actualizarBoceto, bocetoDesdeAdjunto, bocetoPorId, bocetosDe, bocetosDe
 import { datosBoceteador } from './boceteador';
 import { bajarArchivo, driveConfig, guardarDriveConfig, probarDrive } from './drive';
 import { proximaSincro, sincronizarPedido } from './sincroPedido';
+import { aplicarControl, controlPedidos } from './controlFin';
 import { dispararPdfPendientes, estadoPdf, pedirPdf } from './facturaPdf';
 import { documentosDestino, fin, finnegansState, finnegansToken, pedidoIds, revisarRemitos, syncFacturas, type Destino } from './finnegans';
 import { actualizarFotos, fotosEstado } from './fotos';
@@ -1748,6 +1749,17 @@ api.get('/pedidos/articulos', async (c) => {
 });
 
 // Los pedidos de la vendedora que pasaron a «Listo para entregar» o «Entregado» desde `desde` (festejos.ts): Chispín los festeja.
+// Control 1 a 1 de los pedidos contra Finnegans (controlFin.ts): ver un período, y enlazar o traer los que se elijan. Administradores.
+api.get('/pedidos/control', async (c) => {
+  requireRole(c.get('ctx'), 'admin');
+  return c.json(await controlPedidos(c.env, { desde: c.req.query('desde'), hasta: c.req.query('hasta') }));
+});
+api.post('/pedidos/control', async (c) => {
+  const ctx = c.get('ctx');
+  requireRole(ctx, 'admin');
+  canWrite(ctx);
+  return c.json(await aplicarControl(c.env, ctx, await c.req.json()));
+});
 api.get('/pedidos/festejos', async (c) => c.json({ pedidos: await festejosDePedidos(c.env.DB, c.get('ctx').user.id, c.req.query('desde')) }));
 
 api.get('/festejos/cierres', async (c) => c.json({ pendientes: await cierresPendientes(c.env.DB, c.get('ctx')) }));
@@ -2311,7 +2323,7 @@ api.get('/marketing/campanas/:id/metricas', async (c) => c.json(await metricasCa
 api.get('/marketing/campanas/:id/mapa', async (c) => c.json(await mapaCampana(c.env.DB, c.get('ctx'), origen(c), idc(c))));
 api.get('/marketing/campanas/:id/que-salio', async (c) => c.json(await queSalioCampana(c.env.DB, c.get('ctx'), idc(c))));
 api.get('/marketing/campanas/:id/quienes', async (c) => c.json(await quienesCampana(c.env.DB, c.get('ctx'), idc(c),
-  { que: c.req.query('que'), limite: Number(c.req.query('limite')) || undefined })));
+  { que: c.req.query('que'), estado: c.req.query('estado'), limite: Number(c.req.query('limite')) || undefined })));
 api.get('/marketing/campanas/:id', async (c) => c.json(await verCampana(c.env.DB, c.get('ctx'), idc(c))));
 api.put('/marketing/campanas/:id', async (c) => c.json(await cambiarCampana(c.env.DB, c.get('ctx'), idc(c), await c.req.json<CuerpoCampana>())));
 api.delete('/marketing/campanas/:id', async (c) => c.json(await borrarCampana(c.env.DB, c.get('ctx'), idc(c))));

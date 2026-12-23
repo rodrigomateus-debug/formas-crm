@@ -144,13 +144,20 @@ migrate.post('/', async (c) => {
       // pierde lo que es solo del CRM (tipo de relación, compras de Finnegans, lo de ClickUp…).
       const prev = new Map<number, Props>();
       const prevOwner = new Map<number, number | null>();
+      const sacados = new Set<number>();
       const ids = items.map((r) => Number(r.hs_id));
       if (ids.length) {
-        const { results } = await db.prepare('SELECT id, props, owner_id FROM records WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).all<{ id: number; props: string; owner_id: number | null }>();
+        const { results } = await db.prepare(`SELECT id, props, owner_id, (merged_into IS NOT NULL OR (archived = 1 AND COALESCE((SELECT c.source FROM changes c
+            WHERE c.record_id = records.id AND c.prop = 'archived' ORDER BY c.changed_at DESC, c.id DESC LIMIT 1), 'hubspot') != 'hubspot')) AS sacado
+          FROM records WHERE id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(ids)).all<{ id: number; props: string; owner_id: number | null; sacado: number }>();
+        // Lo que se borró o se combinó en el Hub no vuelve con la carga (23/12/2026): si no, un pedido borrado reaparecía, y el
+        // que quedó de una combinación se combinaba con el archivado y desaparecía de la lista.
+        for (const row of results) if (row.sacado) sacados.add(row.id);
         for (const row of results) { prev.set(row.id, JSON.parse(row.props || '{}')); prevOwner.set(row.id, row.owner_id); }
       }
       const guard = body.force ? '' : 'WHERE records.updated_at <= excluded.updated_at';
       for (const r of items) {
+        if (sacados.has(Number(r.hs_id))) { salteados++; continue; }
         const type = HS_TYPES[r.type] ?? r.type as ObjectType;
         const defs = await meta.properties(type);
         const props: Props = {};

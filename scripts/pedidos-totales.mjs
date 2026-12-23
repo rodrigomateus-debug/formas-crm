@@ -169,6 +169,12 @@ export const consultas = { n: 0 };
 // (src/worker/pedidosfin.ts): del primer renglón de cada pedido, el cliente, su CUIT, el vendedor, la fecha, la entrega y
 // si es evento. Sin los anulados, Mercado Libre, MarketShell ni los objetivos de venta. `desde`: AAAA-MM-DD.
 const aIso = (s) => { const m = String(s ?? '').match(/^(\d{2})[-/](\d{2})[-/](\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : String(s ?? '').match(/^\d{4}-\d{2}-\d{2}/)?.[0] ?? null; };
+// Los pedidos que maneja Soutex y factura Formas por un tema administrativo (Rodrigo, 23/12/2026) no van al Hub de Formas: ni
+// los PEDVTAST ni los de este cliente cargados con otro tipo de pedido. Es la misma regla con la que clientes.mjs no los cuenta.
+// En los que están a nombre de Formas, el cliente figura en la descripción.
+const CLIENTE_SOUTEX = /trafigura|refiner[ií]a\s+bah[ií]a\s+blanca/i;
+export const esDeSoutex = (cliente, descripcion = '') => CLIENTE_SOUTEX.test(String(cliente ?? ''))
+  || (/^\s*formas\s+publicitarias/i.test(String(cliente ?? '')) && CLIENTE_SOUTEX.test(String(descripcion ?? '')));
 export function pedidosNuevos(filas, desde) {
   const out = {};
   const anulados = new Set();
@@ -179,7 +185,8 @@ export function pedidosNuevos(filas, desde) {
     const fecha = aIso(r.FECHA);
     if (k in out || !fecha || fecha < desde) continue;
     out[k] = { cliente: String(r.CLIENTE ?? '').trim(), cuit: String(r.NRODEIDENTIFICACION ?? '').trim(), vendedor: String(r.VENDEDOR ?? '').trim(), fecha,
-      entrega: aIso(r.USRFECHAENTREGA), evento: r.USRESEVENTO === true || /^(s[ií]|true|1)$/i.test(String(r.USRESEVENTO ?? '')) };
+      entrega: aIso(r.USRFECHAENTREGA), evento: r.USRESEVENTO === true || /^(s[ií]|true|1)$/i.test(String(r.USRESEVENTO ?? '')),
+      ...(esDeSoutex(r.CLIENTE, r.DESCRIPCION) ? { soutex: true } : {}) };
   }
   for (const k of anulados) delete out[k];
   return out;

@@ -527,8 +527,7 @@ test('bocetos: el aprobado se adjunta en ClickUp a la subtarea de su artículo, 
     const res = await fetch(`${BASE}/api/records/order/${b.id}/bocetos`, { method: 'POST', body: fd });
     const bo = await res.json();
     assert.equal(res.status, 201, JSON.stringify(bo));
-    assert.equal(cu.adjuntos.length, 0, 'sin aprobar no va a ClickUp');
-    await api('PATCH', `/bocetos/${bo.id}`, { estado: 'aprobado' });
+    assert.equal(bo.estado, 'aprobado', 'arranca aprobado: va solo a ClickUp');
     let x;
     for (let i = 0; i < 40; i++) {
       x = (await api('GET', `/records/order/${b.id}/bocetos`)).data.bocetos.find((y) => y.id === bo.id);

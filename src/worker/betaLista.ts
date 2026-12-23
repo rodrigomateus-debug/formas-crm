@@ -34,6 +34,8 @@ const CHARLAS_HECHAS = `charlas c JOIN users u ON u.id = c.user_id WHERE u.role 
 // Los bocetos que se hicieron con el Boceteador del Hub, sin los de los administradores.
 const BOCETOS_HECHOS = `bocetos b JOIN users u ON u.id = b.user_id WHERE u.role <> 'admin' AND b.datos_drive_id IS NOT NULL`;
 
+const MAILS_IMPRESOR = `produccion_mails m JOIN users u ON u.id = m.user_id WHERE u.role <> 'admin'`;
+
 export const BETA: FuncionBeta[] = [
   {
     clave: 'charla', nombre: 'Charla semanal', ruta: '/charla', desde: '2026-12-23',
@@ -76,6 +78,17 @@ export const BETA: FuncionBeta[] = [
       { texto: 'De esos, repetidos con cambios', sql: `SELECT COUNT(DISTINCT b.datos_drive_id) AS n FROM ${BOCETOS_HECHOS} AND b.nota IS NOT NULL`, meta: 3 },
       dias('2026-12-23', 14),
       sinErrores('boceteador'),
+    ],
+  },
+  {
+    // El mail al impresor que sale desde el Hub, con fotos y adjuntos (mailImpresor.ts): sin los de los administradores.
+    clave: 'mail-impresor', nombre: 'Mail al impresor', desde: '2026-12-23',
+    criterios: [
+      { texto: 'Personas de Producción que mandaron uno', sql: `SELECT COUNT(DISTINCT m.user_id) AS n FROM ${MAILS_IMPRESOR} AND m.estado = 'enviado'`, meta: 2 },
+      { texto: 'Mails enviados', sql: `SELECT COUNT(*) AS n FROM ${MAILS_IMPRESOR} AND m.estado = 'enviado'`, meta: 10 },
+      { texto: 'Mails que Gmail no confirmó', sql: `SELECT COUNT(*) AS n FROM ${MAILS_IMPRESOR} AND m.estado <> 'enviado'`, meta: 0, maximo: true },
+      dias('2026-12-23', 14),
+      sinErrores('mail-impresor'),
     ],
   },
 ];

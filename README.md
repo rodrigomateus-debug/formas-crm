@@ -42,6 +42,7 @@ Un solo Worker de Cloudflare, igual que el tablero de Formas Shop:
 | `/hooks/*` | Entradas de Darwin, prospección por LinkedIn y formularios web (`src/worker/hooks.ts`). Sin Zapier. |
 | `/crm/v3/*`, `/crm/v4/*`, `/oauth/*` | API compatible con HubSpot para los tableros (`src/worker/compat.ts`). |
 | `/hooks/migrate` | Carga masiva desde HubSpot (`src/worker/migrate.ts` + `scripts/migrate-hubspot.mjs`), con token de administrador: `POST /hooks/migrate` carga cada lote y `GET /hooks/migrate/properties` da las propiedades que el CRM ya conoce. Va por `/hooks` (no por `/api/migrate` ni `/api/meta`) porque `/api` pide el login de Access. |
+| Cron a los :04, :14… | [Mantenimiento](docs/SALUD.md#trabajo-que-se-puede-postergar) de teléfonos, búsqueda, propietarios, talles y productos cuando terminaron las sincronizaciones y D1 responde bien. |
 | Cron a los :05, :15… | Avisos por mail (`src/worker/avisos.ts`: resumen de tareas a la mañana, lo que te asignan y, a las 16, lo que se entrega mañana de tus pedidos: `cronograma.ts`, [docs/CRONOGRAMA.md](docs/CRONOGRAMA.md#aviso-a-las-vendedoras-de-lo-que-se-entrega-mañana)), fotos de Google de los usuarios (`src/worker/fotos.ts`) y registro automático de mails de Gmail (`src/worker/gmail.ts`), en su propia corrida para no quitarle consultas a ClickUp y Finnegans (a los :00, :10…). |
 | Tareas de GitHub | Compras de clientes cada mañana (`scripts/clientes.mjs`, [docs/CLIENTES.md](docs/CLIENTES.md)), PDF de facturas (`scripts/facturas-pdf.mjs`) y respaldo diario. |
 
@@ -130,7 +131,7 @@ HUBSPOT_TOKEN=pat-… CRM_URL=https://<crm> CRM_TOKEN=fcrm_… node scripts/migr
 **1 a 1 con el HubSpot de un vendedor** (para quien ya prueba el CRM; hoy Mili Formosa, propietario 494686419):
 
 ```bash
-HUBSPOT_TOKEN=pat-… CRM_URL=https://<crm> CRM_TOKEN=fcrm_… node scripts/migrate-hubspot.mjs --owner=494686419 --report=control.json
+HUBSPOT_TOKEN=pat-… CRM_URL=https://<crm> CRM_TOKEN=fcrm_… node scripts/migrate-hubspot.mjs --owner=1191693205 --report=control.json
 ```
 
 Trae todos sus contactos, empresas, negocios y pedidos (y los registros de otros asociados a los suyos), deja sus

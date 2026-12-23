@@ -107,6 +107,7 @@ interface FilaDireccion { id: number; position: number; direccion: string; detal
   fecha: string | null;                                   // el día en que se entrega en este lugar (NULL: el del artículo en ClickUp)
   hecho_at: string | null; hecho_por: number | null; hecho_chofer: string | null;   // cuándo se entregó acá y quién lo marcó
   nombre: string | null;                                  // cómo se llama ese lugar («Central», «Sucursal Santa Fe»)
+  contacto: string | null; horario: string | null;        // quién recibe (nombre y teléfono) y en qué horario
   obs_user_id: number | null; obs_at: string | null;      // quién escribió la anotación de ese lugar (`observaciones`) y cuándo
   dividida_de: number | null; motivo: string | null; dividida_por: number | null; dividida_at: string | null }   // una entrega dividida desde el Cronograma
 
@@ -169,7 +170,9 @@ export async function direccionesDe(env: Env, orderId: number) {
 // `retira`: el id de una base de Formas (lo retira el cliente ahí); entonces no hace falta ni dirección ni place_id.
 // `observaciones`: lo que tiene que saber el chofer al llegar; si no viene, queda la que tenía esa dirección.
 // `nombre`: cómo se llama ese lugar («Central», «Sucursal Santa Fe»); si no viene, queda el que tenía.
-export interface DireccionInput { id?: number; place_id?: string | null; direccion?: string; detalle?: string | null; observaciones?: string | null; retira?: string | null; nombre?: string | null }
+// `contacto` (quién recibe, con su teléfono) y `horario` (en qué horario reciben): los que muestra el aviso de las próximas
+// entregas (avisosEntrega.ts) y la ruta del chofer; si no vienen, quedan los que tenía.
+export interface DireccionInput { id?: number; place_id?: string | null; direccion?: string; detalle?: string | null; observaciones?: string | null; retira?: string | null; nombre?: string | null; contacto?: string | null; horario?: string | null }
 export interface GuardarInput { direcciones: DireccionInput[]; cantidades?: Array<{ direccion: number; clave: string; cantidad: number }>; sesion?: string }
 
 const redondo = (n: number) => Math.round(n * 1000) / 1000;
@@ -187,20 +190,22 @@ export async function guardarDirecciones(env: Env, ctx: Ctx, orderId: number, b:
   // Cada dirección: con place_id, la arma Google (se valida acá, no en la pantalla); sin place_id, la escrita, sin validar.
   // Retira en Formas: la dirección es la de esa base (la pone el servidor, no la pantalla).
   const { bases } = await cronogramaConfig(db);
-  const nuevas: Array<Omit<FilaDireccion, 'id' | 'position' | 'user_id' | 'updated_at' | 'nombre' | 'obs_user_id' | 'obs_at' | 'fecha' | 'hecho_at' | 'hecho_por' | 'hecho_chofer'
+  const nuevas: Array<Omit<FilaDireccion, 'id' | 'position' | 'user_id' | 'updated_at' | 'nombre' | 'contacto' | 'horario' | 'obs_user_id' | 'obs_at' | 'fecha' | 'hecho_at' | 'hecho_por' | 'hecho_chofer'
     | 'dividida_de' | 'motivo' | 'dividida_por' | 'dividida_at'>> = [];
   // El nombre del lugar y de quién es su anotación, en el mismo orden que `nuevas`. La anotación queda a nombre de quien
   // la escribió o la cambió; si no se tocó, sigue con el autor que tenía.
   // `previa`: la dirección que ya estaba (si la fila viene con su id): conserva su id, su fecha y si ya se entregó, así
   // cambiar el reparto o una anotación no pierde lo que hizo Logística con ese lugar.
-  const extras: Array<{ nombre: string | null; obs_user_id: number | null; obs_at: string | null; previa: FilaDireccion | null }> = [];
+  const extras: Array<{ nombre: string | null; contacto: string | null; horario: string | null; obs_user_id: number | null; obs_at: string | null; previa: FilaDireccion | null }> = [];
   const ahora = now();
+  const texto_ = (v: string | null | undefined, antes: string | null | undefined, max: number) => (v === undefined ? antes ?? null : v?.toString().replace(/\s+/g, ' ').trim().slice(0, max) || null);
   for (const [i, d] of lista.entries()) {
     const detalle = d.detalle?.toString().trim().slice(0, 300) || null;
     const previa = d.id != null ? actuales.get(Number(d.id)) : undefined;
     const observaciones = d.observaciones === undefined ? previa?.observaciones ?? null : d.observaciones?.toString().trim().slice(0, 500) || null;
     const mismaObs = (previa?.observaciones ?? null) === observaciones;
     extras.push({ nombre: d.nombre === undefined ? previa?.nombre ?? null : d.nombre?.toString().trim().slice(0, 80) || null,
+      contacto: texto_(d.contacto, previa?.contacto, 160), horario: texto_(d.horario, previa?.horario, 120),
       obs_user_id: !observaciones ? null : mismaObs ? previa?.obs_user_id ?? null : ctx.user.id, obs_at: !observaciones ? null : mismaObs ? previa?.obs_at ?? null : ahora,
       previa: previa && !extras.some((x) => x.previa?.id === previa.id) ? previa : null });
     if (d.retira) {
@@ -258,11 +263,12 @@ export async function guardarDirecciones(env: Env, ctx: Ctx, orderId: number, b:
   const idDe = (i: number) => extras[i].previa?.id ?? base + i;
   nuevas.forEach((d, i) => {
     stmts.push(db.prepare(`INSERT INTO entrega_direcciones (id, record_id, position, direccion, detalle, observaciones, place_id, lat, lng, precisa, localidad, provincia, codigo_postal, retira, user_id, updated_at,
-        nombre, obs_user_id, obs_at, fecha, hecho_at, hecho_por, hecho_chofer, dividida_de, motivo, dividida_por, dividida_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(idDe(i), orderId, i, d.direccion, d.detalle, d.observaciones, d.place_id, d.lat, d.lng, d.precisa, d.localidad, d.provincia, d.codigo_postal, d.retira, ctx.user.id, ts,
+        nombre, obs_user_id, obs_at, fecha, hecho_at, hecho_por, hecho_chofer, dividida_de, motivo, dividida_por, dividida_at, contacto, horario)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(idDe(i), orderId, i, d.direccion, d.detalle, d.observaciones, d.place_id, d.lat, d.lng, d.precisa, d.localidad, d.provincia, d.codigo_postal, d.retira, ctx.user.id, ts,
       extras[i].nombre, extras[i].obs_user_id, extras[i].obs_at,
       extras[i].previa?.fecha ?? null, extras[i].previa?.hecho_at ?? null, extras[i].previa?.hecho_por ?? null, extras[i].previa?.hecho_chofer ?? null,
-      extras[i].previa?.dividida_de ?? null, extras[i].previa?.motivo ?? null, extras[i].previa?.dividida_por ?? null, extras[i].previa?.dividida_at ?? null));
+      extras[i].previa?.dividida_de ?? null, extras[i].previa?.motivo ?? null, extras[i].previa?.dividida_por ?? null, extras[i].previa?.dividida_at ?? null,
+      extras[i].contacto, extras[i].horario));
   });
   for (const f of filas) stmts.push(db.prepare('INSERT INTO entrega_cantidades (direccion_id, clave, cantidad) VALUES (?, ?, ?)').bind(idDe(f.direccion), f.clave, f.cantidad));
   // El punto de Google va al mapa de la ruta del cronograma (geocodigos), salvo que alguien ya haya corrido el punto a mano.
@@ -288,16 +294,18 @@ export async function guardarDirecciones(env: Env, ctx: Ctx, orderId: number, b:
 // `extra`: el piso, depto, puerta o unidad (`detalle`) y las observaciones de entrega; sin `extra`, quedan las que tenía.
 export async function direccionDesdeRuta(env: Env, ctx: Ctx, orderId: number, texto: string | null, placeId?: string | null, sesion?: string,
   extra: { detalle?: string | null; observaciones?: string | null } = {}) {
-  const actuales = (await env.DB.prepare('SELECT id, direccion, detalle, observaciones, place_id FROM entrega_direcciones WHERE record_id = ? ORDER BY position, id').bind(orderId)
-    .all<{ id: number; direccion: string; detalle: string | null; observaciones: string | null; place_id: string | null }>()).results;
+  const actuales = (await env.DB.prepare('SELECT id, direccion, detalle, observaciones, place_id, contacto, horario FROM entrega_direcciones WHERE record_id = ? ORDER BY position, id').bind(orderId)
+    .all<{ id: number; direccion: string; detalle: string | null; observaciones: string | null; place_id: string | null; contacto: string | null; horario: string | null }>()).results;
   if (actuales.length > 1) throw new HttpError(409, 'Este pedido se entrega en varias direcciones: cambialas en la tarjeta «Entrega» del pedido.');
   const t = texto?.trim() ?? '';
   const detalle = extra.detalle === undefined ? actuales[0]?.detalle ?? null : extra.detalle;
   const observaciones = extra.observaciones === undefined ? actuales[0]?.observaciones ?? null : extra.observaciones;
-  if (placeId) return guardarDirecciones(env, ctx, orderId, { sesion, direcciones: [{ place_id: placeId, direccion: t, detalle, observaciones }] });
+  // Corregir la dirección no pierde quién recibe ni el horario.
+  const recibe = { contacto: actuales[0]?.contacto ?? null, horario: actuales[0]?.horario ?? null };
+  if (placeId) return guardarDirecciones(env, ctx, orderId, { sesion, direcciones: [{ place_id: placeId, direccion: t, detalle, observaciones, ...recibe }] });
   const misma = actuales[0] && actuales[0].direccion.trim().toLowerCase() === t.toLowerCase();
   return guardarDirecciones(env, ctx, orderId, {
-    direcciones: !t ? [] : [misma ? { id: actuales[0].id, place_id: actuales[0].place_id, direccion: actuales[0].direccion, detalle, observaciones } : { direccion: t, detalle, observaciones }],
+    direcciones: !t ? [] : [misma ? { id: actuales[0].id, place_id: actuales[0].place_id, direccion: actuales[0].direccion, detalle, observaciones, ...recibe } : { direccion: t, detalle, observaciones, ...recibe }],
   });
 }
 
@@ -306,6 +314,7 @@ export async function direccionDesdeRuta(env: Env, ctx: Ctx, orderId: number, te
 // `nombre`: cómo se llama el lugar; `observaciones_por`: quién escribió su anotación; `cantidades`: con varias direcciones,
 // cuánto de cada producto (por su clave) va a esa.
 export interface DireccionPedido { id: number; direccion: string; detalle: string | null; observaciones: string | null; lat: number | null; lng: number | null; validada: boolean; retira: string | null;
+  contacto: string | null; horario: string | null;   // quién recibe (nombre y teléfono) y en qué horario
   nombre: string | null; observaciones_por: string | null; cantidades: Map<string, number>;
   fecha: string | null; hecho_at: string | null; hecho_por: number | null;   // el día de este lugar (NULL: el del artículo) y si ya se entregó acá
   dividida_de: number | null; motivo: string | null }   // una entrega dividida (cronograma.ts, dividirEntrega): de cuál salió y por qué
@@ -313,19 +322,19 @@ export async function direccionesDePedidos(db: D1Database, ids: number[]) {
   const out = new Map<number, DireccionPedido[]>();
   if (!ids.length) return out;
   const [dirs, cants] = await db.batch([
-    db.prepare(`SELECT d.id, d.record_id, d.direccion, d.detalle, d.observaciones, d.lat, d.lng, d.place_id, d.retira, d.nombre, d.fecha, d.hecho_at, d.hecho_por, d.dividida_de, d.motivo, u.name AS observaciones_por FROM entrega_direcciones d
+    db.prepare(`SELECT d.id, d.record_id, d.direccion, d.detalle, d.observaciones, d.lat, d.lng, d.place_id, d.retira, d.nombre, d.contacto, d.horario, d.fecha, d.hecho_at, d.hecho_por, d.dividida_de, d.motivo, u.name AS observaciones_por FROM entrega_direcciones d
       LEFT JOIN users u ON u.id = d.obs_user_id WHERE d.record_id IN (SELECT value FROM json_each(?)) ORDER BY d.record_id, d.position, d.id`).bind(JSON.stringify(ids)),
     db.prepare(`SELECT c.direccion_id, c.clave, c.cantidad FROM entrega_cantidades c JOIN entrega_direcciones d ON d.id = c.direccion_id
       WHERE d.record_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(ids)),
   ]);
   const results = dirs.results as Array<{ id: number; record_id: number; direccion: string; detalle: string | null; observaciones: string | null; lat: number | null; lng: number | null; place_id: string | null;
-    retira: string | null; nombre: string | null; observaciones_por: string | null; fecha: string | null; hecho_at: string | null; hecho_por: number | null; dividida_de: number | null; motivo: string | null }>;
+    retira: string | null; nombre: string | null; contacto: string | null; horario: string | null; observaciones_por: string | null; fecha: string | null; hecho_at: string | null; hecho_por: number | null; dividida_de: number | null; motivo: string | null }>;
   const porDir = new Map<number, Map<string, number>>();
   for (const c of cants.results as Array<{ direccion_id: number; clave: string; cantidad: number }>) { const m = porDir.get(c.direccion_id) ?? new Map<string, number>(); m.set(c.clave, c.cantidad); porDir.set(c.direccion_id, m); }
   for (const r of results) {
     const l = out.get(r.record_id) ?? [];
     l.push({ id: r.id, direccion: r.direccion, detalle: r.detalle, observaciones: r.observaciones, lat: r.lat, lng: r.lng, validada: !!r.place_id, retira: r.retira,
-      nombre: r.nombre, observaciones_por: r.observaciones_por, cantidades: porDir.get(r.id) ?? new Map(), fecha: r.fecha, hecho_at: r.hecho_at, hecho_por: r.hecho_por,
+      nombre: r.nombre, contacto: r.contacto, horario: r.horario, observaciones_por: r.observaciones_por, cantidades: porDir.get(r.id) ?? new Map(), fecha: r.fecha, hecho_at: r.hecho_at, hecho_por: r.hecho_por,
       dividida_de: r.dividida_de, motivo: r.motivo });
     out.set(r.record_id, l);
   }

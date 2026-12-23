@@ -15,6 +15,7 @@ import { Avatar, EditarEnLinea, alEsc, useCierreAlta, ChatDarwin, ChatWhatsApp, 
 import { StageProps } from './Board';
 import { LogoProducto, LogosCard, useLogos } from './Logos';
 import { MarketingCard } from './EmailMarketing';
+import { Boceteador, useBoceteadorDeLink, usePuedeBocetear, type AbrirBoceteador } from './Boceteador';
 import { AvisoSubida, BocetoChips, BocetosNegocioCard, BocetoVisor, BotonArchivos, claveEmpresas, SoltarBocetos, useBocetos, useSubirBocetos, type Boceto, type ProductoRef } from './Bocetos';
 import { useCambioArchivos } from './CargarAdjunto';
 import { Select, useFloating } from '../Select';
@@ -23,7 +24,7 @@ import { BotonNp, ChipNpProducto, ModalNp, useNp } from './NpProveedor';
 import { RemitosCard } from './Remitos';
 import { NcDePedido } from './NoConformidades';
 import { MuestrasCard } from './RecorridosMuestras';
-import { FacturacionCard, useFacturaPendiente } from './Facturacion';
+import { FacturacionCard, FaltaPdf, type EstadoPdf, useFacturaPendiente } from './Facturacion';
 import { VisitantesCard } from './Documentos';
 import { ConsultasCard } from './Consultas';
 import { ConversacionPanel, useNoLeidosDe } from './Conversacion';
@@ -31,6 +32,7 @@ import { TareaPanel } from '../TareaPanel';
 import { NotasDelProducto, useCambioNotas, type ResumenNotas } from '../notasProducto';
 import { siFestejaPedido, siGano } from '../Chispin';
 import { MailActividad } from '../MailActividad';
+import { CampanaActividad, conCampanas, type CampanaEnActividad } from '../CampanaActividad';
 
 type Assoc = Record<ObjectType, Array<CrmRecord & { label: string | null; primary: boolean }>>;
 interface Loaded { record: CrmRecord; associations: Assoc; redirect?: number; produccion?: { asignados: PersonaProduccion[]; listos: number; total: number };
@@ -488,7 +490,7 @@ function StageBar({ record, onChange }: { record: CrmRecord; onChange: () => voi
 
 // ---------- Línea de tiempo y registro de actividades ----------
 
-const FILTERS: Array<[string, string]> = [['', 'Actividad'], ['note', 'Notas'], ['email', 'Emails'], ['call', 'Llamadas'], ['task', 'Tareas'], ['meeting', 'Reuniones'], ['whatsapp', 'WhatsApp']];
+const FILTERS: Array<[string, string]> = [['', 'Actividad'], ['note', 'Notas'], ['email', 'Emails'], ['campana', 'Campañas'], ['call', 'Llamadas'], ['task', 'Tareas'], ['meeting', 'Reuniones'], ['whatsapp', 'WhatsApp']];
 // De dónde vino un cambio, como se lee en el historial.
 const SOURCE_LABEL: Record<string, string> = { clickup: 'ClickUp', finnegans: 'Finnegans', mcp: 'Claude', hubspot: 'HubSpot', api: 'API', chofer: 'app del chofer' };
 const CHANGE_LABEL: Record<string, string> = { dealstage: 'Etapa', pipeline: 'Pipeline', owner_id: 'Propietario', lifecyclestage: 'Ciclo de vida', amount: 'Monto', archived: 'Borrado', merged: 'Combinado con', hs_pipeline_stage: 'Estado del pedido', factura_numero: 'Factura' };
@@ -503,7 +505,7 @@ function Timeline({ type, record, associations, onChange }: { type: ObjectType; 
   const [search, setSearch] = useState('');
   const dsearch = useDebounced(search, 300);
   const [owner, setOwner] = useState('');
-  const tl = useAsync(() => http<{ activities: Activity[]; changes: Array<{ prop: string; old_value: string; new_value: string; changed_at: string; user_id: number | null; user_name: string; source: string }>; counts: Record<string, number> }>(
+  const tl = useAsync(() => http<{ activities: Activity[]; campanas?: CampanaEnActividad[]; changes: Array<{ prop: string; old_value: string; new_value: string; changed_at: string; user_id: number | null; user_name: string; source: string }>; counts: Record<string, number> }>(
     'GET', `/records/${type}/${record.id}/timeline${qs({ types: filter || undefined, rollup: rollup ? undefined : 0, limit, q: dsearch || undefined, owner: owner || undefined })}`), [record.id, filter, rollup, limit, dsearch, owner]);
   useEffect(() => {
     const h = (e: Event) => setCompose((e as CustomEvent).detail);
@@ -513,14 +515,16 @@ function Timeline({ type, record, associations, onChange }: { type: ObjectType; 
   const items = useMemo(() => {
     const acts = (tl.data?.activities ?? []).map((a) => ({ kind: 'a' as const, at: a.meta?.pinned ? 'ZZZZ' : a.type === 'task' && a.status !== 'COMPLETED' ? '9999' : (a.type === 'task' ? a.completed_at ?? a.due_at ?? a.occurred_at : a.occurred_at), a }));
     const chs = filter || dsearch || owner ? [] : (tl.data?.changes ?? []).map((c) => ({ kind: 'c' as const, at: c.changed_at, c }));
-    return [...acts, ...chs].sort((x, y) => String(y.at).localeCompare(String(x.at)));
+    const cps = (tl.data?.campanas ?? []).map((m) => ({ kind: 'm' as const, at: m.occurred_at, m }));
+    return [...acts, ...cps, ...chs].sort((x, y) => String(y.at).localeCompare(String(x.at)));
   }, [tl.data, filter, dsearch, owner]);
   const reload = () => { tl.reload(); onChange(); };
   let lastDay = '';
   return (
     <>
       <div className="tabs">
-        {FILTERS.map(([k, l]) => (
+        {/* «Campañas» aparece solo si recibió alguna. */}
+        {FILTERS.filter(([k]) => k !== 'campana' || filter === k || !!tl.data?.counts[k]).map(([k, l]) => (
           <button key={k} className={`tab ${filter === k ? 'on' : ''}`} onClick={() => setFilter(k)}>{l}{k && tl.data?.counts[k] ? <span className="count">{tl.data.counts[k]}</span> : null}</button>
         ))}
       </div>
@@ -549,6 +553,7 @@ function Timeline({ type, record, associations, onChange }: { type: ObjectType; 
         const day = it.at === 'ZZZZ' ? 'Fijadas' : it.at === '9999' ? 'Pendientes' : new Date(it.at).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
         const head = day !== lastDay ? <div className="tl-day">{day}</div> : null;
         lastDay = day;
+        if (it.kind === 'm') return <div key={`m${it.m.campana_id}`}>{head}<CampanaActividad c={it.m} currentId={record.id} /></div>;
         if (it.kind === 'c') {
           const c = it.c;
           const val = (v: string) => (c.prop === 'merged' ? v : formatValue(meta, type, c.prop, v) || '—');
@@ -982,7 +987,7 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
   };
   // Al terminar de subir, se abre el primero en el visor para ver que quedó bien.
   const sub = useSubirBocetos('order', recordId, productos, (s) => { cambio(); abrir(s[0], s); });
-  // El logo original de cada producto (logos.ts): el elegido o el principal de la empresa.
+  // El logo original de cada producto (logos.ts): el elegido, o el que se sugiere de la empresa.
   const lg = useLogos('order', recordId, empresas);
   // Se cargó un boceto o un logo desde la conversación del pedido (CargarAdjunto.tsx).
   useCambioArchivos(recordId, () => { bo.reload(); lg.reload(); onCambio?.(); });
@@ -991,6 +996,10 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
   // Sin producto: los que no son de ningún renglón (los de cualquier talle de un producto son de ese producto).
   const sinProducto = bocetos.filter((b) => !items.some((it) => claveProducto(it) === b.producto));
   const puedeSubir = !!bo.data?.configurado;
+  // El Boceteador adentro del Hub: uno nuevo, o cambiarle algo a uno del pedido (Boceteador.tsx).
+  const puedeBocetear = usePuedeBocetear() && puedeSubir;
+  const [boceteador, setBoceteador] = useState<AbrirBoceteador | null>(null);
+  useBoceteadorDeLink(`/orders/${recordId}`, puedeBocetear, setBoceteador);
   const usar = async (b: Boceto, key: string) => {
     const p = productos.find((x) => x.key === key);
     try { await http('POST', `/bocetos/${b.id}/usar`, { order_id: recordId, producto: p?.key ?? null, producto_nombre: p?.nombre ?? b.producto_nombre }); toast('Boceto agregado al pedido'); cambio(); }
@@ -1076,6 +1085,7 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
       <div className="panel-head"><h3>Productos <span className="muted small">({nProductos}{nServicios ? ` + ${nServicios} ${nServicios === 1 ? 'servicio' : 'servicios'}` : ''}{entregadas.length ? ` · ${entregadas.length} ${entregadas.length === 1 ? 'entregado' : 'entregados'}` : ''})</span></h3>
         <span className="row" style={{ gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
           {productosNp.length > 0 && <BotonNp np={np.data} onAbrir={() => setNpAbierto({ foco: null })} />}
+          {puedeBocetear && productos.length > 0 && <button type="button" className="btn sm" onClick={() => setBoceteador({})} title="Hacer un boceto con el Boceteador, sin salir del Hub">Nuevo boceto</button>}
           {puedeSubir && productos.length > 0 && <BotonArchivos onArchivos={sub.elegir} disabled={sub.subiendo} title="Subir bocetos (PDF o fotos); también podés soltarlos encima">{sub.subiendo ? 'Subiendo…' : '+ Bocetos'}</BotonArchivos>}
         </span>
       </div>
@@ -1147,7 +1157,9 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
         ? <ModalNp recordId={recordId} np={np.data} productos={productosNp} foco={npAbierto.foco} onClose={() => setNpAbierto(null)} onGuardado={() => { np.reload(); onCambio?.(); }} />
         : null)}
       {ver && <BocetoVisor key={ver.id} b={ver} esPedido productos={productos} subidos={subidos} onIr={(b) => setVer(bocetos.find((y) => y.id === b.id) ?? b)}
-        onClose={() => abrir(null)} onCambio={cambio} logos={{ type: 'order', recordId, res: lg.data, onCambio: () => lg.reload() }} />}
+        onClose={() => abrir(null)} onCambio={cambio} logos={{ type: 'order', recordId, res: lg.data, onCambio: () => lg.reload() }}
+        onBoceteador={puedeBocetear ? (b) => { abrir(null); setBoceteador({ repetir: `boceto:${b.id}`, entero: true, producto: b.producto ?? undefined }); } : undefined} />}
+      {boceteador && <Boceteador type="order" recordId={recordId} {...boceteador} onClose={() => setBoceteador(null)} onGuardado={(b) => { setBoceteador(null); cambio(); abrir(b, [b]); }} />}
     </SoltarBocetos>
   );
 }
@@ -1207,7 +1219,7 @@ function ProductoConTalles({ x, abierto, onVerTalles, qty, children }: {
   );
 }
 
-interface FileRow { id: number; kind: string; name: string; source: string; created_at: string; ready: boolean; meta: Record<string, any> }
+interface FileRow { id: number; kind: string; name: string; source: string; created_at: string; ready: boolean; meta: Record<string, any>; pdf?: EstadoPdf }
 // Compras de la empresa en Finnegans (las calcula el CRM cada noche): estado, última compra, cuánto compra y cuánto debe.
 // Proveedor o impresor (produccion.ts): lo que tiene ahora en producción, con las fechas de ingreso y retiro.
 interface ArticuloProveedor { task_id: string; nombre: string; estado: string; cantidad: number | null; npdv: string | null; cliente: string | null; record_id: number | null;
@@ -1416,9 +1428,11 @@ function FilesCard({ recordId }: { recordId: number }) {
                 ? [f.meta.fecha && fmtDate(f.meta.fecha), f.meta.total != null && fmtMoney(f.meta.total), f.meta.cae && `CAE ${f.meta.cae}`].filter(Boolean).join(' · ')
                 : `ClickUp · ${fmtDate(f.meta.date ?? f.created_at)}`}
             </div>
+            {/* En su propio renglón: al lado del número no entra en la columna de la ficha ni en el celular. */}
+            {!f.ready && f.pdf?.estado === 'no_llego' && <FaltaPdf recordId={recordId} fileId={f.id} pdf={f.pdf} onPedido={files.reload} />}
           </div>
           {f.ready ? <a className="btn sm" href={`/api/files/${f.id}`} target="_blank" rel="noreferrer">Ver</a>
-            : <span className="small muted" title="Se baja sola de Finnegans en la próxima hora">PDF en camino</span>}
+            : f.pdf?.estado !== 'no_llego' && <FaltaPdf recordId={recordId} fileId={f.id} pdf={f.pdf} onPedido={files.reload} />}
         </div>
       ))}
       {!list.length && <div className="panel-body muted small">{files.loading ? <Cargando chico /> : 'Cuando Finnegans tenga la factura con CAE, aparece acá sola. Para pedirla, el botón «Facturar» está arriba, en el recuadro Facturación.'}</div>}
@@ -1654,7 +1668,7 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
   const [ask, setAsk] = useState<{ stage: Stage; missing: string[] } | null>(null);
   const toast = useToast();
   const data = useAsync(() => http<Loaded>('GET', `/records/${type}/${id}`), [type, id]);
-  const tl = useAsync(() => http<{ activities: Activity[] }>('GET', `/records/${type}/${id}/timeline${qs({ limit: 5 })}`), [type, id]);
+  const tl = useAsync(() => http<{ activities: Activity[]; campanas?: CampanaEnActividad[] }>('GET', `/records/${type}/${id}/timeline${qs({ limit: 5 })}`), [type, id]);
   const [compose, setCompose] = useState<Activity['type'] | null>(composeIn ?? null);
   const [hist, setHist] = useState<string | null>(null);
   // La conversación del pedido (o negocio), a la izquierda de la vista previa. Queda abierta o cerrada como la dejó cada uno;
@@ -1794,7 +1808,9 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
         <div className="panel">
           <div className="panel-head"><h3>Última actividad</h3></div>
           <div className="panel-body stack">
-            {tl.data?.activities.length ? tl.data.activities.map((a) => <ActivityItem key={a.id} a={a} currentId={id} onChange={changed} />)
+            {tl.data && (tl.data.activities.length || tl.data.campanas?.length)
+              ? conCampanas(tl.data.activities, tl.data.campanas).slice(0, 5).map((x) => ('campana_id' in x ? <CampanaActividad key={`m${x.campana_id}`} c={x} currentId={id} />
+                : <ActivityItem key={x.id} a={x} currentId={id} onChange={changed} />))
               : <div className="muted small">{tl.loading ? <Cargando chico /> : 'Todavía no hay actividad registrada.'}</div>}
           </div>
         </div>

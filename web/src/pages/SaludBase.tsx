@@ -26,12 +26,13 @@ interface Respuesta {
     };
   } | null;
   tablas: Array<{ tabla: string; filas: number; haceUnaSemana: number | null }>;
-  corridas: Array<{ cron: string; corridas: number; msMax: number; msProm: number; pasos: Array<{ paso: string; ms: number }> }>;
+  corridas: Array<{ cron: string; corridas: number; postergadas?: number; msMax: number; msProm: number; pasos: Array<{ paso: string; ms: number }> }>;
 }
 
 const SEMAFORO = { verde: ['ok', 'Bien'], amarillo: ['warn', 'Para mirar'], rojo: ['bad', 'Urgente'] } as const;
 const CRON: Record<string, string> = {
-  '*/10 * * * *': 'ClickUp, Finnegans y mantenimiento (cada 10 min)',
+  '*/10 * * * *': 'ClickUp y Finnegans (cada 10 min)',
+  '4-59/10 * * * *': 'Mantenimiento (cada 10 min)',
   '5-59/10 * * * *': 'Avisos, Gmail y calendario (cada 10 min)',
   '2-59/5 * * * *': 'Campañas de marketing (cada 5 min)',
 };
@@ -156,7 +157,9 @@ function Corridas({ corridas }: { corridas: Respuesta['corridas'] }) {
           <ThCol col="prom" orden={orden} onOrden={setOrden} num>Promedio</ThCol><ThCol col="max" orden={orden} onOrden={setOrden} num>La más larga</ThCol>
           <th className="nosort">Lo que más tarda</th></tr></thead>
         <tbody>{filas.map((c) => (
-          <tr key={c.cron}><td>{CRON[c.cron] ?? c.cron}</td><td className="numcell">{c.corridas}</td><td className="numcell">{seg(c.msProm)}</td><td className="numcell">{seg(c.msMax)}</td>
+          <tr key={c.cron}><td>{CRON[c.cron] ?? c.cron}
+            {!!c.postergadas && <div className="small muted">Se postergó {c.postergadas === 1 ? '1 vez' : `${c.postergadas} veces`}</div>}
+          </td><td className="numcell">{c.corridas}</td><td className="numcell">{seg(c.msProm)}</td><td className="numcell">{seg(c.msMax)}</td>
             <td className="small" style={{ whiteSpace: 'normal' }}>{c.pasos.slice(0, 3).map((p) => `${p.paso} ${seg(p.ms)}`).join(' · ') || '—'}</td></tr>
         ))}</tbody>
       </table>

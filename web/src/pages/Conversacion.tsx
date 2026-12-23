@@ -7,6 +7,7 @@ import { RecordPreview } from './RecordPage';
 import { VistaPdf } from './Bocetos';
 import { EstadoCurvas, LogoMini, type Curvas, type Logo } from './Logos';
 import { CrearTareaDesdeMensaje } from '../TareaDesdeMensaje';
+import { TiraUsados, UsadosAntes, useUsadosAntes } from './UsadosAntes';
 import { CargarAdjunto, sePuedeCargar, useCambioArchivos, type AdjuntoRef } from './CargarAdjunto';
 
 // Conversación de un pedido o negocio (src/worker/conversacion.ts): un chat grupal entre el vendedor, producción y
@@ -374,9 +375,9 @@ async function medidas(f: File): Promise<{ ancho?: number; alto?: number }> {
   try { const b = await createImageBitmap(f); const m = { ancho: b.width, alto: b.height }; b.close(); return m; } catch { return {}; }
 }
 
-export function Escribir({ inicial, respondiendo, onCancelarRespuesta, onEnviar, onCancelar, placeholder, autoFocus, subirA, registrarSoltar, soloEquipo }: {
+export function Escribir({ inicial, respondiendo, onCancelarRespuesta, onEnviar, onCancelar, placeholder, autoFocus, subirA, registrarSoltar, soloEquipo, extra }: {
   inicial?: string; respondiendo?: ReactNode; onCancelarRespuesta?: () => void; onEnviar: (body: string, adjuntos: number[]) => Promise<boolean>; onCancelar?: () => void;
-  placeholder?: string; autoFocus?: boolean; soloEquipo?: boolean;
+  placeholder?: string; autoFocus?: boolean; soloEquipo?: boolean; extra?: ReactNode;
   // Adónde se suben las imágenes (sin esto, como al editar, no se adjunta nada) y cómo el panel le pasa lo que se suelta encima.
   subirA?: string; registrarSoltar?: (f: ((files: File[]) => void) | null) => void;
 }) {
@@ -501,6 +502,7 @@ export function Escribir({ inicial, respondiendo, onCancelarRespuesta, onEnviar,
             title="Adjuntar archivos: fotos, PDF, planillas, documentos… (también podés pegar una captura con Ctrl+V o arrastrarlos acá)"
             aria-label="Adjuntar archivos"><Icon name="clip" size={18} /></button>
         </>}
+        {extra}
         {inicial === undefined && <ElegirGif onElegir={async (body) => { setBusy(true); try { return await onEnviar(body, []); } finally { setBusy(false); } }} />}
         </div>
         <textarea ref={ta} className="input" rows={1} value={texto} placeholder={placeholder ?? 'Escribí un comentario…'}
@@ -1065,6 +1067,13 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
   const puedeEscribir = me.role !== 'viewer';
   // Solo en pedidos (los productos con boceto y logo) y para quien puede cambiar cosas.
   const puedeCargar = type === 'order' && puedeEscribir && !meta.real_user;
+  // Los logos y bocetos anteriores de la empresa (UsadosAntes.tsx): los últimos, sugeridos mientras el pedido no tiene
+  // ninguno, y todos con el botón del cuadro de escribir.
+  const conUsados = (type === 'order' || type === 'deal') && puedeEscribir && !meta.real_user;
+  const usados = useUsadosAntes(type, recordId, conUsados);
+  useCambioArchivos(recordId, () => { usados.reload(); });
+  const [verUsados, setVerUsados] = useState<{ clave?: string } | null>(null);
+  const [sinTira, setSinTira] = useState<number | null>(null);
   // Lo que se ve en el visor: las imágenes y los PDF (lo demás se descarga).
   const imagenes = mensajes.filter((m) => !m.borrado_at).flatMap((m) => (m.adjuntos ?? []).filter((a) => esImagen(a.mime) || esPdf(a.mime))
     .map((a) => ({ ...a, autor: userOf(meta, m.user_id)?.name ?? 'Alguien', at: m.created_at })));
@@ -1084,6 +1093,19 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
       {encima > 0 && <div className="conv-soltar"><Icon name="clip" size={28} />Soltá los archivos para adjuntarlos</div>}
       {visor != null && <Visor imagenes={imagenes} inicio={visor} onClose={() => setVisor(null)} onCargar={puedeCargar ? setCargar : undefined} />}
       {cargar && <CargarAdjunto recordId={recordId} adjunto={cargar} onClose={() => setCargar(null)} />}
+      {verUsados && <UsadosAntes<Omit<Mensaje, 'key' | 'kind' | 'at'>> type={type} recordId={recordId} interno={enInterno} inicial={verUsados.clave} onClose={() => setVerUsados(null)}
+        onUsado={(m) => {
+          setVerUsados(null);
+          pegado.current = true;
+          mezclar([{ ...m, key: `m${m.id}`, kind: 'mensaje', at: m.created_at }]);
+          usados.reload();
+          if (enInterno) refrescarInternos();
+          traer(false).catch(() => undefined);
+          toast('Quedó en la conversación');
+          // En un pedido, enseguida a qué producto va (se puede cancelar y hacerlo después desde el archivo).
+          const a = m.adjuntos?.[0];
+          if (a && puedeCargar && sePuedeCargar(a)) setCargar(a);
+        }} />}
       <header className="conv-head">
         <Icon name="chat" size={16} />
         <h3>Conversación</h3>
@@ -1167,9 +1189,14 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
         })()}
       </div>
       {abajoNuevos > 0 && <button className="btn sm conv-hay-nuevos" onClick={irAbajo}>↓ {abajoNuevos === 1 ? 'Hay algo nuevo' : `${abajoNuevos} novedades`}</button>}
+      {conUsados && !enInterno && usados.data?.sugerir && sinTira !== recordId && (
+        <TiraUsados res={usados.data} onElegir={(u) => setVerUsados({ clave: u.clave })} onTodos={() => setVerUsados({})} onOcultar={() => setSinTira(recordId)} />
+      )}
       {puedeEscribir && enInterno && <div className="conv-interno-pie"><span aria-hidden="true">🔒</span> Lo ven Producción, Logística, Depósito y administradores</div>}
       {puedeEscribir
         ? <Escribir key={`${type}-${recordId}-${enInterno ? 'i' : 't'}`} onEnviar={enviar} subirA={`/records/${type}/${recordId}/conversacion/adjuntos`} registrarSoltar={registrarSoltar}
+          extra={conUsados && <button type="button" className="btn ghost sm icon conv-clip" onClick={() => setVerUsados({})} title="Usados antes: logos y bocetos anteriores de esta empresa"
+            aria-label="Logos y bocetos usados antes"><Icon name="history" size={18} /></button>}
           soloEquipo={enInterno} placeholder={enInterno ? 'Escribí al equipo interno… @ para mencionar' : undefined}
           respondiendo={respondiendo ? <>Respondiendo a <b>{userOf(meta, respondiendo.user_id)?.name ?? 'Alguien'}</b>: {textoPlano(respondiendo.body) || '📎 Adjunto'}</> : undefined}
           onCancelarRespuesta={() => setRespondiendo(null)} />

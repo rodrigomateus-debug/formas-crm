@@ -385,7 +385,7 @@ function PantallaParada({ p, n, total, llega, sinUbicar, tarde, hecha, conFoto, 
   const estado = hecha ? { t: conFoto ? 'Hecha' : envios.length ? 'Hecha · falta la guía de algún envío' : 'Hecha · falta la foto del remito', c: conFoto ? 'bien' : 'mal' }
     : p.visita?.resultado === 'no_se_pudo' ? { t: `No se pudo: ${MOTIVOS.find((x) => x[0] === p.visita!.motivo)?.[1] ?? 'otro motivo'}${p.visita.nota ? ` (${p.visita.nota})` : ''}`, c: 'mal' }
     : p.visita?.resultado === 'salteada' ? { t: 'La dejaste para después', c: 'neutro' } : { t: 'Pendiente', c: 'acento' };
-  const telefonos = [...new Set([p.lugar?.telefono, ...encs.map((e) => e.contacto)].map((t) => String(t ?? '').match(/(\+?\d[\d\s-]{6,}\d)/)?.[1]?.replace(/[\s-]/g, '')).filter((x): x is string => !!x))];
+  const telefonos = [...new Set([p.lugar?.telefono, p.lugar?.contacto, ...encs.map((e) => e.contacto)].map((t) => String(t ?? '').match(/(\+?\d[\d\s-]{6,}\d)/)?.[1]?.replace(/[\s-]/g, '')).filter((x): x is string => !!x))];
   const contacto = [p.lugar?.contacto, p.lugar?.telefono].filter(Boolean).join(' · ');
   return createPortal(
     <div className="parada-pantalla" role="dialog" aria-modal="true" aria-labelledby="parada-titulo">
@@ -398,7 +398,7 @@ function PantallaParada({ p, n, total, llega, sinUbicar, tarde, hecha, conFoto, 
           <span className={`parada-estado ${estado.c}`}>{estado.t}</span>
           <h2 id="parada-titulo">{p.nombre}</h2>
           {tipos.length > 0 && <p className="parada-tipos">{tipos.map((t) => <span key={t}>{t}</span>)}</p>}
-          {envios.length > 0 ? <p className="parada-expreso">Es un expreso: despachá {envios.length === 1 ? <>lo de <b>{envios[0].cliente}</b></> : <>{envios.length} envíos</>} y sacá la foto de cada guía.</p>
+          {envios.length > 0 ? <p className="parada-despacho">Despachá {envios.length === 1 ? <>lo de <b>{envios[0].cliente}</b> y sacá la foto de la guía.</> : <>{envios.length} envíos y sacá la foto de cada guía.</>}</p>
             : p.expreso && <p className="parada-expreso">Es un expreso: dejá la mercadería para <b>{p.expreso.cliente}</b>{p.expreso.guia ? ` · guía ${p.expreso.guia}` : ''}</p>}
           <p className="parada-dir"><Icono nombre="lugar" tamano={22} /><span>{p.direccion ?? 'Sin dirección: preguntale a Logística'}{p.detalle && <><br /><b>{p.detalle}</b></>}</span></p>
           <p className={`parada-llega${tarde ? ' tarde' : ''}`}><Icono nombre="reloj" tamano={20} />
@@ -415,7 +415,7 @@ function PantallaParada({ p, n, total, llega, sinUbicar, tarde, hecha, conFoto, 
 
         {envios.length > 0 && (
           <section className="parada-seccion">
-            <h3>Envíos para despachar</h3>
+            <h3 className="envios-titulo">Envíos para despachar <span className="envios-cuenta">{envios.filter(envioListo).length} de {envios.length} listos</span></h3>
             <ul className="parada-envios">
               {envios.map((e) => <EnvioFila key={e.clave} e={e} listo={envioListo(e)} enLinea={enLinea} alFoto={() => alEntregar(e.clave)} alGuia={(g) => alGuia(e.clave, g)} />)}
             </ul>
@@ -573,8 +573,11 @@ function EnvioFila({ e, listo, enLinea, alFoto, alGuia }: { e: EnvioChofer; list
   }
   return (
     <li className={listo ? 'listo' : ''}>
-      <div className="envio-quien"><strong>{e.cliente}</strong>{e.pdvs.length > 0 && <small>PDV {e.pdvs.join(', ')}</small>}
-        <span className={e.guia ? 'envio-guia bien' : 'envio-guia'}>{e.guia ? <>Guía <b>{e.guia}</b></> : e.fotos > 0 ? 'Leyendo la guía de la foto…' : 'Falta la foto de la guía'}</span></div>
+      <div className="envio-quien"><strong>{e.cliente}</strong>{e.pdvs.length > 0 && <small>PDV {e.pdvs.join(', ')}</small>}</div>
+      <p className="envio-guia">
+        <span className="envio-marca" aria-hidden="true">{listo && <Icono nombre="bien" tamano={14} />}</span>
+        {e.guia ? <span>Guía <b>{e.guia}</b></span> : e.fotos > 0 || listo ? <span>Foto sacada · leyendo el número…</span> : <span>Falta la foto de la guía</span>}
+      </p>
       {editando ? (
         <form className="envio-editar" onSubmit={(x) => { x.preventDefault(); void guardar(); }}>
           <input className="campo" value={guia} onChange={(x) => setGuia(x.target.value)} inputMode="text" autoComplete="off" placeholder="Número de guía" aria-label={`Número de guía de ${e.cliente}`} maxLength={40} autoFocus />
@@ -583,10 +586,18 @@ function EnvioFila({ e, listo, enLinea, alFoto, alGuia }: { e: EnvioChofer; list
           {error && <p className="ruta-tarde">{error}</p>}
         </form>
       ) : (
-        <div className="envio-botones">
-          <button type="button" className={e.fotos > 0 ? 'boton chico' : 'boton chico principal'} onClick={alFoto}><Icono nombre="camara" />{e.fotos > 0 ? 'Otra foto' : 'Foto de la guía'}</button>
-          <button type="button" className="boton chico" disabled={!enLinea} onClick={() => setEditando(true)}>{e.guia ? 'Corregir número' : 'Escribir el número'}</button>
-        </div>
+        // Sin guía: la foto es lo principal y escribir el número queda como enlace. Lista: dos botones parejos para rehacer.
+        listo ? (
+          <div className="envio-botones">
+            <button type="button" className="boton chico" onClick={alFoto}><Icono nombre="camara" />{e.fotos > 0 ? 'Otra foto' : 'Agregar foto'}</button>
+            <button type="button" className="boton chico" disabled={!enLinea} onClick={() => setEditando(true)}>{e.guia ? 'Corregir número' : 'Escribir el número'}</button>
+          </div>
+        ) : (
+          <div className="envio-botones solo">
+            <button type="button" className="boton chico principal" onClick={alFoto}><Icono nombre="camara" />Foto de la guía</button>
+            <button type="button" className="enlace" disabled={!enLinea} onClick={() => setEditando(true)}>Escribir el número</button>
+          </div>
+        )
       )}
     </li>
   );

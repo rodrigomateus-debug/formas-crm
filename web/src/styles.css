@@ -792,6 +792,25 @@ th.numcol > .th-orden { justify-content: flex-end; }
   .tl-item .mail .b, .tl-item .mail .ver-firma, .tl-item .mail-cita-texto, .tl-item .mail-ver, .tl-item .mail-adjuntos { margin-left: 0; }
   .tl-item .mail-html { width: 100%; margin-left: 0; }
 }
+/* Mails de campaña (CampanaActividad.tsx): una tarjeta como las demás, con el contorno apenas violeta (pedido de Rodrigo
+   del 21/12/2026: ni franja al costado ni fondo) y la etiqueta «Automático · Campaña X» donde iría quien lo mandó. */
+:root { --campana-ink: #5b33ad; --campana-soft: #f1ebfc; --campana-linea: #cfbdf2; }
+[data-theme="dark"] { --campana-ink: #cbb8ff; --campana-soft: #2d2250; --campana-linea: #54408c; }
+[data-theme="contrast"] { --campana-ink: #3b1685; --campana-soft: #f1ebfc; --campana-linea: #3b1685; }
+.tag.campana-tag { display: inline-block; line-height: 22px; background: var(--campana-soft); color: var(--campana-ink); font-weight: 600; max-width: 100%; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+.campana-estado { font-size: 12px; color: var(--text-3); white-space: nowrap; }
+.campana-estado.bad { color: var(--ui-negative-ink); font-weight: 500; }
+.tl-item.campana { border-color: var(--campana-linea); }
+.tl-item.campana .h .ic { background: var(--ui-surface-sunken); color: var(--ui-ink-2); }
+.campana-pie { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 4px 0 0 34px; }
+.campana-pie .campana-cuando { display: none; }
+/* Angosta (con la ficha a tres columnas o en la vista previa): la fecha baja al lado del estado y el título no se corta en dos. */
+@container (max-width: 640px) {
+  .tl-item.campana .h .subj { flex: 1 1 0; }
+  .tl-item.campana .h > span.when { display: none; }
+  .campana-pie .campana-cuando { display: inline; }
+}
 .tl-item.task.done .subj { text-decoration: line-through; color: var(--text-3); }
 .tl-change { display: grid; grid-template-columns: 40px 1fr; column-gap: 12px; align-items: baseline; font-size: 12px; color: var(--text-3); padding: 4px 0 8px; }
 .tl-change .tl-hora { text-align: left; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--ui-ink-2); }
@@ -1099,6 +1118,26 @@ table.grid tr:hover td.name .peek { background: var(--ui-surface); box-shadow: -
 .boceto-paginas canvas { max-width: 100%; height: auto; background: #fff; box-shadow: 0 0 0 1px var(--ui-line); border-radius: 4px; }
 .boceto-vista img { max-width: 100%; max-height: 100%; object-fit: contain; background: #fff; }
 .boceto-datos { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+/* El Boceteador adentro del Hub (pages/Boceteador.tsx): entero, o la ficha al lado de lo que cambia. */
+.boceteador-marco { position: relative; flex: none; height: min(70vh, 860px); border: 1px solid var(--ui-line); border-radius: var(--r-control); overflow: hidden; background: #fff; }
+.boceteador-marco iframe { width: 100%; height: 100%; border: 0; display: block; }
+.boceteador-marco.entero { height: calc(90vh - 220px); min-height: 380px; }
+.boceteador-tapa { position: absolute; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--ui-surface) 88%, transparent); }
+.boceteador-corta { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 20px; }
+.boceteador-campos { display: flex; flex-direction: column; gap: 12px; min-width: 0; overflow-wrap: anywhere; }
+.boceteador-fijo { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.boceteador-igual { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--r-control); background: var(--ui-surface-sunken); }
+.boceteador-igual .btn { align-self: flex-start; white-space: normal; height: auto; min-height: 28px; text-align: left; }
+.boceteador-logo { flex: none; width: 88px; height: 56px; padding: 6px; border-radius: var(--r-control); border: 1px solid var(--ui-line); display: grid; place-items: center; }
+.boceteador-logo img { max-width: 100%; max-height: 44px; object-fit: contain; }
+.boceteador-aviso { padding: 8px 10px; border-radius: var(--r-control); background: var(--ui-surface-sunken); }
+.boceteador-producto { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.boceteador-producto .input { width: min(420px, 100%); }
+@media (max-width: 860px) {
+  .boceteador-corta { grid-template-columns: 1fr; }
+  .boceteador-marco, .boceteador-marco.entero { height: 64vh; }
+  .boceteador-pie { visibility: hidden; height: 0; }
+}
 /* Logos del cliente (pages/Logos.tsx): en la empresa, la fichita en cada producto y el cuadro para elegir. */
 .logo-mini { display: inline-grid; grid-template: 100% / 100%; place-items: center; width: 40px; height: 40px; flex: none; border-radius: var(--r-control); border: 1px solid var(--ui-line);
   overflow: hidden; background: repeating-conic-gradient(var(--ui-surface-sunken) 0 25%, var(--ui-surface) 0 50%) 0 0 / 10px 10px; }
@@ -1747,6 +1786,17 @@ a.prod-foto:hover { border-color: var(--accent-ink); }
 .msg-imagenes.una .msg-img { aspect-ratio: auto; max-width: 100%; max-height: 240px; width: fit-content; }
 .msg-imagenes.una .msg-img img { object-fit: contain; max-height: 240px; height: 100%; width: auto; max-width: 100%; }
 .msg-imagenes.una .msg-img[style] img { width: 100%; height: 100%; object-fit: cover; }
+/* «Usados antes» (pages/UsadosAntes.tsx): los últimos logos y bocetos de la empresa, sugeridos arriba del cuadro de escribir. */
+.usados-tira { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--ui-line); background: var(--ui-surface-sunken); min-width: 0; }
+.usados-tira-texto b { white-space: nowrap; }
+.agregar .ellipsis { line-height: 1.5; }
+.usados-tira-texto { display: flex; flex-direction: column; min-width: 0; max-width: 130px; font-size: 13px; }
+.usados-mini { flex: none; padding: 0; border: 0; background: none; border-radius: var(--r-control); cursor: pointer; }
+.usados-mini:hover .logo-mini { border-color: var(--accent-ink); }
+.usados-tira .btn { flex: none; }
+.usados-grilla { max-height: min(56vh, 520px); overflow-y: auto; padding: 1px; }
+.usados-grilla .logo-op-btn { width: 100%; }
+@media (max-width: 520px) { .usados-tira .usados-mini:nth-of-type(n + 4) { display: none; } }
 .conv-pendientes { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 0 8px; }
 .conv-pend { position: relative; width: 64px; height: 64px; border-radius: 8px; overflow: hidden; border: 1px solid var(--ui-line); background: var(--ui-surface-sunken); }
 .conv-pend img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -4483,18 +4533,23 @@ body:has(.barra-vista) .aviso-guardando { bottom: 72px; }
 .dir-tabla th.num > .th-orden { justify-content: flex-end; width: 100%; box-sizing: border-box; }
 
 /* «Van por expreso» de la Ruta del día: las entregas al interior, fuera de los recorridos (21/12/2026). */
-.cr-interior { margin: 0 0 14px; padding: 12px 14px; border-radius: var(--r-panel); background: var(--ui-info-soft); color: var(--ui-ink); }
-.cr-interior h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 2px; font-size: 14px; }
-.cr-interior h3 .num { font-size: 12px; padding: 0 7px; border-radius: var(--r-pill); background: var(--ui-surface); }
-.cr-interior > p { margin: 0 0 8px; }
-.cr-interior ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.cr-interior li { background: var(--ui-surface); border-radius: var(--r-control); padding: 8px 10px; }
+.cr-interior { margin: 0 0 14px; padding: 14px 18px 6px; border-radius: var(--r-panel); background: var(--ui-surface); border: 1px solid var(--ui-line); color: var(--ui-ink); }
+.cr-interior h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 2px; font-size: 14px; font-weight: 600; }
+.cr-interior h3 svg { color: var(--ui-ink-3); }
+.cr-interior h3 .num { font-size: 12px; font-weight: 500; color: var(--ui-ink-3); }
+.cr-interior > p { margin: 0 0 4px; }
+.cr-interior ul { list-style: none; margin: 0; padding: 0; }
+.cr-interior li { padding: 12px 0; }
+.cr-interior li + li { border-top: 1px solid var(--ui-line); }
 .cr-interior-fila { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; }
 .cr-interior-quien { display: grid; gap: 1px; min-width: 0; flex: 1 1 260px; font-size: 13px; }
 .cr-interior-pdv { display: flex; flex-wrap: wrap; gap: 0 8px; font-size: 12px; }
 .cr-interior-acciones { display: flex; flex-wrap: wrap; gap: 6px; }
-.cr-interior-propuesto { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; margin-top: 3px; }
-.cr-interior-propuesto svg { align-self: center; color: var(--ui-info); }
+.cr-interior-propuesto { margin-top: 4px; color: var(--ui-ink-2); }
+.cr-interior-propuesto b { color: var(--ui-ink); font-weight: 600; }
+.cr-interior .cr-editar { flex-flow: row wrap; align-items: flex-end; gap: 10px; margin-top: 10px; padding-top: 0; border-top: 0; }
+.cr-interior .cr-editar > label { flex: 1 1 220px; min-width: 0; }
+.cr-interior .cr-editar > .acciones { margin: 0; }
 .cr-t-interior { margin-top: 2px; align-self: flex-start; }
 
 /* Email marketing, parte 7: resultados de la campaña (CampanaMetricas.tsx). */
@@ -4523,3 +4578,17 @@ body:has(.barra-vista) .aviso-guardando { bottom: 72px; }
   .mk-link-fila { grid-template-columns: 1fr auto; }
   .mk-link-barra { display: none; }
 }
+
+/* Destinos de un expreso (DestinosPicker): chips sobrios, sin bordes de color. */
+.dx { display: flex; flex-direction: column; gap: 8px; }
+.dx-elegidos { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.dx-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 3px 4px 3px 10px; border-radius: var(--r-pill); background: var(--ui-surface-sunken); color: var(--ui-ink); font-size: 13px; line-height: 1.25; }
+.dx-chip b { font-weight: 600; }
+.dx-prov { margin-left: 6px; color: var(--text-3); font-size: 12px; }
+.dx-chip button { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; border: 0; border-radius: 50%; background: none; color: var(--text-3); cursor: pointer; }
+.dx-chip button:hover { background: var(--ui-line); color: var(--ui-ink); }
+.dx-chip.fuera { background: var(--ui-warning-soft); color: var(--ui-warning-ink); }
+.dx-chip.fuera .dx-prov { color: inherit; opacity: .8; }
+.dx-aviso { margin: 0; }
+.dx-incluida { margin-left: auto; font-size: 12px; }
+.dx-opt-sub { margin-left: 8px; color: var(--text-3); font-size: 12px; }

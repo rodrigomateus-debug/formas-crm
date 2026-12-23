@@ -59,7 +59,7 @@ export function MetricasCampana({ id, iniciada }: { id: number; iniciada: string
           {tile('Bajas', n(m.bajas), m.entregados ? pct(Math.round((m.bajas / m.entregados) * 1000) / 10) : '')}
         </div>
         <div className="panel-body small muted" style={{ paddingTop: 0 }}>
-          {sinMedir && !m.seguimiento && <div><b>La medición de aperturas y clics está apagada</b> (Marketing → Envío): estos mails salen sin contarlas.</div>}
+          {sinMedir && !m.seguimiento && <div><b>La medición de aperturas y clics está apagada</b> (Email marketing → Envío): estos mails salen sin contarlas.</div>}
           {sinMedir && m.seguimiento && <div>Todavía no hay aperturas ni clics. Si la campaña salió antes de que el Hub midiera, no se pueden recuperar.</div>}
           * Las aperturas son estimadas: Apple Mail abre los mails solo{m.abrieron_solo_apple ? ` (${n(m.abrieron_solo_apple)} solo por eso)` : ''} y otros lectores no bajan imágenes. Los clics son el dato firme.
           {m.descartados_antivirus > 0 && <> No cuentan {n(m.descartados_antivirus)} {m.descartados_antivirus === 1 ? 'apertura o clic' : 'aperturas o clics'} de antivirus que prueban los links solos.</>}

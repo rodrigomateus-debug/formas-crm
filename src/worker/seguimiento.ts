@@ -202,6 +202,7 @@ export async function metricasCampana(db: D1Database, ctx: Ctx, id: number) {
     leerSeguimiento(db),
   ]);
   const escaner = await db.prepare("SELECT COUNT(*) AS c FROM mk_interacciones WHERE campana_id = ? AND origen = 'escaner'").bind(id).first<{ c: number }>();
+  const estados = await porEstado(db, id);
   // Un mismo link puede aparecer con distinto n si el mail cambia por persona (bloques condicionales): se juntan por destino.
   const porDestino = new Map<string, { clave: string; url: string; n: number; clics: number; personas: number }>();
   for (const l of links.results) {
@@ -230,23 +231,52 @@ export async function metricasCampana(db: D1Database, ctx: Ctx, id: number) {
     descartados_antivirus: escaner?.c ?? 0,
     links: [...porDestino.values()].sort((a, b) => a.n - b.n),
     por_hora: horas.results,
+    por_estado: estados,
   };
 }
 
-// Quiénes abrieron, clickearon o no abrieron, con su contacto. que: clic | apertura | sin_abrir.
-export async function quienesCampana(db: D1Database, ctx: Ctx, id: number, q: { que?: string; limite?: number }) {
+// Cada mail de la campaña con la empresa principal de su contacto y el estado del cliente de esa empresa (Nuevo, Activo,
+// Recuperado, En riesgo, Perdido o Dormido: docs/CLIENTES.md). Es el estado de HOY, no el del día del envío: se recalcula
+// cada noche con las compras y no se guarda al mandar. Sin empresa o sin compras: «Sin estado».
+export const ESTADOS_CLIENTE = ['Activo', 'Recuperado', 'Nuevo', 'En riesgo', 'Perdido', 'Dormido'];
+const SIN_ESTADO = 'Sin estado';
+const MAILS = `m AS (SELECT v.*, x.id AS empresa_id, x.name AS empresa, COALESCE(NULLIF(json_extract(x.props, '$.estado_cliente'), ''), '${SIN_ESTADO}') AS estado_cliente,
+    (SELECT MIN(e.created_at) FROM mk_ses_eventos e WHERE e.envio_id = v.id AND +e.tipo = 'Baja') AS baja_at
+  FROM mk_envios v LEFT JOIN records x ON x.id = (SELECT a.to_id FROM associations a JOIN records y ON y.id = a.to_id AND y.archived = 0
+    WHERE a.from_id = v.contact_id AND a.to_type = 'company' ORDER BY a.is_primary DESC, a.created_at LIMIT 1)
+  WHERE v.campana_id = ?1 AND v.estado IN ('enviado', 'dudoso'))`;
+// Qué se cuenta de cada mail: lo mismo en el desglose por estado y en «Quiénes», para que el número y la lista coincidan.
+const CUENTA = {
+  enviados: '1', apertura: 'm.abierto_at IS NOT NULL', clic: 'm.clic_at IS NOT NULL', sin_abrir: 'm.abierto_at IS NULL AND m.entregado_at IS NOT NULL',
+  rebotes: "(m.rebote = 'Permanent' OR m.queja_at IS NOT NULL)", bajas: 'm.baja_at IS NOT NULL',
+};
+type Que = keyof typeof CUENTA;
+
+async function porEstado(db: D1Database, id: number) {
+  const { results } = await db.prepare(`WITH ${MAILS} SELECT estado_cliente AS estado, ${Object.entries(CUENTA).map(([k, c]) => `SUM(CASE WHEN ${c} THEN 1 ELSE 0 END) AS ${k}`).join(', ')}
+    FROM m GROUP BY 1`).bind(id).all<{ estado: string } & Record<Que, number>>();
+  const pos = (e: string) => { const i = ESTADOS_CLIENTE.indexOf(e); return i < 0 ? ESTADOS_CLIENTE.length + (e === SIN_ESTADO ? 1 : 0) : i; };
+  return results.sort((a, b) => pos(a.estado) - pos(b.estado));
+}
+
+// Las personas detrás de cada número, con su empresa, su estado de cliente y su comercial. que: enviados | apertura | clic |
+// sin_abrir | rebotes | bajas; estado: uno de ESTADOS_CLIENTE o «Sin estado».
+export async function quienesCampana(db: D1Database, ctx: Ctx, id: number, q: { que?: string; estado?: string; limite?: number }) {
   if (!puedeVer(ctx.user)) throw new HttpError(403, 'Las campañas son de Marketing y los administradores.');
-  const que = q.que ?? 'clic';
-  const cond = { clic: 'v.clic_at IS NOT NULL', apertura: 'v.abierto_at IS NOT NULL', sin_abrir: 'v.abierto_at IS NULL AND v.entregado_at IS NOT NULL' }[que];
-  if (!cond) throw new HttpError(400, 'que va como clic, apertura o sin_abrir.');
-  const limite = Math.min(Math.max(Number(q.limite) || 200, 1), 500);
-  const { results } = await db.prepare(`SELECT v.id AS envio_id, v.email, v.contact_id, r.name, u.name AS comercial, v.abierto_at, v.clic_at,
-      (SELECT COUNT(*) FROM mk_interacciones i WHERE i.envio_id = v.id AND i.tipo = 'clic' AND i.origen = 'persona') AS clics,
-      (SELECT json_group_array(DISTINCT i.url) FROM mk_interacciones i WHERE i.envio_id = v.id AND i.tipo = 'clic' AND i.origen = 'persona') AS links
-    FROM mk_envios v LEFT JOIN records r ON r.id = v.contact_id LEFT JOIN users u ON u.id = r.owner_id
-    WHERE v.campana_id = ? AND v.estado IN ('enviado', 'dudoso') AND ${cond}
-    ORDER BY ${que === 'sin_abrir' ? 'v.id' : que === 'clic' ? 'v.clic_at' : 'v.abierto_at'} LIMIT ${limite}`).bind(id)
-    .all<{ envio_id: number; email: string; contact_id: number | null; name: string | null; comercial: string | null; abierto_at: string | null; clic_at: string | null; clics: number; links: string }>();
+  const que = (q.que || 'clic') as Que;
+  if (!Object.hasOwn(CUENTA, que)) throw new HttpError(400, `que va como ${Object.keys(CUENTA).join(', ')}.`);
+  if (q.estado && q.estado !== SIN_ESTADO && !ESTADOS_CLIENTE.includes(q.estado)) throw new HttpError(400, `estado va como ${ESTADOS_CLIENTE.join(', ')} o ${SIN_ESTADO}.`);
+  const limite = Math.min(Math.max(Number(q.limite) || 200, 1), 1000);
+  const orden = { clic: 'm.clic_at', apertura: 'm.abierto_at', bajas: 'm.baja_at', enviados: 'm.id', sin_abrir: 'm.id', rebotes: 'm.id' }[que];
+  const { results } = await db.prepare(`WITH ${MAILS} SELECT m.id AS envio_id, m.email, m.contact_id, r.name, m.empresa_id, m.empresa, m.estado_cliente,
+      r.owner_id AS comercial_id, u.name AS comercial, m.enviado_at, m.abierto_at, m.clic_at, m.baja_at, m.queja_at, m.rebote,
+      (SELECT COUNT(*) FROM mk_interacciones i WHERE i.envio_id = m.id AND i.tipo = 'clic' AND i.origen = 'persona') AS clics,
+      (SELECT json_group_array(DISTINCT i.url) FROM mk_interacciones i WHERE i.envio_id = m.id AND i.tipo = 'clic' AND i.origen = 'persona') AS links
+    FROM m LEFT JOIN records r ON r.id = m.contact_id LEFT JOIN users u ON u.id = r.owner_id
+    WHERE ${CUENTA[que]} AND (?2 = '' OR m.estado_cliente = ?2) ORDER BY ${orden}, m.id LIMIT ${limite}`).bind(id, q.estado ?? '')
+    .all<{ envio_id: number; email: string; contact_id: number | null; name: string | null; empresa_id: number | null; empresa: string | null; estado_cliente: string;
+      comercial_id: number | null; comercial: string | null; enviado_at: string | null; abierto_at: string | null; clic_at: string | null; baja_at: string | null;
+      queja_at: string | null; rebote: string | null; clics: number; links: string }>();
   return { quienes: results.map((x) => ({ ...x, links: (JSON.parse(x.links || '[]') as string[]).map(sinUtm) })) };
 }
 

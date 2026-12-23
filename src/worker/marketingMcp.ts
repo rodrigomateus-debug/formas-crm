@@ -7,6 +7,7 @@ import { getRow } from './records';
 import { assertVisible, esMarketing, esOperaciones } from './alcance';
 import { BASES, cambiarMarketing, darDeBaja, importarSupresion, listaSupresion, marketingDe, ORDEN_SUPRESION, MOTIVOS_SUPRESION, revisarEmails, temasConfig, TEXTO_CONFIRMACION, type PermisoImportacion } from './marketing';
 import { leerEnvio } from './envio';
+import { ESTADOS_CLIENTE } from './seguimiento';
 import { importarFilas, MAX_FILAS } from './importar';
 import { llamarApi, type Exec } from './mcpPuente';
 import { agregarALista, borrarSegmento, contarSegmento, guardarSegmento, listarSegmentos, listasDeContacto, MOTIVOS_EXCLUSION, quitarDeLista, verSegmento } from './segmentos';
@@ -716,6 +717,7 @@ export const MARKETING_TOOLS: Tool[] = [
     description: 'Los resultados de una campaña: enviados, entregados, abrieron (abrieron_solo_apple es la parte estimada: Apple Mail baja las imágenes solo), '
       + 'clickearon, clics, tasa_apertura, ctr (clickearon sobre entregados), ctor (clickearon sobre abrieron), rebotes, quejas, bajas, los clics de cada link '
       + '(links: n, url sin UTM, clics, personas) y por_hora (UTC). No cuentan los antivirus y filtros de correo, que abren el mail y prueban los links solos en los primeros 2 minutos (descartados_antivirus). '
+      + 'por_estado: lo mismo separado por el estado del cliente de hoy (Activo, Recuperado, Nuevo, En riesgo, Perdido, Dormido o Sin estado); quiénes son, con marketing_campana_quienes. '
       + 'seguimiento: si la medición está prendida.',
     readOnly: true,
     ver: deMarketing,
@@ -724,12 +726,15 @@ export const MARKETING_TOOLS: Tool[] = [
   },
   {
     name: 'marketing_campana_quienes',
-    description: 'Quiénes de una campaña: que = clic (clickearon, con cuántos clics y qué links), apertura (abrieron) o sin_abrir (les llegó y no lo abrieron), con su comercial. '
-      + 'Con contact_id para abrir el contacto. limite hasta 500.',
+    description: 'Las personas detrás de cada número de una campaña: que = clic (clickearon, con cuántos clics y qué links), apertura (abrieron), sin_abrir (les llegó y no lo abrieron), '
+      + 'enviados, rebotes (y quejas por spam) o bajas, con su empresa, su estado de cliente de hoy y su comercial. estado filtra por el estado del cliente: por ejemplo, '
+      + 'que = clic y estado = Perdido son los clientes perdidos que tocaron un link (para que su comercial los llame: create_task con comercial_id y contact_id). '
+      + 'limite hasta 1000.',
     readOnly: true,
     ver: deMarketing,
-    inputSchema: { type: 'object', properties: { id: ID, que: { type: 'string', enum: ['clic', 'apertura', 'sin_abrir'] }, limite: { type: 'integer' } }, required: ['id'] },
-    run: async (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', `/marketing/campanas/${Number(a.id)}/quienes`, { query: { que: a.que, limite: a.limite } }),
+    inputSchema: { type: 'object', properties: { id: ID, que: { type: 'string', enum: ['clic', 'apertura', 'sin_abrir', 'enviados', 'rebotes', 'bajas'] },
+      estado: { type: 'string', enum: [...ESTADOS_CLIENTE, 'Sin estado'] }, limite: { type: 'integer' } }, required: ['id'] },
+    run: async (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', `/marketing/campanas/${Number(a.id)}/quienes`, { query: { que: a.que, estado: a.estado, limite: a.limite } }),
   },
   {
     name: 'marketing_campana_que_salio',

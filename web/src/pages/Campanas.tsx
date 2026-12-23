@@ -36,7 +36,7 @@ const ACCION: Record<string, string> = {
 };
 const n = (x: number) => (x ?? 0).toLocaleString('es-AR');
 const ZONA = 'America/Argentina/Buenos_Aires';
-const horaAr = (iso: string | null) => (iso ? new Date(iso).toLocaleString('es-AR', { timeZone: ZONA, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+const horaAr = (iso: string | null) => (iso ? new Date(iso).toLocaleString('es-AR', { timeZone: ZONA, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : '');
 
 export function EstadoCampana({ estado }: { estado: Estado }) {
   const e = ESTADO[estado] ?? ESTADO.borrador;
@@ -302,7 +302,7 @@ function Detalle({ c, recargar }: { c: Campana; recargar: () => void }) {
         <button className="btn sm" disabled={procesando} onClick={recargar}>Descartar cambios</button>
       </div>}
 
-      {c.modo === 'real' && ['enviando', 'enviada', 'pausada', 'cancelada'].includes(c.estado) && <MetricasCampana id={c.id} iniciada={c.iniciada_at ?? null} />}
+      {c.modo === 'real' && ['enviando', 'enviada', 'pausada', 'cancelada'].includes(c.estado) && <MetricasCampana id={c.id} nombre={c.nombre} iniciada={c.iniciada_at ?? null} />}
       <div className="mk-editor" style={{ marginTop: 16 }}>
         <div className="stack" style={{ gap: 12 }}>
           <div className="panel"><div className="panel-head"><h3>Qué y a quién</h3></div>

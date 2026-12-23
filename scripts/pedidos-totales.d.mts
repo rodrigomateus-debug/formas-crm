@@ -35,3 +35,4 @@ export function pareceDireccion(s: unknown): boolean;
 export function partesDireccion(s: unknown): { consulta: string | null; calle: string | null; localidad: string | null; provincia: string | null; cp: string | null; altura: string | null; detalle: string | null };
 export function direccionDeEntrega(dir: unknown, obs: unknown): string | null;
 export function entregasPorPedido(filasPorEmpresa: Filas[]): Record<string, string | null>;
+export function vendedoresPorPedido(filasPorEmpresa: Filas[]): Record<string, string>;

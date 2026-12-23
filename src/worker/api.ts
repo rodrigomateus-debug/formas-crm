@@ -77,6 +77,7 @@ import { actualizarBoceto, bocetoDesdeAdjunto, bocetoPorId, bocetosDe, bocetosDe
 import { datosBoceteador } from './boceteador';
 import { bajarArchivo, driveConfig, guardarDriveConfig, probarDrive } from './drive';
 import { proximaSincro, sincronizarPedido } from './sincroPedido';
+import { aplicarControl, controlPedidos } from './controlFin';
 import { dispararPdfPendientes, estadoPdf, pedirPdf } from './facturaPdf';
 import { documentosDestino, fin, finnegansState, finnegansToken, pedidoIds, revisarRemitos, syncFacturas, type Destino } from './finnegans';
 import { actualizarFotos, fotosEstado } from './fotos';
@@ -1745,6 +1746,17 @@ api.get('/pedidos/articulos', async (c) => {
 });
 
 // Los pedidos de la vendedora que pasaron a «Listo para entregar» o «Entregado» desde `desde` (festejos.ts): Chispín los festeja.
+// Control 1 a 1 de los pedidos contra Finnegans (controlFin.ts): ver un período, y enlazar o traer los que se elijan. Administradores.
+api.get('/pedidos/control', async (c) => {
+  requireRole(c.get('ctx'), 'admin');
+  return c.json(await controlPedidos(c.env, { desde: c.req.query('desde'), hasta: c.req.query('hasta') }));
+});
+api.post('/pedidos/control', async (c) => {
+  const ctx = c.get('ctx');
+  requireRole(ctx, 'admin');
+  canWrite(ctx);
+  return c.json(await aplicarControl(c.env, ctx, await c.req.json()));
+});
 api.get('/pedidos/festejos', async (c) => c.json({ pedidos: await festejosDePedidos(c.env.DB, c.get('ctx').user.id, c.req.query('desde')) }));
 
 api.get('/festejos/cierres', async (c) => c.json({ pendientes: await cierresPendientes(c.env.DB, c.get('ctx')) }));

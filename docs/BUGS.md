@@ -149,9 +149,12 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   cuando encuentra el mismo negocio de los dos lados, los combina y queda la etapa de HubSpot.
 - **Cómo se arregló.** La importación ya no toca nada de quien trabaja solo en el Hub (`src/worker/soloHub.ts`), y el
   negocio combinado queda con la etapa del Hub (#529). Los datos pisados se devolvieron con el historial (`changes`).
+  El 23/12/2026 se vio, antes de que pasara, que la carga también revivía un pedido borrado en el Hub y que el pedido que
+  quedó de una combinación se iba a combinar con el archivado y desaparecer de la lista: ahora saltea lo que se borró o se
+  combinó en el Hub (`src/worker/migrate.ts`). Lo que archivó HubSpot sí puede volver.
 - **Qué cuidar.** No correr ni reactivar «Sincronizar desde HubSpot» sin el OK explícito del dueño del proyecto. Una importación nueva no
   puede pisar un campo que alguien cambió en el Hub, y tiene que dejar el valor anterior en `changes`.
-- **Pruebas.** `test/migrate-solo-hub.test.mjs`, `test/migrate.test.mjs`.
+- **Pruebas.** `test/migrate-solo-hub.test.mjs`, `test/migrate.test.mjs`, `test/control-finnegans.test.mjs`.
 
 ### 9. Combinar registros deja cosas atadas al archivado
 

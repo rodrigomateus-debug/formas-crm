@@ -126,7 +126,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   `pedido_np_proveedor` (el NP del proveedor: uno general y uno por producto, que le gana al general; Marketing y Depósito no lo cargan; se ve con
   `pedido_detalle` partes `np_proveedor` y en `produccion`, `cronograma_semana` y `deposito_dia`) y
   `pedido_sincronizar` («Sincronizar ahora» con Finnegans: si está pago, saldo, facturas y remito; mismo límite de 5 minutos) y
-  `factura_pdf` (vuelve a buscar en Finnegans el PDF de la factura cuando no llegó). Mismos
+  `factura_pdf` (vuelve a buscar en Finnegans el PDF de la factura cuando no llegó). `pedidos_control_finnegans` (control
+  1 a 1 contra Finnegans, solo mira) y `pedidos_control_aplicar` (enlazar o traer los elegidos), solo administradores. Mismos
   permisos que la ficha del pedido: pide facturas quien puede pedirlas en la pantalla; Marketing solo mira.
 - **Secuencias** (`secuenciasMcp.ts`, 22/12/2026, [SECUENCIAS.md](SECUENCIAS.md)): `secuencias`, `secuencia_envios`,
   `secuencia_guardar`, `secuencia_borrar`, `secuencia_contactos`, `secuencia_vista_previa`, `secuencia_prueba`,

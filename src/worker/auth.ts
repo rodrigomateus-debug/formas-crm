@@ -1,3 +1,4 @@
+import { EMPRESA } from '../empresa';
 import type { Env, User, Ctx } from './env';
 import { HttpError } from './env';
 
@@ -122,9 +123,9 @@ function nameFromEmail(email: string) {
 
 // Los dominios de Formas (LOGIN_DOMINIOS). Un mail de otro dominio (un invitado de afuera, 03/12/2026) entra solo si está en
 // Configuración → Usuarios con permiso «Solo mira»: si le cambian el permiso, queda afuera en el próximo clic, aunque tenga la sesión abierta.
-export const dominiosFormas = (env: Env) => (env.LOGIN_DOMINIOS ?? 'formas.ar,formaspublicitarias.com,soutex.com.ar').split(',').map((d) => d.trim().toLowerCase()).filter(Boolean);
+export const dominiosFormas = (env: Env) => (env.LOGIN_DOMINIOS ?? EMPRESA.dominiosInternos.join(',')).split(',').map((d) => d.trim().toLowerCase()).filter(Boolean);
 export const esDeFormas = (env: Env, email: string) => dominiosFormas(env).includes(email.toLowerCase().split('@')[1] ?? '');
-export const SOLO_MIRA_AFUERA = 'Un mail de afuera de Formas entra solo con permiso «Solo mira».';
+export const SOLO_MIRA_AFUERA = `Un mail de afuera de ${EMPRESA.nombre} entra solo con permiso «Solo mira».`;
 // Depósito/choferes no entran con un mail: tienen un mail interno de dominio .invalid (reservado, deposito.ts) con el que
 // no se puede entrar por Google, y entran con su código. La regla del «mail de afuera» no les aplica.
 export const mailInterno = (email: string) => email.toLowerCase().trim().endsWith('.invalid');

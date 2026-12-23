@@ -112,6 +112,7 @@ import { agenda, buscarDestinos, crearEncargo, diasDelDestino, editarEncargo, en
 import { cotizacionesApi } from './cotizaciones';
 import { stpConfigApi } from './stp';
 import { guardarNp, npDelPedido, puedeCargarNp } from './npproveedor';
+import { otrosHubs } from './otrosHubs';
 import { grupoDe, guardarPrefMenu, leerPrefMenu, prefMenuDe, menuDe, validarPrefGrupo } from './menu';
 import { crearMuestra, editarMuestra, listarMuestras, moverMuestras, propuestaViaje, verMuestra } from './muestras';
 import { archivoDeRemito, cambiarTipoRemito, remitoPorId, asignarRenglon, calcularEntrega, finalizarEntrega, recalcularEntrega, guardarRemito, itemsDe, leerPendientes, leerRemito, puedeFinalizar, remitoPublico, remitosDelPedido, remitosParaRevisar, remitosRevisados, revisarRemito } from './remitos';
@@ -341,6 +342,8 @@ api.get('/meta', async (c) => {
     menu: prefMenuDe(prefs.menu),
     // Los pedidos vienen de Finnegans (pedidosAMano.ts): sin la llave nadie ve «Crear pedido».
     crea_pedidos: permiteCrearPedidos(modoPedidos(prefs.pedidos), c.get('ctx')),
+    // Los Hubs de las otras empresas del grupo, para pasar de uno a otro.
+    otros_hubs: otrosHubs(c.env, me),
   });
 });
 
@@ -3363,11 +3366,49 @@ api.post('/users/fotos', async (c) => {
   return c.json(await actualizarFotos(c.env, Budget.of(c.env), { todos: true }));
 });
 
+// Cambiar el mail con el que alguien entra (PATCH /users/:id, 23/12/2026: una vendedora no podía entrar porque su usuario tenía el
+// otro dominio de Formas). Es el mismo usuario: conserva permisos, registros e historial. Devuelve null si no cambia.
+async function mailNuevo(env: Env, quien: User, cur: Record<string, unknown>, pedido: unknown, role: string) {
+  const email = String(pedido ?? '').trim().toLowerCase();
+  const actual = String(cur.email).toLowerCase();
+  if (email === actual) return null;
+  if (!/^[^@\s;,<>"']+@[^@\s;,<>"']+\.[^@\s;,<>"']+$/.test(email) || mailInterno(email)) throw new HttpError(400, 'Falta un mail válido.');
+  if (Number(cur.id) === quien.id) throw new HttpError(400, 'El tuyo no: si queda mal escrito no podés volver a entrar. Pedíselo a otro administrador.');
+  if (env.ADMIN_EMAIL && actual === env.ADMIN_EMAIL.toLowerCase()) throw new HttpError(400, 'Es el administrador principal del CRM (ADMIN_EMAIL): su mail no se cambia desde acá.');
+  // Quien maneja el mail maneja la cuenta: las que tienen permisos que solo da un superadmin, las cambia un superadmin.
+  if ((esSuperadmin(env, cur as unknown as User) || cur.aprueba_facturas || cur.agente_facturacion) && !esSuperadmin(env, quien)) {
+    throw new HttpError(403, 'Solo un superadmin puede cambiar el mail de un superadmin o de quien factura.');
+  }
+  if (role !== 'viewer' && !esDeFormas(env, email)) throw new HttpError(400, `${SOLO_MIRA_AFUERA} Elegí ese permiso antes de pasarlo a ${email}.`);
+  const otro = await env.DB.prepare('SELECT name, deleted_at FROM users WHERE email = ? AND id != ?').bind(email, cur.id).first<{ name: string; deleted_at: string | null }>();
+  if (otro) throw new HttpError(400, otro.deleted_at ? `Ese mail es de un usuario eliminado (${otro.name}): si es la misma persona, agregalo de nuevo con ese mail y vuelve.` : `Ya hay un usuario con ese mail (${otro.name}).`);
+  return email;
+}
+async function cambiarMail(db: D1Database, id: number, antes: string, email: string) {
+  // Si Gmail o el calendario se leen de una lista de casillas, la suya pasa al mail nuevo (con «todas» no hace falta).
+  const { results } = await db.prepare("SELECT key, value FROM settings WHERE key IN ('gmail', 'calendar')").all<{ key: string; value: string }>();
+  const listas = results.flatMap((r) => {
+    const cfg = JSON.parse(r.value) as { users?: unknown };
+    if (!Array.isArray(cfg.users) || !cfg.users.some((e) => String(e).toLowerCase() === antes.toLowerCase())) return [];
+    const users = [...new Set(cfg.users.map((e) => (String(e).toLowerCase() === antes.toLowerCase() ? email : String(e))))];
+    return [db.prepare('UPDATE settings SET value = ? WHERE key = ? AND value = ?').bind(JSON.stringify({ ...cfg, users }), r.key, r.value)];
+  });
+  try {
+    await db.batch([db.prepare('UPDATE users SET email = ?, photo_checked_at = NULL WHERE id = ?').bind(email, id), ...listas]);
+  } catch (e) {
+    if (/UNIQUE/i.test((e as Error).message)) throw new HttpError(400, `Ya hay un usuario con ese mail (${email}).`);
+    throw e;
+  }
+}
+
 api.patch('/users/:id', async (c) => {
   requireRole(c.get('ctx'), 'admin');
-  const b = await c.req.json<{ name?: string; role?: string; profile?: string; team_id?: number | null; extra_teams?: number[]; teams?: number[]; active?: boolean; avisos_mail?: boolean; superadmin?: boolean; aprueba_facturas?: boolean; agente_facturacion?: boolean; aprueba_propias_campanas?: boolean; direccion?: boolean; whatsapp?: string | null; apodo?: string | null; gerencia_team?: number | null; pipelines?: string[] | null; ve?: string; ve_usuarios?: number[]; perfiles?: string[] }>();
+  const b = await c.req.json<{ name?: string; email?: string; role?: string; profile?: string; team_id?: number | null; extra_teams?: number[]; teams?: number[]; active?: boolean; avisos_mail?: boolean; superadmin?: boolean; aprueba_facturas?: boolean; agente_facturacion?: boolean; aprueba_propias_campanas?: boolean; direccion?: boolean; whatsapp?: string | null; apodo?: string | null; gerencia_team?: number | null; pipelines?: string[] | null; ve?: string; ve_usuarios?: number[]; perfiles?: string[] }>();
   const cur = await c.env.DB.prepare('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL').bind(Number(c.req.param('id'))).first<Record<string, unknown>>();
   if (!cur) throw new HttpError(404, 'No existe el usuario.');
+  // El mail se controla antes que nada: si no se puede, no se guarda a medias lo demás.
+  const { profile, role, perfiles } = profileAndRole(b, { profile: String(cur.profile), role: String(cur.role), perfiles: cur.perfiles == null ? null : String(cur.perfiles) });
+  const email = b.email === undefined ? null : await mailNuevo(c.env, c.get('ctx').user, cur, b.email, role);
   // Superadmin: lo dan y lo sacan solo los superadmins; el administrador principal (ADMIN_EMAIL) lo es siempre.
   if (b.superadmin !== undefined) {
     if (!esSuperadmin(c.env, c.get('ctx').user)) throw new HttpError(403, 'Solo un superadmin puede dar o sacar el permiso de superadmin.');
@@ -3417,8 +3458,7 @@ api.patch('/users/:id', async (c) => {
     const existen = new Set(results.map((r) => r.id));
     await c.env.DB.prepare('UPDATE users SET ve_usuarios = ? WHERE id = ?').bind(JSON.stringify(pedidos.filter((n) => existen.has(n))), cur.id).run();
   }
-  const { profile, role, perfiles } = profileAndRole(b, { profile: String(cur.profile), role: String(cur.role), perfiles: cur.perfiles == null ? null : String(cur.perfiles) });
-  if (role !== 'viewer' && !mailInterno(String(cur.email)) && !esDeFormas(c.env, String(cur.email))) throw new HttpError(400, `${SOLO_MIRA_AFUERA} ${cur.email} no puede tener otro.`);
+  if (role !== 'viewer' && !email && !mailInterno(String(cur.email)) && !esDeFormas(c.env, String(cur.email))) throw new HttpError(400, `${SOLO_MIRA_AFUERA} ${cur.email} no puede tener otro.`);
   if (cur.role === 'admin' && (role !== 'admin' || b.active === false)) {
     const otros = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND active = 1 AND id != ?").bind(cur.id).first<{ n: number }>();
     if (!otros?.n) throw new HttpError(400, 'Es el único administrador activo: primero hacé administrador a otra persona.');
@@ -3435,7 +3475,12 @@ api.patch('/users/:id', async (c) => {
       b.avisos_mail === undefined ? cur.avisos_mail : b.avisos_mail ? 1 : 0, cur.id).run();
   // Si deja de ser del perfil Depósito, su código de ingreso deja de andar (un código nunca abre más que esa pantalla).
   if (perfiles !== '["deposito"]' && cur.codigo_hash) await c.env.DB.prepare('UPDATE users SET codigo_hash = NULL, codigo_at = NULL WHERE id = ?').bind(cur.id).run();
-  return c.json({ ok: true });
+  if (email) {
+    await cambiarMail(c.env.DB, Number(cur.id), String(cur.email), email);
+    // La foto de la cuenta nueva de Google, ya (si no se puede, la trae el cron).
+    if (c.env.GOOGLE_SA_JSON) c.executionCtx.waitUntil(actualizarFotos(c.env, Budget.of(c.env), { ids: [Number(cur.id)] }).catch((e) => console.error((e as Error).message)));
+  }
+  return c.json({ ok: true, ...(email ? { email } : {}) });
 });
 
 // Lo que tiene a su nombre (para el aviso antes de eliminarlo): registros por tipo, tareas abiertas, tokens de integraciones

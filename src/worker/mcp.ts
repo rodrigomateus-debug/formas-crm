@@ -1,3 +1,4 @@
+import { EMPRESA, tieneOperaciones, tieneSeccion } from '../empresa';
 import { etapasPorUnidad, nombreEtapaPedido } from './etapasPedido';
 import { facturacionPedido } from './facturado';
 import type { Ctx, Env, ObjectType, Profile, User } from './env';
@@ -66,7 +67,9 @@ const FILTER_SCHEMA = {
   },
 };
 
-const OBJ = { type: 'string', enum: OBJECT_TYPES, description: 'contact (contacto), company (empresa), deal (negocio), order (pedido)' };
+// Los tipos que usa esta empresa (src/empresa.ts).
+const TIPOS = OBJECT_TYPES.filter((t) => tieneSeccion(t === 'company' ? 'companies' : `${t}s`));
+const OBJ = { type: 'string', enum: TIPOS, description: 'contact (contacto), company (empresa), deal (negocio), order (pedido)' };
 const IDS = { type: 'array', items: { type: 'integer' } };
 
 interface Tool {
@@ -92,11 +95,11 @@ function slim(base: string, r: ReturnType<typeof rowToRecord>, props?: string[])
     ...(r.type === 'order' ? { facturacion: facturacionPedido(r.props) } : {}) };
 }
 
-const TOOLS: Tool[] = [
+const TODAS: Tool[] = [
   {
     name: 'search_records',
     description: 'Busca contactos, empresas, negocios o pedidos. Texto libre (nombre, mail, dominio, teléfono, id) y/o filtros por propiedad. Devuelve total y registros con link al CRM. Para ver qué propiedades existen usá list_properties. '
-      + 'Contactos y empresas tienen tipo_de_relacion («Relación», de varias opciones separadas por «;»): cliente (o vacío), proveedor (de artículos), impresor, equipo (gente de Formas) u otro. '
+      + 'Contactos y empresas tienen tipo_de_relacion («Relación», de varias opciones separadas por «;»): cliente (o vacío), proveedor (de artículos), impresor, equipo (gente de la casa) u otro. '
       + 'Una empresa puede ser varias a la vez, por ejemplo "cliente;impresor": al cambiarla mandá la lista entera. Para clientes y prospectos (prospectar, '
       + 'seguimientos, listados comerciales) filtrá con { prop: "__relacion", op: "in", values: ["cliente"] }: los proveedores y el equipo no son clientes. '
       + '{ prop: "__relacion", values: ["proveedor", "impresor"] } trae las que tienen alguna de esas relaciones (aunque además sean clientes). '
@@ -451,6 +454,20 @@ const TOOLS: Tool[] = [
         : await llamarApi(env, ctx, exec, 'PATCH', `/users/${id}`, { body: { apodo: a.apodo ?? null } });
       const u = await env.DB.prepare('SELECT id, name, apodo FROM users WHERE id = ?').bind(id).first<{ id: number; name: string; apodo: string | null }>();
       return { ok: !!(r as { ok?: boolean }).ok, ...u, saludo: `Hola, ${saludoDe(u ?? {})}` };
+    },
+  },
+  {
+    name: 'usuario_mail_cambiar',
+    description: 'Cambia el mail con el que una persona entra al Hub («Ingresar con Google»), como tocar el mail en Configuración → Usuarios. Solo administradores. '
+      + 'Es el mismo usuario: conserva permisos, registros e historial. Con el mail anterior deja de entrar, así que confirmá el nuevo con el usuario antes. '
+      + 'No sirve para el propio, y el de un superadmin o de quien factura solo lo cambia un superadmin. Un mail de afuera de Formas, solo con permiso «Solo mira».',
+    inputSchema: { type: 'object', properties: {
+      user_id: { type: 'integer', description: 'De quién (ver list_users).' },
+      email: { type: 'string', description: 'El mail nuevo, completo.' } }, required: ['user_id', 'email'] },
+    run: async (a, ctx, env, _base, exec) => {
+      const id = Number(a.user_id);
+      await llamarApi(env, ctx, exec, 'PATCH', `/users/${id}`, { body: { email: String(a.email ?? '') } });
+      return { ok: true, ...(await env.DB.prepare('SELECT id, name, email FROM users WHERE id = ?').bind(id).first<{ id: number; name: string; email: string }>()) };
     },
   },
   {
@@ -968,6 +985,21 @@ async function soloLoSuyo(tool: string, a: Record<string, any>, ctx: Ctx, env: E
   }
 }
 
+// Las herramientas de lo que esta empresa no usa (src/empresa.ts) no existen: ni salen en la lista ni se pueden llamar.
+const nombres = (...grupos: Tool[][]) => grupos.flat().map((t) => t.name);
+const APAGADAS = new Set([
+  ...(tieneOperaciones ? [] : [
+    ...nombres(NC_TOOLS, PRODUCCION_TOOLS, CRONOGRAMA_TOOLS, DEPOSITO_TOOLS, RECORRIDOS_TOOLS, MUESTRAS_TOOLS, PEDIDOS_TOOLS, ANALITICAS_TOOLS, BANDEJA_TOOLS, TAREAS_AUTO_TOOLS, COTIZACIONES_TOOLS),
+    ...nombres(TODAS.filter((t) => /^(facturacion_|bocetos?(_|$)|logos?(_|$)|productos_|notas?_de_producto|darwin_|hubspot_|tareas_viejas_|usados_|usar_de_|cargar_usado|cargar_conversacion_darwin|chat_interno_pedidos|mensajes_cliente|tarea_contactar_cliente)/.test(t.name))),
+  ]),
+  ...(tieneSeccion('deals') ? [] : ['list_pipelines', 'pipeline_tarea_etapa', 'buscar_consultas', 'pendientes_de_respuesta', 'cargar_referido']),
+  ...(tieneSeccion('charla') ? [] : nombres(CHARLAS_TOOLS)),
+  ...(tieneSeccion('ideas') ? [] : ['ideas_del_hub', 'marcar_idea']),
+]);
+const TOOLS = TODAS.filter((t) => !APAGADAS.has(t.name));
+
+const INSTRUCCIONES_EMPRESA = `CRM propio de ${EMPRESA.nombreCompleto}${EMPRESA.clave === 'formas' ? ' (reemplazo de HubSpot)' : ''}. Objetos: ${TIPOS.join(', ')}. `;
+
 // Si la herramienta le aparece: la regla de cada una (`ver`) y, al perfil Depósito, solo las suyas (deposito_*): las demás
 // llaman directo a funciones del Hub que no pasan por la lista cerrada de api.ts (DEPOSITO_PUEDE).
 const alcanza = (t: Tool, u: User) => (!esDeposito(u) || t.name.startsWith('deposito_')) && (!t.ver || t.ver(u));
@@ -983,16 +1015,16 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
         protocolVersion: msg.params?.protocolVersion && ['2025-06-18', '2025-03-26', '2024-11-05'].includes(msg.params.protocolVersion) ? msg.params.protocolVersion : PROTOCOL,
         capabilities: { tools: { listChanged: false } },
         // El ícono del Hub, para que el conector se distinga en claude.ai (MCP: serverInfo.icons).
-        serverInfo: { name: 'formas-crm', title: 'Formas Hub', version: '1.0.0', websiteUrl: base,
-          icons: [{ src: `${base}/hub-192.png`, mimeType: 'image/png', sizes: ['192x192'] }, { src: `${base}/hub-512.png`, mimeType: 'image/png', sizes: ['512x512'] }] },
-        instructions: 'CRM propio de Formas Publicitarias (reemplazo de HubSpot). Objetos: contact, company, deal, order. '
+        serverInfo: { name: `${EMPRESA.clave}-crm`, title: EMPRESA.hub, version: '1.0.0', websiteUrl: base,
+          icons: [{ src: `${base}${EMPRESA.iconos}hub-192.png`, mimeType: 'image/png', sizes: ['192x192'] }, { src: `${base}${EMPRESA.iconos}hub-512.png`, mimeType: 'image/png', sizes: ['512x512'] }] },
+        instructions: INSTRUCCIONES_EMPRESA
           + 'Antes de crear, buscá (search_records) para no duplicar, o usá upsert_bundle. Usá list_properties para nombres internos y opciones válidas, '
           + 'list_pipelines para etapas y list_users para propietarios. Todo lo que hagas queda en el historial con origen "mcp". '
           + 'Salvo los administradores, cada usuario puede cambiar desde acá solo lo suyo (lo que tiene de propietario o sin propietario, y sus tareas). '
           + 'El perfil Marketing, además, crea leads (contacto, empresa, negocio y tarea) a nombre de cualquier comercial: si el contacto o la empresa ya es de alguien, no se cambia; se le deja una tarea a esa persona. '
           + 'Documentos (PDF con seguimiento de lectura): documentos, crear_enlace_documento, quien_vio, documento_vistas y vistas_sin_comercial. '
           + 'Vistas de las listas (pestañas, «Todos», «Míos»): vistas y vista_guardar. '
-          + 'Menú lateral de cada uno (orden y secciones ocultas de CRM, Marketing, Operaciones, Recursos y Reportes): menu_lateral y menu_lateral_guardar. Apodo con el que el Hub saluda a cada uno: apodo_guardar (el propio; el de otros, administradores). '
+          + 'Menú lateral de cada uno (orden y secciones ocultas de CRM, Marketing, Operaciones, Recursos y Reportes): menu_lateral y menu_lateral_guardar. Apodo con el que el Hub saluda a cada uno: apodo_guardar (el propio; el de otros, administradores). Mail con el que entra una persona: usuario_mail_cambiar (administradores). '
           + 'Email marketing (perfil Marketing y administradores): herramientas marketing_*; empezá por marketing_opciones. '
           + 'Secuencias (un mail con catálogo a muchos contactos propios, desde la casilla de cada comercial): herramientas secuencia*; antes de programar, mostrá siempre el mail y a cuántos sale. '
           + 'Salud del Hub (administradores): errores anotados del servidor, la pantalla, las tareas y el conector con salud_errores y salud_error_marcar; chequeos de datos con salud_chequeos (arreglar con salud_chequeo_arreglar, solo si el usuario lo pide); la prueba de humo con salud_humo; la solidez de la base (consultas pesadas, índices que faltan, tablas que crecen, tamaño, tareas que se pisan) con salud_base; todo junto y el riesgo de falla en 7 días con salud_resumen (empezar por ahí). '

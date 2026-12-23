@@ -1,3 +1,4 @@
+import { EMPRESA } from '../empresa';
 import { Hono } from 'hono';
 import type { Ctx, Env, User } from './env';
 import { HttpError } from './env';
@@ -44,7 +45,7 @@ export function vueltaPermitida(uri: string) {
 
 const recurso = (req: Request) => ({
   resource: `${base(req)}/mcp`, authorization_servers: [base(req)], bearer_methods_supported: ['header'],
-  resource_name: 'Formas Hub', resource_documentation: `${base(req)}/`,
+  resource_name: EMPRESA.hub, resource_documentation: `${base(req)}/`,
 });
 const servidor = (req: Request) => ({
   issuer: base(req),
@@ -128,7 +129,7 @@ conectar.get('/conectar/autorizar', async (c) => {
   if ('error' in v) return pagina({ titulo: 'No se puede conectar', texto: v.error }, 400);
   const u = await quien(c);
   if (u instanceof Response) return u;
-  return pagina({ titulo: `Conectar ${v.cliente} con Formas Hub`, usuario: u, cliente: v.cliente, pedido: v.pedido, host: new URL(v.pedido.redirect_uri).host });
+  return pagina({ titulo: `Conectar ${v.cliente} con ${EMPRESA.hub}`, usuario: u, cliente: v.cliente, pedido: v.pedido, host: new URL(v.pedido.redirect_uri).host });
 });
 
 conectar.post('/conectar/autorizar', async (c) => {
@@ -218,7 +219,7 @@ function pagina(d: { titulo: string; texto?: string; usuario?: User; cliente?: s
   const ocultos = d.pedido ? Object.entries(d.pedido).map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v)}" />`).join('') : '';
   const html = `<!doctype html>
 <html lang="es"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>${esc(d.titulo)} · Formas Hub</title><meta name="robots" content="noindex" /><meta name="color-scheme" content="light dark" />
+<title>${esc(d.titulo)} · ${EMPRESA.hub}</title><meta name="robots" content="noindex" /><meta name="color-scheme" content="light dark" />
 <link rel="icon" href="/formas-favicon.svg" type="image/svg+xml" />
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet" />
 <style>
@@ -235,7 +236,7 @@ function pagina(d: { titulo: string; texto?: string; usuario?: User; cliente?: s
   button.si { background: var(--navy); border-color: var(--navy); color: #fff; } @media (prefers-color-scheme: dark) { button.si { color: #12142b; } }
   .chico { font-size: 12px; color: var(--ink-2); margin-top: 14px; } .logo { height: 28px; margin-bottom: 18px; }
 </style></head><body><main class="caja">
-<img class="logo" src="/login/formas-logo.png" alt="Formas" onerror="this.remove()" />
+<img class="logo" src="${EMPRESA.clave === 'formas' ? '/login/formas-logo.png' : EMPRESA.logoHub}" alt="${EMPRESA.nombre}" onerror="this.remove()" />
 <h1>${esc(d.titulo)}</h1>
 ${permiso ? `<p>${esc(d.cliente ?? 'Claude')} va a poder usar el CRM como vos:</p>
 <div class="quien">✓ <span><b>${esc(d.usuario!.name)}</b><br/><span class="chico">${esc(d.usuario!.email)}</span></span></div>

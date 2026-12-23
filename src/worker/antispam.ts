@@ -1,3 +1,4 @@
+import { EMPRESA } from '../empresa';
 import type { Bloque, Fila, Seccion } from './plantillas';
 
 // Email marketing, parte 4.3 (docs/EMAIL-MARKETING.md): la revisión antispam de una plantilla.
@@ -54,7 +55,7 @@ export function contraste(a: string, b: string) {
 
 // ---------- La revisión ----------
 
-const DEFECTO_COLOR: Partial<Record<string, string>> = { titulo: '#000085', texto: '#1f2333', destacado: '#000085' };
+const DEFECTO_COLOR: Partial<Record<string, string>> = { titulo: EMPRESA.colores.principal, texto: '#1f2333', destacado: EMPRESA.colores.principal };
 const LINKS_TEXTO = /\[([^\]]+)\]\(([^)\s]+)\)/g;
 const BOTON_EN_IMAGEN = /\b(comprar|compra|ver mas|ver el|hace clic|click|clic|pedi|pedir|consulta|descarga|descargar|registrate|inscribite|reserva)\b/;
 const EMOJI = /\p{Extended_Pictographic}/gu;
@@ -154,6 +155,6 @@ export function revisarSpam(p: { asunto: string; preheader: string; bloques: Fil
   // Links: muchos, o a muchos sitios distintos, se parecen a los mails de phishing.
   if (links.length > 15) avisos.push(`El mail tiene ${links.length} links. Con más de 15 se parece a publicidad masiva; dejá los importantes.`);
   const dominios = new Set(links.map((u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } }).filter(Boolean));
-  if (dominios.size > 5) avisos.push(`Los links van a ${dominios.size} sitios distintos (${[...dominios].slice(0, 6).join(', ')}…). Los filtros desconfían; mejor que la mayoría vaya a sitios de Formas.`);
+  if (dominios.size > 5) avisos.push(`Los links van a ${dominios.size} sitios distintos (${[...dominios].slice(0, 6).join(', ')}…). Los filtros desconfían; mejor que la mayoría vaya a sitios de ${EMPRESA.nombre}.`);
   return { errores, avisos, riesgo: [...riesgo] };
 }

@@ -1,3 +1,4 @@
+import { EMPRESA } from '../empresa';
 import type { Ctx, Env, User } from './env';
 import { now } from './env';
 import { createActivity } from './activities';
@@ -29,7 +30,7 @@ export interface GmailConfig {
 
 export const DEFAULT_GMAIL: GmailConfig = {
   enabled: false,
-  internal_domains: ['formaspublicitarias.com', 'formas.ar', 'soutex.com.ar'],
+  internal_domains: EMPRESA.dominiosInternos,
   ignore_domains: ['google.com', 'hubspot.com', 'mercadolibre.com', 'mercadolibre.com.ar', 'afip.gob.ar', 'arca.gob.ar', 'clickup.com', 'getdarwin.ai'],
   ignore_addresses: [],
   create_contacts_on_sent: true,

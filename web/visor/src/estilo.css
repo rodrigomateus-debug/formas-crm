@@ -1,5 +1,5 @@
-/* Visor de Documentos: identidad de Formas (azul #000085, Poppins), el documento al centro, cómodo en el celular. */
-:root { --azul: #000085; --fondo: #eef0f6; --texto: #14152b; --suave: #5c6079; }
+/* Visor de Documentos: el color y el logo son los de la empresa (index.html los toma de src/empresa.ts), el documento al centro, cómodo en el celular. */
+:root { --fondo: #eef0f6; --texto: #14152b; --suave: #5c6079; }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--fondo); color: var(--texto); font-family: Poppins, system-ui, -apple-system, 'Segoe UI', sans-serif; }
 .barra {

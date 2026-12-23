@@ -1,3 +1,5 @@
+import { EMPRESA } from '../empresa';
+import { TEXTOS_EMPRESA } from './textosEmpresa';
 import Anthropic from '@anthropic-ai/sdk';
 import type { Ctx, Env } from './env';
 import { HttpError } from './env';
@@ -48,13 +50,13 @@ export async function cupoIA(db: D1Database, ctx: Ctx) {
 
 // ---------- Lo que sabe Claude ----------
 
-const MARCA = `Escribís mails de marketing para Formas Publicitarias, una empresa de Buenos Aires que vende productos promocionales y merchandising corporativo personalizado con el logo del cliente (termos, botellas, mochilas, cuadernos, kits de bienvenida, ropa, regalos de fin de año). Sus clientes son empresas (B2B): Recursos Humanos, Marketing y Compras. Cada cliente tiene un comercial de Formas asignado.
+const MARCA = `${TEXTOS_EMPRESA.paraIa}
 
 Cómo escribís:
 - Castellano rioplatense con voseo («tenés», «pedí», «mirá»), claro, concreto y amable. Frases cortas. Nada de «usted».
 - Decís cosas concretas (qué es, para quién, plazos, mínimos) en lugar de adjetivos vacíos.
 - Para que no caiga en spam: nunca uses estas palabras o frases: ${RIESGO.map((r) => `«${r.dice}»`).join(', ')}. Tampoco todo en mayúsculas, ni signos repetidos (!!, ??), ni más de un emoji en el asunto (mejor ninguno). Los links dicen a dónde llevan.
-- Variables que podés usar (respetá exactamente la sintaxis): {{nombre|Hola}} (el nombre del contacto, con lo que sale si no lo tiene: nombre y apellido SIEMPRE llevan valor por defecto después de la barra), {{empresa}} (la empresa del contacto), {{comercial}} (su comercial de Formas). No inventes otras variables ni uses llaves para otra cosa.
+- Variables que podés usar (respetá exactamente la sintaxis): {{nombre|Hola}} (el nombre del contacto, con lo que sale si no lo tiene: nombre y apellido SIEMPRE llevan valor por defecto después de la barra), {{empresa}} (la empresa del contacto), {{comercial}} (su comercial de ${EMPRESA.nombre}). No inventes otras variables ni uses llaves para otra cosa.
 - Formato dentro de un texto: **negrita**, *cursiva*, [texto del link](https://…), listas con «- » al principio de la línea. Nada de HTML.
 - No inventes precios, descuentos, plazos ni datos que no estén en el pedido: si hacen falta, poné un lugar para completar entre corchetes, por ejemplo [fecha] o [precio].`;
 
@@ -70,7 +72,7 @@ const BLOQUE_ESQ = {
     filas: { type: 'array', items: { type: 'array', items: { type: 'string' } } },
   },
 };
-const FONDOS = ['#f2f3f7', '#eef6e4', '#e8e8ff', '#fff4d6'];   // los fondos claros de la marca
+const FONDOS = ['#f2f3f7', EMPRESA.colores.suave, '#e8e8ff', '#fff4d6'];   // los fondos claros de la marca
 const SECCION_ESQ = {
   type: 'object', additionalProperties: false, required: ['fondo', 'columnas'],
   properties: {
@@ -81,7 +83,7 @@ const SECCION_ESQ = {
 const BLOQUES_AYUDA = `Bloques que podés usar (campos que no correspondan, vacíos; documento_id 0 si no es un catálogo):
 - titulo: texto (una línea).
 - texto: texto (párrafos, con el formato de arriba).
-- boton: texto (2 a 4 palabras, dice a dónde lleva) y url (si el pedido no trae una, https://formas.ar).
+- boton: texto (2 a 4 palabras, dice a dónde lleva) y url (si el pedido no trae una, ${EMPRESA.sitio}).
 - destacado: un recuadro llamativo. titulo, texto (opcional) y codigo (un código de descuento, solo si el pedido lo trae).
 - imagen: no podés generar imágenes. Dejá url vacía y en alt describí la foto que hay que subir («Foto de los termos con logo sobre un escritorio»).
 - catalogo: un catálogo de Documentos del Hub (con seguimiento de quién lo abre). documento_id de la lista de catálogos, titulo, texto. Solo en una sección de una columna.
@@ -94,7 +96,7 @@ interface SeccionPlana { fondo: string; columnas: Array<{ bloques: BloquePlano[]
 
 function aBloque(b: BloquePlano, catalogos: Set<number>): Bloque | null {
   const s = (x: unknown, n = 2000) => String(x ?? '').trim().slice(0, n);
-  const url = /^https:\/\//.test(s(b.url)) ? s(b.url, 500) : 'https://formas.ar';
+  const url = /^https:\/\//.test(s(b.url)) ? s(b.url, 500) : EMPRESA.sitio;
   switch (b.tipo) {
     case 'titulo': return s(b.texto) ? { tipo: 'titulo', texto: s(b.texto, 200) } : null;
     case 'texto': return s(b.texto) ? { tipo: 'texto', texto: s(b.texto) } : null;
@@ -257,7 +259,7 @@ export async function pedirIA(env: Env, ctx: Ctx, body: PedidoIA) {
       const out = (opciones as string[]).map((t) => String(t ?? '').trim()).filter(Boolean).slice(0, 3)
         .map((t) => (tipo === 'titulo' || tipo === 'boton' ? t.replace(/\n+/g, ' ').slice(0, tipo === 'boton' ? 60 : 200) : t.slice(0, 2000)))
         .filter((t) => {
-          const b: Bloque = tipo === 'boton' ? { tipo: 'boton', texto: t, url: 'https://formas.ar' } : tipo === 'destacado' ? { tipo: 'destacado', titulo: t } : { tipo: tipo as 'texto', texto: t };
+          const b: Bloque = tipo === 'boton' ? { tipo: 'boton', texto: t, url: EMPRESA.sitio } : tipo === 'destacado' ? { tipo: 'destacado', titulo: t } : { tipo: tipo as 'texto', texto: t };
           return !validar({ asunto: 'x', preheader: 'x', bloques: [b] }).errores.length;
         })
         .map((t) => ({ texto: t, riesgo: conRiesgo(t) }));

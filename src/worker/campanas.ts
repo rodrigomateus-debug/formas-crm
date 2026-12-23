@@ -1,7 +1,7 @@
+import { EMPRESA } from '../empresa';
 import type { Ctx, Env, User } from './env';
 import { HttpError } from './env';
 import { esMarketing } from './alcance';
-import { DOMINIOS_FORMAS } from './relacion';
 import { normEmail, temasConfig } from './marketing';
 import { consultaSegmento, contarSegmento } from './segmentos';
 import { armar, catalogos, datosDeContactos, guardarPlantilla, leerMarca, leerPie, todosLosBloques, vistaPrevia, type Bloque } from './plantillas';
@@ -122,10 +122,10 @@ async function transicion(db: D1Database, c: FilaCampana, ctx: Ctx, sets: string
 }
 
 async function remitente(db: D1Database, userId: number | null) {
-  if (!userId) return 'Formas';
+  if (!userId) return EMPRESA.nombre;
   const u = await db.prepare('SELECT name FROM users WHERE id = ?').bind(userId).first<{ name: string }>();
   const nombre = (u?.name ?? '').trim().split(/\s+/)[0];
-  return nombre ? `${nombre} de Formas` : 'Formas';
+  return nombre ? `${nombre} de ${EMPRESA.nombre}` : EMPRESA.nombre;
 }
 
 // Quién puede aprobar: Admin o Marketing (no Solo mira), y no quien la creó, la cambió por última vez o pidió la revisión,
@@ -333,7 +333,7 @@ export function conUtm(html: string, texto: string, campana: string, salvo?: str
     let u: URL;
     try { u = new URL(raw); } catch { return m; }
     if (!vistos.has(raw)) {
-      u.searchParams.set('utm_source', 'formas_hub');
+      u.searchParams.set('utm_source', EMPRESA.utmSource);
       u.searchParams.set('utm_medium', 'email');
       u.searchParams.set('utm_campaign', campana);
       u.searchParams.set('utm_content', `link-${vistos.size + 1}`);
@@ -389,10 +389,10 @@ export async function mandarPrueba(env: Env, ctx: Ctx, origin: string, id: numbe
   exigirVersion(c, body.version);
   const emails = [...new Set((body.emails?.length ? body.emails : [ctx.user.email]).map(normEmail).filter(Boolean))];
   if (emails.length > MAX_PRUEBAS) throw new HttpError(400, `Hasta ${MAX_PRUEBAS} casillas por prueba.`);
-  const deFormas = (e: string) => DOMINIOS_FORMAS.includes(e.split('@')[1] ?? '');
+  const deFormas = (e: string) => EMPRESA.dominiosEnvian.includes(e.split('@')[1] ?? '');
   const afuera = emails.filter((e) => !deFormas(e));
-  if (afuera.length) throw new HttpError(400, `Las pruebas van solo a casillas de Formas: ${afuera.join(', ')}.`);
-  if (!deFormas(normEmail(ctx.user.email))) throw new HttpError(400, 'La prueba sale desde tu casilla, y tiene que ser de Formas.');
+  if (afuera.length) throw new HttpError(400, `Las pruebas van solo a casillas de ${EMPRESA.nombre}: ${afuera.join(', ')}.`);
+  if (!deFormas(normEmail(ctx.user.email))) throw new HttpError(400, `La prueba sale desde tu casilla, y tiene que ser de ${EMPRESA.nombre}.`);
   if (!env.GOOGLE_SA_JSON) throw new HttpError(400, 'Gmail no está conectado al Hub, así que no se pueden mandar pruebas.');
   const m = await mailDe(db, ctx, origin, c, { contact_id: body.contact_id ? Number(body.contact_id) : undefined });
   if (m.errores.length) throw new HttpError(400, m.errores.join(' '));
@@ -659,7 +659,7 @@ async function remitenteReal(db: D1Database, c: FilaCampana, cfg: ConfigEnvio) {
   const nombre = await remitente(db, c.remitente_user_id);
   const u = c.remitente_user_id ? await db.prepare('SELECT email FROM users WHERE id = ? AND active = 1').bind(c.remitente_user_id).first<{ email: string }>() : null;
   const suyo = normEmail(u?.email);
-  const deFormas = !!suyo && DOMINIOS_FORMAS.includes(suyo.split('@')[1] ?? '');
+  const deFormas = !!suyo && EMPRESA.dominiosEnvian.includes(suyo.split('@')[1] ?? '');
   return { de: remitenteSes(nombre, cfg.desde), responder_a: [deFormas ? suyo : cfg.responder_a] };
 }
 

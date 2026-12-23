@@ -1,7 +1,8 @@
+import { EMPRESA, tieneOperaciones, tieneSeccion, type ClaveSeccion } from '../../src/empresa';
 import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent as TeclaEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Cargando, useMeta, useDebounced, recordUrl, registrarRuta, OBJECTS, Icon, verComo, esVentas, esOperaciones, esMarketing, soloLogistica, nombresPerfiles, perfilesDe, tienePerfil, PROFILE_LABEL, ROLE_LABEL, SIN_CREAR_PEDIDOS, type CrmRecord, type ObjectType, type User } from './lib';
+import { Cargando, useMeta, useDebounced, recordUrl, registrarRuta, OBJECTS, Icon, verComo, esVentas, esOperaciones, esMarketing, soloLogistica, nombresPerfiles, perfilesDe, tienePerfil, PROFILE_LABEL, ROLE_LABEL, SIN_CREAR_PEDIDOS, type CrmRecord, type ObjectType, type User, usaTipo, typeFromPath } from './lib';
 import { opcionMenu } from './botones';
 import { Avatar, CreateRecord, Modal, UserChip } from './components';
 import Home from './pages/Home';
@@ -26,6 +27,7 @@ import { useInstalar } from './instalar';
 import { Campanita } from './Notificaciones';
 import { GlobalSearch } from './Buscador';
 import { usarVersionCompleta } from './movil/modo';
+import { CambiarHub } from './CambiarHub';
 import Chispin from './Chispin';
 import LlamadaCharla from './CharlaLlamada';
 import { ContadorMenu, GrupoMenu, usePrefMenu, type ItemMenu } from './MenuLateral';
@@ -73,12 +75,13 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
   const navigate = useNavigate();
   useEffect(() => {
     const inicio = meta.me.role === 'admin' ? undefined : PANTALLA_INICIAL[perfilesDe(meta.me)[0]];   // el perfil principal
-    if (inicio && loc.pathname === '/') navigate(inicio, { replace: true });
+    if (inicio && tieneOperaciones && loc.pathname === '/') navigate(inicio, { replace: true });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Las secciones de cada grupo del menú lateral, como vienen; las claves son las de src/worker/menu.ts.
   const menuPref = usePrefMenu();
-  const si = (cond: boolean, it: ItemMenu) => (cond ? [it] : []);
+  // Y solo las que usa esta empresa (src/empresa.ts).
+  const si = (cond: boolean, it: ItemMenu) => (cond && tieneSeccion(it.clave as ClaveSeccion) ? [it] : []);
   const grupos: Array<{ clave: string; nombre: string; items: ItemMenu[] }> = [
     { clave: 'crm', nombre: 'CRM', items: [
       ...si(!produccion, { clave: 'contacts', nombre: 'Contactos', el: <NavLink to="/contacts" className="nav-link"><Icon name="contact" />Contactos</NavLink> }),
@@ -132,7 +135,8 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
     <div className="shell">
       <nav className={`sidebar${menu ? ' open' : ''}`} aria-label="Menú principal">
         {/* El logo lleva a Inicio, como en cualquier sistema (pedido de Rodrigo del 01/12/2026); si ya está en Inicio, cierra el menú. */}
-        <Link to="/" className="brand" aria-label="Formas Hub: ir a Inicio" title="Ir a Inicio" onClick={() => setMenu(false)}><img src="/formas-logo-white.png" alt="" /><span>Hub</span></Link>
+        <Link to="/" className="brand" aria-label={`${EMPRESA.hub}: ir a Inicio`} title="Ir a Inicio" onClick={() => setMenu(false)}><img src={EMPRESA.logoHub} alt="" /><span>Hub</span></Link>
+        <CambiarHub />
         {/* Solo esto se scrollea: el logo arriba y el nombre abajo quedan fijos (pedido de Rodrigo del 15/12/2026). */}
         <div className="sidebar-nav">
         <NavLink to="/" end className="nav-link"><Icon name="home" />Inicio</NavLink>
@@ -140,7 +144,7 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
         <NavLink to="/conversaciones" className="nav-link"><Icon name="chat" />Conversaciones
           {sinLeer.no_leidos ? <span className={`count badge${sinLeer.menciones ? ' mencion' : ''}`} title={sinLeer.menciones ? `${sinLeer.no_leidos} sin leer · te mencionaron` : `${sinLeer.no_leidos} sin leer`}>{sinLeer.menciones ? '@ ' : ''}{sinLeer.no_leidos}</span> : null}</NavLink>
         {/* Charla semanal con la IA (Charla.tsx, pedido de Rodrigo del 08/12/2026): la entrevista de voz de cada semana. */}
-        {(ventas || meta.me.role === 'admin') && <NavLink to="/charla" className="nav-link"><Icon name="mic" />Charla semanal</NavLink>}
+        {tieneSeccion('charla') && (ventas || meta.me.role === 'admin') && <NavLink to="/charla" className="nav-link"><Icon name="mic" />Charla semanal</NavLink>}
         {/* Cada grupo, con una línea sutil arriba (pedido de Rodrigo del 16/11/2026): CRM, Marketing, Operaciones, Recursos y Reportes.
             Cada uno con su ícono para ordenar, ocultar o mostrar sus secciones (MenuLateral.tsx, 15/12/2026). Cada entrada
             sale solo si el perfil la ve (lo mismo que src/worker/menu.ts); sin ninguna, no aparece ni el título. */}
@@ -170,39 +174,46 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
           <Route path="/conversaciones" element={<ConversacionesPage />} />
           {/* Charla semanal con la IA (Charla.tsx): el lado comercial y los administradores. Quien recibe el resumen por mail
               (aunque sea de otro perfil) entra con el link (/charla?ver=N) a mirar esa charla; el servidor decide si puede. */}
-          <Route path="/charla" element={<CharlaPage />} />
-          {!sinOps && <Route path="/entregas" element={<RemitosPage />} />}
-          {veFacturacion && <Route path="/facturacion" element={<FacturacionBandejaPage />} />}
-          {!sinOps && <Route path="/produccion" element={<ProduccionPage />} />}
-          {!sinOps && <Route path="/proveedores" element={<ProveedoresImpresoresPage />} />}
-          {!marketing && <Route path="/cronograma" element={<CronogramaPage />} />}
-          {veDepositoWeb(meta.me) && <Route path="/deposito" element={<DepositoPage embebido />} />}
-          {!marketing && <Route path="/recorridos" element={<RecorridosPage />} />}
-          {analiticasDe(meta.me).length > 0 && <Route path="/analiticas" element={<AnaliticasPage />} />}
+          {tieneSeccion('charla') && <Route path="/charla" element={<CharlaPage />} />}
+          {tieneSeccion('entregas') && !sinOps && <Route path="/entregas" element={<RemitosPage />} />}
+          {tieneSeccion('facturacion') && veFacturacion && <Route path="/facturacion" element={<FacturacionBandejaPage />} />}
+          {tieneSeccion('produccion') && !sinOps && <Route path="/produccion" element={<ProduccionPage />} />}
+          {tieneSeccion('proveedores') && !sinOps && <Route path="/proveedores" element={<ProveedoresImpresoresPage />} />}
+          {tieneSeccion('cronograma') && !marketing && <Route path="/cronograma" element={<CronogramaPage />} />}
+          {tieneSeccion('deposito') && veDepositoWeb(meta.me) && <Route path="/deposito" element={<DepositoPage embebido />} />}
+          {tieneSeccion('recorridos') && !marketing && <Route path="/recorridos" element={<RecorridosPage />} />}
+          {tieneSeccion('analiticas') && analiticasDe(meta.me).length > 0 && <Route path="/analiticas" element={<AnaliticasPage />} />}
           {/* El link de antes de que existiera Analíticas. */}
           <Route path="/rendimiento" element={<Navigate to="/analiticas" replace />} />
-          {!sinProductos && <Route path="/productos" element={<ProductosPage />} />}
+          {tieneSeccion('productos') && !sinProductos && <Route path="/productos" element={<ProductosPage />} />}
           {!produccion && <Route path="/documentos" element={<DocumentosPage />} />}
           {veEmailMarketing(meta.me) && <Route path="/marketing" element={<EmailMarketingPage />} />}
           {veEmailMarketing(meta.me) && <Route path="/marketing/plantillas/:id" element={<EditorPlantillaPage />} />}
           {veEmailMarketing(meta.me) && <Route path="/marketing/campanas/:id" element={<CampanaPage />} />}
           {/* Las consultas por WhatsApp pasaron a Analíticas; el link viejo sigue andando. */}
           <Route path="/consultas" element={<Navigate to="/analiticas?t=consultas" replace />} />
-          {(logistica || meta.me.role === 'admin') && <Route path="/choferes" element={<ChoferesPage />} />}
-          {!marketing && <Route path="/no-conformidades" element={<NoConformidadesPage />} />}
+          {tieneSeccion('choferes') && (logistica || meta.me.role === 'admin') && <Route path="/choferes" element={<ChoferesPage />} />}
+          {tieneSeccion('no-conformidades') && !marketing && <Route path="/no-conformidades" element={<NoConformidadesPage />} />}
           <Route path="/settings/*" element={<Settings />} />
-          <Route path="/:objectPath" element={produccion ? <SoloPedidos sinPedidos={sinPedidos} /> : <ObjectIndex />} />
+          <Route path="/:objectPath" element={<ListaOInicio operaciones={produccion && tieneOperaciones} sinPedidos={sinPedidos} />} />
           <Route path="/:objectPath/:id" element={<RecordPage />} />
         </Routes></Suspense>
         {/* Al pie: la barra de las vistas (BarraVista en vistas.tsx) se dibuja acá cuando la pantalla tiene vistas. */}
         <div id="barra-vista" />
       </div>
       {/* Chispín, abajo a la derecha: el buzón de ideas para mejorar el Hub (Chispin.tsx). */}
-      <Chispin />
+      {tieneSeccion('ideas') && <Chispin />}
       {/* La llamada de la charla semanal: ventana grande o cajita en la esquina; cambiar de pantalla no la corta. */}
-      <LlamadaCharla />
+      {tieneSeccion('charla') && <LlamadaCharla />}
     </div>
   );
+}
+
+// Negocios y Pedidos, en una empresa que no los usa (src/empresa.ts), no existen: el link lleva al Inicio.
+function ListaOInicio({ operaciones, sinPedidos }: { operaciones: boolean; sinPedidos: boolean }) {
+  const { objectPath = '' } = useParams();
+  if (!usaTipo(typeFromPath(objectPath))) return <Navigate to="/" replace />;
+  return operaciones ? <SoloPedidos sinPedidos={sinPedidos} /> : <ObjectIndex />;
 }
 
 // Perfiles Producción y Logística: de las listas, solo Pedidos (las fichas de un cliente o proveedor se abren desde el pedido).
@@ -222,7 +233,7 @@ function CreateMenu() {
   const produccion = esOperaciones(meta.me);
   // Marketing: contactos, empresas y negocios (leads; los pedidos y los encargos de Recorridos no son de su perfil).
   const marketing = esMarketing(meta.me);
-  const encargos = meta.me.role !== 'viewer' && !marketing;
+  const encargos = tieneSeccion('recorridos') && meta.me.role !== 'viewer' && !marketing;
   // Solo Logística: no crea pedidos (pedido de Rodrigo del 10/12/2026); le queda el encargo.
   // Y para nadie, desde el 18/12/2026: los pedidos vienen de Finnegans (pedidosAMano.ts); solo con la llave de Configuración.
   const sinPedido = soloLogistica(meta.me) || !meta.crea_pedidos;
@@ -241,7 +252,7 @@ function CreateMenu() {
       <button className="btn" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open}><Icon name="plus" size={16} />Crear</button>
       {open && (
         <div className="popover" style={{ right: 0, top: 42 }}>
-          {(Object.keys(OBJECTS) as ObjectType[]).filter((t) => (!produccion || t === 'order') && (!marketing || t !== 'order') && !(sinPedido && t === 'order')).map((t) => (
+          {(Object.keys(OBJECTS) as ObjectType[]).filter((t) => usaTipo(t) && (!produccion || t === 'order') && (!marketing || t !== 'order') && !(sinPedido && t === 'order')).map((t) => (
             <div key={t} className="opt" {...opcionMenu(() => { setType(t); setOpen(false); })}><Icon name={t} size={16} />{OBJECTS[t].single}</div>
           ))}
           {encargos && <div className="opt" {...opcionMenu(() => { setEncargo(true); setOpen(false); })}><Icon name="route" size={16} />Encargo</div>}

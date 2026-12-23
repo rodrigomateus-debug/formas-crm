@@ -6,12 +6,12 @@ import { hoyBsAs, sumarDias } from './cronograma';
 import { finnegansToken } from './finnegans';
 import { Meta } from './meta';
 import { montosDesdePedidos } from './montos';
-import { llavePedido, UNIDAD, type PedidoFin } from './pedidosfin';
+import { llavePedido, UNIDAD, vaAlHubDeSoutex, type PedidoFin } from './pedidosfin';
 import { resolverEmpresa, soloNumeros } from './razones';
 import { createRecord, updateRecord } from './records';
 import { porTramos } from './sincroPedido';
 import { numeroPdv, vincularPedido } from './vinculos';
-import { esDeSoutex, pedidosNuevos, totalesPorPedido, vendedoresPorPedido } from '../../scripts/pedidos-totales.mjs';
+import { pedidosNuevos, totalesPorPedido, vendedoresPorPedido } from '../../scripts/pedidos-totales.mjs';
 
 // Control 1 a 1 de los pedidos del Hub contra los de Finnegans (pedido del 23/12/2026: «fijate que coincidan 1 a 1»). Lee el
 // informe de pedidos de venta de Formas Publicitarias y FP DEMO de un período corto y dice qué pedidos coinciden, cuáles
@@ -92,7 +92,7 @@ function comparar(hub: DelHub[], leido: Leido, desde: string, hasta: string): Co
   for (const [clave, p] of Object.entries(pedidos)) {
     const f: DeFinnegans = { pedido: clave, cliente: p.cliente ?? '', fecha: p.fecha ?? '', total: totales[clave] ?? null, vendedor: vendedores[clave] ?? (p.vendedor || null) };
     const ya = porClave.get(clave);
-    if (p.soutex || esDeSoutex(p.cliente)) { out.de_soutex.push({ ...f, id: ya?.id ?? null }); continue; }
+    if (vaAlHubDeSoutex(p)) { out.de_soutex.push({ ...f, id: ya?.id ?? null }); continue; }
     out.en_finnegans++;
     if (ya) {
       out.enlazados++;

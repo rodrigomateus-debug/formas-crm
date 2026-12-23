@@ -1,5 +1,5 @@
-import { esDeSoutex } from '../../scripts/pedidos-totales.mjs';
 import { sincroPorPdvNuevo } from './sincrostp';
+import { vaAlHubDeSoutex } from './pedidosfin';
 import type { Ctx, Env, User } from './env';
 import { Meta } from './meta';
 import { createRecord, updateRecord, ORDER_CONFIRMED } from './records';
@@ -496,7 +496,7 @@ export async function upsertPdv(env: Env, ctx: Ctx, t: CuTask, fin: string | nul
   const resp = actor ?? await responsableClickup(db, t);
   const pctx: Ctx = resp ? { ...ctx, actor: resp } : ctx;
   const existing = await findOrder(db, pdv);
-  if (!existing && esDeSoutex(pdv.cliente)) return 'omitido';   // lo maneja Soutex: no va al Hub de Formas (pedidosfin.ts)
+  if (!existing && vaAlHubDeSoutex(pdv)) return 'omitido';   // lo maneja Soutex: no va al Hub de Formas (pedidosfin.ts)
   // Los artículos que son un servicio no pesan en el estado (por el renglón del pedido o por el código del artículo).
   const servicios = t.subtasks?.length ? await articulosServicio(db, existing?.id ?? null, t.subtasks.map((s) => ({ task_id: s.id, code: leerArticulo(s).code }))) : new Set<string>();
   // Los talles de cada prenda (talles.ts, guardados al leer las tareas): en el detalle cuenta una vez.

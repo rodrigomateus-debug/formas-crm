@@ -46,7 +46,9 @@
     "ACCESS_AUD": "aebdd096c8e7d18c6983122bb647d7f371a3388cbfe9eaf74ac4442a46df1a24",
     "ADMIN_EMAIL": "rodrigo.mateus@formaspublicitarias.com",
     // La dirección con la que salen los links nuevos (mails de avisos, enlaces de Documentos).
-    "APP_URL": "https://hub.formas.ar"
+    "APP_URL": "https://hub.formas.ar",
+    // Para pasar de un Hub al otro desde el menú del usuario (src/worker/otrosHubs.ts).
+    "OTROS_HUBS": "soutex=https://soutex-hub.rodrigo-mateus.workers.dev"
   },
   // :00, :10… ClickUp y Finnegans; :05, :15… Gmail (cada corrida tiene su propio tope de consultas). Ver index.ts.
   // :02, :07, :12… las campañas de email marketing (campanas.ts): el envío real va en su propia corrida.

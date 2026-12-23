@@ -1,3 +1,4 @@
+import { EMPRESA, tieneSeccion, type ClaveSeccion } from '../../src/empresa';
 import { coordinarLecturas } from './lecturas';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ETAPA_ANTICIPO, nombreEtapaPedido } from './etapasPedido';
@@ -97,7 +98,9 @@ export interface Meta {
   // El menú lateral a gusto de cada uno (MenuLateral.tsx): orden y secciones ocultas por grupo.
   menu?: Record<string, { orden: string[]; ocultos: string[] }>;
   // Los pedidos vienen de Finnegans (src/worker/pedidosAMano.ts): solo con la llave de Configuración, y solo administradores.
-  crea_pedidos?: boolean }
+  crea_pedidos?: boolean;
+  // Los Hubs de las otras empresas del grupo (src/worker/otrosHubs.ts).
+  otros_hubs?: Array<{ clave: string; empresa: string; nombre: string; icono: string; url: string }> }
 // Por qué no hay «Crear pedido» (el mismo texto que devuelve el servidor).
 export const SIN_CREAR_PEDIDOS = 'Los pedidos vienen de Finnegans: no se crean a mano en el Hub. Cargalo en Finnegans y entra solo (en Producción, «Traer pedidos nuevos» lo trae ya). Acá se pueden mover y editar.';
 // unidad: la unidad de negocio de un contacto (la de su empresa), que manda el servidor en las listas.
@@ -118,6 +121,8 @@ export const OBJECTS: Record<ObjectType, { path: string; plural: string; single:
   deal: { path: 'deals', plural: 'Negocios', single: 'Negocio', nameProp: 'dealname', create: 'Crear negocio' },
   order: { path: 'orders', plural: 'Pedidos', single: 'Pedido', nameProp: 'hs_order_name', create: 'Crear pedido' },
 };
+// Negocios y Pedidos son opcionales por empresa (src/empresa.ts).
+export const usaTipo = (t: ObjectType) => tieneSeccion(OBJECTS[t].path as ClaveSeccion);
 export const typeFromPath = (p: string) => (Object.entries(OBJECTS).find(([, v]) => v.path === p)?.[0] ?? 'contact') as ObjectType;
 export const recordUrl = (type: ObjectType, id: number) => `/${OBJECTS[type].path}/${id}`;
 
@@ -375,7 +380,7 @@ export function MetaProvider({ children }: { children: ReactNode }) {
       <div><button type="button" className="btn" onClick={() => { setError(null); reload(); }}>Reintentar</button></div>
     </div>
   );
-  if (!meta) return <Cargando pantalla texto="Abriendo Formas Hub…" />;
+  if (!meta) return <Cargando pantalla texto={`Abriendo ${EMPRESA.hub}…`} />;
   return <MetaCtx.Provider value={{ meta, reload }}>{children}</MetaCtx.Provider>;
 }
 

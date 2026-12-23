@@ -67,10 +67,11 @@ import { guardarSeguimiento, mapaCampana, metricasCampana, queSalioCampana, quie
 import { aprobar as aprobarCampana, borrarCampana, cambiarCampana, cancelar as cancelarCampana, comoPlantilla, correrCampanas, crearCampana, desprogramar as desprogramarCampana, devolver as devolverCampana, duplicarCampana, enviosDeCampana, guardarTope, leerTope, listarCampanas, mandarPrueba, pausar as pausarCampana, pedirRevision, programar as programarCampana, reanudar as reanudarCampana, verCampana, vistaPreviaCampana, type CuerpoCampana } from './campanas';
 import { idsDeSegmento, permisoEnLote, segmentosSugeridos, agregarALista, conteosSegmentos, borrarSegmento, contarSegmento, guardarSegmento, listarSegmentos, listasDeContacto, quitarDeLista, verSegmento, type CuerpoSegmento, type PedidoConteo } from './segmentos';
 import {
-  borrarSecuencia, cambiarSecuencia, cancelarSecuencia, correrSecuencias, crearSecuencia, desprogramarSecuencia, enviosDeSecuencia, guardarConfig as guardarConfigSecuencias, guardarFirma,
+  borrarSecuencia, cambiarSecuencia, cancelarSecuencia, copiarSecuencia, correrSecuencias, crearSecuencia, desprogramarSecuencia, enviosDeSecuencia, guardarConfig as guardarConfigSecuencias, guardarFirma,
   listarSecuencias, pausarSecuencia, probarSecuencia, programarSecuencia, reanudarSecuencia, sacarContactos, sumarContactos, verConfig as verConfigSecuencias, verFirma, verSecuencia,
   vistaPreviaSecuencia, type CuerpoContactos, type CuerpoSecuencia,
 } from './secuencias';
+import { escribirSecuencia } from './secuenciasIa';
 import { cambiarMarketing, cambiarPermisoPorDefecto, darDeBaja, permisoPorDefecto, verPermisoPorDefecto, importarSupresion, listaSupresion, marketingDe, revisarEmails, temasConfig, BASES, TEXTO_CONFIRMACION, type CambioMarketing } from './marketing';
 import { actualizarLogo, elegidosDe, elegirLogo, empresaDe, logoPorId, logosDe, quitarLogo, subirLogo } from './logos';
 import { usarDeAntes, verUsadosAntes } from './usadosAntes';
@@ -2365,9 +2366,12 @@ api.post('/secuencias/correr', async (c) => {
   if (c.get('ctx').user.role !== 'admin') throw new HttpError(403, 'Solo un administrador.');
   return c.json(await correrSecuencias(c.env, { hasta: Date.now() + 20_000 }));
 });
+// «Escribir con Claude»: devuelve un borrador, no guarda.
+api.post('/secuencias/ia', async (c) => c.json(await escribirSecuencia(c.env, c.get('ctx'), await cuerpoDe(c))));
 api.get('/secuencias/:id', async (c) => c.json(await verSecuencia(c.env.DB, c.get('ctx'), idc(c))));
 api.put('/secuencias/:id', async (c) => c.json(await cambiarSecuencia(c.env.DB, c.get('ctx'), idc(c), await cuerpoDe<CuerpoSecuencia>(c))));
 api.delete('/secuencias/:id', async (c) => c.json(await borrarSecuencia(c.env.DB, c.get('ctx'), idc(c))));
+api.post('/secuencias/:id/copiar', async (c) => c.json(await copiarSecuencia(c.env.DB, c.get('ctx'), idc(c), await cuerpoDe(c)), 201));
 api.get('/secuencias/:id/envios', async (c) => c.json(await enviosDeSecuencia(c.env.DB, c.get('ctx'), idc(c),
   { estado: c.req.query('estado'), limite: Number(c.req.query('limite')) || undefined, despues: Number(c.req.query('despues')) || undefined })));
 api.post('/secuencias/:id/contactos', async (c) => c.json(await sumarContactos(c.env.DB, c.get('ctx'), idc(c), await cuerpoDe<CuerpoContactos>(c))));

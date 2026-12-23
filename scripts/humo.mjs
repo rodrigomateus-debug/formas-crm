@@ -23,7 +23,7 @@ if (!base || !token) { console.error('Faltan CRM_URL y CRM_TOKEN.'); process.exi
 
 // Las pantallas de todos los días. Solo listas y tableros: abrirlas no cambia nada.
 const PANTALLAS = ['/', '/tasks', '/contacts', '/companies', '/deals', '/orders', '/produccion', '/cronograma', '/proveedores',
-  '/recorridos', '/entregas', '/no-conformidades', '/documentos', '/productos', '/facturacion', '/marketing', '/analiticas', '/settings'];
+  '/recorridos', '/entregas', '/no-conformidades', '/documentos', '/secuencias', '/productos', '/facturacion', '/marketing', '/analiticas', '/settings'];
 const ESPERA_MS = 25_000;
 
 const api = async (metodo, ruta, body) => {

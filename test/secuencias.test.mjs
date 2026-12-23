@@ -349,4 +349,36 @@ test('secuencias: el catálogo va con un enlace por persona y desde Claude valen
   assert.equal((await fetch(`${CRM}/d/${links[0]}`)).status, 200);
   assert.equal((await usar('secuencias', { id: s.id })).numeros.enviados, 2);
   assert.match((await usar('secuencias_config', {})).habilitada.toString(), /true/);
+
+  // Copiar: el mail, el catálogo y, si se pide, los contactos; de otra persona, solo si la ve.
+  const copia = await usar('secuencia_copiar', { id: s.id, con_contactos: true });
+  assert.deepEqual([copia.estado, copia.nombre, copia.asunto, copia.catalogo.id, motivos(copia).reciente], ['borrador', 'Verano (copia)', 'Verano', doc.id, 2]);
+  assert.equal((await usar('secuencia_copiar', { id: s.id })).numeros.faltan, 0);
+  assert.equal((await call('POST', `/secuencias/${s.id}/copiar`, {}, como(await usuario('ajena')))).status, 403);
+  await bien(call('DELETE', `/documentos/${doc.id}`));
+  const sin = await usar('secuencia_copiar', { id: s.id, nombre: 'Sin catálogo' });
+  assert.deepEqual([sin.catalogo, sin.texto], [null, 'Hola {{nombre}}, mirá']);
+});
+
+test('secuencias: escribir con Claude devuelve un borrador y no gasta cupo si falla', async () => {
+  const [ema, prod] = [await usuario('ema'), await usuario('pro3', { profile: 'produccion' })];
+  const pedidos = [];
+  let contesta = { asunto: 'Ideas para el verano', texto: 'Hola {{nombre}},\n\nYa está el catálogo.\n\n{{catalogo}}\n\n¿Lo vemos?' };
+  const claude = http.createServer(async (req, res) => {
+    let body = ''; for await (const ch of req) body += ch;
+    const p = JSON.parse(body); pedidos.push(p);
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ id: 'msg_1', type: 'message', role: 'assistant', model: p.model, stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: 'text', text: JSON.stringify(contesta) }] }));
+  });
+  await new Promise((r) => claude.listen(8797, r));
+  try {
+    const r = await bien(call('POST', '/secuencias/ia', { pedido: 'que ya está el catálogo', texto: 'Hola, borrador' }, como(ema)));
+    assert.equal(r.asunto, 'Ideas para el verano');
+    assert.ok(!r.texto.includes('catalogo}}'), 'sin catálogo elegido no queda su lugar');
+    assert.match(pedidos[0].messages[0].content, /<pedido>que ya está el catálogo<\/pedido>[\s\S]*Hola, borrador/);
+    assert.equal((await call('POST', '/secuencias/ia', { pedido: '' }, como(ema))).status, 400);
+    assert.equal((await call('POST', '/secuencias/ia', { pedido: 'x' }, como(prod))).status, 403);
+    contesta = { asunto: 'x', texto: 'Hola {{apellido}}' };
+    assert.equal((await call('POST', '/secuencias/ia', { pedido: 'x' }, como(ema))).status, 502);
+  } finally { claude.close(); claude.closeAllConnections?.(); }
 });

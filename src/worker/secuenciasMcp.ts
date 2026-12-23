@@ -45,6 +45,13 @@ export const SECUENCIAS_TOOLS: Tool[] = [
     run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'DELETE', `/secuencias/${Number(a.id)}`),
   },
   {
+    name: 'secuencia_copiar',
+    description: 'Crea una secuencia nueva en borrador con el mail y el catálogo de otra. Con `con_contactos`, también sus contactos (los que la persona puede editar).',
+    ver: puedeArmar,
+    inputSchema: { type: 'object', properties: { id: ID, nombre: { type: 'string' }, con_contactos: { type: 'boolean' } }, required: ['id'] },
+    run: ({ id, ...body }, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'POST', `/secuencias/${Number(id)}/copiar`, { body }),
+  },
+  {
     name: 'secuencia_contactos',
     description: 'Suma o saca contactos de una secuencia propia en borrador. Para sumar, una de tres: `contact_ids`, `de_secuencia` (los mismos de otra) o `filtro` (como en search_records: q, filters, groups). '
       + 'Solo entran los contactos que la persona puede editar. Las bajas, los rebotes, los proveedores y quienes recibieron otra en los últimos 7 días quedan afuera solos; '

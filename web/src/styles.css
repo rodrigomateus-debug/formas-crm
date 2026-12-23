@@ -4706,6 +4706,23 @@ table.grid td.mk-toco { max-width: 170px; overflow: hidden; text-overflow: ellip
   .mk-link-barra { display: none; }
 }
 
+/* Secuencias (Secuencias.tsx): el mail a la izquierda; a quién y la firma, a la derecha. */
+.sec-cols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+.sec-par { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+textarea.input.sec-texto { min-height: 280px; font-size: 14px; line-height: 1.5; resize: vertical; }
+.sec-borrador { white-space: pre-wrap; line-height: 1.5; overflow-wrap: anywhere; }
+.sec-marco { width: 100%; border: 1px solid var(--ui-line); border-radius: 8px; min-height: 200px; display: block; background: #fff; color-scheme: light; }
+.sec-cuenta { margin: 0; }
+.sec-cuenta > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--ui-line); }
+.sec-cuenta > div:last-child { border-bottom: 0; padding-bottom: 0; }
+.sec-cuenta dd { margin: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sec-cuenta .total { font-weight: 600; }
+.sec-gente { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px 12px; max-height: 220px; overflow: auto; font-size: 13px; color: var(--ui-ink); font-weight: 400; }
+.sec-barra { height: 6px; border-radius: 3px; background: var(--ui-surface-sunken); overflow: hidden; }
+.sec-barra > span { display: block; height: 100%; background: var(--accent); }
+.sec-historial { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+@media (max-width: 1000px) { .sec-cols { grid-template-columns: minmax(0, 1fr); } }
+
 /* Destinos de un expreso (DestinosPicker): chips sobrios, sin bordes de color. */
 .dx { display: flex; flex-direction: column; gap: 8px; }
 .dx-elegidos { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }

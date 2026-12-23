@@ -3,9 +3,8 @@
 Reemplazan las secuencias de HubSpot (pedido de Rodrigo del 22/12/2026): cada comercial le manda un mail personalizado, con su
 catálogo, a muchos de sus contactos **desde su propia casilla**, y todo queda registrado en la ficha.
 
-Se hace en 5 partes. **Esta es la 1, el envío**: se maneja desde Claude (conector); la pantalla es la parte 2, los resultados
-la 3, los interesados la 4 y los varios pasos la 5. **Arranca apagada**: no sale nada hasta que un administrador la prende y
-habilita a cada persona.
+Se hace en 5 partes: 1 el envío, 2 la pantalla, 3 los resultados, 4 los interesados y 5 los varios pasos. **Arranca apagada**:
+no sale nada hasta que un administrador la prende y habilita a cada persona.
 
 ## Cómo sale una tanda
 
@@ -17,6 +16,22 @@ habilita a cada persona.
    mirarlo desde el Hub no cuente como una visita del cliente.
 
 Valores de arranque (`settings.secuencias`, los cambia un administrador): 20 mails cada 5 minutos, 400 por día, de 9:30 a 17:30.
+
+## La pantalla
+
+Marketing → **Secuencias** (`web/src/pages/Secuencias.tsx`). La lista muestra las propias y las de quienes se ven. Adentro:
+
+- **El mail:** nombre, catálogo, asunto y texto, con botones para agregar el nombre, la empresa o el catálogo donde está el
+  cursor. «Ver cómo llega» lo muestra con los datos del primer contacto. Toda acción guarda antes lo que esté escrito.
+- **Escribir con Claude** (`secuenciasIa.ts`): lo escribe desde un pedido o cambia el que está. Es un borrador, y no recibe datos de
+  ningún contacto. Usa el cupo de 50 pedidos por día y persona de Email marketing.
+- **A quién:** todos mis contactos, una vista guardada de Contactos, los de otra secuencia o de a uno. También desde la lista de
+  Contactos: se marcan y «Sumar a una secuencia». Muestra a cuántos les llega y por qué quedan afuera los demás.
+- **Revisar y programar:** el mail final, a cuántos, cuánto tarda y cuándo empieza. Después se puede pausar, seguir o cancelar.
+- **Copiar:** otra en borrador con el mismo mail y, si se quiere, los mismos contactos.
+- **Configurar envíos** (administradores): la llave, quiénes mandan, el horario y los topes.
+
+En el celular se abre en la versión completa.
 
 ## A quién no le sale
 
@@ -54,9 +69,10 @@ Back office manda desde **su** casilla, no desde la de la persona que atiende.
 
 ## Desde Claude
 
-`secuencias`, `secuencia_envios`, `secuencia_guardar`, `secuencia_borrar`, `secuencia_contactos`, `secuencia_vista_previa`,
+`secuencias`, `secuencia_envios`, `secuencia_guardar`, `secuencia_copiar`, `secuencia_borrar`, `secuencia_contactos`, `secuencia_vista_previa`,
 `secuencia_prueba` (solo a la propia casilla), `secuencia_programar`, `secuencia_estado`, `secuencia_firma`, `secuencias_config` y
-`secuencias_guardar_config` (administradores). Van por las rutas `/api/secuencias…`.
+`secuencias_guardar_config` (administradores). Van por las rutas `/api/secuencias…`. «Escribir con Claude» no tiene herramienta: desde
+el conector, el que escribe ya es Claude.
 
 ## Código
 

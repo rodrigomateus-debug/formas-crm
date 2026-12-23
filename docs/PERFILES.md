@@ -485,6 +485,8 @@ y los que parecen repetidos.
 - El nombre es el de la empresa (uno solo). El **«Mail para Producción»** (a donde va el mail al impresor) lo cambian ahí
   Producción y administradores, aunque la empresa no sea suya. Los demás lo ven; en la ficha de la empresa vale el permiso
   de siempre.
+- El **mail al impresor** (Producción, el sobre del artículo) lo arman y lo mandan solo Producción y administradores, cada una
+  desde su casilla (23/12/2026). Desde ahí también cargan el boceto o el logo que le falta a un producto.
 - **Agregar eligiendo una empresa del Hub.** Al escribir uno nuevo (en Producción, el celular o esta pantalla), primero
   aparecen los de la lista; si no hay ninguno, las empresas del Hub con ese nombre o CUIT, también clientes, para elegir
   una y no duplicarla. La empresa suma la marca Proveedor o Impresor y sigue siendo cliente. Producción y administradores

@@ -23,6 +23,7 @@ import { revisarFestejos } from '../Chispin';
 import { FAMILIAS, SUBFAMILIAS, subcategoriaDe } from '../iconosProducto';
 import { BotonColapsar, ElegirColumnas } from '../vistaControles';
 import { ChipInterno } from './Conversacion';
+import { BotonMailImpresor, ChipMail, EVENTO_MAIL_IMPRESOR } from '../mailImpresor';
 
 // Un clic en un renglón o una tarjeta abre la vista previa del pedido, salvo que sea en algo que se usa ahí mismo (un
 // desplegable, una fecha, un link, los asignados…).
@@ -52,6 +53,7 @@ interface Articulo {
   piezas?: number;   // kit con piezas: su estado sale de ellas (estadoDeKit) y no se cambia a mano
   de?: string;       // subartículo creado desde otro artículo (pieza de un kit): el task_id del artículo del que cuelga
   np?: string | null;   // el NP del proveedor: el del producto o el general del pedido (se carga en los productos del pedido)
+  mail_impresor?: { at: string; para: string; confirmado: boolean };   // el último mail que salió a su impresor
   quitado_fin?: string | null;   // se sacó del pedido en Finnegans (cambiosFinnegans.ts): Producción lo anula o lo mantiene
   generico?: TipoGenerico;       // SKU genérico de Finnegans (genericos.ts): el tipo corto con su color; el nombre se cambia con «Cambiar nombre»
   sin_detalle?: boolean;          // genérico que todavía tiene el nombre de la ficha (el renglón no decía qué producto es)
@@ -381,6 +383,12 @@ export default function ProduccionPage() {
   }, [unidades?.join(','), cerrados, rangoCerrados]);
   // Se cargó o cambió una nota de producto: el aviso de los artículos con ese SKU se actualiza.
   useCambioNotas(() => { cargar(); });
+  // Salió un mail al impresor o se cargó un logo desde ahí: la marca del artículo se actualiza.
+  useEffect(() => {
+    const f = () => { recargar.current(); };
+    window.addEventListener(EVENTO_MAIL_IMPRESOR, f);
+    return () => window.removeEventListener(EVENTO_MAIL_IMPRESOR, f);
+  }, []);
 
   // Editar: se ve el cambio enseguida y se guarda (de a uno por PDV, edicionProduccion.ts). Si el servidor no lo acepta,
   // se vuelve a leer cómo quedó: así no se deshacen otros cambios hechos mientras tanto.
@@ -741,21 +749,6 @@ function AvisoUnidades({ v, unidades }: { v: Vista; unidades: string[] }) {
   if (v.config.replica_clickup === false || !fuera.length) return null;
   const nombre = (u: string) => UNIDADES.find((x) => x.value === u)?.label ?? u;
   return <div className="aviso info small" style={{ marginBottom: 12 }}>{fuera.map(nombre).join(', ')}: se ve{fuera.length > 1 ? 'n' : ''} acá, pero se sigue{fuera.length > 1 ? 'n' : ''} trabajando en ClickUp. Desde el CRM se edita{v.config.unidades.length > 1 ? 'n' : ''}: {v.config.unidades.map(nombre).join(', ') || 'ninguna'}.</div>;
-}
-
-// El mail al impresor (lo que hacía el bot de ClickUp para Ceci y Sole): el Hub lo arma con los artículos del PDV que van
-// a ese impresor y lo abre en Gmail, listo para revisar y mandar. No se manda solo.
-function BotonMailImpresor({ a }: { a: { task_id: string; nombre: string } }) {
-  const toast = useToast();
-  const abrir = async () => {
-    const w = window.open('', '_blank');
-    try {
-      const r = await http<{ gmail_url: string }>('GET', `/produccion/${encodeURIComponent(a.task_id)}/borrador-impresor`);
-      if (w) w.location.href = r.gmail_url; else window.open(r.gmail_url, '_blank');
-    } catch (e) { w?.close(); toast((e as Error).message, true); }
-  };
-  return <button type="button" className="btn ghost xs" onClick={(e) => { e.stopPropagation(); abrir(); }} title="Mail al impresor (se abre en Gmail para revisar y mandar)" aria-label={`Mail al impresor de ${a.nombre}`}>
-    <Icon name="email" size={14} /></button>;
 }
 
 // «Reportar un problema» (No conformidades, NoConformidades.tsx): la carga con el pedido y este artículo ya elegidos.
@@ -1423,7 +1416,7 @@ function AccionesArticulo({ a, p, v, ed, editar, enGrupo }: { a: Articulo; p: Pd
     {!enGrupo && nombreGen && <BotonEditarSub a={a} soloNombre editar={(c, x) => editar(p, a.task_id, c, x)} />}
     {!enGrupo && pieza && <BotonPieza a={a} agregar={(nombre) => editar(p, a.task_id, 'pieza', nombre)} />}
     {!enGrupo && !a.notas && <Notas a={a} p={p} v={v} icono />}
-    {mail && <BotonMailImpresor a={a} />}
+    {mail && <BotonMailImpresor a={a} editar={ed ? (t, c, x) => editar(p, t, c, x) : undefined} />}
     {!enGrupo && p.record_id && <BotonNc a={a} p={p} />}
     <LinkClickup url={a.url} nombre={a.nombre} />
   </div>;
@@ -1537,6 +1530,7 @@ function FilaGrupoTalles({ casilla, marcada, g, p, v, ed, editarGrupo, provs, im
   const asignados = [...new Set(ts.flatMap((a) => a.asignados))];
   const ocs = [...new Map(ts.flatMap((a) => a.oc ?? []).map((o) => [o.nombre ?? o.numero, o])).values()];
   const conNotas = ts.find((a) => a.notas) ?? ts[0];
+  const conMail = v.puede_editar ? ts.find((a) => a.impresor && !CERRADOS.includes(a.estado)) : undefined;   // el mail va con todos los talles
   const cerrado = ts.every((a) => CERRADOS.includes(a.estado));
   return (
     <tr className={`prod-art prod-art-grupo${cerrado ? ' cerrado' : ''}${marcada ? ' lote' : ''}${cls}`} onClick={clic}>
@@ -1549,8 +1543,9 @@ function FilaGrupoTalles({ casilla, marcada, g, p, v, ed, editarGrupo, provs, im
           {/* Un solo renglón (Rodrigo 22/12/2026: ninguna fila de más de dos): el logo, los avisos y, al final, los talles que entran. */}
           <div className="prod-art-linea2">
             <div className="prod-art-chips"><CostoLogoChip c={g.costo} cantidad={cant} talles={ts.length} /><AvisoLogo estado={ts.map((a) => a.logo).find(Boolean)} />
-              <ChipNp np={ts.map((a) => a.np).find(Boolean)} />{conNotas.notas && <Notas a={conNotas} p={p} v={v} />}<TallesEnLinea ts={ts} v={v} nombre={g.nombre} /></div>
-            {!conNotas.notas && <div className="prod-art-acc" onClick={(e) => e.stopPropagation()}><Notas a={conNotas} p={p} v={v} icono /></div>}</div></div>
+              <ChipNp np={ts.map((a) => a.np).find(Boolean)} /><ChipMail m={ts.map((a) => a.mail_impresor).find(Boolean)} />{conNotas.notas && <Notas a={conNotas} p={p} v={v} />}<TallesEnLinea ts={ts} v={v} nombre={g.nombre} /></div>
+            {(!conNotas.notas || conMail) && <div className="prod-art-acc" onClick={(e) => e.stopPropagation()}>{!conNotas.notas && <Notas a={conNotas} p={p} v={v} icono />}
+              {conMail && <BotonMailImpresor a={{ task_id: conMail.task_id, nombre: g.nombre }} editar={ed ? (t, c, x) => editarGrupo(p, [t], c, x) : undefined} />}</div>}</div></div>
       </div></td>
       {ver('creado') && <td />}
       {ver('estado') && <td><EstadoTalles ts={ts} v={v} editable={ed} onChange={set('estado')} nombre={g.nombre} /></td>}
@@ -1667,7 +1662,7 @@ function CostoLogoChip({ c, cantidad, talles }: { c?: CostoLogo | null; cantidad
 // De las notas, solo el aviso de las cargadas: agregar una va en las acciones de la fila o, en la tarjeta del tablero, en la
 // esquina del producto (las dos, solo al pasar el mouse).
 function ChipsArticulo({ a, p, v }: { a: Articulo; p: Pdv; v: Vista }) {
-  return <div className="prod-art-chips"><ChipGenerico g={a.generico} sinDetalle={a.sin_detalle} /><KitChip a={a} /><ChipNc nombre={a.nombre} /><ChipNp np={a.np} /><AvisoLogo estado={a.logo} /><CostoLogoChip c={a.costo_logo} cantidad={a.cantidad} />{a.notas && <Notas a={a} p={p} v={v} />}</div>;
+  return <div className="prod-art-chips"><ChipGenerico g={a.generico} sinDetalle={a.sin_detalle} /><KitChip a={a} /><ChipNc nombre={a.nombre} /><ChipNp np={a.np} /><AvisoLogo estado={a.logo} /><CostoLogoChip c={a.costo_logo} cantidad={a.cantidad} /><ChipMail m={a.mail_impresor} />{a.notas && <Notas a={a} p={p} v={v} />}</div>;
 }
 
 // Se sacó del pedido en Finnegans después de armado el PDV (pedido de Rodrigo del 18/12/2026, cambiosFinnegans.ts). El Hub

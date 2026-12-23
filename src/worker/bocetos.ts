@@ -136,18 +136,24 @@ export async function actualizarBoceto(db: D1Database, id: number, cambios: { es
   return bocetoPorId(db, id);
 }
 
+// Otro boceto con el mismo archivo de Drive, atado a un producto de un pedido (no se copia el archivo).
+export async function copiarBoceto(db: D1Database, ctx: Ctx, b: Boceto, orderId: number, producto: string | null, productoNombre: string | null) {
+  const version = await siguienteVersion(db, orderId, producto);
+  const row = await db.prepare(`INSERT INTO bocetos (record_id, producto, producto_nombre, tipo, estado, version, nombre, mime, size, drive_id, drive_link, origen_id, user_id, datos_drive_id)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, (SELECT datos_drive_id FROM bocetos WHERE id = ?12)) RETURNING id`).bind(orderId, producto, productoNombre || producto || b.producto_nombre, b.tipo, b.estado, version,
+    b.nombre, b.mime, b.size, b.drive_id, b.drive_link, b.id, ctx.user.id).first<{ id: number }>();
+  await tocarActividad(db, orderId).run();
+  return bocetoPorId(db, row!.id);
+}
+
 // Un boceto hecho en el negocio, usado en el pedido: queda en el pedido (mismo archivo de Drive) atado a uno de sus productos.
 export async function usarEnPedido(db: D1Database, ctx: Ctx, id: number, orderId: number, producto: string | null, productoNombre: string | null) {
   const b = await bocetoPorId(db, id);
   const ped = await db.prepare("SELECT id FROM records WHERE id = ? AND object_type = 'order' AND archived = 0").bind(orderId).first();
   if (!ped) throw new HttpError(404, 'No existe el pedido.');
-  const version = await siguienteVersion(db, orderId, producto);
-  const row = await db.prepare(`INSERT INTO bocetos (record_id, producto, producto_nombre, tipo, estado, version, nombre, mime, size, drive_id, drive_link, origen_id, user_id, datos_drive_id)
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, (SELECT datos_drive_id FROM bocetos WHERE id = ?12)) RETURNING id`).bind(orderId, producto, productoNombre || producto || b.producto_nombre, b.tipo, b.estado, version,
-    b.nombre, b.mime, b.size, b.drive_id, b.drive_link, b.id, ctx.user.id).first<{ id: number }>();
+  const nuevo = await copiarBoceto(db, ctx, b, orderId, producto, productoNombre);
   await copiarLogoElegido(db, b.record_id, b.producto ?? b.producto_nombre, orderId, producto);
-  await tocarActividad(db, orderId).run();
-  return bocetoPorId(db, row!.id);
+  return nuevo;
 }
 
 export async function quitarBoceto(db: D1Database, id: number) {

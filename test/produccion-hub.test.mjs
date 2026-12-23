@@ -128,9 +128,12 @@ test('réplica a ClickUp apagada: anular el pedido anula sus artículos en el Hu
   await sql(`INSERT OR IGNORE INTO produccion_opciones (campo, option_id, nombre, orden) VALUES ('impresor', 'imp-${RUN}', 'Imprenta ${RUN}', 99)`);
   const conImp = vuelto.articulos.find((a) => a.estado === 'en el impresor');
   assert.equal((await call('PATCH', `/produccion/${conImp.task_id}`, { campo: 'impresor', valor: `imp-${RUN}` })).status, 200);
+  // Sin la fecha de retiro no hay mail (test/mail-impresor.test.mjs).
+  assert.deepEqual((await call('GET', `/produccion/${conImp.task_id}/borrador-impresor`)).data.asunto, null);
+  assert.equal((await call('PATCH', `/produccion/${conImp.task_id}`, { campo: 'retiro_impresor', valor: '2099-01-10' })).status, 200);
   const mail = (await call('GET', `/produccion/${conImp.task_id}/borrador-impresor`)).data;
   assert.equal(mail.articulos, 1);
-  assert.match(mail.asunto, new RegExp(`PDV ${n}`));
+  assert.match(mail.asunto, new RegExp(`^PDV - ${n}- `));
   assert.match(mail.cuerpo, /Gorra|Taza/);
   assert.ok(mail.gmail_url.startsWith('https://mail.google.com/mail/?view=cm'));
   // Un kit desglosado: la pieza nace en el Hub.
@@ -212,11 +215,10 @@ test('subartículos: debajo de su artículo, renombrar, foto y borrar', async ()
   for (const t of [primero.task_id, sub2.task_id]) assert.equal((await call('PATCH', `/produccion/${t}`, { campo: 'impresor', valor: `imp-${RUN}` })).status, 200);
   const mSub = (await call('GET', `/produccion/${sub2.task_id}/borrador-impresor`)).data;
   assert.equal(mSub.articulos, 1);
-  assert.match(mSub.asunto, new RegExp(`Mat ${RUN} 2`));
-  assert.match(mSub.cuerpo, new RegExp(`Mat ${RUN} 2 \\(del kit `));
+  assert.deepEqual(mSub.productos.map((x) => x.nombre), [`Mat ${RUN} 2`]);
   const mArt = (await call('GET', `/produccion/${primero.task_id}/borrador-impresor`)).data;
   assert.equal(mArt.articulos, 1, 'sin los subartículos');
-  assert.doesNotMatch(mArt.cuerpo, /Mat /);
+  assert.ok(mArt.productos.every((x) => !/Mat /.test(x.nombre)));
   // Un artículo del pedido no se renombra ni se borra así.
   assert.equal((await call('PATCH', `/produccion/${segundo.task_id}/pieza`, { nombre: 'X' })).status, 400);
   assert.equal((await call('DELETE', `/produccion/${segundo.task_id}/pieza`)).status, 400);

@@ -8,6 +8,10 @@ export const QUEDA_SQL = `WITH RECURSIVE camino(id, ult) AS (
     UNION SELECT c.id, r.merged_into FROM camino c JOIN records r ON r.id = c.ult WHERE r.merged_into IS NOT NULL
   ), queda(id, ult) AS MATERIALIZED (SELECT c.id, c.ult FROM camino c JOIN records r ON r.id = c.ult WHERE r.merged_into IS NULL)`;
 
+// La principal sigue siéndolo en el que quedó, salvo que ese ya tenga otra del mismo tipo (sin contar las que se van a sacar).
+const principal = (desde: string) => `a.is_primary AND NOT EXISTS (SELECT 1 FROM associations z WHERE z.from_id = ${desde}
+    AND z.to_type = a.to_type AND z.is_primary = 1 AND z.to_id NOT IN (SELECT id FROM queda))`;
+
 // Las asociaciones que siguen en un combinado pasan al que quedó, en los dos sentidos, y se sacan las viejas. La usan
 // «Arreglar» de Salud del Hub y la migración 0224, que tiene el mismo texto.
 export const asociacionesAlQueQuedoSql = () => [
@@ -17,7 +21,7 @@ export const asociacionesAlQueQuedoSql = () => [
     const aquel = `COALESCE((SELECT o.ult FROM queda o WHERE o.id = a.${otro}_id), a.${otro}_id)`;
     return `${QUEDA_SQL}
   INSERT OR IGNORE INTO associations (from_type, from_id, to_type, to_id, label, is_primary, created_at)
-  SELECT a.from_type, ${lado === 'from' ? este : aquel}, a.to_type, ${lado === 'from' ? aquel : este}, a.label, 0, a.created_at
+  SELECT a.from_type, ${lado === 'from' ? este : aquel}, a.to_type, ${lado === 'from' ? aquel : este}, a.label, ${principal(lado === 'from' ? este : aquel)}, a.created_at
   FROM queda q CROSS JOIN associations a ON a.${lado}_id = q.id WHERE ${este} != ${aquel}`;
   }),
   `${QUEDA_SQL}

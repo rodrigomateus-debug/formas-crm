@@ -3331,7 +3331,8 @@ api.post('/users', async (c) => {
         WHERE id = ? RETURNING *`).bind(name, role, profile, perfiles, team_id, extra_teams, avisos, prev.id).first<{ id: number }>()
     : await c.env.DB.prepare('INSERT INTO users (email, name, role, profile, perfiles, team_id, extra_teams, avisos_mail) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING *')
       .bind(email, name, role, profile, perfiles, team_id, extra_teams, avisos).first<{ id: number }>();
-  await sumarPersonasProduccion(c.env.DB);   // con perfil Producción, ya se le pueden asignar pedidos
+  // Con perfil Producción, ya se le pueden asignar pedidos. Si falla, lo completa la corrida de cada 10 minutos.
+  await sumarPersonasProduccion(c.env.DB).catch((e) => console.error('produccion: personas', (e as Error).message));
   // Su foto de Google, ya (si no se puede, la trae el cron).
   if (c.env.GOOGLE_SA_JSON) c.executionCtx.waitUntil(actualizarFotos(c.env, Budget.of(c.env), { ids: [row!.id] }).catch((e) => console.error((e as Error).message)));
   return c.json(row, 201);
@@ -3484,7 +3485,7 @@ api.patch('/users/:id', async (c) => {
   await c.env.DB.prepare('UPDATE users SET name = ?, role = ?, profile = ?, perfiles = ?, team_id = ?, extra_teams = ?, active = ?, avisos_mail = ? WHERE id = ?')
     .bind(b.name ?? cur.name, role, profile, perfiles, team_id, extra_teams, b.active === undefined ? cur.active : b.active ? 1 : 0,
       b.avisos_mail === undefined ? cur.avisos_mail : b.avisos_mail ? 1 : 0, cur.id).run();
-  await sumarPersonasProduccion(c.env.DB);   // si pasó a Producción, ya se le pueden asignar pedidos
+  await sumarPersonasProduccion(c.env.DB).catch((e) => console.error('produccion: personas', (e as Error).message));   // si pasó a Producción
   // Si deja de ser del perfil Depósito, su código de ingreso deja de andar (un código nunca abre más que esa pantalla).
   if (perfiles !== '["deposito"]' && cur.codigo_hash) await c.env.DB.prepare('UPDATE users SET codigo_hash = NULL, codigo_at = NULL WHERE id = ?').bind(cur.id).run();
   if (email) {

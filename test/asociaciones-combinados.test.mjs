@@ -20,7 +20,7 @@ function base() {
   db.exec('UPDATE records SET merged_into = 7 WHERE id = 6');
   const as = db.prepare('INSERT INTO associations (from_type, from_id, to_type, to_id, is_primary) VALUES (?, ?, ?, ?, ?)');
   const dos = (ta, a, tb, b, p = 0) => { as.run(ta, a, tb, b, p); as.run(tb, b, ta, a, p); };
-  dos('deal', 10, 'company', 1, 1);                                   // encadenada: 1 → 2 → 3
+  dos('deal', 10, 'company', 1, 1);                                   // encadenada: 1 → 2 → 3, y sigue siendo la principal
   dos('deal', 11, 'company', 2); dos('deal', 11, 'company', 3, 1);    // ya estaba en la que quedó, y es la principal
   dos('deal', 12, 'company', 5, 1);                                   // no tiene nada que ver
   dos('deal', 13, 'company', 6);                                      // círculo: no se toca
@@ -35,6 +35,8 @@ test('«Arreglar» pasa todo al último de la cadena, sin perder ni repetir', ()
   const db = base();
   for (const s of asociacionesAlQueQuedoSql()) db.exec(s);
   assert.deepEqual(pares(db), ESPERADO);
+  // La empresa principal del negocio lo sigue siendo, y hay una sola.
+  for (const n of [10, 11]) assert.deepEqual(db.prepare("SELECT to_id AS e, is_primary AS p FROM associations WHERE from_id = ? AND to_type = 'company'").all(n).map((r) => [r.e, r.p]), [[3, 1]]);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM associations a WHERE NOT EXISTS (SELECT 1 FROM associations b WHERE b.from_id = a.to_id AND b.to_id = a.from_id)').get().n, 0, 'siempre en los dos sentidos');
 });
 
@@ -45,6 +47,8 @@ test('la migración hace lo mismo, también con las actividades, y se puede repe
   for (let i = 0; i < 2; i++) {
     db.exec(MIGRACION);
     assert.deepEqual(pares(db), ESPERADO);
+    // La empresa principal del negocio lo sigue siendo, y hay una sola.
+    for (const n of [10, 11]) assert.deepEqual(db.prepare("SELECT to_id AS e, is_primary AS p FROM associations WHERE from_id = ? AND to_type = 'company'").all(n).map((r) => [r.e, r.p]), [[3, 1]]);
     assert.deepEqual(db.prepare('SELECT activity_id AS a, record_id AS r FROM activity_links ORDER BY 1, 2').all().map((l) => `${l.a}-${l.r}`), ['1-3', '2-3', '3-5']);
   }
 });

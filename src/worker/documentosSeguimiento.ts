@@ -57,13 +57,13 @@ export interface Interesado {
 // Quién es: contacto (o el que tenga ese mail), su empresa (o la del dominio), tamaño, teléfono, último contacto y si es cliente.
 export async function interesado(db: D1Database, email: string, contactId: number | null, companyId: number | null): Promise<Interesado> {
   type R = { id: number; name: string; props: string; phone: string | null; owner_id: number | null; last_contacted_at: string | null; last_activity_at: string | null };
-  const sel = 'SELECT id, name, props, phone, owner_id, last_contacted_at, last_activity_at FROM records WHERE ';
-  const c = contactId ? await db.prepare(sel + 'id = ?').bind(contactId).first<R>()
-    : await db.prepare(sel + "object_type = 'contact' AND archived = 0 AND email = ? COLLATE NOCASE LIMIT 1").bind(email).first<R>();
+  const sel = 'SELECT id, name, props, phone, owner_id, last_contacted_at, last_activity_at FROM records ';
+  const c = contactId ? await db.prepare(sel + 'WHERE id = ?').bind(contactId).first<R>()
+    : await db.prepare(sel + "INDEXED BY records_contacto_email WHERE object_type = 'contact' AND archived = 0 AND email = ? COLLATE NOCASE ORDER BY updated_at DESC LIMIT 1").bind(email).first<R>();
   let compId = companyId ?? (c ? await primaryCompanyId(db, c.id) : null);
   const dom = emailDomain(email);
   if (!compId && dom) compId = (await findCompany(db, { domain: dom }))?.id ?? null;
-  const e = compId ? await db.prepare(sel + 'id = ?').bind(compId).first<R>() : null;
+  const e = compId ? await db.prepare(sel + 'WHERE id = ?').bind(compId).first<R>() : null;
   const pe = props(e?.props), pc = props(c?.props);
   const t = tamano(pe);
   // Si es cliente: la empresa en «Activo ventas» o con pedidos → Cliente; en «Se te cayó ventas» → Ex cliente; el contacto en

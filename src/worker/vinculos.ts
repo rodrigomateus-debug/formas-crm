@@ -102,7 +102,9 @@ export async function vincularPedido(db: D1Database, ctx: Ctx, orderId: number, 
   // 2. Sin número: el único negocio de su empresa que espera pedido (etapa que pide el PDV, o ganado), sin pedidos todavía,
   //    de los últimos 90 días y de la misma unidad.
   if (!o.empresa || opts.soloNumero) return null;
-  const { results } = await db.prepare(`SELECT d.id, d.pipeline_id FROM associations a JOIN records d ON d.id = a.to_id AND d.object_type = 'deal' AND d.archived = 0
+  // CROSS JOIN: arranca por lo asociado a la empresa. Sin eso, SQLite partía de todos los negocios de los últimos 90 días
+  // por cada pedido (guardia del 23/12/2026).
+  const { results } = await db.prepare(`SELECT d.id, d.pipeline_id FROM associations a CROSS JOIN records d ON d.id = a.to_id AND d.object_type = 'deal' AND d.archived = 0
       JOIN stages s ON s.id = d.stage_id
     WHERE a.from_id = ?1 AND a.to_type = 'deal'
       AND (s.is_won = 1 OR EXISTS (SELECT 1 FROM json_each(COALESCE(json_extract(s.config, '$.ask_props'), '[]')) j WHERE j.value = 'pdv_finnegans'))

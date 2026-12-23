@@ -366,6 +366,7 @@ test('recorridos: destinos, encargos, cronograma, chofer, avisos, remito e histo
   assert.equal(n3, n1 + 1, 'los números siguen');
   assert.equal((await api('POST', `/recorridos/encargos/${e1.id}/remito`, {}, vera.email)).data.remito, n1, 'el mismo encargo, el mismo número');
   r = await api('GET', `/recorridos/encargos/${e1.id}/remito`, undefined, vera.email);
+  assert.match(r.data, /Matienzo 1308 · Florida Oeste \(B1604AVB\)/, 'el código postal de Formas');
   assert.equal(r.status, 200);
   assert.match(r.data, new RegExp(String(n1).padStart(9, '0')));
   assert.match(r.data, /Muestras de termos/);

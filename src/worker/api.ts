@@ -109,6 +109,7 @@ import { cierresPendientes, siguienteCierre, terminarCierre } from './festejosCi
 import { assertActividadVisible, assertVisible, atiende, profileDeLista, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, esVentas, gerenciaDe, idsVisibles, ladoComercial, ladoOperaciones, nombrePerfil, perfilesDe, propietariosPedidos, restringido, soloLogistica, sinVentas, VE, esDeposito } from './alcance';
 import { origenDePedido } from './sobrecargaCuenta';
 import { anotarLectura, type OrigenLectura } from './lecturaFichas';
+import { datosRotulos, hojaRotulos } from './rotulos';
 import { adjuntoDeposito, bocetoDeLaMesa, bultosDeposito, buscarPdv, chatDeposito, controlar, diaDeposito, fotoReal, escribirDeposito, leidoDeposito, MOTIVOS, paraVerificar, verAdjuntoDeposito, verificar } from './deposito';
 import { numeroWhatsapp } from './documentos';
 import { agenda, buscarDestinos, crearEncargo, diasDelDestino, editarEncargo, encargoPorId, guardarDestino, guardarRecorridosConfig, importarHistorial, listarEncargos,
@@ -158,6 +159,8 @@ api.use('*', cambioUnico);
 const DEPOSITO_PUEDE: Array<[string, RegExp]> = [
   ['GET', /^(?:\/api)?\/(?:me|meta)$/],
   ['GET', /^(?:\/api)?\/deposito\/(?:dia|buscar)$/],
+  // Los rótulos de las cajas de una entrega (rotulos.ts): los datos y la hoja para imprimir.
+  ['GET', /^(?:\/api)?\/deposito\/rotulos(?:\/hoja)?$/],
   // Parte 2: marcar cada producto (OK o problema, cuántos llegaron) y los bultos de la tarjeta.
   ['POST', /^(?:\/api)?\/deposito\/(?:control|bultos|foto)$/],
   // El chat interno de los pedidos de la mesa (deposito.ts): leer, escribir, marcar leído, subir y ver fotos.
@@ -2843,6 +2846,9 @@ api.get('/deposito/dia', async (c) => {
 });
 // Buscar un PDV en toda la base (no solo en lo de hoy): sus entregas, retiros e ingresos con su fecha y su estado.
 api.get('/deposito/buscar', async (c) => c.json(await buscarPdv(c.env.DB, c.get('ctx').user, c.req.query('pdv'))));
+// Los rótulos de las cajas de una entrega, uno por bulto (rotulos.ts, docs/ROTULOS.md).
+api.get('/deposito/rotulos', async (c) => c.json(await datosRotulos(c.env, c.get('ctx').user, c.req.query('tarjeta'))));
+api.get('/deposito/rotulos/hoja', async (c) => c.html(await hojaRotulos(c.env, c.get('ctx').user, c.req.query()), 200, { 'cache-control': 'private, no-store' }));
 // Parte 2: el control de la mesa por producto y los bultos de la tarjeta. Parte 3: la verificación de Logística (deposito.ts).
 api.post('/deposito/control', async (c) => { canWrite(c.get('ctx')); return c.json(await controlar(c.env, c.get('ctx'), await c.req.json())); });
 api.post('/deposito/bultos', async (c) => { canWrite(c.get('ctx')); return c.json(await bultosDeposito(c.env, c.get('ctx'), await c.req.json())); });

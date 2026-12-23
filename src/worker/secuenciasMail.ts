@@ -1,9 +1,12 @@
 // Secuencias (secuencias.ts): cómo se arma el mail de cada persona y cómo se lee un aviso de rebote. Sin base ni red.
 
+import { EMPRESA } from '../empresa.ts';
+
 // Cada mail lleva su id también en este encabezado: Gmail puede cambiar el Message-ID al mandarlo, y con esto se lo
 // reconoce igual en Enviados y en la sincronización de Gmail.
-export const CABECERA_ENVIO = 'X-Formas-Envio';
-export const ID_ENVIO = /^<secuencia\.\d+\.[a-z0-9]{12}@formas\.ar>$/;
+export const CABECERA_ENVIO = EMPRESA.cabeceraEnvio;
+const ID = `<secuencia\\.\\d+\\.[a-z0-9]{12}@${EMPRESA.dominio.replace(/\./g, '\\.')}>`;
+export const ID_ENVIO = new RegExp(`^${ID}$`);
 
 export const VARIABLES_SECUENCIA = ['nombre', 'empresa', 'catalogo'];
 const CATALOGO = /\{\{\s*catalogo\s*\}\}/gi;
@@ -78,7 +81,7 @@ export function leerRebote(crudo: string): AvisoRebote {
   const de = s.match(/^From:.*$/im)?.[0] ?? '';
   return {
     demora: accion ? accion === 'delayed' : /\(delay\)/i.test(asunto),
-    message_id: s.match(/<secuencia\.\d+\.[a-z0-9]{12}@formas\.ar>/)?.[0] ?? null,
+    message_id: s.match(new RegExp(ID))?.[0] ?? null,
     destinatarios: [...new Set(mails)], codigo, duro: !!codigo && DURO.test(codigo),
     de_google: /mailer-daemon@(?:googlemail|google)\.com\b/i.test(de),
   };

@@ -1,3 +1,4 @@
+import { EMPRESA } from '../../../src/empresa';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { http, contarSegmentos, Icon, fmtDate, Cargando, useMeta, useToast, useAsync, useDebounced, recordUrl, type Filter } from '../lib';
@@ -30,7 +31,7 @@ export const MOTIVOS: Array<[Motivo, string, string]> = [
   ['pausa', 'En pausa', 'siempre'],
   ['sin_permiso', 'Sin permiso', 'siempre'],
   ['sin_tema', 'Sin ese tema', 'siempre'],
-  ['interno', 'Internos de Formas', 'elegida'],
+  ['interno', `Internos de ${EMPRESA.nombre}`, 'elegida'],
   ['negocio_abierto', 'Con un negocio abierto', 'elegida'],
   ['otro_segmento', 'En un segmento o lista excluido', 'elegida'],
 ];
@@ -301,7 +302,7 @@ function EditorSegmento({ inicial, todos, onClose, onListo, onCambio }: {
       )}
 
       <div className="field">Excluir además
-        <label className="row small" style={{ gap: 8, alignItems: 'center' }}><input type="checkbox" disabled={!puede} checked={!!excl.internos} onChange={(e) => setExcl({ internos: e.target.checked })} />Internos de Formas (mails de Formas o tipo de relación «Equipo»)</label>
+        <label className="row small" style={{ gap: 8, alignItems: 'center' }}><input type="checkbox" disabled={!puede} checked={!!excl.internos} onChange={(e) => setExcl({ internos: e.target.checked })} />Internos de {EMPRESA.nombre} (mails de {EMPRESA.nombre} o tipo de relación «Equipo»)</label>
         <label className="row small" style={{ gap: 8, alignItems: 'center' }}><input type="checkbox" disabled={!puede} checked={!!excl.negocio_abierto} onChange={(e) => setExcl({ negocio_abierto: e.target.checked })} />Los que tienen un negocio abierto (ellos o su empresa)</label>
         {otros.length > 0 && <div className="row" style={{ gap: 8, alignItems: 'center' }}>
           <span className="small">Los que están en</span>

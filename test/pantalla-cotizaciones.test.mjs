@@ -1,0 +1,89 @@
+// Pantalla de las cotizaciones de formas.shop: la tarjeta del negocio (abrir productos, pasar de etapa, usar el monto), las que
+// llegaron sin negocio y la conexión en Configuración. Con CAPTURAS=<carpeta> guarda las imágenes. Datos inventados.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+
+const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
+const RUN = Date.now().toString(36);
+const CAPTURAS = process.env.CAPTURAS;
+let browser;
+try { browser = await chromium.launch(); } catch (e) { if (process.env.CI) throw e; }
+after(() => browser?.close());
+const call = async (method, path, body, headers = {}) => {
+  const r = await fetch(`${CRM}${path}`, { method, headers: { 'content-type': 'application/json', ...headers }, body: body ? JSON.stringify(body) : undefined });
+  return r.json();
+};
+
+test('cotizaciones de formas.shop en la pantalla', browser ? {} : { skip: 'sin Chromium' }, async () => {
+  const mail = `carla.${RUN}@formas.ar`;
+  const api = (m, p, b, u = mail) => call(m, `/api${p}`, b, u ? { 'x-dev-user': u } : {});
+  await api('POST', '/users', { email: mail, name: 'Carla Ríos', profile: 'comercial', role: 'member' }, null);
+  const { clave } = await api('POST', '/stp/claves', { nombre: 'formas.shop' }, null);
+  const manda = (b) => call('POST', '/hooks/stp/cotizaciones', { comercial: mail, link: 'https://formas.shop/app/order-cotization/detail/1', ...b }, { authorization: `Bearer ${clave}` });
+  const emp = await api('POST', '/records/company', { props: { name: 'Café del Puerto' } });
+  const neg = await api('POST', '/records/deal', { props: { dealname: 'Café del Puerto - Botellas' }, associations: [emp.id] });
+  const botella = (cant) => [{ nombre: 'Botella térmica 500 ml', opciones: cant.map((c, i) => ({ cantidad: c, precio_unitario: 9800 - i * 700 })) }, { nombre: 'Cuaderno A5 tapa dura', opciones: [{ cantidad: 50, precio_unitario: 4200 }] }];
+  await manda({ id: `${RUN}-a`, numero: '2481', negocio: neg.id, cliente: 'Café del Puerto', productos: botella([50, 100]) });
+  await manda({ id: `${RUN}-a`, numero: '2481', negocio: neg.id, cliente: 'Café del Puerto', productos: botella([30, 100, 200]) });
+  await manda({ id: `${RUN}-b`, numero: '2490', cliente: 'Estudio Los Álamos', productos: [{ nombre: 'Mochila urbana', opciones: [{ cantidad: 40, precio_unitario: 21500 }] }] });
+  await manda({ id: `${RUN}-c`, numero: '2493', cliente: 'Transportes Río Claro', productos: botella([100]) });
+  await manda({ id: `${RUN}-d`, numero: '2495', comercial: `tienda.${RUN}@formas.ar`, productos: botella([100]) });
+
+  const abrir = async (user) => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: CAPTURAS ? 2 : 1, extraHTTPHeaders: user ? { 'x-dev-user': user } : {} });
+    const p = await ctx.newPage();
+    p.setDefaultTimeout(15000);
+    p.errores = [];
+    p.on('pageerror', (e) => p.errores.push(e.message));
+    return p;
+  };
+  const foto = async (p, nombre) => { if (CAPTURAS) await p.screenshot({ path: `${CAPTURAS}/${nombre}.png` }); };
+
+  const p = await abrir(mail);
+  await p.goto(`${CRM}/deals/${neg.id}`);
+  const card = p.locator('.assoc-card', { hasText: 'Cotizaciones de formas.shop' });
+  await card.getByText('N° 2481').waitFor();
+  assert.match(await card.innerText(), /Beta[\s\S]*versión 2[\s\S]*Desde \$\s504\.000/);
+  await card.getByRole('button', { name: '2 productos' }).click();
+  await card.getByText('Cuaderno A5 tapa dura').waitFor();
+  await card.scrollIntoViewIfNeeded();
+  await foto(p, '1-negocio');
+  const etapa = card.getByRole('button', { name: /^Pasar a/ });
+  if (await etapa.count()) {
+    await etapa.click();
+    await p.getByText(/^Pasó a «/).waitFor();
+    await etapa.waitFor({ state: 'detached' });
+  }
+  await api('PATCH', `/records/deal/${neg.id}`, { props: { amount: 1000 } });
+  await p.reload();
+  await card.getByRole('button', { name: 'Más de la cotización 2481' }).click();
+  await p.getByText('Usar este monto').click();
+  await p.getByText('Monto actualizado').waitFor();
+  assert.equal((await api('GET', `/records/deal/${neg.id}`)).record.props.amount, 504000);
+
+  // Sin negocio: desde el aviso se abre la ventana; se elige uno y se crea otro.
+  await p.goto(`${CRM}/deals?cotizaciones=1`);
+  const v = p.getByRole('dialog', { name: 'Cotizaciones sin negocio' });
+  await v.getByText('N° 2493').waitFor();
+  assert.ok(!(await v.innerText()).includes('2495'), 'la de un mail sin persona no es de ella');
+  await foto(p, '2-sin-negocio');
+  const fila = (n) => v.locator('.cot-sin', { hasText: n });
+  await fila('2493').getByRole('button', { name: 'Elegir negocio' }).click();
+  await fila('2493').locator('.picker-opt', { hasText: 'Café del Puerto - Botellas' }).first().click();
+  await v.getByText('N° 2493').waitFor({ state: 'detached' });
+  await fila('2490').getByRole('button', { name: 'Crear negocio' }).click();
+  await p.locator('input').filter({ hasNot: p.locator('[type=checkbox]') }).first().waitFor();
+  assert.ok(await p.locator('input').evaluateAll((xs) => xs.some((x) => x.value === 'Estudio Los Álamos - Mochila urbana')), 'el nombre viene cargado');
+  assert.deepEqual(p.errores, []);
+
+  const a = await abrir(null);
+  await a.goto(`${CRM}/settings?tab=integrations`);
+  const cfg = a.locator('.panel', { hasText: 'La tienda le pide al Hub' }).last();
+  await cfg.getByText(`tienda.${RUN}@formas.ar`).waitFor();
+  await cfg.scrollIntoViewIfNeeded();
+  if (CAPTURAS) await cfg.screenshot({ path: `${CAPTURAS}/3-configuracion.png` });
+  await cfg.getByRole('button', { name: 'Crear clave de prueba' }).click();
+  await cfg.getByText(/^fstp_prueba_/).waitFor();
+  assert.deepEqual(a.errores, []);
+});

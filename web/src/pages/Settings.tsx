@@ -6,6 +6,7 @@ import { filaClic } from '../botones';
 import { Avatar, FilterRow, InputNumero, Modal, teclasAlSalir, MultiPick, UserChip, describeFilter, filterableProps, opsFor, userOption } from '../components';
 import { Select } from '../Select';
 import SaludHub from './SaludHub';
+import { StpIntegracion } from './Cotizaciones';
 import { ThCol, useOrden, filtrarPorTexto, totalTexto } from '../tablas';
 import { BarraPie } from '../vistas';
 
@@ -13,7 +14,8 @@ const TABS: Array<[string, string]> = [['users', 'Usuarios'], ['properties', 'Pr
 const TYPES: Array<[string, string]> = [['string', 'Texto corto'], ['text', 'Texto largo'], ['number', 'Número'], ['currency', 'Moneda'], ['date', 'Fecha'], ['datetime', 'Fecha y hora'], ['enum', 'Lista desplegable'], ['multienum', 'Selección múltiple'], ['bool', 'Sí / No'], ['email', 'Email'], ['phone', 'Teléfono'], ['url', 'Link'], ['owner', 'Usuario']];
 
 export default function Settings() {
-  const [tab, setTab] = useState('users');
+  // ?tab=…: para llegar a una pestaña desde un aviso.
+  const [tab, setTab] = useState(() => { const t = new URLSearchParams(window.location.search).get('tab'); return TABS.some(([k]) => k === t) ? t! : 'users'; });
   return (
     <div className="content">
       <div className="page-head"><h1>Configuración</h1></div>
@@ -1036,6 +1038,7 @@ function Integrations() {
       <Gmail />
       <Calendario />
       <DarwinActividad />
+      <StpIntegracion />
       <MensajesCliente />
       <FotosResena />
       <OutboundHooks />

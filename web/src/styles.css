@@ -4640,3 +4640,12 @@ body:has(.barra-vista) .aviso-guardando { bottom: 72px; }
 .dx-aviso { margin: 0; }
 .dx-incluida { margin-left: auto; font-size: 12px; }
 .dx-opt-sub { margin-left: 8px; color: var(--text-3); font-size: 12px; }
+/* Cotizaciones de formas.shop (Cotizaciones.tsx): en la ficha del negocio, sin negocio y la conexión con STP. */
+.cot-item { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; padding: 10px 16px; border-bottom: 1px solid var(--ui-line); }
+.cot-item:last-child { border-bottom: 0; }
+.cot-cab { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; }
+.cot-productos { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13px; }
+.cot-productos li { display: grid; }
+.panel-body.cot-pie { padding-block: 12px; }
+.cot-sin { display: grid; gap: 6px; padding: 12px 0; border-top: 1px solid var(--ui-line); }
+.cot-clave { padding: 8px 0; border-top: 1px solid var(--ui-line); }

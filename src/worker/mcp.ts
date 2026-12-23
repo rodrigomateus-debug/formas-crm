@@ -44,6 +44,7 @@ import { SALUD_TOOLS } from './saludMcp';
 import { anotarFalla, esFalla } from './errores';
 import { TAREAS_AUTO_TOOLS } from './tareasAutoMcp';
 import { BANDEJA_TOOLS } from './bandejaMcp';
+import { COTIZACIONES_TOOLS } from './cotizacionesMcp';
 import { emitiendo, esperar, mailAgente, mensajeAgente, pendientesAgente, preguntar, proponer, resultado, tomar } from './facturacion';
 import { assertActividadVisible, assertVisible, atiende, esDeposito, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, nombrePerfil, perfilesDe, puedeVer, restringido, soloLogistica, visibleSql } from './alcance';
 import { hayCupo, MENSAJE_FRENO } from './frenoConector';
@@ -667,6 +668,8 @@ const TOOLS: Tool[] = [
   ...NOTIFICACIONES_TOOLS,
   ...TAREAS_AUTO_TOOLS,
   ...BANDEJA_TOOLS,
+  // Cotizaciones de formas.shop (cotizacionesMcp.ts): verlas, ponerlas en su negocio y la conexión con STP.
+  ...COTIZACIONES_TOOLS,
   ...PRODUCCION_TOOLS,
   ...CRONOGRAMA_TOOLS,
   ...DEPOSITO_TOOLS,

@@ -1,0 +1,214 @@
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Cargando, esOperaciones, fmtFechaCorta, fmtMoneyExact, fmtNumber, http, Icon, ladoComercial, missingFor, qs, safeUrl, soloMira, useAsync, useMeta, useToast, type CrmRecord, type Stage } from '../lib';
+import { CreateRecord, Modal, RecordPicker, userOption } from '../components';
+import { MostrarOcultar } from '../botones';
+import { MenuMas, type AccionMas } from '../MenuMas';
+import { Select } from '../Select';
+import { StageProps } from './Board';
+
+// Cotizaciones que se hacen en formas.shop y entran solas al Hub (src/worker/cotizaciones.ts, docs/STP-API.md): en la ficha
+// del negocio, las que esperan que se les elija negocio (en Negocios) y la conexión con STP (Configuración → Integraciones).
+
+interface Cot {
+  id: number; numero: string; cliente: string | null; link: string; link_pdf: string | null; moneda: string; total: number | null; desde: boolean;
+  productos: Array<{ sku: string | null; nombre: string; opciones: Array<{ cantidad: number; precio_unitario: number }> }>;
+  estado: 'vigente' | 'anulada'; version: number; owner_id: number | null; negocio: { id: number; nombre: string } | null; actualizada_at: string;
+  versiones: Array<{ version: number; total: number | null; link: string; recibida_at: string }>;
+}
+
+export const Beta = () => <span className="tag" title="Recién sale: puede tener detalles por ajustar.">Beta</span>;
+const totalDe = (c: Pick<Cot, 'desde' | 'moneda'>, total: number | null) => `${c.desde ? 'Desde ' : ''}${fmtMoneyExact(total, c.moneda)} + IVA`;
+const cuenta = (n: number, uno: string, varios = `${uno}s`) => `${fmtNumber(n)} ${n === 1 ? uno : varios}`;
+const plano = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+function Productos({ c }: { c: Cot }) {
+  return (
+    <ul className="cot-productos">
+      {c.productos.map((p, i) => (
+        <li key={i}><span>{p.nombre}</span>
+          <span className="muted">{p.opciones.map((o) => `${fmtNumber(o.cantidad)} u. a ${fmtMoneyExact(o.precio_unitario, c.moneda)}`).join(' · ')}</span></li>
+      ))}
+    </ul>
+  );
+}
+
+// En la ficha del negocio. Sin cotizaciones no aparece.
+export function CotizacionesCard({ record, onChange }: { record: CrmRecord; onChange: () => void }) {
+  const { meta } = useMeta();
+  const toast = useToast();
+  const nada = esOperaciones(meta.me);
+  const res = useAsync(() => (nada ? Promise.resolve(null) : http<{ cotizaciones: Cot[] }>('GET', `/cotizaciones${qs({ negocio: record.id })}`).catch(() => null)), [record.id, record.props.hs_lastmodifieddate]);
+  const [abierta, setAbierta] = useState<number | null>(null);
+  const [pide, setPide] = useState<{ stage: Stage; missing: string[] } | null>(null);
+  const lista = res.data?.cotizaciones ?? [];
+  if (!lista.length) return null;
+
+  const puede = !soloMira(meta) && (meta.me.role === 'admin' || ladoComercial(meta.me));
+  const pipe = meta.pipelines.find((p) => p.id === record.props.pipeline);
+  const donde = pipe?.stages.findIndex((s) => s.id === record.props.dealstage) ?? -1;
+  // La etapa de este pipeline que es «Envío de cotización»: se ofrece solo si el negocio todavía no llegó.
+  const envio = pipe?.stages.findIndex((s) => /envio.*cotizacion|cotizacion.*enviada/.test(plano(s.label))) ?? -1;
+  const etapa = puede && donde >= 0 && envio > donde && !pipe!.stages[donde].is_closed && lista.some((c) => c.estado === 'vigente') ? pipe!.stages[envio] : null;
+
+  const guardar = async (props: Record<string, unknown>, ok: string) => {
+    try { await http('PATCH', `/records/deal/${record.id}`, { props }); toast(ok); onChange(); } catch (e) { toast((e as Error).message, true); }
+  };
+  const mover = (stage: Stage, extra: Record<string, unknown> = {}) => {
+    const missing = missingFor(stage, { ...record.props, ...extra }, extra);
+    if (missing.length) setPide({ stage, missing });
+    else void guardar({ dealstage: stage.id, ...extra }, `Pasó a «${stage.label}»`);
+  };
+  const sacar = async (c: Cot) => {
+    try { await http('PATCH', `/cotizaciones/${c.id}`, { negocio: null }); toast('La sacaste de este negocio: queda en «Cotizaciones sin negocio»'); res.reload(); onChange(); } catch (e) { toast((e as Error).message, true); }
+  };
+  return (
+    <div className="panel assoc-card">
+      <div className="panel-head"><h3>Cotizaciones de formas.shop <span className="muted small">({lista.length})</span></h3><Beta /></div>
+      {lista.map((c) => {
+        const abierto = abierta === c.id;
+        const otroMonto = puede && c.estado === 'vigente' && c.moneda === 'ARS' && !!c.total && Number(record.props.amount ?? 0) !== c.total;
+        const mas: AccionMas[] = [
+          ...(safeUrl(c.link_pdf) ? [{ label: 'Ver el PDF', icon: 'clip', onClick: () => window.open(safeUrl(c.link_pdf), '_blank', 'noopener') }] : []),
+          ...(otroMonto ? [{ label: 'Usar este monto', icon: 'check', title: `El negocio queda en ${fmtMoneyExact(c.total, c.moneda)}`, onClick: () => void guardar({ amount: c.total }, 'Monto actualizado') }] : []),
+          ...(puede ? [{ label: 'Sacar de este negocio', icon: 'x', onClick: () => void sacar(c) }] : []),
+        ];
+        return (
+          <div key={c.id} className="cot-item">
+            <div className="cot-cab">
+              <a href={safeUrl(c.link)} target="_blank" rel="noreferrer"><b>N° {c.numero}</b></a>
+              {c.estado === 'anulada' && <span className="tag bad">Anulada</span>}
+              <span className="muted small grow">{fmtFechaCorta(c.actualizada_at)}{c.version > 1 ? ` · versión ${c.version}` : ''}</span>
+              <MenuMas items={mas} label={`Más de la cotización ${c.numero}`} />
+            </div>
+            <div className="small">{totalDe(c, c.total)}</div>
+            <MostrarOcultar abierto={abierto} onClick={() => setAbierta(abierto ? null : c.id)}>{c.productos.length === 1 ? '1 producto' : `${c.productos.length} productos`}</MostrarOcultar>
+            {abierto && <>
+              <Productos c={c} />
+              {c.versiones.map((v) => <div key={v.version} className="small muted">Versión {v.version} · {fmtFechaCorta(v.recibida_at)} · {totalDe(c, v.total)}</div>)}
+            </>}
+          </div>
+        );
+      })}
+      {etapa && <div className="panel-body cot-pie"><button className="btn sm" onClick={() => mover(etapa)}>Pasar a «{etapa.label}»</button></div>}
+      {pide && <StageProps deal={record} stage={pide.stage} missing={pide.missing} onClose={() => setPide(null)} onSave={(extra) => { const s = pide.stage; setPide(null); mover(s, extra); }} />}
+    </div>
+  );
+}
+
+// En Negocios: el botón con las que llegaron sin negocio, y la ventana para elegirlo. Sin ninguna, no aparece.
+export function CotizacionesSinNegocio({ onChange }: { onChange: () => void }) {
+  const { meta } = useMeta();
+  const toast = useToast();
+  const [params, setParams] = useSearchParams();
+  const pedida = params.has('cotizaciones');   // desde la campanita
+  const corresponde = !soloMira(meta) && (meta.me.role === 'admin' || ladoComercial(meta.me));
+  const [todas, setTodas] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [elige, setElige] = useState<number | null>(null);
+  const [crea, setCrea] = useState<Cot | null>(null);
+  const res = useAsync(() => (corresponde ? http<{ cotizaciones: Cot[] }>('GET', `/cotizaciones${qs({ sin_negocio: 1, todas: todas ? 1 : undefined })}`).catch(() => null) : Promise.resolve(null)), [corresponde, todas]);
+  useEffect(() => { if (pedida) { setOpen(true); setParams((p) => { p.delete('cotizaciones'); return p; }, { replace: true }); } }, [pedida, setParams]);
+  const lista = res.data?.cotizaciones ?? [];
+  if (!corresponde || (!lista.length && !open)) return null;
+
+  const cambiar = async (c: Cot, body: Record<string, unknown>, ok: string) => {
+    try { await http('PATCH', `/cotizaciones/${c.id}`, body); toast(ok); setElige(null); res.reload(); onChange(); } catch (e) { toast((e as Error).message, true); }
+  };
+  return (
+    <>
+      <button className="btn" onClick={() => setOpen(true)}>Cotizaciones sin negocio ({lista.length})</button>
+      {open && !crea && (
+        <Modal title="Cotizaciones sin negocio" onClose={() => { setOpen(false); setElige(null); }}>
+          <div className="stack">
+            <p className="muted small" style={{ margin: 0 }}>Las hiciste en formas.shop y no quedaron en ningún negocio. Elegí de cuál son: queda el link en el negocio y, si no tenía monto, se carga solo.</p>
+            {meta.me.role === 'admin' && <label className="row small"><input type="checkbox" checked={todas} onChange={(e) => setTodas(e.target.checked)} /> Ver las de todos</label>}
+            {!res.data && <Cargando chico />}
+            {res.data && !lista.length && <div className="empty plain">No queda ninguna sin negocio.</div>}
+            {lista.map((c) => (
+              <div key={c.id} className="cot-sin">
+                <div className="cot-cab">
+                  <a href={safeUrl(c.link)} target="_blank" rel="noreferrer"><b>N° {c.numero}</b></a>
+                  <span className="grow ellipsis">{c.cliente ?? 'Sin cliente'}</span>
+                  <MenuMas items={[{ label: 'No corresponde a un negocio', icon: 'x', onClick: () => void cambiar(c, { descartada: true }, 'Listo: no se vuelve a mostrar') }]} label={`Más de la cotización ${c.numero}`} />
+                </div>
+                <div className="small muted">{totalDe(c, c.total)} · {c.productos[0]?.nombre}{c.productos.length > 1 ? ` y ${c.productos.length - 1} más` : ''} · {fmtFechaCorta(c.actualizada_at)}
+                  {todas && ` · ${meta.users.find((u) => u.id === c.owner_id)?.name ?? 'sin persona'}`}</div>
+                {c.owner_id == null ? <div className="small muted">Falta elegir de quién es, en Configuración → Integraciones.</div>
+                  : elige === c.id ? <RecordPicker type="deal" placeholder="Buscar negocio…" onPick={(r) => void cambiar(c, { negocio: r.id }, `Quedó en «${r.name}»`)} />
+                    : <div className="row"><button className="btn sm primary" onClick={() => setElige(c.id)}>Elegir negocio</button><button className="btn sm" onClick={() => setCrea(c)}>Crear negocio</button></div>}
+              </div>
+            ))}
+          </div>
+        </Modal>
+      )}
+      {crea && <CreateRecord type="deal" onClose={() => setCrea(null)}
+        defaults={{ dealname: [crea.cliente, crea.productos[0]?.nombre].filter(Boolean).join(' - '), owner_id: crea.owner_id, ...(crea.moneda === 'ARS' && crea.total ? { amount: crea.total } : {}) }}
+        onCreated={(r) => void cambiar(crea, { negocio: r.id }, 'Negocio creado, con su cotización')} />}
+    </>
+  );
+}
+
+// Configuración → Integraciones: la conexión con STP.
+interface Config {
+  claves: Array<{ id: number; nombre: string; prueba: boolean; activa: boolean; creada_at: string; ultimo_uso: string | null; consultas: number; cotizaciones: number; rechazos: number }>;
+  mails: Array<{ mail: string; user_id: number }>; sin_persona: Array<{ mail: string; cotizaciones: number }>;
+}
+
+export function StpIntegracion() {
+  const { meta } = useMeta();
+  const toast = useToast();
+  const res = useAsync(() => http<Config>('GET', '/stp/config'), []);
+  const [nueva, setNueva] = useState<{ clave: string; prueba: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const d = res.data;
+  const viva = d?.claves.some((k) => k.activa && !k.prueba);
+  const hacer = async (fn: () => Promise<unknown>, ok?: string) => {
+    setBusy(true);
+    try { await fn(); if (ok) toast(ok); res.reload(); } catch (e) { toast((e as Error).message, true); } finally { setBusy(false); }
+  };
+  const crear = (prueba: boolean) => hacer(async () => setNueva(await http<{ clave: string; prueba: boolean }>('POST', '/stp/claves', { prueba })));
+  const prender = (k: Config['claves'][number]) => {
+    if (k.activa && !k.prueba && !window.confirm('¿Apagar la clave? formas.shop deja de mandar cotizaciones al Hub hasta que la prendas.')) return;
+    void hacer(() => http('PATCH', `/stp/claves/${k.id}`, { activa: !k.activa }), k.activa ? 'Clave apagada' : 'Clave prendida');
+  };
+  const personas = meta.users.filter((u) => u.active);
+  return (
+    <div className="panel"><div className="panel-head"><h2>Cotizaciones de formas.shop</h2><Beta />
+      {d && (viva ? <span className="tag ok">Prendida</span> : <span className="tag warn">Sin clave activa</span>)}</div>
+      <div className="panel-body stack small">
+        <p style={{ margin: 0 }}>La tienda le pide al Hub los negocios abiertos de cada comercial (número, nombre y cliente) y manda cada cotización con su link. Usa una clave propia, que no abre nada más del Hub.</p>
+        {nueva && <div className="panel panel-body" style={{ background: 'var(--ok-soft)' }}>
+          <b>Copiá la clave {nueva.prueba ? 'de prueba ' : ''}ahora: no se vuelve a mostrar.</b>
+          <code style={{ display: 'block', wordBreak: 'break-all', margin: '6px 0' }}>{nueva.clave}</code>
+          <div className="row"><button className="btn sm" onClick={() => { void navigator.clipboard.writeText(nueva.clave); toast('Copiada'); }}>Copiar</button><button className="btn sm ghost" onClick={() => setNueva(null)}>Ya la guardé</button></div>
+        </div>}
+        {d?.claves.map((k) => (
+          <div key={k.id} className="row cot-clave">
+            <div className="grow"><b>{k.nombre}</b>{!k.activa && <span className="muted"> · apagada</span>}
+              <div className="muted">{k.ultimo_uso ? `Último uso ${fmtFechaCorta(k.ultimo_uso)} · en 30 días: ${cuenta(k.consultas, 'consulta')}, ${cuenta(k.cotizaciones, 'cotización', 'cotizaciones')}${k.rechazos ? `, ${cuenta(k.rechazos, 'rechazada')}` : ''}` : 'Todavía no se usó'}</div></div>
+            <button className="btn sm" disabled={busy} onClick={() => prender(k)}>{k.activa ? 'Apagar' : 'Prender'}</button>
+          </div>
+        ))}
+        <div className="row wrap">
+          <button className="btn sm" disabled={busy} onClick={() => crear(true)}>Crear clave de prueba</button>
+          <button className="btn sm" disabled={busy} onClick={() => crear(false)}>Crear clave de verdad</button>
+          <span className="muted">La de prueba contesta con negocios inventados y no guarda nada.</span>
+        </div>
+        {!!d?.sin_persona.length && <div className="stack">
+          <b>¿De quién son estos mails?</b>
+          {d.sin_persona.map((s) => (
+            <div key={s.mail} className="row cot-clave">
+              <span className="grow">{s.mail} <span className="muted">· {cuenta(s.cotizaciones, 'cotización', 'cotizaciones')}</span></span>
+              <Select className="input sm" style={{ width: 220 }} value="" placeholder="Elegir persona" aria-label={`Persona de ${s.mail}`} disabled={busy}
+                onChange={(e) => hacer(() => http('PUT', '/stp/mails', { mail: s.mail, user_id: Number(e.target.value) }), 'Listo: sus cotizaciones ya son de esa persona')}>
+                {personas.map((u) => <option key={u.id} value={u.id}>{userOption(u)}</option>)}
+              </Select>
+            </div>
+          ))}
+        </div>}
+        {!!d?.mails.length && <div className="muted">Mails elegidos a mano: {d.mails.map((m) => `${m.mail} es ${meta.users.find((u) => u.id === m.user_id)?.name ?? 'alguien que ya no está'}`).join(' · ')}</div>}
+      </div>
+    </div>
+  );
+}

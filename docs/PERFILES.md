@@ -172,6 +172,15 @@ porque está asociada a lo suyo no la habilita a editarla ni a quedársela. Un c
 otra vendedora queda sin empresa (antes se asociaba solo y la empresa le quedaba a la vista y a mano). Es la misma regla
 que ya tenía Claude para todos. Prueba: `test/ventas-lo-suyo.test.mjs`.
 
+## Cotizaciones de formas.shop (23/12/2026, [STP-API.md](STP-API.md))
+
+| Quién | Qué ve | Qué puede hacer |
+|---|---|---|
+| Admin | Las de cualquier negocio, las sin negocio de todos y la conexión con la tienda | Ponerlas en un negocio, sacarlas, descartarlas, crear y apagar claves, decir de quién es un mail |
+| Comercial y Back office | Las de los negocios que ve; sin negocio, las suyas y las de quienes atiende | Ponerlas en un negocio suyo, sacarlas o descartarlas |
+| Marketing y «Solo mira» | Las de los negocios que ve | Mirar |
+| Producción, Logística y Depósito | No | No |
+
 ## Mails según permisos (pedido de Rodrigo del 09/12/2026)
 
 «Cada uno debería ver los mails según su permiso: si Martín le manda un mail a un cliente de Andrea, Andrea no debería poder

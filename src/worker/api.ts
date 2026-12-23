@@ -109,6 +109,8 @@ import { adjuntoDeposito, bocetoDeLaMesa, bultosDeposito, buscarPdv, chatDeposit
 import { numeroWhatsapp } from './documentos';
 import { agenda, buscarDestinos, crearEncargo, diasDelDestino, editarEncargo, encargoPorId, guardarDestino, guardarRecorridosConfig, importarHistorial, listarEncargos,
   numerarRemito, recorridosConfig, remitoEgreso, remitoEgresoHtml, remitoHtml, sugerencias as sugerenciasRecorrido } from './recorridos';
+import { cotizacionesApi } from './cotizaciones';
+import { stpConfigApi } from './stp';
 import { guardarNp, npDelPedido, puedeCargarNp } from './npproveedor';
 import { grupoDe, guardarPrefMenu, leerPrefMenu, prefMenuDe, menuDe, validarPrefGrupo } from './menu';
 import { crearMuestra, editarMuestra, listarMuestras, moverMuestras, propuestaViaje, verMuestra } from './muestras';
@@ -236,6 +238,8 @@ api.use('*', async (c, next) => {
 api.route('/', erroresApi);
 api.route('/', chequeosApi);   // chequeos de datos (chequeos.ts)
 api.route('/', saludBaseApi);   // solidez de la base (saludBase.ts)
+api.route('/', cotizacionesApi);   // cotizaciones de formas.shop (cotizaciones.ts)
+api.route('/', stpConfigApi);   // la conexión con STP: claves y mails (stp.ts)
 api.route('/', bandejaApi);   // Prioridades: la bandeja de cada uno (bandeja.ts)
 
 async function hiddenPipelines(db: D1Database, ctx: Ctx, meta = new Meta(db)) {
@@ -3497,6 +3501,9 @@ api.delete('/users/:id', async (c) => {
     // Un token solo anda si su usuario está activo: los links de los choferes cambian de dueño para que sigan andando.
     db.prepare("UPDATE api_tokens SET user_id = ? WHERE user_id = ? AND revoked = 0 AND source = 'chofer'").bind(to ?? ctx.user.id, cur.id),
     db.prepare('UPDATE api_tokens SET revoked = 1 WHERE user_id = ? AND revoked = 0').bind(cur.id),
+    // Sus cotizaciones de formas.shop pasan con sus negocios; el mail de STP queda libre para elegir de quién es.
+    db.prepare('UPDATE cotizaciones SET owner_id = ? WHERE owner_id = ?').bind(to, cur.id),
+    db.prepare('DELETE FROM stp_mails WHERE user_id = ?').bind(cur.id),
     db.prepare('DELETE FROM avisos WHERE user_id = ? AND sent_at IS NULL').bind(cur.id),
     db.prepare('UPDATE users SET active = 0, deleted_at = ? WHERE id = ?').bind(ts, cur.id),
   ]);

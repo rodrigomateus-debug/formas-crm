@@ -116,6 +116,9 @@ function describir(n: Notificacion, quien: string): { titulo: ReactNode; detalle
     // A Producción (produccionAvisos.ts): un pedido nuevo listo para producción y el recordatorio de los que siguen sin avanzar.
     case 'pdv_nuevo': return { titulo: <>Pedido nuevo para producción: {reg}</>, detalle: n.texto, icono: 'box', destino: aReg };
     case 'pdv_sin_avanzar': return { titulo: <>Sigue sin avanzar: {reg}</>, detalle: n.texto, icono: 'alert', destino: aReg };
+    // Cotizaciones de formas.shop (cotizaciones.ts): una quedó sin negocio, o llegó de un mail que el Hub no sabe de quién es.
+    case 'cotizacion_sin_negocio': return { titulo: <>Elegí el negocio de tu cotización de formas.shop</>, detalle: n.texto, icono: 'alert', destino: '/deals?cotizaciones=1' };
+    case 'cotizacion_sin_comercial': return { titulo: <>Cotización de formas.shop: ¿de quién es este mail?</>, detalle: n.texto, icono: 'alert', destino: '/settings?tab=integrations' };
     case 'facturado': return { titulo: <>Ya está facturado {reg}</>, detalle: n.texto ? `${n.texto} · ver la factura` : 'Ver la factura', icono: 'receipt', destino: aReg };
     // La charla semanal con la IA (charlas.ts): lista para hacerla o con cambios para revisar.
     // No conformidades (ncAvisos.ts): el texto trae «NC-0001 · Cliente · PDV 123: para qué área, causa y qué pasó».

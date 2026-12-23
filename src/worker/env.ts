@@ -7,6 +7,8 @@ export interface Env {
   FRENO_CONECTOR?: RateLimit;
   // Freno del formulario web público (frenoForm.ts): límite de pedidos de Cloudflare, por IP. Sin el binding no frena.
   FRENO_FORM?: RateLimit;
+  // Freno de lo que entra de STP (stp.ts): límite de pedidos de Cloudflare, por IP. Sin el binding no frena.
+  FRENO_STP?: RateLimit;
   // Cada «base ocupada» (429), contada en Analytics Engine (sobrecargaCuenta.ts, Salud del Hub parte 5). Sin el binding no se cuenta.
   SOBRECARGAS?: AnalyticsEngineDataset;
   TIEMPOS_API?: AnalyticsEngineDataset;

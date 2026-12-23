@@ -10,7 +10,7 @@ import { encolarLogo, logoDelProducto } from './logos';
 import { tareasAlEntregar } from './postentrega';
 import { montosDesdePedidos } from './montos';
 import { recalcularEntrega } from './remitos';
-import { articulosDePdv, CERRADOS, podarPdvsReemplazados, sincronizarKitsDePdv, completarProveedores, completarProveedoresHub, enlazarPedido, guardarTareas, leerEstados, podarArticulos, refrescarPdv, replicaClickup, vincularOpciones } from './produccion';
+import { articulosDePdv, CERRADOS, podarPdvsReemplazados, sincronizarKitsDePdv, completarProveedores, completarProveedoresHub, sumarPersonasProduccion, enlazarPedido, guardarTareas, leerEstados, podarArticulos, refrescarPdv, replicaClickup, vincularOpciones } from './produccion';
 import { crearPdvsDelHub, salidaLocal } from './produccionhub';
 import { articulosServicio, relecturasPedidas } from './servicios';
 import { vincularPedido } from './vinculos';
@@ -720,6 +720,8 @@ export async function syncClickup(env: Env, opts: { full?: boolean; abiertos?: b
   // El Hub es la fuente de Producción: de ClickUp no se lee nada (lo de allá ya no pisa lo de acá). En su lugar, los PDV
   // de los pedidos nuevos los arma el Hub.
   if (!(await replicaClickup(env.DB))) {
+    // Antes de armar los PDV: el responsable automático puede ser alguien recién llegado a Producción.
+    await sumarPersonasProduccion(env.DB).catch((e) => console.error('produccion: personas', (e as Error).message));
     const hub = await crearPdvsDelHub(env);
     // El proveedor que falta, por el SKU (hasta el 23/12/2026 solo se completaba más abajo, con la réplica prendida).
     const proveedores = await completarProveedoresHub(env.DB);

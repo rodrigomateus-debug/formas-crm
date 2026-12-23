@@ -106,8 +106,8 @@ Aires** con el conector Formas_Hub (token de administrador) y acceso a este repo
    (`salud_errores`) y las corridas de GitHub Actions que fallaron en main en las últimas 24 horas.
 2. Elige hasta 3 errores para arreglar (los que más se repiten, a más personas o que volvieron a pasar), salteando los que ya
    tienen un PR abierto en su nota.
-3. Por cada uno: busca la causa en el código, arma el arreglo con su prueba en `test/`, corre esas pruebas y abre **un PR
-   por arreglo** (con «Qué más revisé», perfiles y conector, como cualquier PR). Le pone a Rodrigo de asignado y anota el PR
+3. Por cada uno: busca la causa en el código (primero en [BUGS.md](BUGS.md), por si ya pasó algo parecido), arma el arreglo
+   con su prueba en `test/`, suma o completa su entrada en ese registro, corre las pruebas y abre **un PR por arreglo** (con «Qué más revisé», perfiles y conector, como cualquier PR). Le pone a Rodrigo de asignado y anota el PR
    en la nota del error (`salud_error_marcar` con `resuelto: false`), así al día siguiente no lo repite.
 4. **Chequeos de datos con algo** (pedido de Rodrigo del 17/12/2026: «que el chequeo de madrugada tenga un PR listo con
    las correcciones»): arma **un PR por día** con una migración de corrección genérica (sin nombrar registros; para los

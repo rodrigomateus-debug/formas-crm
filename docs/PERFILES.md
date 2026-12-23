@@ -337,7 +337,7 @@ ve quien ve el pedido. Desde Claude, `boceto_preparar`, igual.
 ## NP del proveedor (pedido de Rodrigo del 16/12/2026)
 
 El número de pedido o de retiro que da el proveedor (`npproveedor.ts`, `NpProveedor.tsx`). Se carga en los productos del
-pedido con «+ NP proveedor» (al lado de «+ Bocetos»): uno para todo el pedido y, si hace falta, uno por producto, que le
+pedido con «NP proveedor» (al lado de «Subir bocetos»): uno para todo el pedido y, si hace falta, uno por producto, que le
 gana al general.
 
 - **Lo ve** quien ve el pedido, y además: Producción en la tabla y el tablero (cada producto y la fila del PDV),

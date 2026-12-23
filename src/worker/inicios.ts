@@ -1,3 +1,5 @@
+import { EMPRESA } from '../empresa';
+import { TEXTOS_EMPRESA } from './textosEmpresa';
 import type { Ctx } from './env';
 import { HttpError } from './env';
 import { asegurarVer, type Bloque, type Fila, type Seccion } from './plantillas';
@@ -12,7 +14,7 @@ export interface Inicio { clave: string; nombre: string; descripcion: string; as
 
 const t = (texto: string, estilo?: Bloque['estilo']): Bloque => ({ tipo: 'titulo', texto, ...(estilo ? { estilo } : {}) });
 const p = (texto: string, estilo?: Bloque['estilo']): Bloque => ({ tipo: 'texto', texto, ...(estilo ? { estilo } : {}) });
-const btn = (texto: string, alinear?: 'center'): Bloque => ({ tipo: 'boton', texto, url: 'https://formas.ar', ...(alinear ? { estilo: { alinear } } : {}) });
+const btn = (texto: string, alinear?: 'center'): Bloque => ({ tipo: 'boton', texto, url: EMPRESA.sitio, ...(alinear ? { estilo: { alinear } } : {}) });
 const firma: Bloque = { tipo: 'firma' };
 const sep: Bloque = { tipo: 'separador' };
 const tres = (items: Array<[string, string]>, fondo?: string): Seccion => ({
@@ -21,14 +23,16 @@ const tres = (items: Array<[string, string]>, fondo?: string): Seccion => ({
 });
 const caja = (bloques: Bloque[], fondo = '#f2f3f7'): Seccion => ({ tipo: 'seccion', columnas: [{ bloques }], estilo: { fondo } });
 
+const { temporada } = TEXTOS_EMPRESA;
+
 export const INICIOS: Inicio[] = [
   {
     clave: 'bienvenida', nombre: 'Bienvenida', descripcion: 'Para un contacto o cliente nuevo: quiénes somos y cómo seguimos.',
-    asunto: '{{nombre|Hola}}, te damos la bienvenida a Formas', preheader: 'Tu comercial y lo que podemos hacer por {{empresa}}',
+    asunto: `{{nombre|Hola}}, te damos la bienvenida a ${EMPRESA.nombre}`, preheader: 'Tu comercial y lo que podemos hacer por {{empresa}}',
     bloques: [
       t('{{nombre|Hola}}, te damos la bienvenida'),
-      p('Gracias por sumarte. En Formas hacemos productos promocionales y regalos corporativos con el logo de {{empresa}}: desde el kit de bienvenida para el equipo hasta los regalos de fin de año.\n\nTu comercial es {{comercial}}, que te va a acompañar en cada pedido.'),
-      tres([['Asesoramiento', 'Te ayudamos a elegir según tu presupuesto y tu público.'], ['Muestras', 'Ves y tocás el producto antes de decidir.'], ['Entrega', 'Coordinamos la entrega en tus oficinas.']], '#eef6e4'),
+      p(`Gracias por sumarte. ${TEXTOS_EMPRESA.bienvenida}\n\nTu comercial es {{comercial}}, que te va a acompañar en cada pedido.`),
+      tres([['Asesoramiento', 'Te ayudamos a elegir según tu presupuesto y tu público.'], ['Muestras', 'Ves y tocás el producto antes de decidir.'], ['Entrega', 'Coordinamos la entrega en tus oficinas.']], EMPRESA.colores.suave),
       btn('Ver lo que hacemos', 'center'),
       firma,
     ],
@@ -45,13 +49,13 @@ export const INICIOS: Inicio[] = [
     ],
   },
   {
-    clave: 'fin-de-ano', nombre: 'Fin de año', descripcion: 'Los regalos corporativos de fin de año, con fecha límite.',
-    asunto: '{{nombre|Hola}}, ¿ya pensaste los regalos de fin de año?', preheader: 'Para llegar a tiempo, los pedidos se cierran el [fecha]',
+    clave: temporada.clave, nombre: temporada.nombre, descripcion: temporada.descripcion,
+    asunto: temporada.asunto, preheader: 'Para llegar a tiempo, los pedidos se cierran el [fecha]',
     bloques: [
-      t('Los regalos de fin de año, resueltos'),
-      p('{{nombre|Hola}}, se acerca fin de año y queremos ayudarte a que {{empresa}} llegue con un regalo que se use todo el año.\n\nAlgunas ideas que están saliendo mucho:\n- Termos y botellas con el logo\n- Kits de escritorio\n- Mochilas y bolsos'),
-      caja([{ tipo: 'destacado', titulo: 'Pedidos hasta el [fecha]', texto: 'Así llegamos a entregar antes de las fiestas.' }], '#fff4d6'),
-      btn('Armemos tu regalo', 'center'),
+      t(temporada.titulo),
+      p(temporada.texto),
+      caja([{ tipo: 'destacado', titulo: 'Pedidos hasta el [fecha]', texto: temporada.aviso }], '#fff4d6'),
+      btn(temporada.boton, 'center'),
       firma,
     ],
   },
@@ -80,7 +84,7 @@ export const INICIOS: Inicio[] = [
   },
   {
     clave: 'newsletter', nombre: 'Novedades del mes', descripcion: 'Un resumen con varias novedades en columnas.',
-    asunto: 'Las novedades de Formas de [mes]', preheader: 'Productos nuevos, ideas y fechas para tener en cuenta',
+    asunto: `Las novedades de ${EMPRESA.nombre} de [mes]`, preheader: 'Productos nuevos, ideas y fechas para tener en cuenta',
     bloques: [
       t('Novedades de [mes]'),
       p('{{nombre|Hola}}, te dejamos lo más importante del mes.'),

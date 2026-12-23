@@ -1,3 +1,4 @@
+import { EMPRESA } from '../../../src/empresa';
 import { useEffect, useRef, useState } from 'react';
 import { useSalidaMarketing } from './useSalidaMarketing';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -321,8 +322,8 @@ function Detalle({ c, recargar }: { c: Campana; recargar: () => void }) {
               </label>
               <label className="field">Remitente (el nombre que ve en la bandeja)
                 <Select className="input" disabled={!editar} value={String(f.remitente_user_id)} onChange={(e) => setF({ ...f, remitente_user_id: e.target.value })}>
-                  <option value="">Formas</option>
-                  {personas.map((u) => <option key={u.id} value={u.id}>{u.name.split(/\s+/)[0]} de Formas ({u.name})</option>)}
+                  <option value="">{EMPRESA.nombre}</option>
+                  {personas.map((u) => <option key={u.id} value={u.id}>{u.name.split(/\s+/)[0]} de {EMPRESA.nombre} ({u.name})</option>)}
                 </Select>
               </label>
               <label className="field">Asunto<input className="input" disabled={!editar} value={f.asunto} onChange={(e) => setF({ ...f, asunto: e.target.value })} /></label>
@@ -575,7 +576,7 @@ function Prueba({ c, onClose }: { c: Campana; onClose: () => void }) {
   return (
     <Modal title="Mandar una prueba" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancelar</button><button className="btn primary" disabled={mandando || !emails.trim()} onClick={ir}>{mandando ? 'Mandando…' : 'Mandar'}</button></>}>
       <div className="stack" style={{ gap: 10 }}>
-        <label className="field">A qué casillas (solo de Formas, hasta 10)<textarea className="input" rows={2} value={emails} onChange={(e) => setEmails(e.target.value)} /></label>
+        <label className="field">A qué casillas (solo de {EMPRESA.nombre}, hasta 10)<textarea className="input" rows={2} value={emails} onChange={(e) => setEmails(e.target.value)} /></label>
         <div className="field">Con los datos de
           {contacto ? <div className="row" style={{ gap: 6 }}><b>{contacto.name}</b><button className="btn sm ghost" onClick={() => setContacto(null)}>Cambiar</button></div>
             : <RecordPicker type="contact" placeholder="Un contacto real (si no, datos de ejemplo)" onPick={(r) => setContacto({ id: r.id, name: r.name })} />}

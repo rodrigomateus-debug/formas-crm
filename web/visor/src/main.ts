@@ -1,3 +1,4 @@
+import { EMPRESA } from '../../../src/empresa';
 import * as pdfjs from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import './estilo.css';
@@ -319,7 +320,7 @@ function compartir(g: MeGusta, canvas: HTMLCanvasElement) {
   const q = <T extends HTMLElement>(sel: string) => fondo.querySelector(sel) as T;
   q<HTMLImageElement>('img').src = canvas.toDataURL('image/jpeg', 0.6);
   q('h2').textContent = c ? `Mandáselo a ${primer || c.nombre}` : 'Mandáselo a tu comercial';
-  q('.sub').textContent = c ? `${c.nombre}, tu comercial en Formas, va a ver la página ${g.pagina} que te gustó.` : `Con el enlace se ve la página ${g.pagina} que te gustó.`;
+  q('.sub').textContent = c ? `${c.nombre}, tu comercial en ${EMPRESA.nombre}, va a ver la página ${g.pagina} que te gustó.` : `Con el enlace se ve la página ${g.pagina} que te gustó.`;
   const wa = q<HTMLAnchorElement>('.wa');
   wa.href = `https://wa.me/${c?.whatsapp ?? ''}?text=${encodeURIComponent(texto)}`;
   wa.addEventListener('click', () => canal(g, 'whatsapp'));
@@ -373,7 +374,7 @@ async function arrancar() {
   if (!/^[A-Za-z0-9]{10,40}$/.test(TOKEN)) { mensaje('Este enlace no existe.'); return; }
   let info: Info;
   try { info = await pedir<Info>('GET', '/info'); } catch (e) { mensaje((e as Error).message); return; }
-  document.title = `${info.nombre} · Formas Publicitarias`;
+  document.title = `${info.nombre} · ${EMPRESA.nombreCompleto}`;
   $('titulo').textContent = info.nombre;
   if (info.comercial) {
     const c = $('comercial');

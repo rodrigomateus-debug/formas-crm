@@ -1,0 +1,48 @@
+# Respaldo diario de la base de Soutex Hub, como respaldo.yml pero en su propio bucket privado («soutex-hub-respaldos», 90 días).
+# Arranca cuando el Hub de Soutex está publicado y la variable del repo SOUTEX_HUB vale 1: antes no hay base que copiar.
+# OJO: el repositorio es público. La copia va solo a R2, nunca como artefacto ni al registro.
+name: Respaldo de la base de Soutex
+
+on:
+  schedule:
+    - cron: '13 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: respaldo-de-la-base-soutex
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    if: vars.SOUTEX_HUB == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      BUCKET: soutex-hub-respaldos
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node scripts/ensure-d1.mjs wrangler.soutex.jsonc
+      - run: node scripts/ensure-r2.mjs "$BUCKET"
+      - run: npx wrangler r2 bucket lifecycle add "$BUCKET" respaldos-90-dias soutex-hub/ --expire-days 90 --force > /dev/null 2>&1 || echo "La regla de 90 días ya estaba o no se pudo poner."
+      - name: Exportar y guardar en R2 (privado)
+        run: |
+          set -euo pipefail
+          dia=$(date -u +%F)
+          npx wrangler d1 export soutex-hub --remote -c wrangler.soutex.jsonc --output /tmp/soutex-hub.sql > /dev/null
+          gzip -9 /tmp/soutex-hub.sql
+          mkdir -p /tmp/partes && split -b 200m /tmp/soutex-hub.sql.gz /tmp/partes/parte-
+          for f in /tmp/partes/parte-*; do
+            npx wrangler r2 object put "$BUCKET/soutex-hub/$dia/$(basename "$f")" --file "$f" --remote > /dev/null
+          done
+          echo "Respaldo del $dia guardado en R2: $(stat -c %s /tmp/soutex-hub.sql.gz) bytes."
+          rm -rf /tmp/soutex-hub.sql.gz /tmp/partes

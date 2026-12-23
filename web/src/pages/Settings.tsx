@@ -1,3 +1,4 @@
+import { EMPRESA, tieneOperaciones, tieneSeccion } from '../../../src/empresa';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { Cargando } from '../lib';
 import { Link } from 'react-router-dom';
@@ -17,7 +18,7 @@ export default function Settings() {
   return (
     <div className="content">
       <div className="page-head"><h1>Configuración</h1></div>
-      <div className="tabs">{TABS.map(([k, l]) => <button key={k} className={`tab ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}</div>
+      <div className="tabs">{TABS.filter(([k]) => (k !== 'facturacion' || tieneSeccion('facturacion')) && (k !== 'pipelines' || tieneSeccion('deals'))).map(([k, l]) => <button key={k} className={`tab ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}</div>
       {tab === 'users' && <Users />}
       {tab === 'properties' && <Properties />}
       {tab === 'pipelines' && <Pipelines />}
@@ -285,7 +286,7 @@ function Users() {
   return (
     <>
       <div className="toolbar"><div className="search" style={{ maxWidth: 260 }}><Icon name="search" /><input className="input" placeholder="Buscar usuario, perfil o equipo…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar usuarios" /></div>
-        <span className="muted small grow">Entra al CRM quien está en esta lista y activo, con su mail de Formas. Para dar acceso, agregalo; para sacarlo, desactivalo o eliminalo. Para cambiarle el mail, tocalo en la tabla.</span>
+        <span className="muted small grow">Entra al CRM quien está en esta lista y activo, con su mail de {EMPRESA.nombre}. Para dar acceso, agregalo; para sacarlo, desactivalo o eliminalo. Para cambiarle el mail, tocalo en la tabla.</span>
         <button className="btn" disabled={trayendo || !fotos.data?.cuenta_de_servicio} onClick={traerFotos}
           title={fotos.data && !fotos.data.cuenta_de_servicio ? 'Falta la cuenta de servicio de Google (GOOGLE_SA_JSON).' : 'Trae la foto de la cuenta de Google de cada usuario (también se actualizan solas una vez por semana).'}>
           {trayendo ? 'Trayendo fotos…' : 'Traer fotos de Google'}</button>
@@ -369,7 +370,7 @@ function Users() {
       {users.data && <BarraPie onRecargar={users.reload} total={totalTexto(visibles.length, lista.length, 'usuario', 'usuarios')} />}
       <div className="muted small usuarios-ayuda">
         <p><b>Perfiles</b> (puede tener varios; el primero es el principal, con el que arranca el Hub). Admin ve y puede todo, incluida esta configuración, y va solo. Comercial (ventas) ve lo suyo, lo que no tiene propietario (para tomarlo) y lo asociado a eso, con sus tareas y conversaciones; ve el saldo y la deuda del cliente y los remitos de sus pedidos, pero no Producción, la bandeja de Entregas ni el ranking del equipo, y no importa ni exporta listas. Back office es lo mismo, más lo de las personas que atiende (en «Qué ve»): lo ve y lo edita, se lo asigna y carga cosas a su nombre. Producción y Logística ven todos los pedidos y sus pantallas; no ven negocios ni las listas de contactos y empresas (solo abren el cliente y los contactos de un pedido y los proveedores). Con perfiles de los dos lados (por ejemplo, Comercial y Producción) tiene las pantallas y lo que ven los dos.</p>
-        <p><b>Depósito</b> (la mesa de producción y depósito) ve solo «Hoy en el depósito»: lo que sale y entra hoy y mañana, sin plata, vendedoras ni la parte comercial, y va solo. No necesita mail de Formas: entra con un código de 8 números que se le da con la llave de su fila y se le pasa por WhatsApp. Darle uno nuevo anula el anterior.</p>
+        {tieneSeccion('deposito') && <p><b>Depósito</b> (la mesa de producción y depósito) ve solo «Hoy en el depósito»: lo que sale y entra hoy y mañana, sin plata, vendedoras ni la parte comercial, y va solo. No necesita mail de Formas: entra con un código de 8 números que se le da con la llave de su fila y se le pasa por WhatsApp. Darle uno nuevo anula el anterior.</p>}
         <p><b>Permisos</b> (para los que no son Admin): «Edita» crea y edita, «Edita y borra» además borra y restaura registros, y «Solo mira» no cambia nada. Superadmin (un Admin con la marca; el administrador principal lo es siempre): puede ver el CRM como otro usuario (el ojito), solo para mirar, y dar o sacar este permiso.</p>
         <p><b>Qué ve</b> (Comercial y Back office): lo suyo o todo y, además, lo de las personas que elijas, de a una. Sin el perfil Back office, lo de esas personas lo ve sin editarlo (la ficha dice «Solo para ver»); con Back office, lo ve, lo edita, se lo asigna y lo carga a su nombre (por ejemplo, Carmen es el back office de Mili y de Sonia). La Gerencia, en la misma ventana, es ver y editar todo lo de un equipo. Los negocios, además, solo de los pipelines que ve.</p>
         <p><b>Pipelines que ve:</b> por defecto, según sus equipos (lo que dice cada pipeline en Pipelines); al marcarlos acá quedan elegidos a mano («· a mano»; desde la misma lista se vuelve a «según sus equipos»). Producción y Logística no ven negocios. <b>Dirección:</b> su Inicio muestra los resultados de todo el equipo, aunque su perfil sea Comercial. <b>Avisos:</b> el resumen de tareas de la mañana, lo que le asignan otros y, a Logística y a los administradores, los pedidos con faltantes de entrega; arranca apagado. <b>Apodo:</b> con el que lo saluda el Hub («Hola, …» del Inicio, la celular, los mails de avisos y la charla semanal); vacío, su primer nombre. Cada uno también lo cambia desde su menú (tocando su nombre). <b>WhatsApp:</b> cuando un cliente toca «Me gustó esto» en un catálogo, el botón de WhatsApp le escribe directo a este número (sin número, el cliente elige a quién mandarlo).</p>
@@ -1068,14 +1069,14 @@ function Integrations() {
   }, null, 'tokens');
   return (
     <div className="stack" style={{ gap: 16 }}>
-      <Pedidos />
+      {tieneOperaciones && <><Pedidos />
       <ProduccionAsignar />
-      <BocetosDrive />
+      <BocetosDrive /></>}
       <Gmail />
       <Calendario />
-      <DarwinActividad />
+      {tieneOperaciones && <><DarwinActividad />
       <MensajesCliente />
-      <FotosResena />
+      <FotosResena /></>}
       <OutboundHooks />
       <div className="panel"><div className="panel-head"><h2>Claude (MCP)</h2></div><div className="panel-body stack">
         <p style={{ margin: 0 }}>Para que Claude y Cowork lean y actualicen el CRM: creá un token de tipo «Claude (MCP)» y cargá esta URL como conector personalizado en claude.ai (Configuración → Conectores → Agregar conector personalizado):</p>
@@ -1083,7 +1084,7 @@ function Integrations() {
         <p className="muted small" style={{ margin: 0 }}>Herramientas: buscar, traer ficha con actividad, crear, actualizar, alta inteligente (contacto + empresa + negocio), asociar, registrar actividad, crear y listar tareas, combinar duplicados, reportes, propiedades, pipelines y usuarios. Todo queda en el historial con origen «mcp».</p>
       </div></div>
       <div className="panel"><div className="panel-head"><h2>Webhooks y API</h2></div><div className="panel-body stack small">
-        <div><b>Darwin (WhatsApp, hoy por Pipedream):</b> <code>POST {origin}/hooks/darwin</code> con <code>Authorization: Bearer &lt;token&gt;</code>. Arma el negocio «Nombre - Producto - Cantidad - Darwin» en Formas Shop (Inbound) / Lead calificado.</div>
+        {tieneOperaciones && <div><b>Darwin (WhatsApp, hoy por Pipedream):</b> <code>POST {origin}/hooks/darwin</code> con <code>Authorization: Bearer &lt;token&gt;</code>. Arma el negocio «Nombre - Producto - Cantidad - Darwin» en Formas Shop (Inbound) / Lead calificado.</div>}
         <div><b>Prospección por LinkedIn (reemplaza a Zapier):</b> <code>POST {origin}/hooks/linkedin</code> con el lead (URL del perfil, nombre, empresa, cargo). No duplica el mismo perfil.</div>
         <div><b>Cualquier otra integración:</b> <code>POST {origin}/hooks/bundle</code> con {'{ contact, company, deal, note, task, owner_email }'}. Busca antes de crear y asocia todo.</div>
         <div><b>Formularios web:</b> <code>POST {origin}/hooks/form/&lt;formulario&gt;</code> (público, se configura en la base).</div>

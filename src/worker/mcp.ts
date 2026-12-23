@@ -1,3 +1,4 @@
+import { EMPRESA, tieneOperaciones, tieneSeccion } from '../empresa';
 import { etapasPorUnidad, nombreEtapaPedido } from './etapasPedido';
 import { facturacionPedido } from './facturado';
 import type { Ctx, Env, ObjectType, Profile, User } from './env';
@@ -65,7 +66,9 @@ const FILTER_SCHEMA = {
   },
 };
 
-const OBJ = { type: 'string', enum: OBJECT_TYPES, description: 'contact (contacto), company (empresa), deal (negocio), order (pedido)' };
+// Los tipos que usa esta empresa (src/empresa.ts).
+const TIPOS = OBJECT_TYPES.filter((t) => tieneSeccion(t === 'company' ? 'companies' : `${t}s`));
+const OBJ = { type: 'string', enum: TIPOS, description: 'contact (contacto), company (empresa), deal (negocio), order (pedido)' };
 const IDS = { type: 'array', items: { type: 'integer' } };
 
 interface Tool {
@@ -91,11 +94,11 @@ function slim(base: string, r: ReturnType<typeof rowToRecord>, props?: string[])
     ...(r.type === 'order' ? { facturacion: facturacionPedido(r.props) } : {}) };
 }
 
-const TOOLS: Tool[] = [
+const TODAS: Tool[] = [
   {
     name: 'search_records',
     description: 'Busca contactos, empresas, negocios o pedidos. Texto libre (nombre, mail, dominio, teléfono, id) y/o filtros por propiedad. Devuelve total y registros con link al CRM. Para ver qué propiedades existen usá list_properties. '
-      + 'Contactos y empresas tienen tipo_de_relacion («Relación», de varias opciones separadas por «;»): cliente (o vacío), proveedor (de artículos), impresor, equipo (gente de Formas) u otro. '
+      + 'Contactos y empresas tienen tipo_de_relacion («Relación», de varias opciones separadas por «;»): cliente (o vacío), proveedor (de artículos), impresor, equipo (gente de la casa) u otro. '
       + 'Una empresa puede ser varias a la vez, por ejemplo "cliente;impresor": al cambiarla mandá la lista entera. Para clientes y prospectos (prospectar, '
       + 'seguimientos, listados comerciales) filtrá con { prop: "__relacion", op: "in", values: ["cliente"] }: los proveedores y el equipo no son clientes. '
       + '{ prop: "__relacion", values: ["proveedor", "impresor"] } trae las que tienen alguna de esas relaciones (aunque además sean clientes). '
@@ -979,6 +982,21 @@ async function soloLoSuyo(tool: string, a: Record<string, any>, ctx: Ctx, env: E
   }
 }
 
+// Las herramientas de lo que esta empresa no usa (src/empresa.ts) no existen: ni salen en la lista ni se pueden llamar.
+const nombres = (...grupos: Tool[][]) => grupos.flat().map((t) => t.name);
+const APAGADAS = new Set([
+  ...(tieneOperaciones ? [] : [
+    ...nombres(NC_TOOLS, PRODUCCION_TOOLS, CRONOGRAMA_TOOLS, DEPOSITO_TOOLS, RECORRIDOS_TOOLS, MUESTRAS_TOOLS, PEDIDOS_TOOLS, ANALITICAS_TOOLS, BANDEJA_TOOLS, TAREAS_AUTO_TOOLS),
+    ...nombres(TODAS.filter((t) => /^(facturacion_|bocetos?(_|$)|logos?(_|$)|productos_|notas?_de_producto|darwin_|hubspot_|tareas_viejas_|usados_|usar_de_|cargar_usado|cargar_conversacion_darwin|chat_interno_pedidos|mensajes_cliente|tarea_contactar_cliente)/.test(t.name))),
+  ]),
+  ...(tieneSeccion('deals') ? [] : ['list_pipelines', 'pipeline_tarea_etapa', 'buscar_consultas', 'pendientes_de_respuesta', 'cargar_referido']),
+  ...(tieneSeccion('charla') ? [] : nombres(CHARLAS_TOOLS)),
+  ...(tieneSeccion('ideas') ? [] : ['ideas_del_hub', 'marcar_idea']),
+]);
+const TOOLS = TODAS.filter((t) => !APAGADAS.has(t.name));
+
+const INSTRUCCIONES_EMPRESA = `CRM propio de ${EMPRESA.nombreCompleto}${EMPRESA.clave === 'formas' ? ' (reemplazo de HubSpot)' : ''}. Objetos: ${TIPOS.join(', ')}. `;
+
 // Si la herramienta le aparece: la regla de cada una (`ver`) y, al perfil Depósito, solo las suyas (deposito_*): las demás
 // llaman directo a funciones del Hub que no pasan por la lista cerrada de api.ts (DEPOSITO_PUEDE).
 const alcanza = (t: Tool, u: User) => (!esDeposito(u) || t.name.startsWith('deposito_')) && (!t.ver || t.ver(u));
@@ -994,9 +1012,9 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
         protocolVersion: msg.params?.protocolVersion && ['2025-06-18', '2025-03-26', '2024-11-05'].includes(msg.params.protocolVersion) ? msg.params.protocolVersion : PROTOCOL,
         capabilities: { tools: { listChanged: false } },
         // El ícono del Hub, para que el conector se distinga en claude.ai (MCP: serverInfo.icons).
-        serverInfo: { name: 'formas-crm', title: 'Formas Hub', version: '1.0.0', websiteUrl: base,
-          icons: [{ src: `${base}/hub-192.png`, mimeType: 'image/png', sizes: ['192x192'] }, { src: `${base}/hub-512.png`, mimeType: 'image/png', sizes: ['512x512'] }] },
-        instructions: 'CRM propio de Formas Publicitarias (reemplazo de HubSpot). Objetos: contact, company, deal, order. '
+        serverInfo: { name: `${EMPRESA.clave}-crm`, title: EMPRESA.hub, version: '1.0.0', websiteUrl: base,
+          icons: [{ src: `${base}${EMPRESA.iconos}hub-192.png`, mimeType: 'image/png', sizes: ['192x192'] }, { src: `${base}${EMPRESA.iconos}hub-512.png`, mimeType: 'image/png', sizes: ['512x512'] }] },
+        instructions: INSTRUCCIONES_EMPRESA
           + 'Antes de crear, buscá (search_records) para no duplicar, o usá upsert_bundle. Usá list_properties para nombres internos y opciones válidas, '
           + 'list_pipelines para etapas y list_users para propietarios. Todo lo que hagas queda en el historial con origen "mcp". '
           + 'Salvo los administradores, cada usuario puede cambiar desde acá solo lo suyo (lo que tiene de propietario o sin propietario, y sus tareas). '

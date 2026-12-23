@@ -239,7 +239,7 @@ function Revisar({ task, inicial, cerrar }: { task: string; inicial: Mail; cerra
                 return <div key={s} className="mi-slot" role="group" aria-label={`${nom} de ${p.nombre}`}>
                   <div className="mi-linea"><span className="mi-que">{nom}</span>
                     {x ? <span className="mi-archivo"><a href={x.url} target="_blank" rel="noreferrer" title="Ver el archivo">{x.nombre}</a>
-                      <span className="mi-meta">{peso(x.size)}{x.sin_aprobar && <span className="mi-marca" title="Nadie lo marcó como aprobado en el pedido. Se puede mandar igual.">Sin aprobar</span>}</span></span>
+                      <span className="mi-meta">{peso(x.size)}{x.sin_aprobar && <span className="mi-marca" title="En el pedido quedó «Para aprobar»: hay que corregirlo. Se puede mandar igual.">Sin aprobar</span>}</span></span>
                       : <span className={`mi-archivo ${x === null ? 'mi-sin-mandar' : 'mi-pendiente'}`}>{x === null ? 'No se manda' : 'Falta elegirlo'}</span>}
                     <button type="button" className="btn ghost sm" disabled={ocupado} aria-expanded={ver} onClick={() => setAbierto(ver ? null : { tarea: p.tarea, slot: s })}>{ver ? 'Cerrar' : x ? 'Cambiar' : 'Elegir o subir'}</button>
                     {x !== null ? <button type="button" className="btn ghost sm" disabled={ocupado} onClick={() => { marcar([{ p, s }], null); if (ver) setAbierto(null); }}>No mandar</button>

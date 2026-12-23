@@ -104,7 +104,7 @@ test('Producción: las acciones del artículo, a la derecha del nombre y solo al
   assert.ok(con.acc.x >= con.td.der - 1 && con.acc.der <= con.creado.der + 1, `entran en la celda de «Creado»: ${JSON.stringify(con)}`);
   assert.equal((await caja(p, `Botella ${RUN}`)).opacidad, '0', 'solo las de la fila del mouse');
   await fila(p, `Botella ${RUN}`).locator('.nota-prod-chip').waitFor();
-  assert.deepEqual((await caja(p, `Pieza ${RUN}`)).botones.map((x) => x.t.split(' ')[0]), ['Editar', 'Reportar']);
+  assert.deepEqual((await caja(p, `Pieza ${RUN}`)).botones.map((x) => x.t.split(' ')[0]), ['Editar', 'Boceto', 'Reportar']);
 
   // 2) La sangría: el PDV, el producto y, más adentro, el subartículo. Y la unidad, solo con el ícono.
   const pdv = p.locator('tr.prod-pdv', { hasText: npdv });

@@ -207,6 +207,46 @@ Al lado, cuántos artículos están listos («2/3»; los anulados no cuentan). C
 artículo desde el CRM, el CRM relee el PDV y el pedido cambia de etapa en el momento, sin esperar la sincronización.
 En el historial del pedido el cambio queda a nombre de quien lo hizo.
 
+## El boceto va aparte del estado (pedido de Producción del 23/12/2026)
+
+Un producto puede avanzar sin boceto (por ejemplo, ir al impresor y esperar ahí hasta que se imprima). El **estado** dice
+solo dónde está; el **boceto** es una marca aparte que lo acompaña en cualquier estado. «Boceto pendiente» queda para lo que
+está frenado esperando el boceto. No hay estados nuevos, y el estado del PDV y la etapa del pedido salen de los artículos
+como siempre.
+
+La marca (`src/worker/bocetoRegla.ts`, la misma regla en el servidor y en la pantalla):
+
+| Marca | Cuándo |
+| --- | --- |
+| Falta boceto | Está en «boceto pendiente», salió de ahí sin boceto o Producción lo marcó |
+| Boceto para aprobar | El último cargado en el pedido está mal: Producción lo pasó a «para aprobar» |
+| Boceto aprobado | Hay uno cargado (todos arrancan aprobados), o Producción marcó que lo está aunque no esté en el Hub |
+| No lleva boceto | Producción lo marcó, o el impresor es «SIN LOGO» |
+| ¿Boceto? | Está en el impresor y no hay ningún dato: se pregunta, no se afirma que falta |
+| (nada) | Todavía no hace falta saberlo |
+
+- **Todo boceto que se carga arranca aprobado** (Ro, 23/12/2026). Si Producción ve que está mal, toca la marca y lo pasa a «Para
+  aprobar»; al cargar el corregido, vuelve a aprobado solo.
+- Con bocetos cargados manda **el último**, no «alguno aprobado»: si no, uno viejo taparía que el nuevo está mal. Solo un «no lleva»
+  marcado después le gana a uno para aprobar.
+- **Al salir de «boceto pendiente»** pregunta si ya está. Desde el conector, sin contestar, queda «Falta boceto».
+- **Al aprobar la impresión** (o pasar directo a un estado de después) sin boceto aprobado, avisa y pide decir: está
+  aprobado, pasarlo igual o no lleva. Es un aviso, no un bloqueo. El servidor contesta 409 con `falta_boceto` si no se dijo.
+- Los talles van juntos y en un kit el boceto es de cada pieza. En lote se pregunta una sola vez, y la respuesta no toca a los
+  que ya lo tenían resuelto.
+- Marcar «está aprobado» un producto con un boceto cargado sin aprobar aprueba ese archivo.
+- Volver a «boceto pendiente» borra el «aprobado» o «no lleva» que se había marcado a mano.
+- **Sin boceto (N)**, arriba de la tabla, deja solo los que faltan, están para aprobar o no se sabe. Se guarda con la vista.
+- **Aviso de boceto mal** (tipo `pdv_boceto_mal`): cuando Producción o un administrador pasa un boceto de un pedido a «para aprobar»,
+  a la comercial y su back office, en el momento. Si lo vuelve a aprobar antes de que salga el mail, el aviso se saca.
+- **Aviso a la comercial** y a su back office (campanita y mail, tipo `pdv_sin_boceto`): cuando un producto marcado «falta»
+  está en el impresor, unos 10 minutos después de marcarlo, una vez por producto y juntos por pedido. Los que ya estaban en
+  el impresor cuando se publicó esto no avisan: nadie dijo que les falte.
+
+Marca Producción y los administradores. La comercial lo ve en los productos de su pedido, cuando falta o está para aprobar.
+Lo guardado va en `produccion_boceto` (migración 0220), por artículo y con quién y cuándo. Pruebas:
+`test/boceto-produccion.test.mjs` y `test/pantalla-boceto-produccion.test.mjs`.
+
 ## Servicios: los renglones que no se producen
 
 Pedido de Rodrigo del 13/11/2026. Un pedido puede traer cobros que no son productos: el envío, el setup de logo, un
@@ -574,10 +614,11 @@ lleva fotos ni adjuntos.
 - **Fechas**: DD/MM/AAAA. Egreso = «Egreso imp.»; retiro = «Retiro imp.» o, si lo trae el impresor, «Ingreso imp.». Sin egreso no
   dice cuándo se lo enviamos. Con fechas distintas va un renglón por fecha. Sin retiro, con el retiro antes del egreso, sin
   cantidad o con el nombre genérico de Finnegans **no se arma**: dice qué falta. Las fechas se cargan ahí mismo y quedan en Producción.
-- **Boceto y logo de cada producto** (Ro, 23/12/2026): los que tiene cargados van adjuntos solos. El boceto, el último que se aprobó o
-  se eligió para el mail (`bocetos.elegido_at`) o, si no hay, el último; dice si está sin aprobar y, si se cargó otro después, lo ofrece. Si le falta alguno, la ventana pregunta si va **con o sin**, y sin contestar no
+- **Boceto y logo de cada producto** (Ro, 23/12/2026): los que tiene cargados van adjuntos solos. El boceto, el último que se
+  eligió para el mail (`bocetos.elegido_at`) o, si no hay, el último cargado; dice si está sin aprobar y, si se cargó otro después
+  de elegirlo, lo ofrece. Al pasar uno a «Para aprobar» deja de ser el elegido. Si le falta alguno, la ventana pregunta si va **con o sin**, y sin contestar no
   se puede enviar. «Con» deja subirlo o elegirlo entre los bocetos del pedido, los logos de la empresa y los archivos de su
-  conversación. Lo elegido **queda cargado en el producto en el momento** (el boceto, para aprobar; el logo, en la empresa y elegido),
+  conversación. Lo elegido **queda cargado en el producto en el momento** (el boceto, aprobado como todos; el logo, en la empresa y elegido),
   aunque el mail no salga. Se puede usar el mismo en los otros que se marquen, «Cambiar» el que ya tiene o «No mandar» uno.
 - **Tope**: 17 MB en total (Gmail acepta 25 ya codificados). El mismo archivo en varios productos se adjunta una vez.
 - **El texto** nombra solo lo que se adjunta: sin ningún logo, «Comparto bocetos para…»; sin nada, «Les encargamos la aplicación en…».

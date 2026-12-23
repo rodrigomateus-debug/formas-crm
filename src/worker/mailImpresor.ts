@@ -37,8 +37,8 @@ export interface ProductoMail { tarea: string; nombre: string; cantidad: number 
 type Slot = 'boceto' | 'logo';
 // `drive`: el archivo de Drive. El mismo boceto o logo en varios productos se adjunta una sola vez.
 export interface ArchivoMail { id: string; nombre: string; size: number | null; detalle: string; url: string; drive: string | null; interno?: true; sin_aprobar?: true }
-// Lo que tiene cargado cada producto. `boceto`: el que va si no se elige otro (el último que se aprobó o
-// se eligió para el mail o, si no hay, el último). `masNuevo`: uno que se cargó después de esa decisión.
+// Lo que tiene cargado cada producto. `boceto`: el que va si no se elige otro (el último que se eligió
+// para el mail o, si no hay, el último cargado, como en bocetoRegla.ts). `masNuevo`: uno que se cargó después de elegirlo.
 interface Cargado { boceto: ArchivoMail | null; bocetos: ArchivoMail[]; logo: ArchivoMail | null; clave: string; masNuevo: ArchivoMail | null }
 interface Item { tareas: string[]; nombre: string; cantidad: number | null; talles: string | null; egreso: string | null; retiro: string | null; codigo: string | null }
 
@@ -123,12 +123,12 @@ async function archivosDe(db: D1Database, user: User, items: Item[], arts: FilaD
   const vacio = (x: Item): Cargado => ({ boceto: null, bocetos: [], logo: null, clave: x.codigo ?? x.nombre, masNuevo: null });
   if (!recordId) return { cargado: items.map(vacio), opciones };
   const empresa = await empresaDe(db, { id: recordId, object_type: 'order' });
-  type B = { id: number; producto: string | null; producto_nombre: string | null; nombre: string; size: number | null; estado: string; drive_id: string; created_at: string; aprobado_at: string | null; elegido_at: string | null };
+  type B = { id: number; producto: string | null; producto_nombre: string | null; nombre: string; size: number | null; estado: string; drive_id: string; created_at: string; elegido_at: string | null };
   type L = { id: number; nombre: string; size: number | null; etiqueta: string | null; drive_id: string; producto: string | null };
   type R = { clickup_task: string | null; code: string | null; grupo_talle: string | null };
   type A = { id: number; nombre: string; mime: string; size: number | null; drive_id: string | null; interno: number };
   const [bocs, elegidos, delCliente, renglones, conv] = await db.batch([
-    db.prepare('SELECT id, producto, producto_nombre, nombre, size, estado, drive_id, created_at, aprobado_at, elegido_at FROM bocetos WHERE record_id = ? AND archived = 0 ORDER BY id DESC').bind(recordId),
+    db.prepare('SELECT id, producto, producto_nombre, nombre, size, estado, drive_id, created_at, elegido_at FROM bocetos WHERE record_id = ? AND archived = 0 ORDER BY id DESC').bind(recordId),
     db.prepare('SELECT l.id, l.nombre, l.size, l.etiqueta, l.drive_id, pl.producto FROM producto_logos pl JOIN logos l ON l.id = pl.logo_id AND l.archived = 0 WHERE pl.record_id = ? ORDER BY pl.updated_at DESC').bind(recordId),
     db.prepare('SELECT id, nombre, size, etiqueta, drive_id, NULL AS producto FROM logos WHERE company_id = ? AND archived = 0 ORDER BY principal DESC, created_at DESC LIMIT 40').bind(empresa ?? 0),
     db.prepare('SELECT clickup_task, code, grupo_talle FROM line_items WHERE record_id = ? ORDER BY position').bind(recordId),
@@ -137,8 +137,8 @@ async function archivosDe(db: D1Database, user: User, items: Item[], arts: FilaD
   ]) as unknown as [{ results: B[] }, { results: L[] }, { results: L[] }, { results: R[] }, { results: A[] }];
   const boceto = (b: B): ArchivoMail => ({ id: `boceto:${b.id}`, nombre: b.nombre, size: b.size, drive: b.drive_id, url: `/api/bocetos/${b.id}/archivo`,
     detalle: `Boceto${b.producto_nombre ? ` de ${b.producto_nombre}` : ''}${b.estado === 'aprobado' ? '' : ', sin aprobar'}`, ...(b.estado === 'aprobado' ? {} : { sin_aprobar: true as const }) });
-  // Cuándo se decidió que ese es el boceto: al aprobarlo o al elegirlo para el mail, lo último. Vacío: nadie lo decidió.
-  const iso = (x: string | null) => (x ?? '').replace(' ', 'T'), decidido = (b: B) => [iso(b.elegido_at), b.estado === 'aprobado' ? iso(b.aprobado_at ?? b.created_at) : ''].sort()[1];
+  // Cuándo se eligió ese boceto para el mail. Vacío: nadie lo eligió. Que esté aprobado no lo decide: todos arrancan aprobados.
+  const iso = (x: string | null) => (x ?? '').replace(' ', 'T'), decidido = (b: B) => iso(b.elegido_at);
   const logo = (l: L): ArchivoMail => ({ id: `logo:${l.id}`, nombre: l.nombre, size: l.size, drive: l.drive_id, url: `/api/logos/${l.id}/archivo`, detalle: `Logo${l.etiqueta ? ` ${l.etiqueta}` : ''} de la empresa` });
   const delPedido = new Set(renglones.results.map((x) => x.code));
   const cargado = items.map((x): Cargado => {
@@ -154,7 +154,7 @@ async function archivosDe(db: D1Database, user: User, items: Item[], arts: FilaD
       : (b.producto && nombres.includes(b.producto)) || (!(b.producto && delPedido.has(b.producto)) && porNombre(b))));
     const va = mios.reduce<B | undefined>((x, b) => (!x || decidido(b) > decidido(x) ? b : x), undefined);
     // Al elegirlo en el mail se vieron los que había: avisa solo si después se cargó otro.
-    const nuevo = va && decidido(va) ? mios.find((b) => b.id > va.id && b.drive_id !== va.drive_id && (!va.elegido_at || iso(b.created_at) > iso(va.elegido_at))) : undefined;
+    const nuevo = va && decidido(va) ? mios.find((b) => b.id > va.id && b.drive_id !== va.drive_id && iso(b.created_at) > decidido(va)) : undefined;
     const l = elegidos.results.find((e) => nombres.includes(e.producto!)) ?? (ambiguo ? undefined : elegidos.results.find((e) => cods.has(e.producto!)));
     // Dónde se guarda lo que se elija: donde ya estaba el logo o, si no, el código del primer talle, como la ficha del pedido.
     const primero = renglones.results.find((y) => y.code && cods.has(y.code))?.code ?? x.codigo;
@@ -217,7 +217,7 @@ export async function borradorImpresor(env: Env, user: User, artTask: string) {
 // ---------- Cargar el boceto o el logo que falta (o cambiarlo) ----------
 
 // `id`: uno de `opciones`; o `archivo`, subido. Queda en cada producto de `tareas`, igual que con «Cargar en un producto»: el
-// boceto para aprobar y el logo guardado en la empresa y elegido. No manda nada: si después el mail falla, ya quedó cargado.
+// boceto, aprobado como todos, y el logo guardado en la empresa y elegido. No manda nada: si después el mail falla, ya quedó cargado.
 export async function asociarArchivo(env: Env, ctx: Ctx, artTask: string, b: { como?: unknown; tareas?: unknown; id?: unknown; archivo?: File | null; curvas?: string | null }) {
   canWrite(ctx);
   const db = env.DB, m = await armar(env, ctx.user, artTask);

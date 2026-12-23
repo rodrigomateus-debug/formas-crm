@@ -214,6 +214,8 @@ Producción trabaja con los pedidos, no con la parte comercial:
   pedido** (el cliente y sus contactos). En la ficha del cliente no aparecen sus negocios.
 - **Inicio**: sus tareas, sin los números de ventas. **Crear**: solo pedidos.
 - **Tareas, actividad y conversaciones**: las suyas y las de lo que ve.
+- **Boceto de cada producto** (23/12/2026): lo marcan Producción y los administradores. Logística lo ve en Producción sin
+  cambiarlo, y Ventas en los productos de sus pedidos, cuando falta o está para aprobar.
 
 Se controla en el mismo lugar que Ventas (`src/worker/alcance.ts`, `esProduccion`), también con Claude.
 

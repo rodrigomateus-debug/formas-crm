@@ -89,13 +89,13 @@ test('mail al impresor: el texto pedido, las fechas, los adjuntos y el envío', 
   await poner(lapicera, 'ingreso_impresor', null);
   await poner(lapicera, 'retiro_impresor', '2099-01-15');
 
-  // El boceto de cada producto va solo; el que está sin aprobar, con aviso.
+  // El boceto de cada producto va solo; el que se pasó a «para aprobar», con aviso.
   const subir = async (producto, nombre) => {
     const fd = new FormData(); fd.append('archivo', new File([PDF], nombre, { type: 'application/pdf' })); fd.append('producto', producto); fd.append('producto_nombre', nombre.split(' ')[1]);
     const r = await call('POST', `/records/order/${ped.id}/bocetos`, fd); assert.equal(r.status, 201, JSON.stringify(r.data)); return r.data;
   };
   const b1 = await subir(`GOR${RUN}`, 'Boceto Gorro ñandú.pdf'), b2 = await subir(`LAP${RUN}`, 'Boceto Lapicera.pdf');
-  assert.equal((await call('PATCH', `/bocetos/${b1.id}`, { estado: 'aprobado' })).status, 200);
+  assert.equal((await call('PATCH', `/bocetos/${b2.id}`, { estado: 'para_aprobar' })).status, 200);
   const suyo = (m, i) => [m.productos[i].boceto?.id ?? null, m.productos[i].logo?.id ?? null];
   m = await mail();
   assert.deepEqual([suyo(m, 0), suyo(m, 1)], [[`boceto:${b1.id}`, null], [`boceto:${b2.id}`, null]]);
@@ -168,19 +168,21 @@ test('mail al impresor: el texto pedido, las fechas, los adjuntos y el envío', 
   assert.deepEqual([ls.logos.length, ls.elegidos.map((e) => e.producto).sort()], [1, [`GOR${RUN}`, `LAP${RUN}`]]);
   assert.ok(!(await mail()).opciones.logo.some((x) => x.id === cLogo), 'ya cargado: no se ofrece dos veces');
 
-  // Cambiar el boceto del gorro: se suma como uno más, para aprobar, y va el elegido. Si Gmail lo rechaza, sigue cargado.
+  // Cambiar el boceto del gorro: se suma como uno más, aprobado como todos, y va el elegido. Si Gmail lo rechaza, sigue cargado.
   r = await cargar({ como: 'boceto', tareas: [gorro], id: cBoc });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   const b3 = r.data.elegidos[gorro];
   assert.deepEqual(r.data.mail.productos[0].bocetos.map((x) => x.id), [b3, `boceto:${b1.id}`]);
-  // El elegido es el que va la próxima vez, aunque el otro esté aprobado; si después se carga uno más nuevo, lo ofrece.
+  // El elegido es el que va la próxima vez; si después se carga uno más nuevo, lo ofrece.
   m = await mail();
   assert.deepEqual([m.productos[0].boceto.id, m.productos[0].mas_nuevo], [b3, null]);
   const b5 = await subir(`GOR${RUN}`, 'Boceto Gorro corregido.pdf');
   m = await mail();
   assert.deepEqual([m.productos[0].boceto.id, m.productos[0].mas_nuevo?.id], [b3, `boceto:${b5.id}`]);
-  assert.equal((await call('PATCH', `/bocetos/${b5.id}`, { estado: 'aprobado' })).status, 200);
-  assert.equal((await mail()).productos[0].boceto.id, `boceto:${b5.id}`, 'aprobado después de elegir el otro: va ese');
+  assert.equal((await call('PATCH', `/bocetos/${b3.split(':')[1]}`, { estado: 'para_aprobar' })).status, 200);
+  m = await mail();
+  assert.deepEqual([m.productos[0].boceto.id, m.productos[0].mas_nuevo], [`boceto:${b5.id}`, null], 'el elegido estaba mal: va el último cargado');
+  assert.equal((await call('PATCH', `/bocetos/${b3.split(':')[1]}`, { estado: 'aprobado' })).status, 200);
   assert.equal((await cargar({ como: 'boceto', tareas: [gorro], id: b3 })).data.mail.productos[0].boceto.id, b3);
   // El mismo boceto para la lapicera: el mismo archivo, sin duplicarlo al adjuntar; pedirlo de nuevo no suma otro.
   r = await cargar({ como: 'boceto', tareas: [gorro, lapicera], id: b3 });

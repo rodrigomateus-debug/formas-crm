@@ -13,6 +13,10 @@ import { tocarActividad } from './records';
 
 export const TIPOS = ['referencia', 'tecnico'] as const;
 export const ESTADOS = ['para_aprobar', 'aprobado'] as const;
+// Todo boceto que se carga (subido, del Boceteador, de la conversación o usado de un negocio) arranca aprobado (Ro, 23/12/2026):
+// lo que se sube ya está aprobado por el cliente. Si Producción ve que está mal, lo pasa a «para aprobar». Va escrito en cada
+// INSERT: el valor por defecto de la columna sigue siendo el de antes. Sin aprobado_at, que es de cuando alguien lo aprueba a mano.
+const AL_CARGAR = 'aprobado';
 const MIMES = /^(application\/pdf|image\/(jpeg|png|webp|gif|heic))$/;
 const MAX = 40 * 1024 * 1024;
 
@@ -77,15 +81,15 @@ export async function subirBoceto(env: Env, ctx: Ctx, rec: { id: number; object_
   const f = await subirArchivo(env, ruta, archivo.name || `boceto.${mime === 'application/pdf' ? 'pdf' : 'jpg'}`, mime, await archivo.arrayBuffer());
   // Los datos para volver a abrirlo, al lado del PDF y con el mismo nombre.
   const editable = datos.editable ? await subirArchivo(env, ruta, `${archivo.name.replace(/\.pdf$/i, '')}.json`, 'application/json', await datos.editable.arrayBuffer()) : null;
-  const row = await db.prepare(`INSERT INTO bocetos (record_id, producto, producto_nombre, tipo, version, nombre, mime, size, drive_id, drive_link, user_id, datos_drive_id, nota, origen_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`).bind(rec.id, producto, datos.producto_nombre?.trim() || producto, tipo, version, archivo.name || 'boceto',
+  const row = await db.prepare(`INSERT INTO bocetos (record_id, producto, producto_nombre, tipo, estado, version, nombre, mime, size, drive_id, drive_link, user_id, datos_drive_id, nota, origen_id)
+    VALUES (?, ?, ?, ?, '${AL_CARGAR}', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`).bind(rec.id, producto, datos.producto_nombre?.trim() || producto, tipo, version, archivo.name || 'boceto',
     mime, archivo.size, f.id, f.link, ctx.user.id, editable?.id ?? null, datos.nota?.trim().slice(0, 500) || null, datos.origen_id ?? null).first<{ id: number }>();
   await tocarActividad(db, rec.id).run();   // subir un boceto cuenta como actividad
   return (await db.prepare(`SELECT ${COLS} FROM bocetos b WHERE b.id = ?`).bind(row!.id).first<Boceto>())!;
 }
 
 // Un adjunto de la conversación que apunta a Drive (un logo o boceto de antes, usadosAntes.ts) como boceto de un producto: el
-// mismo archivo, sin copiarlo. Queda para aprobar aunque el de antes estuviera aprobado: es otro pedido.
+// mismo archivo, sin copiarlo.
 export async function bocetoDesdeAdjunto(db: D1Database, ctx: Ctx, rec: { id: number; object_type: string },
   datos: { adjunto_id?: unknown; producto?: string | null; producto_nombre?: string | null; tipo?: string }) {
   if (!['order', 'deal'].includes(rec.object_type)) throw new HttpError(400, 'Los bocetos van en pedidos o negocios.');
@@ -98,8 +102,8 @@ export async function bocetoDesdeAdjunto(db: D1Database, ctx: Ctx, rec: { id: nu
   const tipo = TIPOS.includes(datos.tipo as (typeof TIPOS)[number]) ? datos.tipo! : (a.mime === 'application/pdf' ? 'tecnico' : 'referencia');
   const producto = datos.producto?.trim() || null;
   const deBoceto = a.origen?.match(/^boceto:(\d+)$/)?.[1];
-  const row = await db.prepare(`INSERT INTO bocetos (record_id, producto, producto_nombre, tipo, version, nombre, mime, size, drive_id, drive_link, origen_id, user_id, datos_drive_id)
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, (SELECT datos_drive_id FROM bocetos WHERE id = ?11)) RETURNING id`).bind(rec.id, producto, datos.producto_nombre?.trim() || producto, tipo, await siguienteVersion(db, rec.id, producto),
+  const row = await db.prepare(`INSERT INTO bocetos (record_id, producto, producto_nombre, tipo, estado, version, nombre, mime, size, drive_id, drive_link, origen_id, user_id, datos_drive_id)
+    VALUES (?1, ?2, ?3, ?4, '${AL_CARGAR}', ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, (SELECT datos_drive_id FROM bocetos WHERE id = ?11)) RETURNING id`).bind(rec.id, producto, datos.producto_nombre?.trim() || producto, tipo, await siguienteVersion(db, rec.id, producto),
     a.nombre, a.mime, a.size, a.drive_id, `https://drive.google.com/file/d/${a.drive_id}/view`, deBoceto ? Number(deBoceto) : null, ctx.user.id).first<{ id: number }>();
   await tocarActividad(db, rec.id).run();
   return bocetoPorId(db, row!.id);
@@ -128,9 +132,10 @@ export async function actualizarBoceto(db: D1Database, id: number, cambios: { es
     .bind(cambios.estado ?? b.estado, cambios.tipo ?? b.tipo, producto,
       cambios.producto_nombre === undefined ? (otroProducto ? producto : b.producto_nombre) : cambios.producto_nombre?.trim() || producto,
       otroProducto ? await siguienteVersion(db, b.record_id, producto) : b.version, otroProducto ? 1 : 0, otroProducto ? 1 : 0, id).run();
-  // Quién lo aprobó y cuándo (la conversación del pedido lo muestra); al volverlo a «para aprobar», se borra.
+  // Quién lo aprobó y cuándo (la conversación del pedido lo muestra); al volverlo a «para aprobar», se borra, y deja de
+  // ser el elegido para el mail al impresor (mailImpresor.ts): está mal, va el que se cargue después.
   if (cambios.estado && cambios.estado !== b.estado) {
-    await db.prepare('UPDATE bocetos SET aprobado_at = ?, aprobado_por = ? WHERE id = ?')
+    await db.prepare(`UPDATE bocetos SET aprobado_at = ?, aprobado_por = ?${cambios.estado === 'aprobado' ? '' : ', elegido_at = NULL'} WHERE id = ?`)
       .bind(cambios.estado === 'aprobado' ? new Date().toISOString() : null, cambios.estado === 'aprobado' ? userId : null, id).run();
   }
   return bocetoPorId(db, id);
@@ -140,7 +145,7 @@ export async function actualizarBoceto(db: D1Database, id: number, cambios: { es
 export async function copiarBoceto(db: D1Database, ctx: Ctx, b: Boceto, orderId: number, producto: string | null, productoNombre: string | null) {
   const version = await siguienteVersion(db, orderId, producto);
   const row = await db.prepare(`INSERT INTO bocetos (record_id, producto, producto_nombre, tipo, estado, version, nombre, mime, size, drive_id, drive_link, origen_id, user_id, datos_drive_id)
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, (SELECT datos_drive_id FROM bocetos WHERE id = ?12)) RETURNING id`).bind(orderId, producto, productoNombre || producto || b.producto_nombre, b.tipo, b.estado, version,
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, (SELECT datos_drive_id FROM bocetos WHERE id = ?12)) RETURNING id`).bind(orderId, producto, productoNombre || producto || b.producto_nombre, b.tipo, AL_CARGAR, version,
     b.nombre, b.mime, b.size, b.drive_id, b.drive_link, b.id, ctx.user.id).first<{ id: number }>();
   await tocarActividad(db, orderId).run();
   return bocetoPorId(db, row!.id);

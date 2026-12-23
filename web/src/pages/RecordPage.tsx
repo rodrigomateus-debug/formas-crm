@@ -1,5 +1,7 @@
 import { EMPRESA } from '../../../src/empresa';
 import { ChipGenerico, type TipoGenerico } from '../genericos';
+import { ChipBoceto } from '../bocetoProduccion';
+import type { Boceto as EstadoBoceto } from '../../../src/worker/bocetoRegla';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { EncargosCard } from './Recorridos';
 import { juntarTalles, productosParaElegir, textoTalles } from '../talles';
@@ -905,6 +907,7 @@ function OcProducto({ ocs }: { ocs?: OcRef[] }) {
 interface ProductRow { code: string | null; name: string; description: string | null; image_url: string | null; quantity: number | null; unit_price: number | null; discount: number; currency: string; subtotal: number | null; status?: string | null; status_color?: string | null; asignados?: PersonaProduccion[]; oc?: OcRef[];
   tipo?: 'producto' | 'servicio';   // servicio: envío, setup, un adicional… no se produce, así que va sin logo, boceto ni estado
   clickup_task?: string | null;
+  boceto?: EstadoBoceto | null;     // Producción lo tiene en marcha y falta el boceto o está sin aprobar
   sku?: string | null; notas?: ResumenNotas | null;   // las notas de Producción del SKU (notasProducto.tsx); los genéricos no tienen
   talle?: string | null; grupo?: string | null       // una prenda en varios talles (talles.ts): los talles de un producto comparten `grupo`
   sin_renglon?: boolean                               // un artículo de Producción que no está en el pedido de Finnegans: va sin precio
@@ -1044,6 +1047,7 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
             {(it.status || (it.asignados?.length ?? 0) > 0) && (
               <div className="small row" style={{ gap: 6, flexWrap: 'wrap' }}>
                 {it.status && <EstadoClickup estado={it.status} color={it.status_color} />}
+                <ChipBoceto a={{ estado: it.status ?? '', boceto: it.boceto }} />
                 {it.asignados?.map((p) => <span key={p.id} className="user-inline" title={`Lo tiene ${p.nombre}`}><PersonaProd p={p} size="xs" />{p.nombre.split(' ')[0]}</span>)}
               </div>
             )}
@@ -1194,6 +1198,7 @@ function ProductoConTalles({ x, abierto, onVerTalles, qty, children }: {
         {(estados.length > 0 || asignados.length > 0) && (
           <div className="small row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
             {estados.map((t) => <EstadoClickup key={t.status} estado={t.status!} color={t.status_color} />)}
+            <ChipBoceto a={{ estado: ts[0].status ?? '', boceto: ts.find((t) => t.boceto)?.boceto }} />
             {asignados.map((p) => <span key={p.id} className="user-inline" title={`Lo tiene ${p.nombre}`}><PersonaProd p={p} size="xs" />{p.nombre.split(' ')[0]}</span>)}
           </div>
         )}

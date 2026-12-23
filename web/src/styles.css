@@ -1200,6 +1200,18 @@ table.grid tr:hover td.name .peek { background: var(--ui-surface); box-shadow: -
   background: var(--ui-warning-soft); color: var(--ui-warning-ink); font-variant-numeric: tabular-nums; white-space: nowrap; user-select: all; }
 .prod-mail { display: inline-flex; align-items: center; gap: 3px; flex: none; margin-left: 6px; font-size: 11px; line-height: 18px; color: var(--ui-ink-2); }
 .prod-mail.duda { color: var(--ui-negative-ink); }
+/* Cómo está el boceto (bocetoProduccion.tsx): texto solo, sin fondo, para no sumar otra pastilla a la fila. Color solo en lo pendiente. */
+.prod-boceto { flex: none; padding: 0; border: 0; background: none; font: inherit; font-size: 11.5px; line-height: 18px; color: var(--ui-ink-2); white-space: nowrap; }
+.prod-boceto.falta { color: var(--ui-negative-ink); font-weight: 600; }
+.prod-boceto.para_aprobar { color: var(--ui-ink); font-weight: 600; }
+.prod-boceto.sin_dato { color: var(--accent-ink); }
+button.prod-boceto { cursor: pointer; }
+button.prod-boceto:hover, button.prod-boceto:focus-visible { text-decoration: underline; }
+/* Se abre también desde la hoja del celular (.m-hoja-fondo, 70): va por encima. */
+.ventana-boceto > .overlay { z-index: 80; }
+.boceto-ops { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+.boceto-op { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--ui-line); border-radius: 8px; background: none; font: inherit; color: var(--ui-ink); text-align: left; cursor: pointer; }
+.boceto-op:hover, .boceto-op.on { border-color: var(--accent-ink); background: var(--row-sel); }
 .prod-logo-aviso.mal { background: var(--ui-negative-soft); color: var(--ui-negative-ink); }
 /* Lo que se tomó para el logo en la cotización (CostoLogoChip en Produccion.tsx); en $0, apagado. */
 .prod-costo-logo { display: inline-flex; align-items: center; flex: none; margin-left: 6px; padding: 1px 6px; border-radius: var(--r-pill); font-size: 11px;
@@ -1533,7 +1545,7 @@ table.prod-grid td.opcion-cell .input { width: 100%; }
   table.prod-grid { --sg: 54px; --sub: 82px; }
   /* Producto con talles: para que el logo y los talles entren en su renglón, la nota va al lado del nombre y el valor, sin la palabra. */
   table.prod-grid tr.prod-art-grupo .prod-art-acc { position: absolute; top: 0; bottom: 50%; right: 4px; margin: 0; padding: 0; }
-  table.prod-grid tr.prod-art-grupo .prod-art-txt:has(.prod-art-acc) > .ellipsis { padding-right: 24px; }
+  table.prod-grid tr.prod-art-grupo .prod-art-txt:has(.prod-art-acc) > .ellipsis { padding-right: 50px; }
   table.prod-grid tr.prod-art-grupo .prod-costo-pal { display: none; }
   .prod-wrap { max-height: none; }
 }

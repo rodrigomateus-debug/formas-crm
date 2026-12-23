@@ -21,6 +21,8 @@ import { relacionesDe } from './relacion';
 import { likeContiene } from './like';
 import { calcularEntregaPdv, ENTREGA_PDV_CALCULADA, fijarSinFecha, paraEntregaPdv } from './entregaPdv';
 import { actualizarEntregaReal } from './entregaReal';
+import { anotarBoceto, bocetosDeArticulos, bocetosDePdvs, controlarBoceto, leerMarca, type BocetoArticulo } from './bocetoProduccion';
+import type { Boceto, MarcaBoceto } from './bocetoRegla';
 
 // Producción en el CRM (pedido de Rodrigo del 12/11/2026). Producción (Ceci y Sole) trabaja en ClickUp con la vista «Estado
 // PDV CECI»: cada PDV con sus artículos abiertos abajo, y en cada artículo su estado, proveedor, impresor y las fechas de
@@ -824,6 +826,9 @@ export interface ArticuloVista {
   // cambiar en el Hub; `sin_detalle` si sigue con el nombre genérico (el renglón no decía qué producto es).
   generico?: TipoGenerico; sin_detalle?: true;
   logo?: string | null;   // cómo está el logo del producto: ok, textos, no_vectorial, sin_verificar o falta (logos.ts)
+  boceto?: Boceto | null;   // falta, para_aprobar, aprobado, no_lleva o sin_dato, aparte del estado (bocetoRegla.ts); null: no hay nada que decir
+  boceto_archivo?: true;   // sale de un boceto cargado en el pedido: si está mal, se pasa a «para aprobar»
+  boceto_por?: { quien: string | null; at: string };   // si lo marcó alguien en Producción: quién y cuándo
   proveedor_sku: string | null;   // el SKU, si el proveedor lo puso el CRM por el SKU y sigue ese (completarProveedores)
   sku?: string | null;             // el SKU del artículo, si puede llevar notas de producto (no los genéricos)
   notas?: ResumenNotas | null;     // las notas vigentes de ese SKU (notasproducto.ts)
@@ -1109,10 +1114,10 @@ export async function vistaProduccion(db: D1Database, user: User, q: { unidades?
   // Todo lo que cuelga de los PDV y sus artículos, a la par (los costos esperan solo a las notas, que traen los SKU).
   const notasP = notasDeArticulos(db, arts);
   await cargarFichasGenericas(db, arts.map((a) => a.codigo));   // el tipo corto de los genéricos (genericos.ts)
-  const [fotos, logos, servicios, notas, costos, ocs, nps, totales, fotosReales, charlas, mails, [cfg, estados, refs]] = await Promise.all([
+  const [fotos, logos, servicios, notas, costos, ocs, nps, totales, fotosReales, charlas, mails, bocetos, [cfg, estados, refs]] = await Promise.all([
     fotosConPropias(db, conPedido), logosDeArticulos(db, conPedido), tareasServicio(db, pedidos), notasP,
     notasP.then((n) => costosDe(db, conPedido, n)), ocsDePedidos(db, pedidos), npsDe(db, conPedido), bultosDePdvs(db, tareas),
-    fotosRealesDePdvs(db, tareas), mensajesDePedidos(db, user, pedidos), mailsDe(db, arts), fijos]);
+    fotosRealesDePdvs(db, tareas), mensajesDePedidos(db, user, pedidos), mailsDe(db, arts), bocetosDe(db, conPedido), fijos]);
   // Un PDV al que solo le queda abierto un servicio (o que es todo servicios) no tiene nada para producir: no se ve.
   const conTrabajo = (p: FilaDb) => {
     const suyos = dePdv.get(p.task_id) ?? [];
@@ -1121,7 +1126,7 @@ export async function vistaProduccion(db: D1Database, user: User, q: { unidades?
   };
   const orden = estados.map((e) => e.status);
   const desdeCuando = q.fechas_estado ? await fechasDeEstado(db, pdvs, arts) : null;
-  const out = pdvs.filter(conTrabajo).map((p) => ({ ...conMails(conNp(armarPdv(p, dePdv.get(p.task_id) ?? [], cfg.unidades, !!q.cerrados, fotos, logos, servicios, notas, costos, ocs, orden), nps), mails), bultos: totales.get(p.task_id) ?? null, fotos_reales: fotosReales.get(p.task_id) ?? [],
+  const out = pdvs.filter(conTrabajo).map((p) => ({ ...conBoceto(conMails(conNp(armarPdv(p, dePdv.get(p.task_id) ?? [], cfg.unidades, !!q.cerrados, fotos, logos, servicios, notas, costos, ocs, orden), nps), mails), bocetos), bultos: totales.get(p.task_id) ?? null, fotos_reales: fotosReales.get(p.task_id) ?? [],
     mensajes: (p.record_id && charlas.get(p.record_id)) || null }))
     .map((p) => (desdeCuando ? desdeCuando(p) : p))
     .sort((a, b) => (a.entrega_real ?? a.entrega_prometida ?? '9999').localeCompare(b.entrega_real ?? b.entrega_prometida ?? '9999') || Number(a.npdv) - Number(b.npdv));
@@ -1181,8 +1186,18 @@ export async function pdvVista(db: D1Database, pdvTask: string) {
   const conPedido = arts.map((a) => ({ ...a, record_id: a.record_id ?? p.record_id }));
   const [fotos, logos, servicios, notas] = await Promise.all([fotosConPropias(db, conPedido), logosDeArticulos(db, conPedido), tareasServicio(db, [p.record_id]),
     notasDeArticulos(db, arts), cargarFichasGenericas(db, arts.map((a) => a.codigo))]);
-  return conMails(conNp(armarPdv(p, arts, cfg.unidades, false, fotos, logos, servicios, notas, await costosDe(db, conPedido, notas), await ocsDePedidos(db, [p.record_id]),
-    (await estadosPec(db)).map((e) => e.status)), await npsDe(db, conPedido)), await mailsDe(db, arts));
+  return conBoceto(conMails(conNp(armarPdv(p, arts, cfg.unidades, false, fotos, logos, servicios, notas, await costosDe(db, conPedido, notas), await ocsDePedidos(db, [p.record_id]),
+    (await estadosPec(db)).map((e) => e.status)), await npsDe(db, conPedido)), await mailsDe(db, arts)), await bocetosDe(db, conPedido));
+}
+
+// El boceto de cada artículo (bocetoProduccion.ts), mientras falta producirlo: ya listo, entregado o anulado no importa.
+const bocetosDe = (db: D1Database, arts: Array<FilaDb & { record_id: number | null }>) =>
+  bocetosDeArticulos(db, arts).catch((e) => { console.error('produccion: bocetos', (e as Error).message); return new Map<string, BocetoArticulo>(); });
+function conBoceto(p: PdvVista, bocetos: Map<string, BocetoArticulo>): PdvVista {
+  return { ...p, articulos: p.articulos.map((a) => {
+    const b = LISTOS.includes(a.estado) || CERRADOS.includes(a.estado) ? undefined : bocetos.get(a.task_id);
+    return { ...a, boceto: b?.boceto ?? null, ...(b?.archivos.length ? { boceto_archivo: true as const } : {}), ...(b?.por ? { boceto_por: b.por } : {}) };
+  }) };
 }
 
 // El NP del proveedor de cada artículo (npproveedor.ts); en el PDV, los distintos de sus artículos.
@@ -1228,7 +1243,9 @@ async function escribir(env: Env, method: string, path: string, body?: unknown) 
 // `sinVista` (editar en lote): no relee el PDV para devolverlo; `sinArticulos`: reasignar el PDV no pasa sus artículos a las
 // mismas personas (en lote, cada artículo elegido se cambia aparte). `juntos`: los artículos que cambian de fecha en la
 // misma tanda (entregaPdv.ts, fijarSinFecha); `cadaUno`: desde el Cronograma, los que no cambian se quedan en su día.
-export async function editarProduccion(env: Env, ctx: Ctx, taskId: string, campo: string, valor: unknown, opts: { libre?: boolean; sinRefrescar?: boolean; sinVista?: boolean; sinArticulos?: boolean; juntos?: string[]; cadaUno?: boolean } = {}) {
+// `boceto` (solo al cambiar el estado): cómo está el boceto, si hace falta decirlo (bocetoProduccion.ts, controlarBoceto);
+// `bocetos`: los del PDV ya leídos, para no buscarlos en cada artículo de un lote.
+export async function editarProduccion(env: Env, ctx: Ctx, taskId: string, campo: string, valor: unknown, opts: { libre?: boolean; sinRefrescar?: boolean; sinVista?: boolean; sinArticulos?: boolean; juntos?: string[]; cadaUno?: boolean; boceto?: unknown; bocetos?: Map<string, BocetoArticulo> } = {}) {
   const db = env.DB;
   if (!opts.libre && !puedeEditarProduccion(ctx.user)) throw new HttpError(403, 'Producción la editan las usuarias con perfil Producción y los administradores.');
   if (!(EDITABLES as readonly string[]).includes(campo)) throw new HttpError(400, `No se puede editar «${campo}» desde el CRM.`);
@@ -1250,6 +1267,7 @@ export async function editarProduccion(env: Env, ctx: Ctx, taskId: string, campo
   }
   const path = `/task/${encodeURIComponent(taskId)}`;
   let local: Record<string, unknown> = {};
+  let control: Awaited<ReturnType<typeof controlarBoceto>> = null, dice: MarcaBoceto | undefined;
   // El estado de un kit con piezas sale de ellas. Desde el cronograma (Logística marca lo hecho), pasa a sus piezas.
   const piezas = c === 'estado' && !fila.es_pdv ? (await db.prepare('SELECT task_id, estado FROM produccion WHERE kit_task = ?').bind(taskId).all<{ task_id: string; estado: string }>()).results : [];
   if (piezas.length) {
@@ -1283,6 +1301,7 @@ export async function editarProduccion(env: Env, ctx: Ctx, taskId: string, campo
     }
     const estados = await estadosPec(db);
     if (!estados.some((e) => e.status === v)) throw new HttpError(400, `«${valor}» no es un estado de la lista de producción.`);
+    if (!fila.es_pdv) { dice = leerMarca(opts.boceto); control = await controlarBoceto(db, fila, v, dice, opts); }
     await escribir(env, 'PUT', path, { status: v });
     local = { estado: v };
   } else if (c === 'asignados') {
@@ -1338,6 +1357,7 @@ export async function editarProduccion(env: Env, ctx: Ctx, taskId: string, campo
   if (c === 'entrega_real' && !fila.es_pdv) {
     await db.batch([fijarSinFecha(db, fila.pdv_task, [taskId, ...(opts.juntos ?? [])], !!opts.cadaUno), cambio, calcularEntregaPdv(db, fila.pdv_task)]);
   } else await cambio.run();
+  if (c === 'estado' && !fila.es_pdv) await anotarBoceto(db, ctx, taskId, String(local.estado), control, dice);
   // El cambio de estado, en la conversación del pedido, a nombre de quien lo hizo.
   if (c === 'estado' && fila.record_id && local.estado !== fila.estado) {
     // Si lo hizo otro por el usuario (el chofer, desde su app: ctx.actor), queda a nombre de quien lo hizo y con su origen
@@ -1359,7 +1379,7 @@ export async function editarProduccion(env: Env, ctx: Ctx, taskId: string, campo
 // Un producto con talles (talles.ts) se edita entero, desde su renglón: el mismo cambio en cada talle (cada uno es su
 // subtarea en ClickUp, se escriben a la vez). Si ClickUp no acepta alguno, los otros quedan cambiados y se avisa cuántos
 // no; la pantalla muestra cómo quedó. Después, cada talle se puede cambiar aparte desde la rama.
-export async function editarProduccionGrupo(env: Env, ctx: Ctx, tareas: unknown, campo: string, valor: unknown) {
+export async function editarProduccionGrupo(env: Env, ctx: Ctx, tareas: unknown, campo: string, valor: unknown, boceto?: unknown) {
   const db = env.DB;
   const ids = [...new Set((Array.isArray(tareas) ? tareas : []).map((t) => String(t ?? '').trim()).filter(Boolean))];
   if (!ids.length) throw new HttpError(400, 'Faltan los talles del producto.');
@@ -1369,7 +1389,8 @@ export async function editarProduccionGrupo(env: Env, ctx: Ctx, tareas: unknown,
   if (filas.length !== ids.length) throw new HttpError(404, 'Algún talle ya no está en ClickUp: actualizá la pantalla.');
   const pdvTask = filas[0].pdv_task;
   if (filas.some((f) => f.es_pdv || f.pdv_task !== pdvTask)) throw new HttpError(400, 'Los talles tienen que ser artículos del mismo PDV.');
-  const res = await Promise.allSettled(ids.map((id) => editarProduccion(env, ctx, id, campo, valor, { sinRefrescar: true, juntos: ids })));
+  const bocetos = campo === 'estado' ? await bocetosDePdvs(db, [pdvTask]) : undefined;
+  const res = await Promise.allSettled(ids.map((id) => editarProduccion(env, ctx, id, campo, valor, { sinRefrescar: true, juntos: ids, boceto, bocetos })));
   const fallas = res.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
   // Si no se pudo ninguno (sin permiso, otra unidad, un valor que no va), el mismo error que con uno solo.
   if (fallas.length === ids.length) throw fallas[0].reason;
@@ -1390,7 +1411,7 @@ export async function editarProduccionGrupo(env: Env, ctx: Ctx, tareas: unknown,
 // uno sobre los que ya tiene.
 export const LOTE_MAX = 300;
 const DEL_PDV: readonly string[] = ['asignados', 'entrega_real'];
-export async function editarProduccionLote(env: Env, ctx: Ctx, b: { tareas?: unknown; campo?: unknown; valor?: unknown; modo?: unknown; con_articulos?: unknown }) {
+export async function editarProduccionLote(env: Env, ctx: Ctx, b: { tareas?: unknown; campo?: unknown; valor?: unknown; modo?: unknown; con_articulos?: unknown; boceto?: unknown }) {
   const db = env.DB;
   if (!puedeEditarProduccion(ctx.user)) throw new HttpError(403, 'Producción la editan las usuarias con perfil Producción y los administradores.');
   const campo = String(b.campo ?? '');
@@ -1436,12 +1457,13 @@ export async function editarProduccionLote(env: Env, ctx: Ctx, b: { tareas?: unk
     return modo === 'sumar' ? [...new Set([...antes, ...quien])] : antes.filter((n) => !quien.includes(n));
   };
   const juntos = campo === 'entrega_real' ? objetivo.map((f) => f.task_id) : undefined;
+  const bocetos = campo === 'estado' ? await bocetosDePdvs(db, [...new Set(objetivo.map((f) => f.pdv_task))]) : undefined;
   // De a pocos a la vez (con la réplica prendida, cada uno escribe en ClickUp).
   let cambiados = 0;
   const errores: unknown[] = [];
   for (let i = 0; i < objetivo.length; i += 6) {
     const tanda = objetivo.slice(i, i + 6);
-    const res = await Promise.allSettled(tanda.map((f) => editarProduccion(env, ctx, f.task_id, campo, valorDe(f), { sinRefrescar: true, sinVista: true, sinArticulos: true, juntos })));
+    const res = await Promise.allSettled(tanda.map((f) => editarProduccion(env, ctx, f.task_id, campo, valorDe(f), { sinRefrescar: true, sinVista: true, sinArticulos: true, juntos, boceto: b.boceto, bocetos })));
     res.forEach((r, j) => {
       if (r.status === 'fulfilled') { cambiados++; return; }
       errores.push(r.reason);
@@ -1532,6 +1554,7 @@ export async function borrarPieza(env: Env, ctx: Ctx, taskId: string) {
   const foto = await env.DB.prepare('SELECT r2_key FROM produccion_foto WHERE task_id = ?').bind(taskId).first<{ r2_key: string }>();
   await env.DB.batch([
     env.DB.prepare('DELETE FROM produccion_foto WHERE task_id = ?').bind(taskId),
+    env.DB.prepare('DELETE FROM produccion_boceto WHERE task_id = ?').bind(taskId),
     env.DB.prepare('DELETE FROM produccion WHERE task_id = ?').bind(taskId),
   ]);
   if (foto && env.DOCUMENTOS) await env.DOCUMENTOS.delete(foto.r2_key).catch(() => undefined);

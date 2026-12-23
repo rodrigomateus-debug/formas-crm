@@ -325,7 +325,7 @@ Pedido de Rodrigo del 16/11/2026. Producción documenta lo que pasa con un produ
 «el bordado tapa el bolsillo», «la tinta se borra», «es de mala calidad») y la nota queda atada al **SKU**, no al pedido:
 cada vez que ese producto se vuelve a vender, aparece sola.
 
-- **Dónde se carga:** en Producción, «+ Nota» al lado del artículo (aparece al pasar el mouse); también en los productos
+- **Dónde se carga:** en Producción, el ícono de nota a la derecha del nombre (aparece al pasar el mouse); también en los productos
   del pedido y en la pantalla **Notas de productos** («Abrir un SKU»). Cada nota tiene un **tipo** (serigrafía, bordado,
   grabado láser, tampografía, sublimación, calidad del producto, durabilidad de la impresión, otro), una **gravedad**
   (Dato útil, Ojo, No recomendado), una foto opcional (en Drive: `Notas de productos/<SKU>`) y queda con el pedido y el
@@ -503,3 +503,30 @@ TIEMPO LIBRE GENERICO») y el producto real va en la **descripción del renglón
 - Producción y administradores le cambian el nombre a un genérico con el lápiz («Cambiar nombre») o con el conector
   (`produccion_subarticulo`, `accion: "renombrar"`). Foto y borrar siguen siendo solo de subartículos.
 - La migración 0191 renombró los artículos que ya tenían el nombre genérico y cuyo renglón decía el producto.
+
+## Acciones de cada artículo, al pasar el mouse (22/12/2026)
+
+En la tabla, todo lo que se acciona en un artículo va junto, a la derecha del nombre, y se ve solo al pasar el mouse por la
+fila o al llegar con el teclado (`AccionesArticulo` en `Produccion.tsx`, `.prod-art-acc` en `styles.css`): editar, agregar un
+subartículo, agregar una nota, mail al impresor, reportar un problema y abrir en ClickUp. Una acción nueva va ahí.
+
+- Lo que informa queda siempre a la vista, debajo del nombre: notas ya cargadas, no conformidades, logo, kit, talles, NP y lo
+  que hay que decidir por un cambio en Finnegans.
+- Van sobre la celda vacía de «Creado». Con la tabla corrida al costado, o sin esa columna, van sobre el final del nombre.
+  La fila no cambia de alto.
+- Sin mouse (tablet, celular) están siempre a la vista, en el renglón de los avisos.
+- No cambia quién puede hacer cada cosa: cada perfil ve las mismas acciones que antes.
+- El estado del PDV (la etapa del pedido, que es más para ventas) va en gris y negrita, igual para todos: el color queda
+  para los estados de los productos. También en el tablero y en el celular; en Pedidos y el resto del Hub sigue con color.
+- La unidad de negocio del PDV se ve solo con su ícono; los artículos van más adentro que el PDV (`--sg`) y los subartículos,
+  talles y piezas, más adentro que el artículo (`--sub`).
+
+## Dos renglones por fila, como máximo (22/12/2026)
+
+Ninguna fila de la tabla pasa de dos renglones: arriba el nombre y abajo lo que informa. En un producto con talles, abajo va
+primero el valor del logo, después los avisos y al final los talles (`TallesEnLinea` en `Produccion.tsx`).
+
+- Si los talles no entran en el ancho de la columna, se ven los que entran y un «+N». Al pasar el mouse o tocarlo se abre la
+  lista con todos, su cantidad y su estado (`MasGlobo` en `components.tsx`, el mismo de las órdenes de compra).
+- Un producto sin valor de logo muestra los talles directamente.
+- En las tarjetas del tablero los talles siguen bajando de renglón: ahí el alto no es fijo.

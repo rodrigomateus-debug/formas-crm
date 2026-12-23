@@ -151,7 +151,7 @@ function TarjetaPdv({ p, v, hoy }: { p: Pdv; v: Vista; hoy: string }) {
           {p.entrega_real ? `Real ${dia(p.entrega_real)}` : p.entrega_prometida ? `Pactada ${dia(p.entrega_prometida)}` : 'Sin fecha'}{c ? ` · +${c} d` : ''}{atr ? ' · atrasado' : ''}
         </small>
         <span className="m-pdv-pie">
-          {etapa ? <EtapaPedido value={p.etapa} label={etapa} /> : <span className="small muted">Sin arrancar</span>}
+          {etapa ? <EtapaPedido sobria value={p.etapa} label={etapa} /> : <span className="small muted">Sin arrancar</span>}
           <span className="small muted">{p.listos}/{p.total} listos</span>
         </span>
         <span className="m-barra" aria-hidden="true"><i style={{ width: `${p.total ? (p.listos / p.total) * 100 : 0}%` }} /></span>
@@ -339,7 +339,7 @@ export function FichaPdv() {
       <div className="m-ficha-tit">
         <h1>PDV {p.npdv ?? '—'}</h1>
         <p className="muted">{[lindo(p.cliente), vendedor && `vende ${vendedor}`, p.unidad && lindo(p.unidad)].filter(Boolean).join(' · ')}</p>
-        <div className="m-pedido-estado">{etapa ? <EtapaPedido value={p.etapa} label={etapa} /> : <span className="small muted">Sin arrancar</span>}
+        <div className="m-pedido-estado">{etapa ? <EtapaPedido sobria value={p.etapa} label={etapa} /> : <span className="small muted">Sin arrancar</span>}
           <span className="small muted">{p.listos} de {p.total} listos</span></div>
       </div>
       {!ed && v.puede_editar && <div className="m-fallo chico m-motivo">{lindo(p.unidad) || 'Esta unidad'} se sigue trabajando en ClickUp: acá solo se reasigna.</div>}

@@ -78,7 +78,7 @@ test('avisos: quién los configura y a quién le llegan, en la campanita y por m
   assert.equal((await avisosNc(st.ale, nc.id)).length, 0, 'Administración no');
   // Wanda no ve los pedidos de Ana, pero la no conformidad que le avisaron sí.
   assert.equal((await call('GET', `/no-conformidades/${nc.id}`, undefined, como(st.wanda))).status, 200);
-  assert.equal((await call('GET', `/no-conformidades/${nc.id}`, undefined, como(st.bea))).status, 404);
+  assert.equal((await call('GET', `/no-conformidades/${nc.id}`, undefined, como(st.bea))).status, 403);
   // El historial dice a quién se avisó.
   const h = (await call('GET', `/no-conformidades/${nc.id}`)).data.historial.filter((x) => x.campo === 'aviso');
   assert.equal(h.length, 2);
@@ -102,7 +102,7 @@ test('avisos: quién los configura y a quién le llegan, en la campanita y por m
 test('«La tomo»: queda de responsable con una tarea, y al cerrarse avisa y la tarea queda hecha', async () => {
   const id = st.nc.id;
   // Bea no la ve; Martín recibió el aviso y la puede tomar.
-  assert.equal((await call('POST', `/no-conformidades/${id}/tomar`, undefined, como(st.bea))).status, 404);
+  assert.equal((await call('POST', `/no-conformidades/${id}/tomar`, undefined, como(st.bea))).status, 403);
   assert.equal((await call('GET', `/no-conformidades/${id}`, undefined, como(st.martin))).data.puede.tomar, true);
   // Ceci (Producción) la toma: la aprueba (En proceso) y le queda la tarea, en el pedido.
   const r = await call('POST', `/no-conformidades/${id}/tomar`, undefined, como(st.ceci));

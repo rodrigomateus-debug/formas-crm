@@ -2,15 +2,21 @@
 // Los ids de pipelines y etapas son los mismos de HubSpot, así la migración no traduce nada.
 // La migración (`scripts/migrate-hubspot.mjs`) vuelve a sincronizar opciones si cambian allá.
 
+import { EMPRESA } from '../empresa';
 type Opt = string | [value: string, label: string];
 type PropDef = [name: string, label: string, type: string, group?: string, options?: Opt[], extra?: Partial<PropFlags>];
 interface PropFlags { system: boolean; read_only: boolean; in_create_form: boolean; required: boolean; description: string }
 
-export const TEAMS: Array<[id: number, name: string]> = [
+const EQUIPOS: Array<[id: number, name: string]> = [
   [58079782, 'Corporate (Grandes Cuentas)'],
   [57132078, 'Formas Shop'],
   [57393663, 'NOESTRES'],
 ];
+
+// Los equipos y los pipelines de acá son los de Formas. Otra empresa arranca sin equipos y con un pipeline genérico, y arma
+// los suyos en Configuración.
+const ES_FORMAS = EMPRESA.clave === 'formas';
+export const TEAMS = ES_FORMAS ? EQUIPOS : [];
 
 const SI_NO: Opt[] = [['true', 'Sí'], ['false', 'No']];
 
@@ -26,7 +32,7 @@ const LIFECYCLE: Opt[] = [
 ];
 
 // Relación de contactos y empresas (relacion.ts): varias a la vez, vacío = cliente. Las listas muestran por defecto solo clientes.
-export const RELACION: Opt[] = [['cliente', 'Cliente / prospecto'], ['proveedor', 'Proveedor'], ['impresor', 'Impresor'], ['equipo', 'Equipo Formas'], ['otro', 'Otro']];
+export const RELACION: Opt[] = [['cliente', 'Cliente / prospecto'], ['proveedor', 'Proveedor'], ['impresor', 'Impresor'], ['equipo', `Equipo ${EMPRESA.nombre}`], ['otro', 'Otro']];
 
 const LEAD_STATUS: Opt[] = [
   ['NEW', 'Nuevo'], ['OPEN', 'Abierto'], ['IN_PROGRESS', 'En curso'], ['OPEN_DEAL', 'Negocio abierto'],
@@ -252,7 +258,7 @@ export const PROPERTIES: Record<string, PropDef[]> = {
       'Evento / Exposicion', 'Llamada saliente', 'Llamada entrante', 'Contacto por Whatsapp', 'Contacto de cliente existente',
       'Ecommerce orgánico', ['Mercately', 'Darwin'], 'Ejecutivo de cuentas', 'Campaña', 'Networking', 'Cartera propia',
       'Contacto por email', 'Nueva base de datos', 'Contacto del cliente', 'Expo Rural', 'Expo Agro', 'Expo Red YPF', 'Otros',
-      'Linkedin', 'Contacto de Formas', 'Facebook', 'HeyReach', 'Formulario MetaAds', 'Formulario LinkedInAds',
+      'Linkedin', `Contacto de ${EMPRESA.nombre}`, 'Facebook', 'HeyReach', 'Formulario MetaAds', 'Formulario LinkedInAds',
     ], FORM],
     ['origen_del_negocio', 'Medio de origen', 'enum', 'Origen', CANAL],
     ['tipo_de_origen', 'Tipo de origen', 'enum', 'Origen', TIPO_ORIGEN],
@@ -372,7 +378,11 @@ export const COMPUTED: Record<string, PropDef[]> = {
 };
 
 type StageDef = [id: string, label: string, probability: number];
-export const PIPELINES: Array<{ id: string; label: string; team?: number; stages: StageDef[] }> = [
+interface PipelineDef { id: string; label: string; team?: number; stages: StageDef[] }
+const PIPELINE_GENERICO: PipelineDef[] = [{
+  id: 'default', label: 'Ventas', stages: [['appointmentscheduled', 'Lead', 0.1], ['presentationscheduled', 'Envío de cotización', 0.4], ['closedwon', 'Cierre ganado', 1], ['closedlost', 'Cierre perdido', 0]],
+}];
+const PIPELINES_FORMAS: PipelineDef[] = [
   {
     id: '674405796', label: 'Corporate (Grandes Cuentas)', team: 58079782, stages: [
       ['989921330', 'Nueva Oportunidad', 0.2], ['989921332', 'Construcción de Cotización', 0.5], ['989921333', 'Respuesta de Cotización', 0.7],
@@ -438,6 +448,10 @@ function stageFlags(label: string, probability: number) {
   return { is_closed: closed ? 1 : 0, is_won: closed && probability === 1 ? 1 : 0 };
 }
 
+export const PIPELINES = ES_FORMAS ? PIPELINES_FORMAS : PIPELINE_GENERICO;
+// Propiedades que solo tienen sentido con las unidades de negocio de Formas.
+const SOLO_FORMAS = new Set(['unidades_de_negocio', 'unidad_finnegans', 'pdv_en_formas_shop']);
+
 export async function seedConfig(db: D1Database) {
   const stmts: D1PreparedStatement[] = [];
   for (const [id, name] of TEAMS) {
@@ -449,6 +463,7 @@ export async function seedConfig(db: D1Database) {
   for (const source of [PROPERTIES, COMPUTED]) {
     for (const [objectType, defs] of Object.entries(source)) {
       defs.forEach(([name, label, type, group = 'Información', options = [], extra = {}], i) => {
+        if (!ES_FORMAS && SOLO_FORMAS.has(name)) return;
         const opts = options.map((o) => (Array.isArray(o) ? { value: o[0], label: o[1] } : { value: o, label: o }));
         const f = extra as Partial<PropFlags>;
         stmts.push(insertProp.bind(objectType, name, label, type, JSON.stringify(opts), group, f.description ?? '',
@@ -460,7 +475,7 @@ export async function seedConfig(db: D1Database) {
     const sales = !['765787061', '833718584'].includes(p.id);
     // Corporate pide empresa; Formas Shop (Inbound) arranca con la tarjeta y el «Acerca de» que tiene en HubSpot.
     const config = p.id === '674405796' ? { rules: { require_company: true } }
-      : p.id === 'default' ? { card_props: ['amount', 'createdate', 'fecha_pospuesta'], key_props: ['link_a_darwin', 'producto', 'cantidad', 'eventos_especiales', 'notes_last_contacted', 'origen', 'owner_id'] } : {};
+      : p.id === 'default' && ES_FORMAS ? { card_props: ['amount', 'createdate', 'fecha_pospuesta'], key_props: ['link_a_darwin', 'producto', 'cantidad', 'eventos_especiales', 'notes_last_contacted', 'origen', 'owner_id'] } : {};
     stmts.push(db.prepare('INSERT OR IGNORE INTO pipelines (id, object_type, label, display_order, team_id, config) VALUES (?, ?, ?, ?, ?, ?)')
       .bind(p.id, 'deal', p.label, i, p.team ?? null, JSON.stringify(config)));
     p.stages.forEach(([id, label, probability], j) => {
@@ -476,6 +491,11 @@ export async function seedConfig(db: D1Database) {
         .bind(id, p.id, label, j, probability, f.is_closed, f.is_won, JSON.stringify(stageConfig)));
     });
   });
+  if (!ES_FORMAS) {
+    // Las migraciones crean algunas propiedades antes que esto, con el texto de Formas.
+    stmts.push(db.prepare('UPDATE properties SET archived = 1 WHERE name IN (SELECT value FROM json_each(?))').bind(JSON.stringify([...SOLO_FORMAS])),
+      db.prepare("UPDATE properties SET options = REPLACE(REPLACE(options, 'Equipo Formas', ?), 'Consulta formas.ar', 'Consulta en la web')").bind(`Equipo ${EMPRESA.nombre}`));
+  }
   stmts.push(db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('seeded', ?)").bind(new Date().toISOString()));
   await db.batch(stmts);
 }

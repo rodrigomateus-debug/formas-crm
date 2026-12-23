@@ -9,7 +9,7 @@ export const QUEDA_SQL = `WITH RECURSIVE camino(id, ult) AS (
   ), queda(id, ult) AS MATERIALIZED (SELECT c.id, c.ult FROM camino c JOIN records r ON r.id = c.ult WHERE r.merged_into IS NULL)`;
 
 // Las asociaciones que siguen en un combinado pasan al que quedó, en los dos sentidos, y se sacan las viejas. La usan
-// «Arreglar» de Salud del Hub y la migración 0217, que tiene el mismo texto.
+// «Arreglar» de Salud del Hub y la migración 0224, que tiene el mismo texto.
 export const asociacionesAlQueQuedoSql = () => [
   ...(['from', 'to'] as const).map((lado) => {
     const otro = lado === 'from' ? 'to' : 'from';

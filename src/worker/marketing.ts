@@ -1,3 +1,5 @@
+import { EMPRESA } from '../empresa';
+import { TEXTOS_EMPRESA } from './textosEmpresa';
 import type { Ctx, User } from './env';
 import { HttpError } from './env';
 import { esMarketing, esOperaciones } from './alcance';
@@ -35,11 +37,7 @@ export const BASES: Record<string, string> = {
 };
 
 export interface Tema { clave: string; nombre: string }
-export const TEMAS_DEFAULT: Tema[] = [
-  { clave: 'catalogos', nombre: 'Catálogos y novedades' },
-  { clave: 'eventos', nombre: 'Eventos' },
-  { clave: 'ofertas_shop', nombre: 'Ofertas de formas.shop' },
-];
+export const TEMAS_DEFAULT: Tema[] = TEXTOS_EMPRESA.temas;
 export async function temasConfig(db: D1Database): Promise<Tema[]> {
   const row = await db.prepare("SELECT value FROM settings WHERE key = 'mk_temas'").first<{ value: string }>();
   try { const t = row ? JSON.parse(row.value) : null; if (Array.isArray(t) && t.length) return t as Tema[]; } catch { /* default */ }
@@ -394,7 +392,7 @@ export async function validarPermisoImportacion(db: D1Database, ctx: Ctx, mk: Pe
   if (mk.confirmo !== true) throw new HttpError(400, 'Falta confirmar que estos contactos son clientes o dieron su permiso.');
 }
 
-export const TEXTO_CONFIRMACION = 'Confirmo que estos contactos son clientes de Formas o dieron su permiso para recibir mails, y que no es una base comprada ni armada a mano.';
+export const TEXTO_CONFIRMACION = `Confirmo que estos contactos son clientes de ${EMPRESA.nombre} o dieron su permiso para recibir mails, y que no es una base comprada ni armada a mano.`;
 
 // Misma autorización para el CSV y la selección de la pantalla. Una transacción por tanda,
 // con la casilla, la pausa y la supresión verificadas al escribir. El historial lee el estado anterior.
@@ -453,8 +451,8 @@ export async function quitarPermisos(db: D1Database, ctx: Ctx, contactos: { id: 
 // permiso, lo pausaron o ya lo tenía, no se le vuelve a dar), ni a la supresión, ni a los de Formas.
 // El cron empieza una vuelta por hora y puede continuarla en la siguiente pasada de Marketing.
 export const PERMISO_AUTO_DETALLE = {
-  cliente: 'Permiso por defecto: la empresa compró en Formas.',
-  conversacion: 'Permiso por defecto: habló con un comercial de Formas (llamada, reunión, WhatsApp o mail respondido).',
+  cliente: `Permiso por defecto: la empresa compró en ${EMPRESA.nombre}.`,
+  conversacion: `Permiso por defecto: habló con un comercial de ${EMPRESA.nombre} (llamada, reunión, WhatsApp o mail respondido).`,
 };
 type Candidato = { id: number; email: string; compro: number };
 type AvancePermisos = { hora: number; desde: number; vistos: number; fin: boolean };
@@ -582,7 +580,7 @@ export async function verPermisoPorDefecto(db: D1Database, ctx: Ctx) {
   return {
     activo: (cfg.results[0] as { value: string } | undefined)?.value !== '0',
     criterio: [PERMISO_AUTO_DETALLE.cliente, PERMISO_AUTO_DETALLE.conversacion],
-    no_toca: 'A quien ya tiene un estado guardado (le sacaron el permiso, está en pausa o ya lo tenía), la supresión y los de Formas.',
+    no_toca: `A quien ya tiene un estado guardado (le sacaron el permiso, está en pausa o ya lo tenía), la supresión y los de ${EMPRESA.nombre}.`,
     dados: { total: fila.total ?? 0, ultimas_24h: fila.ultimas_24h ?? 0 },
     puede_cambiar: ctx.user.role === 'admin',
   };

@@ -4,6 +4,7 @@ import { HttpError, now } from './env';
 import { requireRole } from './auth';
 import { cu } from './clickup';
 import { crearPdvsDelHub } from './produccionhub';
+import { quedaronSinProveedor } from './produccion';
 import { PDF_NO_LLEGO_SQL } from './facturaPdf';
 import { contarSueltas, pasarSql, registrosConSueltas } from './combinar';
 import { asociacionesAlQueQuedoSql } from './combinados';
@@ -125,6 +126,12 @@ export const CHEQUEOS: Chequeo[] = [
     contar: `SELECT COUNT(*) AS n FROM produccion a WHERE ${GENERICO_SIN_NOMBRE_SQL}`,
     ejemplos: `SELECT 'PDV ' || COALESCE(a.npdv, '?') || ' · ' || a.nombre AS texto, '/orders/' || a.record_id AS link
       FROM produccion a WHERE ${GENERICO_SIN_NOMBRE_SQL} LIMIT 10`,
+  },
+  {
+    clave: 'sku_sin_proveedor',
+    titulo: 'Artículos de Producción sin proveedor aunque el SKU dice de quién son',
+    explicacion: 'El SKU empieza con el prefijo de un importador conocido (ZEC, CDO, IMP…) y el proveedor sigue vacío. El Hub lo completa solo cada 10 minutos (dejó de hacerlo del 10 al 23/12 y nadie se enteró). Si alguno queda acá, falta ese importador en la lista de proveedores de Producción o la tarea no está corriendo. No cuenta los que alguien vació a mano.',
+    revisar: (db) => quedaronSinProveedor(db),
   },
   {
     clave: 'cuit_repetido',

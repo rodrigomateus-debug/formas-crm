@@ -6,6 +6,7 @@
 // Un negocio se frena igual si alguno de sus pedidos está en ese caso. Lo usan la ficha, la selección de la lista, la
 // celular y el conector (archivar_registro), todos por las rutas de api.ts.
 import { HttpError, type Ctx } from './env';
+import { esMarketing } from './alcance';
 
 const TIPOS_PROPIOS = new Set(['deal', 'order']);
 const ANULADO = '3c85a297-e9ce-400b-b42e-9f16853d69d6';
@@ -26,7 +27,7 @@ export function trabasPedido(p: Record<string, unknown>, o: { facturacion?: bool
 
 export const DUPLICADO = 'Si es un duplicado, combinalo con el otro (⋯ → «Combinar con otro…») o pedile a un administrador que lo borre.';
 
-type Fila = { id: number; object_type: string; name: string; props: string; created_by: number | null; archived: number };
+type Fila = { id: number; object_type: string; name: string; props: string; owner_id?: number | null; created_by: number | null; archived: number };
 
 async function trabasDe(db: D1Database, filas: Fila[]) {
   if (!filas.length) return new Map<number, string[]>();
@@ -44,10 +45,12 @@ async function trabasDe(db: D1Database, filas: Fila[]) {
 export async function motivoNoBorra(db: D1Database, ctx: Ctx, id: number): Promise<string | null> {
   if (esAdminBorra(ctx)) return null;
   if (ctx.user.role === 'viewer') return 'Tu usuario es de solo lectura.';
-  const r = await db.prepare('SELECT id, object_type, name, props, created_by, archived FROM records WHERE id = ?').bind(id).first<Fila>();
+  const r = await db.prepare('SELECT id, object_type, name, props, owner_id, created_by, archived FROM records WHERE id = ?').bind(id).first<Fila>();
   if (!r) return 'No existe.';
   if (!TIPOS_PROPIOS.has(r.object_type)) return 'Contactos y empresas los borra un administrador.';
   if (r.created_by !== ctx.user.id) return `Solo lo puede borrar quien lo creó o un administrador. ${DUPLICADO}`;
+  // Marketing (23/12/2026): el lead que ya le pasó a una comercial es de ella.
+  if (esMarketing(ctx.user) && r.owner_id != null && Number(r.owner_id) !== ctx.user.id) return 'Ya se lo asignaste a otra persona: lo puede borrar un administrador.';
   if (r.object_type === 'order') {
     const t = (await trabasDe(db, [r])).get(r.id) ?? [];
     if (t.length) return `No se puede borrar: el pedido ${unir(t)}. ${DUPLICADO}`;

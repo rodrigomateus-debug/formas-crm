@@ -68,11 +68,11 @@ export async function revisarCambiosFinnegans(env: Env, recordId: number, antes:
   const [rs, as] = await db.batch([
     db.prepare(`SELECT li.id, li.code, li.description, li.quantity, li.clickup_task, COALESCE(p.name, li.name, li.description, li.code, 'Producto') AS nombre
         FROM line_items li LEFT JOIN products p ON p.code = li.code WHERE li.record_id = ? AND ${TIPO_SQL()} = 'producto' ORDER BY li.position`).bind(recordId),
-    db.prepare(`SELECT task_id, pdv_task, nombre, estado, proveedor, impresor, asignados, codigo, quitado_fin, cantidad, cantidad_fin FROM produccion
+    db.prepare(`SELECT task_id, pdv_task, nombre, estado, proveedor, proveedor_auto, impresor, asignados, codigo, quitado_fin, cantidad, cantidad_fin FROM produccion
         WHERE es_pdv = 0 AND kit_task IS NULL AND pdv_task IN (SELECT task_id FROM produccion WHERE es_pdv = 1 AND record_id = ?)`).bind(recordId),
   ]);
   const renglones = rs.results as Array<{ id: number; code: string | null; description: string | null; quantity: number | null; clickup_task: string | null; nombre: string }>;
-  const arts = as.results as Array<{ task_id: string; pdv_task: string; nombre: string; estado: string; proveedor: string | null; impresor: string | null; asignados: string; codigo: string | null; quitado_fin: string | null; cantidad: number | null; cantidad_fin: number | null }>;
+  const arts = as.results as Array<{ task_id: string; pdv_task: string; nombre: string; estado: string; proveedor: string | null; proveedor_auto: string | null; impresor: string | null; asignados: string; codigo: string | null; quitado_fin: string | null; cantidad: number | null; cantidad_fin: number | null }>;
   const atadasAhora = new Set(renglones.map((r) => r.clickup_task).filter(Boolean));
   const antesDe = new Map(antes.filter((r) => r.clickup_task).map((r) => [r.clickup_task!, r]));
   const clavesAntes = new Set(antes.map(clave));
@@ -126,10 +126,11 @@ export async function revisarCambiosFinnegans(env: Env, recordId: number, antes:
   const revisar = [...perdidos, ...cambiaron.map((c) => c.a)];
   const ocs = revisar.length ? (await ocsDePedidos(db, [recordId])).get(recordId) : undefined;
   const nps = revisar.length ? await npDeArticulos(db, revisar.map((a) => ({ task_id: a.task_id, record_id: recordId, nombre: a.nombre, codigo: antesDe.get(a.task_id)?.code ?? a.codigo }))) : new Map();
-  // Por qué un artículo ya arrancó (vacío: no arrancó): un estado avanzado, proveedor, impresor, OC o NP.
+  // Por qué un artículo ya arrancó (vacío: no arrancó): un estado avanzado, proveedor, impresor, OC o NP. El proveedor que puso
+  // el Hub por el SKU no cuenta: nadie lo trabajó todavía.
   const arranco = (a: (typeof arts)[number]) => {
     const codigo = antesDe.get(a.task_id)?.code ?? a.codigo;
-    return [!SIN_ARRANCAR.includes(a.estado) && a.estado, a.proveedor && 'con proveedor', a.impresor && 'con impresor', ocsDeCodigo(ocs, codigo).length > 0 && 'con OC',
+    return [!SIN_ARRANCAR.includes(a.estado) && a.estado, a.proveedor && a.proveedor !== a.proveedor_auto && 'con proveedor', a.impresor && 'con impresor', ocsDeCodigo(ocs, codigo).length > 0 && 'con OC',
       nps.get(a.task_id) && 'con NP'].filter(Boolean).join(', ');
   };
   const ctx = await ctxSistema(db, env);

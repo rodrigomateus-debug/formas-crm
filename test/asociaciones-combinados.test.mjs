@@ -1,4 +1,4 @@
-// Asociaciones a registros combinados (guardia del 23/12/2026; src/worker/combinados.ts, migración 0217): la carga desde
+// Asociaciones a registros combinados (guardia del 23/12/2026; src/worker/combinados.ts, migración 0224): la carga desde
 // HubSpot volvía a asociar con el registro combinado, y «Arreglar» perdía las de una combinación encadenada (A en B y
 // después B en C). Las tres primeras no necesitan el servidor; la última va contra `npm run dev`.
 import { test } from 'node:test';
@@ -8,7 +8,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { asociacionesAlQueQuedoSql } from '../src/worker/combinados.ts';
 
 const RAIZ = new URL('../', import.meta.url).pathname;
-const MIGRACION = readFileSync(RAIZ + 'migrations/0217_asociaciones_combinados.sql', 'utf8');
+const MIGRACION = readFileSync(RAIZ + 'migrations/0224_asociaciones_combinados.sql', 'utf8');
 
 function base() {
   const db = new DatabaseSync(':memory:');

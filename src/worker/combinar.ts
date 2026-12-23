@@ -96,6 +96,7 @@ export const PASA: Regla[] = [
   { tabla: 'mk_segmento_contactos', col: 'contact_id', tipos: CONTACTO, que: 'Listas de Marketing', unica: ['segmento_id'], borrarResto: true },
   { tabla: 'mk_historial', col: 'contact_id', tipos: CONTACTO, que: 'Historial de permisos de Marketing' },
   { tabla: 'mk_envios', col: 'contact_id', tipos: CONTACTO, que: 'Envíos de campañas' },
+  { tabla: 'sec_envios', col: 'contact_id', tipos: CONTACTO, que: 'Mails de secuencias' },
 ];
 
 // Las que apuntan a un registro y no van por la lista, con el motivo.

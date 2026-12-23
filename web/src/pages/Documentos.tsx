@@ -1,3 +1,4 @@
+import { EMPRESA } from '../../../src/empresa';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Link } from 'react-router-dom';
@@ -562,7 +563,7 @@ function DetalleDocumento({ id, onClose }: { id: number; onClose: () => void }) 
         </>}
 
         {vista === 'internas' && esAdmin && <>
-          <p className="doc-rep-aviso">Visitas de gente de Formas. No cuentan en ningún número ni en el gráfico, y no generan tarea ni aviso.</p>
+          <p className="doc-rep-aviso">Visitas de gente de {EMPRESA.nombre}. No cuentan en ningún número ni en el gráfico, y no generan tarea ni aviso.</p>
           <div className="doc-rep-lista">
             {internas.map((v) => <div key={v.id} className="doc-rep-fila">
               <div><b>{v.contacto ?? v.email ?? 'Sin mail'}</b> <span className="tag">Interna</span></div>

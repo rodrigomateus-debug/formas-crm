@@ -1,3 +1,4 @@
+import { EMPRESA, NOMBRE_INTERNOS } from '../empresa';
 import { bajarUrl } from './bajar';
 import type { Ctx, Env, User } from './env';
 import { HttpError } from './env';
@@ -6,6 +7,7 @@ import { getRow } from './records';
 import { assertVisible, esMarketing, esOperaciones } from './alcance';
 import { BASES, cambiarMarketing, darDeBaja, importarSupresion, listaSupresion, marketingDe, ORDEN_SUPRESION, MOTIVOS_SUPRESION, revisarEmails, temasConfig, TEXTO_CONFIRMACION, type PermisoImportacion } from './marketing';
 import { leerEnvio } from './envio';
+import { ESTADOS_CLIENTE } from './seguimiento';
 import { importarFilas, MAX_FILAS } from './importar';
 import { llamarApi, type Exec } from './mcpPuente';
 import { agregarALista, borrarSegmento, contarSegmento, guardarSegmento, listarSegmentos, listasDeContacto, MOTIVOS_EXCLUSION, quitarDeLista, verSegmento } from './segmentos';
@@ -97,7 +99,7 @@ export const MARKETING_TOOLS: Tool[] = [
         flujo: 'borrador → pedir_revision → (otra persona, o la misma si tiene «Aprueba sus propias campañas») aprobar o devolver → programar (fecha en hora de Argentina, o ahora) → enviando → enviada. Se puede pausar, reanudar, desprogramar o cancelar.' },
       envio: (await leerEnvio(env.DB)).activo
         ? 'Envío real activo. Programar manda correos reales. Pedí confirmación de la audiencia y del envío antes de programar.'
-        : 'Modo prueba. Las campañas se simulan. Las pruebas sí llegan a casillas de Formas.',
+        : `Modo prueba. Las campañas se simulan. Las pruebas sí llegan a casillas de ${NOMBRE_INTERNOS}.`,
       yo: { id: ctx.user.id, nombre: ctx.user.name, perfil: ctx.user.role === 'admin' ? 'admin' : 'marketing', solo_mira: ctx.user.role === 'viewer',
         puede_cambiar_pie_tope_y_cargar_supresion: ctx.user.role === 'admin' },
     }),
@@ -245,7 +247,7 @@ export const MARKETING_TOOLS: Tool[] = [
       properties: {
         segmento_id: ID, tipo: { type: 'string', enum: ['dinamico', 'fijo'] },
         regla: { type: 'object', description: '{groups: [[filtro, …], …]}: grupos unidos por O, filtros dentro de un grupo por Y. Filtro: {prop, op, value|values|high} como en search_records (contactos).' },
-        exclusiones: { type: 'object', description: '{internos: bool (gente de Formas), negocio_abierto: bool, segmentos: [ids]}' },
+        exclusiones: { type: 'object', description: `{internos: bool (gente de ${EMPRESA.nombre}), negocio_abierto: bool, segmentos: [ids]}` },
         tema: { type: 'string' }, ver: { type: 'string', enum: ['entra', ...MOTIVOS_EXCLUSION] }, limite: { type: 'integer', description: 'Muestra, hasta 200 (default 50).' },
       },
     },
@@ -408,7 +410,7 @@ export const MARKETING_TOOLS: Tool[] = [
   {
     name: 'marketing_marca',
     description: 'La marca de los mails (parte 4.5): colores principal, acento, texto, fondo, botón y texto del botón, redondeo del botón, encabezado (color o blanco) y logos claro y a color, '
-      + 'con la de Formas por defecto y los últimos cambios. Se aplica a todas las plantillas al armar el mail.',
+      + `con la de ${EMPRESA.nombre} por defecto y los últimos cambios. Se aplica a todas las plantillas al armar el mail.`,
     readOnly: true,
     ver: deMarketing,
     inputSchema: { type: 'object', properties: {} },
@@ -461,7 +463,7 @@ export const MARKETING_TOOLS: Tool[] = [
   },
   {
     name: 'marketing_inicios',
-    description: 'La galería de plantillas de inicio de Formas (bienvenida, lanzamiento, fin de año, catálogo, reactivación, novedades, evento). Sin clave, la lista; con clave, '
+    description: `La galería de plantillas de inicio de ${EMPRESA.nombre} (bienvenida, lanzamiento, fin de año, catálogo, reactivación, novedades, evento). Sin clave, la lista; con clave, `
       + 'una con asunto, preheader y bloques. Para usarla, guardala con marketing_guardar_plantilla y completá lo que está entre corchetes.',
     readOnly: true,
     ver: deMarketing,
@@ -510,7 +512,7 @@ export const MARKETING_TOOLS: Tool[] = [
   {
     name: 'marketing_guardar_campana',
     description: 'Crea (sin id: nombre y plantilla_id obligatorios; copia el contenido de la plantilla) o cambia (con id) una campaña: nombre, plantilla, segmento, tema, remitente '
-      + '(id de usuario: sale como «Nombre de Formas»), asunto, preheader; recargar_plantilla vuelve a copiar la plantilla. Cambiar algo que no sea el nombre en una campaña aprobada o '
+      + `(id de usuario: sale como «Nombre de ${EMPRESA.nombre}»), asunto, preheader; recargar_plantilla vuelve a copiar la plantilla. Cambiar algo que no sea el nombre en una campaña aprobada o `
       + 'programada la devuelve a revisión. Una que ya arrancó no se cambia.',
     ver: deMarketing,
     inputSchema: {
@@ -548,7 +550,7 @@ export const MARKETING_TOOLS: Tool[] = [
   },
   {
     name: 'marketing_campana_prueba',
-    description: 'Manda la campaña de prueba, tal cual sale, a casillas de Formas (hasta 10; por defecto, la del usuario). Sale desde la casilla del usuario, con [Prueba] en el asunto. '
+    description: `Manda la campaña de prueba, tal cual sale, a casillas de ${NOMBRE_INTERNOS} (hasta 10; por defecto, la del usuario). Sale desde la casilla del usuario (si el Hub no puede usarla, desde la dirección de los newsletters), con [Prueba] en el asunto. `
       + 'contact_id usa los datos de ese contacto.',
     ver: deMarketing,
     inputSchema: { type: 'object', properties: { id: ID, version: VERSION_CAMPANA, emails: { type: 'array', items: { type: 'string' } }, contact_id: ID }, required: ['id'] },
@@ -630,7 +632,7 @@ export const MARKETING_TOOLS: Tool[] = [
   {
     name: 'marketing_permiso_por_defecto',
     description: 'El permiso de marketing por defecto: arrancan con permiso, solos, los contactos de empresas que compraron y los que hablaron con un comercial '
-      + '(llamada, reunión, WhatsApp o mail respondido). No toca a quien ya tiene un estado guardado (le sacaron el permiso, está en pausa), la supresión ni a los de Formas. '
+      + `(llamada, reunión, WhatsApp o mail respondido). No toca a quien ya tiene un estado guardado (le sacaron el permiso, está en pausa), la supresión ni a los de ${EMPRESA.nombre}. `
       + 'accion ver (Marketing y Admin): si está prendido y cuántos se sumaron. prender, apagar o correr (ya, hasta 1.000): solo administradores.',
     ver: deMarketing,
     readOnly: false,
@@ -714,7 +716,8 @@ export const MARKETING_TOOLS: Tool[] = [
     name: 'marketing_campana_metricas',
     description: 'Los resultados de una campaña: enviados, entregados, abrieron (abrieron_solo_apple es la parte estimada: Apple Mail baja las imágenes solo), '
       + 'clickearon, clics, tasa_apertura, ctr (clickearon sobre entregados), ctor (clickearon sobre abrieron), rebotes, quejas, bajas, los clics de cada link '
-      + '(links: n, url sin UTM, clics, personas) y por_hora (UTC). No cuentan los antivirus que prueban los links solos (descartados_antivirus). '
+      + '(links: n, url sin UTM, clics, personas) y por_hora (UTC). No cuentan los antivirus y filtros de correo, que abren el mail y prueban los links solos en los primeros 2 minutos (descartados_antivirus). '
+      + 'por_estado: lo mismo separado por el estado del cliente de hoy (Activo, Recuperado, Nuevo, En riesgo, Perdido, Dormido o Sin estado); quiénes son, con marketing_campana_quienes. '
       + 'seguimiento: si la medición está prendida.',
     readOnly: true,
     ver: deMarketing,
@@ -723,12 +726,15 @@ export const MARKETING_TOOLS: Tool[] = [
   },
   {
     name: 'marketing_campana_quienes',
-    description: 'Quiénes de una campaña: que = clic (clickearon, con cuántos clics y qué links), apertura (abrieron) o sin_abrir (les llegó y no lo abrieron), con su comercial. '
-      + 'Con contact_id para abrir el contacto. limite hasta 500.',
+    description: 'Las personas detrás de cada número de una campaña: que = clic (clickearon, con cuántos clics y qué links), apertura (abrieron), sin_abrir (les llegó y no lo abrieron), '
+      + 'enviados, rebotes (y quejas por spam) o bajas, con su empresa, su estado de cliente de hoy y su comercial. estado filtra por el estado del cliente: por ejemplo, '
+      + 'que = clic y estado = Perdido son los clientes perdidos que tocaron un link (para que su comercial los llame: create_task con comercial_id y contact_id). '
+      + 'limite hasta 1000.',
     readOnly: true,
     ver: deMarketing,
-    inputSchema: { type: 'object', properties: { id: ID, que: { type: 'string', enum: ['clic', 'apertura', 'sin_abrir'] }, limite: { type: 'integer' } }, required: ['id'] },
-    run: async (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', `/marketing/campanas/${Number(a.id)}/quienes`, { query: { que: a.que, limite: a.limite } }),
+    inputSchema: { type: 'object', properties: { id: ID, que: { type: 'string', enum: ['clic', 'apertura', 'sin_abrir', 'enviados', 'rebotes', 'bajas'] },
+      estado: { type: 'string', enum: [...ESTADOS_CLIENTE, 'Sin estado'] }, limite: { type: 'integer' } }, required: ['id'] },
+    run: async (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', `/marketing/campanas/${Number(a.id)}/quienes`, { query: { que: a.que, estado: a.estado, limite: a.limite } }),
   },
   {
     name: 'marketing_campana_que_salio',

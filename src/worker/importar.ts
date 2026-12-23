@@ -46,7 +46,9 @@ export async function importarFilas(db: D1Database, ctx: Ctx, type: ObjectType, 
           }
         }
         if (__company && company_by_name !== false) {
-          const comp = await upsertCompany(db, ctx, { name: __company });
+          // Marketing reparte leads (alcance.ts): si la empresa es nueva, queda de la misma comercial que el contacto.
+          const duenio = esMarketing(ctx.user) && row.owner_id != null && !(await findCompany(db, { name: __company })) ? { owner_id: row.owner_id } : {};
+          const comp = await upsertCompany(db, ctx, { name: __company, ...duenio });
           await associate(db, ctx, row.id, comp.row.id);
         }
       } else if (type === 'company') {

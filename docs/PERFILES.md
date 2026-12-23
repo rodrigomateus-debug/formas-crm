@@ -346,6 +346,11 @@ subir un boceto: lo ve y lo usa quien ve ese pedido o negocio y puede escribir. 
 Para repetir solo se ofrecen bocetos de pedidos y negocios que la persona ve. Los datos de un boceto (`/bocetos/:id/datos`) los
 ve quien ve el pedido. Desde Claude, `boceto_preparar`, igual.
 
+**Bocetos desde Claude** (23/12/2026): buscarlos, verlos y bajarlos, quien los ve en la pantalla (Comercial y Back office, los de sus
+pedidos y negocios; Producción y Logística, los de los pedidos; administradores, todos; «Solo mira», según su perfil). Mandarlos por
+mail o a la conversación: los mismos, menos «Solo mira». Depósito, solo ver y bajar los de la mesa. Marketing, nada. Lo del chat
+interno de un pedido no se manda por mail.
+
 ## NP del proveedor (pedido de Rodrigo del 16/12/2026)
 
 El número de pedido o de retiro que da el proveedor (`npproveedor.ts`, `NpProveedor.tsx`). Se carga en los productos del

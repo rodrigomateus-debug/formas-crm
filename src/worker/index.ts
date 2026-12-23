@@ -11,6 +11,7 @@ import { api } from './api';
 import { compat } from './compat';
 import { hooks } from './hooks';
 import { handleMcp } from './mcp';
+import { servirArchivoFirmado } from './bocetosClaude';
 import { migrate } from './migrate';
 import { syncAll } from './gmail';
 import { pasadasDelHub } from './prioridadesHub';
@@ -143,6 +144,8 @@ app.all('/mcp', async (c) => {
   }
   return handleMcp(c.req.raw, ctx, c.env, c.executionCtx);
 });
+// El link para bajar un boceto o logo que da Claude (bocetosClaude.ts): firmado, vence y vuelve a mirar los permisos al abrirlo.
+app.get('/mcp/archivo/:firmado', (c) => servirArchivoFirmado(c.env, c.executionCtx, c.req.param('firmado')));
 app.all('/mcp/:token', async (c) => handleMcp(c.req.raw, await authenticate(c.env, c.req.raw, c.req.param('token')), c.env, c.executionCtx));
 
 // Links viejos de HubSpot (app.hubspot.com/contacts/47666798/record/0-3/123) → misma ficha acá.

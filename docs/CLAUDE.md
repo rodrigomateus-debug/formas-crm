@@ -55,6 +55,13 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   `bocetos`, `boceto_preparar` (el link para hacer o repetir uno), `boceto_cambiar`, `logos`, `logo_cambiar`, `productos_logo_boceto`, `notas_de_producto`, `nota_de_producto`, `clonar_registro`,
   `editar_en_lote` y `archivar_registro` (administradores y managers). Subir archivos (bocetos, logos, fotos), quitar
   bocetos y logos y borrar notas quedan en pantalla.
+- **Bocetos desde Claude** (`bocetosClaude.ts`, 23/12/2026): `bocetos_buscar` (por cliente, PDV, producto o archivo, entre lo que cada
+  uno ve), `boceto_archivo` (vista previa y link para bajar el original; también logos y adjuntos), `boceto_mandar` (mail desde la
+  casilla de quien lo pide, con el archivo adjunto) y `deposito_boceto` (la mesa). A la conversación: `usar_de_antes`.
+  Un conector propio no puede dejarle un PDF adentro del chat a Claude (solo los del directorio de Claude), por eso el link: va
+  firmado (`/mcp/archivo/…`), vence a las 2 horas, abre solo ese archivo y vuelve a mirar los permisos de quien lo pidió. Quien
+  lo tenga mientras vale puede bajarlo. `boceto_mandar` sin `mandar: true` devuelve el borrador y no manda nada; el mismo mail no sale
+  dos veces en 3 días, y queda en la actividad del pedido o negocio. Prueba: `test/bocetos-claude.test.mjs`.
 - **Documentos completo** (`documentosMcp.ts`): además de la biblioteca, enlaces y visitas, `documento_visitantes`,
   `convertir_visitante`, `documento_editar` (nombre, categoría o quitarlo: quien lo subió o admin), `documento_enlaces` y
   `desactivar_enlace_documento` (quien lo creó o admin). Subir el PDF y la tapa quedan en pantalla.

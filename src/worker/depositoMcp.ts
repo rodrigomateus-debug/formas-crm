@@ -1,4 +1,5 @@
 import type { Ctx, Env, User } from './env';
+import { archivoParaClaude } from './bocetosClaude';
 import { llamarApi, type Exec } from './mcpPuente';
 import { MOTIVOS, puedeControlar, puedeVerificar, veDeposito } from './deposito';
 
@@ -38,6 +39,15 @@ export const DEPOSITO_TOOLS: Tool[] = [
     ver: veDeposito,
     inputSchema: { type: 'object', properties: { pdv: { type: 'string', description: 'número de PDV' } }, required: ['pdv'] },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/deposito/buscar', { query: { pdv: String(a.pdv ?? '') } }),
+  },
+  {
+    name: 'deposito_boceto',
+    description: 'El archivo de un boceto de un pedido de «Hoy en el depósito» (`id` del boceto en deposito_dia; con `conversacion: true` si ahí dice origen «conversacion»): lo muestra y da un `link` para bajarlo, que '
+      + 'vence a las 2 horas y abre solo ese archivo.',
+    readOnly: true,
+    ver: veDeposito,
+    inputSchema: { type: 'object', properties: { id: { type: 'number', description: 'id del boceto' }, conversacion: { type: 'boolean' } }, required: ['id'] },
+    run: (a, ctx, env, base, exec) => archivoParaClaude(env, ctx, exec, base, `${a.conversacion === true ? 'mesa_adjunto' : 'mesa'}:${Number(a.id)}`),
   },
   {
     name: 'deposito_chat',

@@ -101,11 +101,22 @@ export async function verUsadosAntes(db: D1Database, ctx: Ctx, rec: { id: number
   return { ...r, total: items.length, items: items.slice(0, MAX) };
 }
 
+async function bocetoPropio(db: D1Database, recordId: number, clave: string): Promise<Pick<Fila, 'fuente' | 'tipo' | 'id' | 'archivo' | 'mime' | 'size' | 'drive_id'> | null> {
+  const id = Number(/^boceto:(\d+)$/.exec(clave)?.[1]);
+  if (!id) return null;
+  const b = await db.prepare('SELECT id, nombre AS archivo, mime, size, drive_id FROM bocetos WHERE id = ? AND record_id = ? AND archived = 0').bind(id, recordId)
+    .first<{ id: number; archivo: string; mime: string | null; size: number | null; drive_id: string }>();
+  return b && { ...b, fuente: 'boceto', tipo: 'boceto' };
+}
+
 // Usar uno en este pedido o negocio: un mensaje en su conversación con ese archivo adjunto. Solo vale una clave de la lista
 // (así es de la empresa del registro y el usuario la puede ver).
 export async function usarDeAntes(env: Env, ctx: Ctx, rec: { id: number; object_type: string }, input: { clave?: unknown; texto?: unknown; interno?: unknown }) {
   const db = env.DB;
-  const f = (await usadosAntes(db, ctx, rec)).origenes.get(String(input.clave ?? ''));
+  const clave = String(input.clave ?? '');
+  // También un boceto de este mismo registro (23/12/2026): mandarlo a su conversación.
+  const propio = await bocetoPropio(db, rec.id, clave);
+  const f = propio ?? (await usadosAntes(db, ctx, rec)).origenes.get(clave);
   if (!f) throw new HttpError(404, 'Ese logo o boceto ya no está entre los de la empresa: volvé a abrir la lista.');
   const origen = `${f.fuente}:${f.id}`;
   const nuevo = f.fuente === 'adjunto'
@@ -119,6 +130,6 @@ export async function usarDeAntes(env: Env, ctx: Ctx, rec: { id: number; object_
     await db.prepare('INSERT INTO mensaje_adjunto_partes (adjunto_id, n, data) SELECT ?, n, data FROM mensaje_adjunto_partes WHERE adjunto_id = ?').bind(nuevo.id, f.id).run();
   }
   const donde = rec.object_type === 'order' ? 'este pedido' : 'este negocio';
-  return escribir(db, ctx, rec.id, { body: String(input.texto ?? '').trim() || `${f.tipo === 'logo' ? 'Logo' : 'Boceto'} de antes, para usar en ${donde}.`,
+  return escribir(db, ctx, rec.id, { body: String(input.texto ?? '').trim() || (propio ? `Boceto de ${donde}.` : `${f.tipo === 'logo' ? 'Logo' : 'Boceto'} de antes, para usar en ${donde}.`),
     adjuntos: [nuevo.id], interno: input.interno });
 }

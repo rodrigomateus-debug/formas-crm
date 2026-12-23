@@ -176,7 +176,7 @@ Si el pedido tiene bocetos cargados (bocetos.ts), la tarjeta los muestra para qu
   afuera o con Esc, y «Abrir aparte» lo abre en otra pestaña.
 - El archivo sale de Drive por `GET /api/deposito/bocetos/:id` (la mesa no tiene acceso a la unidad de Drive), solo para
   pedidos que pasan por el depósito y para los perfiles que ven «Hoy en el depósito». Claude los ve en `deposito_dia` y
-  `deposito_buscar_pdv` (campo `bocetos` del producto y de la tarjeta). Prueba: `test/deposito-bocetos.test.mjs`.
+  `deposito_buscar_pdv` (campo `bocetos` del producto y de la tarjeta) y, el archivo, `deposito_boceto`. Prueba: `test/deposito-bocetos.test.mjs`.
 
 ### Bocetos mandados por la conversación (Rodrigo 18/12/2026)
 

@@ -26,7 +26,7 @@ import { compararTalles, nombreSinTalle, talleCanonico } from './talles';
 // Nunca sale con un hueco: si falta la fecha de retiro, una cantidad o qué producto es, dice qué falta (`faltan`) y no se manda.
 
 export const MAX_ARCHIVOS = 17 * 1024 * 1024;   // Gmail acepta 25 MB por mail, con los adjuntos ya pasados a texto (un tercio más)
-const MAIL_OK = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/;
+export const MAIL_OK = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/;
 const NO_VAN = ['listo para entergar', 'listo para entregar', 'parcial entregado'];   // ya volvieron: van solo si se lo pide desde ellos
 const norm = (s: string | null | undefined) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 const fecha = (d: string) => d.slice(0, 10).split('-').reverse().join('/');   // DD/MM/AAAA: en la base ya es el día de Buenos Aires
@@ -273,13 +273,14 @@ function b64(bytes: Uint8Array) {
   return out.join('').replace(/([^\n])$/, '$1\r\n');
 }
 const texto64 = (s: string) => b64(new TextEncoder().encode(s));
-interface Archivo { nombre: string; mime: string; bytes: Uint8Array }
-export function mimeConAdjuntos(m: { desde: string; nombre: string; para: string; asunto: string; texto: string; html: string }, archivos: Archivo[]) {
+export interface Archivo { nombre: string; mime: string; bytes: Uint8Array }
+export function mimeConAdjuntos(m: { desde: string; nombre: string; para: string | string[]; cc?: string[]; asunto: string; texto: string; html: string; message_id?: string }, archivos: Archivo[]) {
   const id = crypto.randomUUID().replace(/-/g, ''), mixto = `mix${id}`, alt = `alt${id}`;
   const enc = (s: string) => `=?UTF-8?B?${texto64(s).replace(/\r\n/g, '')}?=`;
+  const gente = (xs: string | string[]) => [xs].flat().map((x) => `<${x}>`).join(', ');
   const parte = (tipo: string, s: string) => [`--${alt}\r\nContent-Type: ${tipo}; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n`, texto64(s), '\r\n'];
   return new Blob([
-    `From: ${enc(m.nombre)} <${m.desde}>\r\nTo: <${m.para}>\r\nSubject: ${enc(m.asunto)}\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary="${mixto}"\r\n\r\n`,
+    `From: ${enc(m.nombre)} <${m.desde}>\r\nTo: ${gente(m.para)}\r\n${m.cc?.length ? `Cc: ${gente(m.cc)}\r\n` : ''}${m.message_id ? `Message-ID: ${m.message_id}\r\n` : ''}Subject: ${enc(m.asunto)}\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary="${mixto}"\r\n\r\n`,
     `--${mixto}\r\nContent-Type: multipart/alternative; boundary="${alt}"\r\n\r\n`, ...parte('text/plain', m.texto), ...parte('text/html', m.html), `--${alt}--\r\n`,
     ...archivos.flatMap((a) => {
       const mime = /^[\w.+-]+\/[\w.+-]+$/.test(a.mime) ? a.mime : 'application/octet-stream';

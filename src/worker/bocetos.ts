@@ -1,10 +1,13 @@
-import type { Ctx, Env } from './env';
+import type { Ctx, Env, User } from './env';
 import { HttpError } from './env';
-import { equipoInterno } from './alcance';
+import { equipoInterno, restringido, visibleSql } from './alcance';
 import { primaryCompanyId } from './associations';
 import { subirArchivo } from './drive';
 import { copiarLogoElegido } from './logos';
-import { tocarActividad } from './records';
+import { likeContiene } from './like';
+import { Meta } from './meta';
+import { visiblePipelineIds } from './pipelines';
+import { sinTildes, tocarActividad } from './records';
 
 // Bocetos de producción (pedido de Rodrigo del 6/11/2026): por producto del pedido, PDF o imagen. A veces se hacen antes
 // del pedido (en el negocio) y a veces después; primero puede ir una referencia rápida (una foto) y después el técnico con
@@ -42,6 +45,37 @@ export async function bocetosDeNegocios(db: D1Database, orderId: number) {
       AND b.id NOT IN (SELECT origen_id FROM bocetos WHERE record_id = ? AND origen_id IS NOT NULL AND archived = 0)
     ORDER BY b.created_at DESC LIMIT 50`).bind(company, orderId).all<Boceto & { negocio: string }>();
   return results;
+}
+
+// Buscar un boceto sin saber de qué pedido es (23/12/2026): todas las palabras de `q` tienen que estar entre el cliente, el pedido
+// o negocio, el PDV, el producto y el nombre del archivo, sin importar tildes ni mayúsculas. Solo los de registros que la
+// persona ve, del más nuevo al más viejo.
+const CANDIDATOS = 500;
+export async function buscarBocetos(db: D1Database, user: User, o: { q?: string; estado?: string; limite?: number }) {
+  const palabras = [...new Set(sinTildes(String(o.q ?? '').slice(0, 200)).split(/[^\p{L}\p{N}]+/u).filter(Boolean))].slice(0, 8);
+  if (!palabras.length) throw new HttpError(400, 'Decí qué buscar: cliente, PDV, producto o nombre del archivo.');
+  if (o.estado && !ESTADOS.includes(o.estado as (typeof ESTADOS)[number])) throw new HttpError(400, `Estado desconocido: ${o.estado}. Opciones: ${ESTADOS.join(', ')}.`);
+  const limite = Math.min(Math.max(Math.trunc(Number(o.limite)) || 20, 1), 50);
+  const pipelines = await visiblePipelineIds(new Meta(db), user);
+  const where = ['b.archived = 0'], binds: unknown[] = [];
+  if (o.estado) { where.push('b.estado = ?'); binds.push(o.estado); }
+  if (restringido(user)) where.push(visibleSql('r', user));
+  if (pipelines) { where.push("(r.object_type != 'deal' OR r.pipeline_id IS NULL OR r.pipeline_id IN (SELECT value FROM json_each(?)))"); binds.push(JSON.stringify(pipelines)); }
+  // La base no saca las tildes: las letras que pueden llevarla van como «cualquiera» y abajo se compara exacto.
+  const TEXTO = "(COALESCE(r.busqueda, r.name) || ' ' || COALESCE(e.busqueda, e.name, '') || ' ' || COALESCE(json_extract(r.props, '$.pdv_finnegans'), '') || ' ' || COALESCE(b.producto, '') || ' ' || COALESCE(b.producto_nombre, '') || ' ' || b.nombre)";
+  for (const p of palabras) { where.push(`${TEXTO} LIKE ?`); binds.push(likeContiene(p.replace(/[aeiounc]/g, '_'))); }
+  const { results } = await db.prepare(`SELECT b.id, b.nombre, b.producto_nombre AS producto, b.tipo, b.estado, b.version, b.mime, b.size, b.created_at AS fecha,
+      r.id AS de_id, r.object_type AS de_type, r.name AS de_nombre, json_extract(r.props, '$.pdv_finnegans') AS pdv, e.name AS cliente, ${TEXTO} AS texto
+    FROM bocetos b CROSS JOIN records r ON r.id = b.record_id AND r.archived = 0
+    LEFT JOIN records e ON e.id = (SELECT a.to_id FROM associations a WHERE a.from_id = r.id AND a.to_type = 'company' ORDER BY a.is_primary DESC, a.created_at LIMIT 1)
+    WHERE ${where.join(' AND ')} ORDER BY b.id DESC LIMIT ${CANDIDATOS}`).bind(...binds)
+    .all<{ id: number; nombre: string; producto: string | null; tipo: string; estado: string; version: number; mime: string | null; size: number | null; fecha: string;
+      de_id: number; de_type: string; de_nombre: string; pdv: string | number | null; cliente: string | null; texto: string }>();
+  const son = results.filter((x) => { const t = sinTildes(x.texto); return palabras.every((p) => t.includes(p)); });
+  return {
+    bocetos: son.slice(0, limite).map(({ texto: _, de_id, de_type, de_nombre, pdv, ...b }) => ({ clave: `boceto:${b.id}`, ...b, pdv: pdv == null ? null : String(pdv), de: { id: de_id, type: de_type, nombre: de_nombre } })),
+    hay_mas: son.length > limite || results.length === CANDIDATOS,
+  };
 }
 
 async function siguienteVersion(db: D1Database, recordId: number, producto: string | null) {

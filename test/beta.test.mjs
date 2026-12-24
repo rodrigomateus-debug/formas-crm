@@ -2,9 +2,9 @@
 // una sola lista dice qué lleva la etiqueta y qué falta para sacarla, el aviso sale una vez y sacarla es de los superadmins.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
+import { enLaBase } from './enLaBase.mjs';
 import { createServer } from 'vite';
 import { BETA, medirCriterio } from '../src/worker/betaLista.ts';
 
@@ -20,7 +20,7 @@ async function call(method, path, body, headers = {}) {
   return { status: res.status, data: t ? JSON.parse(t) : null };
 }
 const ok = async (...a) => { const r = await call(...a); assert.ok(r.status < 300, `${a[0]} ${a[1]}: ${r.status} ${JSON.stringify(r.data)}`); return r.data; };
-const sql = (command) => JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command', command], { stdio: 'pipe' }).toString())[0].results;
+const sql = (command) => JSON.parse(enLaBase(command))[0].results;
 const usuario = (n, extra = {}) => ok('POST', '/users', { email: `${n}.${RUN}@formas.ar`, name: `${n} ${RUN}`, role: 'member', profile: 'comercial', ...extra });
 const como = (u) => ({ 'x-dev-user': u.email });
 

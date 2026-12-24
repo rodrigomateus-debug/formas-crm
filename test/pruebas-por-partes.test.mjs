@@ -23,3 +23,9 @@ test('el workflow corre todas las partes que dice', () => {
   // Si falla una parte, no se publica: el resultado de `test` es el de todas juntas.
   assert.ok(!/continue-on-error[^\n]*\n[^\n]*pruebas-por-partes/.test(YML));
 });
+
+test('ninguna prueba abre la base con otro proceso mientras el servidor la usa (docs/BUGS.md, 16)', () => {
+  const abre = new RegExp(["wrangler', *'", "d1'"].join(''));
+  const malas = archivosDePrueba().filter((f) => abre.test(readFileSync(new URL(`./${f}`, import.meta.url), 'utf8')));
+  assert.deepEqual(malas, [], 'Usá enLaBase(sql) de test/enLaBase.mjs.');
+});

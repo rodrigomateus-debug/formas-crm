@@ -38,7 +38,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 | Sumar una migración | Sea compatible con el código anterior y no repita número con otro PR abierto | [14](#14-publicar-pantallas-abiertas-y-migraciones) |
 | Contar lo que hace la gente desde afuera | Descartes a los programas por cómo actúan, no solo por cómo se presentan | [18](#18-un-robot-que-parece-una-persona) |
 | Agregar un aviso de Salud del Hub | Compares contra la hora en que se midió y sepas cada cuánto tiene que pasar | [20](#20-un-aviso-que-suena-todos-los-días) |
-| Escribir una prueba | Los números de PDV salgan de un rango que no use otra; las fechas «hace N horas» valgan a cualquier hora | [16](#16-pruebas-que-fallan-al-azar) |
+| Escribir una prueba | Los números de PDV salgan de un rango que no use otra; las fechas «hace N horas» valgan a cualquier hora; el SQL vaya por `test/enLaBase.mjs` | [16](#16-pruebas-que-fallan-al-azar) |
 
 ## Base de datos (D1)
 
@@ -304,7 +304,12 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   Aires: usa mensajes de hace 30 y 29 horas y espera un solo resumen del día, pero en esa franja caen a los dos lados de la
   medianoche (son dos días y dos resúmenes, que es lo correcto). Ahora los corre para que sean del mismo día (#537). Si una
   prueba usa «hace N horas» y el Hub agrupa por día, tienen que caer en el mismo día de Buenos Aires a cualquier hora.
-- **Pruebas.** Falta una que detecte rangos repetidos y otra que corra las pruebas a distintas horas.
+- **También por la base ocupada (24/12/2026).** Una prueba se cortó con «database is locked: SQLITE_BUSY» y frenó una
+  publicación. Para preparar datos, 88 archivos abrían la base con otro proceso (`wrangler d1 execute`) mientras el servidor de
+  prueba la estaba usando: si los dos escribían a la vez, uno fallaba. Reintentar lo tapaba, y el choque también podía hacer
+  fallar al servidor. Ahora todo ese SQL va por `test/enLaBase.mjs`, que se lo pide al mismo servidor: un solo dueño de la base.
+- **Pruebas.** `test/pruebas-por-partes.test.mjs` no deja volver a abrir la base con otro proceso. Falta una que detecte rangos
+  repetidos y otra que corra las pruebas a distintas horas.
 
 ### 17. Apagar una integración apagó otra cosa
 

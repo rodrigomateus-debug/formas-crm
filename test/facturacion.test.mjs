@@ -3,7 +3,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const BASE = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -16,7 +16,7 @@ async function api(method, path, body, headers = {}) {
   return { status: res.status, data: type.includes('json') ? await res.json() : await res.text() };
 }
 const como = (u) => { asUser = u?.email ?? u ?? null; };
-const sql = (q) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', q], { stdio: 'pipe' });
+const sql = (q) => enLaBase(q);
 const canonico = (v) => (Array.isArray(v) ? `[${v.map(canonico).join(',')}]`
   : v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonico(v[k])}`).join(',')}}` : JSON.stringify(v ?? null));
 const huella = (b) => createHash('sha256').update(canonico(b)).digest('hex');

@@ -3,6 +3,7 @@
 // Todo lo demás del Hub, por la API y por Claude, les queda cerrado. Datos inventados (el repositorio es público).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -142,7 +143,7 @@ test('perfil Depósito: el código de ingreso', async () => {
 // Rodrigo 15/12/2026: «que tengan acceso al chat INTERNO únicamente para hablar con Producción y Logística».
 test('perfil Depósito: el chat interno del pedido, y nada de la conversación de todos', async () => {
   const { execFileSync } = await import('node:child_process');
-  const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+  const sql = (command) => enLaBase(command);
   const dep = (await call('POST', '/users', { name: `Chat ${RUN}`, role: 'member', perfiles: ['deposito'] })).data;
   const ceci = await usuario('ceci-dep', { profile: 'produccion' });
   const vende = await usuario('vende-chat', { profile: 'comercial' });
@@ -204,7 +205,7 @@ test('perfil Depósito: el chat interno del pedido, y nada de la conversación d
 // Rodrigo 16/12/2026: «es importante también que marquen cuántas llegaron».
 test('perfil Depósito: control por producto, cuántos llegaron, bultos y verificación de Logística', async (t) => {
   const { execFileSync } = await import('node:child_process');
-  const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+  const sql = (command) => enLaBase(command);
   const dep = (await call('POST', '/users', { name: `Control ${RUN}`, role: 'member', perfiles: ['deposito'] })).data;
   const lu = await usuario('lu-ctrl', { profile: 'logistica' });
   const pepe = await usuario('pepe-ctrl', { profile: 'produccion' });

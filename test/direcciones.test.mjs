@@ -4,7 +4,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -15,7 +15,7 @@ async function call(method, path, body, headers = {}) {
   return { status: res.status, data: text ? JSON.parse(text) : null };
 }
 // Los renglones del pedido llegan de Finnegans o ClickUp; acá se cargan directo en la base local de wrangler dev.
-const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+const sql = (command) => enLaBase(command);
 
 // ---------- Google Maps simulado ----------
 const LUGARES = {

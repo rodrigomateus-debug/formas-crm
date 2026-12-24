@@ -8,7 +8,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -21,7 +21,7 @@ async function call(method, path, body, headers = {}) {
   const t = await res.text();
   return { status: res.status, data: t ? JSON.parse(t) : null };
 }
-const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+const sql = (command) => enLaBase(command);
 const mcp = async (tok, name, args) => (await (await fetch(`${CRM}/mcp/${tok}`, { method: 'POST', headers: { 'content-type': 'application/json' },
   body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })).json()).result;
 
@@ -55,7 +55,7 @@ const pdvDe = async () => (await call('GET', '/produccion?unidades=CORPORATE&cer
 // Releer los renglones de Finnegans, como la corrida de cada 6 horas o «Sincronizar ahora».
 const releer = async (id) => (await call('GET', `/records/order/${id}/products?refresh=1`)).data;
 
-const sqlJson = (command) => JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command', command], { stdio: 'pipe' }).toString())[0].results;
+const sqlJson = (command) => JSON.parse(enLaBase(command))[0].results;
 
 test('cambió la cantidad en Finnegans: lo que no arrancó se actualiza solo, lo avanzado espera a Producción', async (t) => {
   if (!(await call('GET', '/integrations/pedidos')).data.finnegans?.configured && !(await call('GET', '/integrations/pedidos')).data.clickup?.configured) {

@@ -3,6 +3,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -115,7 +116,7 @@ test('avisos por mail: asignaciones de otra persona y resumen de tareas del día
 // mail aunque la persona no tenga «Avisos por mail», en un mail propio que dice de qué día a qué día pasó y qué falta.
 test('avisos de entregas: mail claro a todos, aunque no tengan «Avisos por mail»', async (t) => {
   const { execFileSync } = await import('node:child_process');
-  const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+  const sql = (command) => enLaBase(command);
   const tok = (await call('POST', '/tokens', { name: `Avisos entregas ${RUN}`, source: 'api' })).data.token;
   const H = { authorization: `Bearer ${tok}` };
   if (!(await call('GET', '/hooks/avisos', undefined, H)).data.has_credentials) { t.skip('wrangler dev sin GOOGLE_SA_JSON de prueba'); return; }

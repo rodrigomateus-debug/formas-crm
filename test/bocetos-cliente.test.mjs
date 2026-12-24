@@ -2,7 +2,7 @@
 // inventados: no sale ningún mail real.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 import { googleFalso } from './google-falso.mjs';
 import { textoParaCliente } from '../src/worker/bocetosClienteTexto.ts';
 import { estadoArchivo } from '../src/worker/bocetoRegla.ts';
@@ -19,15 +19,7 @@ async function call(method, path, body, como) {
 }
 const bien = (r, status = 200) => { assert.equal(r.status, status, JSON.stringify(r.data)); return r.data; };
 const no = (r, status, texto) => { assert.equal(r.status, status, JSON.stringify(r.data)); assert.match(r.data.error, texto); };
-const sql = (command) => {
-  for (let i = 0; ; i++) {
-    try { return JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command', command], { stdio: 'pipe' }).toString()).at(-1).results; }
-    catch (e) {
-      if (i >= 5 || !/database is locked|SQLITE_BUSY/.test(String(e.stderr ?? '') + String(e.stdout ?? '') + e.message)) throw e;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000 * (i + 1));
-    }
-  }
-};
+const sql = (command) => JSON.parse(enLaBase(command)).at(-1).results;
 const usuario = async (n, extra) => bien(await call('POST', '/users', { email: `${n}.bcl.${RUN}@formas.ar`, name: `${n} ${RUN}`, role: 'member', ...extra }), 201);
 const subir = async (id, producto, nombre, nombreArchivo = `${producto} ${RUN}.pdf`) => {
   const fd = new FormData();

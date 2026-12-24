@@ -4,7 +4,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -20,7 +20,7 @@ const pedir = async (base, method, path, body, headers = {}) => {
   return { status: res.status, data };
 };
 const call = (m, p, b) => pedir('/api', m, p, b);
-const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command', command], { stdio: 'pipe' }).toString();
+const sql = (command) => enLaBase(command);
 async function hasta(fn) { for (let i = 0; i < 20; i++) { const v = await fn(); if (v) return v; await new Promise((r) => setTimeout(r, 250)); } return fn(); }
 
 // Qué contesta Finnegans por cada documento: 'vacio' (anulado), 'activo', o nada (404).

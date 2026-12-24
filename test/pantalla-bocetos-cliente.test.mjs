@@ -6,7 +6,7 @@
 // Necesita `npm run build` y `npm run dev` corriendo. Sin Chromium se saltea, salvo en CI. CAPTURAS=carpeta guarda las imágenes.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 import { googleFalso } from './google-falso.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
@@ -26,15 +26,7 @@ async function call(method, path, body) {
   assert.ok(res.ok, `${method} ${path}: ${t}`);
   return data;
 }
-const sql = (command) => {
-  for (let i = 0; ; i++) {
-    try { return execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' }); }
-    catch (e) {
-      if (i >= 5 || !/database is locked|SQLITE_BUSY/.test(String(e.stderr ?? '') + String(e.stdout ?? '') + e.message)) throw e;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000 * (i + 1));
-    }
-  }
-};
+const sql = (command) => enLaBase(command);
 // Un producto dibujado con una marca inventada, en lugar del archivo de Drive.
 const dibujo = (n) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><rect width="200" height="200" fill="#f4f4f8"/>${[
   '<path d="M40 120a60 55 0 0 1 120 0z" fill="#2b3a55"/><path d="M40 120h145q-12 16-60 14z" fill="#1e2a40"/><text x="100" y="105" font-size="20"', '<rect x="45" y="55" width="90" height="95" rx="10" fill="#fff" stroke="#c9c9d6" stroke-width="3"/><path d="M135 75q35 2 30 32t-30 26" fill="none" stroke="#c9c9d6" stroke-width="9"/><text x="90" y="110" font-size="20" data-x="1"',

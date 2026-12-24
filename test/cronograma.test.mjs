@@ -4,6 +4,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { enLaBase } from './enLaBase.mjs';
 
 const BASE = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -1179,8 +1180,7 @@ test('cronograma: una entrega colgada avisa a comerciales y back office, y recue
   assert.equal((await de(`vc.${RUN}@formas.ar`, 'entrega_colgada_sigue')).length, 2, 'con día, ya no recuerda');
   const { execFileSync } = await import('node:child_process');
   // Los mails de esta prueba no salen: si no, llenan la tanda de correrAvisos de las otras pruebas (avisos.test, remitos.test).
-  execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command',
-    "UPDATE avisos SET sent_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), error = 'prueba' WHERE sent_at IS NULL AND kind IN ('entrega_colgada', 'entrega_colgada_sigue')"], { stdio: 'pipe' });
+  enLaBase("UPDATE avisos SET sent_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), error = 'prueba' WHERE sent_at IS NULL AND kind IN ('entrega_colgada', 'entrega_colgada_sigue')");
 });
 
 // Pedidos de Producción (Rodrigo, 19/11/2026): el horario como rango desde la tarjeta, las anotaciones de logística con
@@ -1291,7 +1291,7 @@ test('cronograma: un pedido repartido en varias direcciones lleva a cada parada 
   asUser = null;
   if (!(await api('GET', '/integrations/pedidos')).data.clickup.configured) { t.skip('wrangler dev sin CLICKUP_TOKEN de prueba'); return; }
   const { execFileSync } = await import('node:child_process');
-  const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+  const sql = (command) => enLaBase(command);
   const rango = '/cronograma?desde=2026-11-16&hasta=2026-11-22&rd=2026-10-12&rh=2026-12-20';
   const m = (await api('GET', rango)).data.movimientos.find((x) => x.npdv === PDV && x.tipo === 'entrega' && x.record_id && !x.hecho && x.articulo);
   assert.ok(m, 'hay una entrega pendiente del PDV');
@@ -1378,7 +1378,7 @@ test('cronograma: dividir una entrega en dos días al mismo lugar', async (t) =>
   asUser = null;
   if (!(await api('GET', '/integrations/pedidos')).data.clickup.configured) { t.skip('wrangler dev sin CLICKUP_TOKEN de prueba'); return; }
   const { execFileSync } = await import('node:child_process');
-  const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+  const sql = (command) => enLaBase(command);
   const rango = '/cronograma?desde=2026-11-16&hasta=2026-11-22&rd=2026-10-12&rh=2026-12-20';
   const m = (await api('GET', rango)).data.movimientos.find((x) => x.npdv === PDV && x.tipo === 'entrega' && x.record_id && !x.hecho && x.articulo && x.dir == null);
   assert.ok(m, 'hay una entrega pendiente del PDV, a una sola dirección');

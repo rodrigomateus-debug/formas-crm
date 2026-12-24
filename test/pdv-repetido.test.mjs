@@ -4,7 +4,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const BASE = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -114,7 +114,7 @@ test('PDV borrado en ClickUp sin otro que lo reemplace: sale de Producción con 
 // Con la réplica a ClickUp apagada no hay sincronización que pode el PDV que sobra: se archiva en ClickUp y «Arreglar»
 // de Salud del Hub (pdv_repetido, chequeos.ts) lo saca (pedido de Rodrigo del 18/12/2026: 31367, 31704, 31781).
 test('PDV repetido: «Arreglar» de Salud del Hub saca el que está archivado o borrado en ClickUp, nunca los dos', async () => {
-  const sql = (command) => JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command', command], { stdio: 'pipe' }).toString())[0].results;
+  const sql = (command) => JSON.parse(enLaBase(command))[0].results;
   const pedido = 910_000_000 + Math.floor(Math.random() * 1_000_000);
   const [a, b, c, d] = [...SALUD.activos.slice(0, 1), ...SALUD.archivados, ...SALUD.activos.slice(1)];
   const borrado = `se${RUN}`;   // no existe en ClickUp (404)

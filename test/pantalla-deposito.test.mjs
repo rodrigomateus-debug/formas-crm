@@ -9,7 +9,7 @@
 // Necesita `npm run build` y `npm run dev` corriendo, como el resto. Sin Chromium se saltea, salvo en CI. Datos inventados.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -32,17 +32,7 @@ async function api(method, path, body, headers = {}) {
   assert.ok(res.ok, `${method} ${path}: ${res.status} ${t}`);
   return t ? JSON.parse(t) : null;
 }
-// `wrangler d1 execute` abre la misma base local que el servidor de prueba: si el servidor justo está escribiendo (tareas de
-// fondo), SQLite contesta «database is locked». Se reintenta unas veces en vez de fallar (CI del 18/12/2026).
-const sql = (command) => {
-  for (let i = 0; ; i++) {
-    try { return execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' }); }
-    catch (e) {
-      if (i >= 5 || !/database is locked|SQLITE_BUSY/.test(String(e.stderr ?? '') + String(e.stdout ?? '') + e.message)) throw e;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000 * (i + 1));
-    }
-  }
-};
+const sql = (command) => enLaBase(command);
 
 // Un PDV con sus productos; `entra`: llega del proveedor ese día; si no, se entrega ese día.
 async function pdv(cliente, npdv, productos, entra, unidad) {
@@ -54,9 +44,8 @@ async function pdv(cliente, npdv, productos, entra, unidad) {
   return pedido.id;
 }
 // Un boceto del pedido (atado a un producto por su nombre, o general), directo en la base: el archivo lo sirve la prueba.
-const boceto = (pedido, producto, mime = 'image/png') => JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command',
-  `INSERT INTO bocetos (record_id, producto, producto_nombre, tipo, estado, nombre, mime, drive_id)
-   VALUES (${pedido}, ${producto ? `'${producto}'` : 'NULL'}, ${producto ? `'${producto}'` : 'NULL'}, 'tecnico', 'aprobado', 'boceto-${RUN}', '${mime}', 'falso-${RUN}') RETURNING id`], { stdio: 'pipe' }).toString())[0].results[0].id;
+const boceto = (pedido, producto, mime = 'image/png') => JSON.parse(enLaBase(`INSERT INTO bocetos (record_id, producto, producto_nombre, tipo, estado, nombre, mime, drive_id)
+   VALUES (${pedido}, ${producto ? `'${producto}'` : 'NULL'}, ${producto ? `'${producto}'` : 'NULL'}, 'tecnico', 'aprobado', 'boceto-${RUN}', '${mime}', 'falso-${RUN}') RETURNING id`).toString())[0].results[0].id;
 // Un PDF de dos hojas, armado a mano (con sus posiciones bien contadas), para el visor.
 function pdfDeDosHojas() {
   const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',

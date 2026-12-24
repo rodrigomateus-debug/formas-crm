@@ -50,7 +50,7 @@ test('mail al impresor: el texto pedido, las fechas, los adjuntos y el envío', 
   const usuario = async (n, perfiles) => (await call('POST', '/users', { email: `${n}.mi.${RUN}@formas.ar`, name: `${n} ${RUN}`, role: 'member', perfiles })).data;
   const prod = await usuario('produ', ['produccion']), vende = await usuario('vende', ['comercial']);
   const emp = (await call('POST', '/records/company', { props: { name: `Cliente ${RUN}` } })).data;
-  const npdv = String(70000 + Math.floor(Math.random() * 9000));
+  const npdv = String(1420000 + Math.floor(Math.random() * 9000));
   const ped = (await call('POST', '/records/order', { props: { hs_order_name: `PDV ${npdv} · Prueba ${RUN}`, pdv_finnegans: npdv, unidad_de_negocio: 'CORPORATE', cliente_clickup: `Cliente ${RUN}`,
     hs_pipeline_stage: CONFIRMADO, fecha_de_entrega: '2099-02-01' }, associations: [emp.id] })).data;
   sql(`UPDATE records SET props = json_set(props, '$.pedido_finnegans', 'PEDVTAFP - ${npdv}') WHERE id = ${ped.id};
@@ -252,7 +252,7 @@ test('mail al impresor: el texto pedido, las fechas, los adjuntos y el envío', 
 test('mail al impresor: dos productos con el mismo SKU genérico no comparten boceto ni logo', async (t) => {
   como = null;
   if (!(await call('GET', '/integrations/bocetos')).data.cuenta_de_servicio) { t.skip('wrangler dev sin GOOGLE_SA_JSON de prueba'); return; }
-  const n = String(80000 + Math.floor(Math.random() * 9000)), G = `PICPS_GE_${n}`;
+  const n = String(1480000 + Math.floor(Math.random() * 9000)), G = `PICPS_GE_${n}`;
   const emp = (await call('POST', '/records/company', { props: { name: `Genérico ${RUN}` } })).data;
   const ped = (await call('POST', '/records/order', { props: { hs_order_name: `PDV ${n} · G ${RUN}`, pdv_finnegans: n, unidad_de_negocio: 'CORPORATE', cliente_clickup: `Genérico ${RUN}`, hs_pipeline_stage: CONFIRMADO, fecha_de_entrega: '2099-02-01' }, associations: [emp.id] })).data;
   sql(`UPDATE records SET props = json_set(props, '$.pedido_finnegans', 'PEDVTAFP - ${n}') WHERE id = ${ped.id};

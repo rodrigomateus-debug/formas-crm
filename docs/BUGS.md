@@ -299,8 +299,12 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   prueba no encuentra el suyo. El registro de esa corrida no guarda los números: se confirmó repitiendo el choque a propósito.
 - **Cómo se arregló.** Rango propio para cada una: `test/produccion-asignar.test.mjs` (300000 a 389999, #498) y
   `test/produccion-hub.test.mjs` (500000 a 589999, #533).
-- **Qué cuidar.** Buscá con grep los rangos usados antes de elegir uno. Otras pruebas todavía comparten entre 60000 y 99999:
-  si una de Producción falla sin motivo, mirá esto primero, antes de relanzar.
+- **Volvió a armarse (24/12/2026).** Más de 40 archivos compartían rango, y una prueba nueva había elegido el que ya usaba
+  `test/produccion-hub.test.mjs`. Ahora cada archivo tiene el suyo. Tres pruebas además sorteaban un número por pedido y podían
+  repetirlo solas: sortean uno y siguen de a uno.
+- **Qué cuidar.** Si la prueba necesita varios números, sortear uno solo y sumarle 1, 2, 3 (los de
+  no conformidades de a 100: el Hub usa el siguiente al más alto). Si dos archivos eligen el mismo
+  rango, `test/pruebas-por-partes.test.mjs` falla y dice cuál es el próximo libre.
 - **También por la hora (23/12/2026).** `test/darwin.test.mjs` fallaba siempre entre las 5 y las 6 de la mañana de Buenos
   Aires: usa mensajes de hace 30 y 29 horas y espera un solo resumen del día, pero en esa franja caen a los dos lados de la
   medianoche (son dos días y dos resúmenes, que es lo correcto). Ahora los corre para que sean del mismo día (#537). Si una
@@ -309,8 +313,8 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   publicación. Para preparar datos, 88 archivos abrían la base con otro proceso (`wrangler d1 execute`) mientras el servidor de
   prueba la estaba usando: si los dos escribían a la vez, uno fallaba. Reintentar lo tapaba, y el choque también podía hacer
   fallar al servidor. Ahora todo ese SQL va por `test/enLaBase.mjs`, que se lo pide al mismo servidor: un solo dueño de la base.
-- **Pruebas.** `test/pruebas-por-partes.test.mjs` no deja volver a abrir la base con otro proceso. Falta una que detecte rangos
-  repetidos y otra que corra las pruebas a distintas horas.
+- **Pruebas.** `test/pruebas-por-partes.test.mjs` no deja volver a abrir la base con otro proceso ni compartir rango. Falta una
+  que corra las pruebas a distintas horas.
 
 ### 17. Apagar una integración apagó otra cosa
 

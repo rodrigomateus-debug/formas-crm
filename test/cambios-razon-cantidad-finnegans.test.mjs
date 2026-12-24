@@ -12,7 +12,7 @@ import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
-const NPDV = String(90000 + Math.floor(Math.random() * 9000));
+const NPDV = String(1550000 + Math.floor(Math.random() * 9000));
 const STAGE = { confirmado: '4b27b500-f031-4927-9811-68a0b525cbae' };
 // La gorra es de un importador: el Hub le pone el proveedor por el SKU, y eso no cuenta como arrancado (23/12/2026).
 const GORRA = `ZEC_${RUN}`.toUpperCase(), BOLSO = `BOL${RUN}`.toUpperCase();

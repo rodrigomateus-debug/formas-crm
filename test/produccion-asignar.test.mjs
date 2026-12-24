@@ -60,7 +60,7 @@ test('responsable automático al entrar el PDV: por unidad, una vez, sin pisar r
   const ceci = await usuario('ceci-asig', { profile: 'produccion' });
   const sole = await usuario('sole-asig', { profile: 'produccion' });
   const vera = await usuario('vera-asig', { profile: 'comercial' });
-  const CU = { ceci: 7_000_000 + Math.floor(Math.random() * 900_000) };
+  const CU = { ceci: 8_000_000 + Math.floor(Math.random() * 900_000) };
   CU.sole = CU.ceci + 1;
   sql(`INSERT INTO clickup_personas (clickup_id, nombre, user_id) VALUES (${CU.ceci}, 'Ceci ${RUN}', ${ceci.id}), (${CU.sole}, 'Sole ${RUN}', ${sole.id})`);
   const C = { authorization: `Bearer ${await tokenDe(ceci)}` };

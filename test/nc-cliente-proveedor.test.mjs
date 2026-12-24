@@ -29,7 +29,7 @@ before(async () => {
   st.bea = await usuario('bea-nccp', { profile: 'comercial' });
   st.pia = await usuario('pia-nccp', { profile: 'produccion' });
   st.ma = await usuario('ma-nccp', { perfiles: ['marketing'] });
-  st.npdv = String(70000 + Math.floor(Math.random() * 9999));
+  st.npdv = String(1440000 + Math.floor(Math.random() * 9000));
   st.pedido = (await call('POST', '/records/order', { props: { hs_order_name: `PDV ${st.npdv} · Cliente ${RUN}`, pdv_finnegans: st.npdv, owner_id: st.ana.id } })).data;
   const cargar = async (desc) => (await call('POST', '/no-conformidades', { record_id: st.pedido.id, destino: 'Producción', descripcion: `${desc} ${RUN}`, causa: 'Otro color',
     severidad: 'Moderada' }, como(st.ana))).data;

@@ -38,7 +38,7 @@ test('Producción: lo que no se movió se ve con el estado de ventas', opciones,
   const antes = (await call('GET', '/produccion/config')).data;
   t.after(async () => { como = null; await call('PUT', '/produccion/config', { replica_clickup: antes.replica_clickup, unidades: antes.unidades }); });
   assert.equal((await call('PUT', '/produccion/config', { replica_clickup: false, unidades: ['FORMAS SHOP', 'CORPORATE'] })).status, 200);
-  const base = 81000 + Math.floor(Math.random() * 9000);
+  const base = 1540000 + Math.floor(Math.random() * 9000);
   const ped = {};
   for (const [i, [k, unidad, etapa]] of [['conf', 'FORMAS SHOP', 'confirmado'], ['ant', 'FORMAS SHOP', 'anticipo'], ['boc', 'FORMAS SHOP', 'boceto'], ['oc', 'CORPORATE', 'boceto'], ['listo', 'CORPORATE', 'listo']].entries()) {
     const npdv = String(base + i);

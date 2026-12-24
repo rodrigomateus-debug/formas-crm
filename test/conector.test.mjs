@@ -219,7 +219,7 @@ test('conector: crear, cambiar y asociar pedidos y negocios replica como en la p
   const mcp = herramienta(mcpDe(await tokenDe({ id: yo.id, name: 'admin' })));
   const ok = (r) => { assert.equal(r.isError, undefined, r.content?.[0]?.text); return r.structuredContent; };
   const monto = async (id) => Number((await call('GET', `/records/deal/${id}`)).data.record.props.amount);
-  const N = 880000 + Math.floor(Math.random() * 99999);
+  const N = 1630000 + Math.floor(Math.random() * 9000);
 
   const empresa = ok(await mcp('create_record', { object_type: 'company', properties: { name: `Conector Pedidos ${RUN} SA` } }));
   const d1 = ok(await mcp('create_record', { object_type: 'deal', properties: { dealname: `Conector uno ${RUN}`, pipeline: 'default', amount: 1 }, associate_with: [empresa.id] }));

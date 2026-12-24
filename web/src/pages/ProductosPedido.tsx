@@ -213,7 +213,8 @@ export function ProductosPedido({ recordId, max, onCambio, empresas = '', res }:
             {progreso ? <span className="boceto-subiendo" aria-hidden><span className="spinner"><Cargando icono /></span>{progreso.fase === 'subiendo' ? `Subiendo… ${Math.round(progreso.pct * 100)} %` : 'Guardando en Drive…'}</span>
               : bo.data && <BotonBocetoProducto nombre={nombre} lista={archivos} talles={x.k === 'grupo'} puede={edita && puedeSubir} subiendo={sub.subiendo}
                   motivo={edita && !puedeSubir ? 'Falta elegir la carpeta de Drive (Configuración → Integraciones)' : undefined}
-                  onVer={(b) => abrir(b)} onNuevo={puedeBocetear ? () => setBoceteador({ producto: opcion?.id ?? clave }) : undefined}
+                  onVer={(b) => abrir(b)} onModificar={(b) => setBoceteador({ repetir: `boceto:${b.id}`, entero: true, producto: opcion?.id ?? clave })}
+                  onNuevo={puedeBocetear ? () => setBoceteador({ producto: opcion?.id ?? clave }) : undefined}
                   onArchivos={(f) => sub.elegir(f, { key: clave, nombre })} />}
             {abierto && notas}
           </div>}

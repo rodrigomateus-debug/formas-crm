@@ -329,11 +329,14 @@ function BocetoMini({ b }: { b: Boceto }) {
     : <span className="logo-ext">{esPdf(b) ? 'PDF' : 'IMG'}</span>}</span>;
 }
 
-// El menú trae cada versión (el visor deja aprobar, cambiar o quitar), bajar la última, hacer uno en el Boceteador para ese producto
+// El Boceteador abre los técnicos en PDF; una foto o una referencia, no.
+const seModifica = (b: Boceto) => esPdf(b) && b.tipo === 'tecnico';
+
+// El menú trae cada versión (el visor deja aprobar, cambiar o quitar), modificar la última en el Boceteador, bajarla, hacer uno en el Boceteador para ese producto
 // y subir otro.
-export function BotonBocetoProducto({ nombre, lista, talles, puede, motivo, subiendo, onVer, onNuevo, onArchivos }: {
+export function BotonBocetoProducto({ nombre, lista, talles, puede, motivo, subiendo, onVer, onModificar, onNuevo, onArchivos }: {
   nombre: string; lista: Boceto[]; talles?: boolean; puede: boolean; motivo?: string; subiendo: boolean;
-  onVer: (b: Boceto) => void; onNuevo?: () => void; onArchivos: (f: File[]) => void;
+  onVer: (b: Boceto) => void; onModificar?: (b: Boceto) => void; onNuevo?: () => void; onArchivos: (f: File[]) => void;
 }) {
   const ultimo = ultimoBoceto(lista);
   if (!ultimo && !puede) return motivo ? <button type="button" className="prod-casilla" disabled title={motivo} aria-label={`Boceto de ${nombre}. ${motivo}`}><Casilla titulo="Boceto" /></button>
@@ -348,6 +351,7 @@ export function BotonBocetoProducto({ nombre, lista, talles, puede, motivo, subi
   const clase = `prod-casilla${mal ? ' revisar' : ultimo ? ' esta' : ''}`;
   const menu = (elegir?: () => void) => (
     <MenuMas label={texto} ancho={260} items={[...versiones,
+      ...(puede && onModificar && ultimo && seModifica(ultimo) ? [{ label: 'Modificar boceto', icon: 'edit', title: `Abrir la v${ultimo.version} en el Boceteador para cambiarle algo: queda una versión nueva`, onClick: () => onModificar(ultimo) }] : []),
       ...(ultimo ? [{ label: 'Descargar', icon: 'download', title: ultimo.nombre, onClick: () => bajarArchivo(urlArchivo(ultimo, true), ultimo.nombre) }] : []),
       ...(puede && onNuevo ? [{ label: 'Nuevo boceto', icon: 'boceto', title: `Hacerlo en el Boceteador, con ${nombre} ya elegido`, onClick: onNuevo }] : []),
       ...(puede && elegir ? [{ label: ultimo ? 'Subir otro' : 'Subir boceto', icon: 'upload', title: `PDF o foto${talles ? ', vale para todos sus talles' : ''}`, onClick: elegir }] : []),
@@ -385,7 +389,7 @@ export function BocetoVisor({ b, productos, esPedido, onClose, onCambio, logos, 
       {editable && <button className="btn ghost danger" onClick={quitar}>Quitar</button>}
       <span className="grow" />
       {x.drive_link && <a className="btn" href={x.drive_link} target="_blank" rel="noreferrer"><Icon name="external" size={14} />Abrir en Drive</a>}
-      {onBoceteador && esPdf(x) && x.tipo === 'tecnico' && <button className="btn" onClick={() => onBoceteador(x)} title="Abrirlo en el Boceteador para cambiarle algo: queda una versión nueva"><Icon name="edit" size={14} />Cambiar</button>}
+      {onBoceteador && seModifica(x) && <button className="btn" onClick={() => onBoceteador(x)} title="Abrirlo en el Boceteador para cambiarle algo: queda una versión nueva"><Icon name="edit" size={14} />Modificar</button>}
       <a className="btn" href={urlArchivo(x, true)}><Icon name="download" size={14} />Descargar</a>
       {editable && (x.estado === 'aprobado'
         ? <button className="btn" disabled={guardando} onClick={() => cambiar({ estado: 'para_aprobar' }, 'Quedó «Para aprobar»')} title="Si está mal y hay que corregirlo">Pasar a «Para aprobar»</button>

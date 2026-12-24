@@ -390,7 +390,8 @@ Cada boceto es de un producto del pedido. En una primera etapa producción sigue
   o con un solo producto (los entregados, al abrirlos; los servicios no llevan). Punteado con «+» si falta; con la miniatura, un
   check y el estado escrito si ya está («En curvas», «Aprobado»); en ámbar y con un aviso si hay que revisarlo («Para aprobar»,
   «Sin curvas», «No vectorial»). Todo lo que se puede hacer va en el menú del casillero, no en botones sueltos al lado. El de
-  «Boceto» trae cada versión (el visor deja aprobarla, cambiarla o quitarla), descargar la última, **Nuevo boceto**, que abre el
+  «Boceto» trae cada versión (el visor deja aprobarla, cambiarla o quitarla), **Modificar boceto** (abre la última en el Boceteador y guarda
+  una versión nueva; solo técnicos en PDF, no fotos ni referencias), descargar la última, **Nuevo boceto**, que abre el
   Boceteador con ese producto ya elegido, y subir otro. «Solo mira» ve lo que hay, sin agregar. La marca al lado del estado no
   repite lo que dice el casillero. Las miniaturas de PDF se bajan recién cuando están por verse (`web/src/miniatura.ts`).
   Si dos productos comparten un SKU genérico, el boceto es del que tiene ese nombre (`bocetosPorProducto`, `bocetoRegla.ts`).
@@ -434,7 +435,7 @@ Cada boceto es de un producto del pedido. En una primera etapa producción sigue
 - **«Repetir con cambios»** (en «Usados antes» de la conversación, al elegir un boceto en PDF): el logo, la medida y el boceto
   quedan igual. El PDV sale del pedido y se cambian la cantidad y las observaciones del producto y del logo, viendo la ficha al
   lado. Si cambió otra cosa, «abrir el Boceteador» sigue ahí con lo ya escrito.
-- **«Cambiar»**, en el visor de un boceto técnico, lo abre entero en el Boceteador. Queda una versión nueva.
+- **«Modificar»**, en el visor de un boceto técnico y en el menú del casillero «Boceto» de cada producto del pedido, lo abre entero en el Boceteador. Queda una versión nueva.
 - **La nota**: el repetido dice de cuál sale y qué cambió («Repite el de PDV 90210. Cambia: cantidad 100 → 250…»), para quien lo
   mira. Queda aprobado, como todos.
 - **Bocetos de antes**: los que se hicieron acá guardan sus datos en un `.json` al lado del PDF en Drive (`bocetos.datos_drive_id`,

@@ -244,7 +244,7 @@ function Cuadro({ type, recordId, repetir, corta, producto: prod0, cantidad: can
     </div>
   );
   return createPortal(
-    <Modal wide title={corta ? 'Repetir con cambios' : r ? 'Cambiar en el Boceteador' : 'Nuevo boceto'} tag={<Beta de="boceteador" />} onClose={cerrar} footer={falla ? <>
+    <Modal wide title={corta ? 'Repetir con cambios' : repetir ? 'Modificar en el Boceteador' : 'Nuevo boceto'} tag={<Beta de="boceteador" />} onClose={cerrar} footer={falla ? <>
       {falla.ilegible && <span className="grow" />}
       <button className="btn" onClick={onClose}>Cerrar</button>
     </> : <>

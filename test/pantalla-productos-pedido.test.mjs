@@ -138,7 +138,7 @@ test('Logo y Boceto de cada producto: siempre a la vista, con su estado, y «+ B
     it('CUA', 'Cuaderno A5', { quitado_fin: '2026-12-21T12:00:00Z', sin_renglon: true }),
     it('ENV', 'Envío', { tipo: 'servicio', status: null })];
   const bocetos = [bo(1, 'TAZ', 'Taza de cerámica'), bo(2, 'LAP', 'Lapicera metálica'), bo(3, 'LAP', 'Lapicera metálica', { version: 2, estado: 'para_aprobar' }),
-    bo(4, 'X_GE_1', 'Mochila plegable'), bo(5, 'REM-M', 'Remera', { tipo: 'referencia', nombre: 'Remera.pdf', mime: 'application/pdf' })];
+    bo(4, 'X_GE_1', 'Mochila plegable', { nombre: 'Mochila.pdf', mime: 'application/pdf' }), bo(5, 'REM-M', 'Remera', { tipo: 'referencia', nombre: 'Remera.pdf', mime: 'application/pdf' })];
   const logos = [{ id: 1, principal: 1, nombre: 'Marca color.svg', etiqueta: null, curvas: 'ok', formato: 'svg', vista: 'svg' }, { id: 2, principal: 0, nombre: 'Marca foto.png', etiqueta: null, curvas: 'no_vectorial', formato: 'png', vista: 'imagen' }];
   let rol = 'admin', configurado = true;
   await p.addInitScript(() => localStorage.setItem('crm:preview-chat', '0'));
@@ -218,6 +218,15 @@ test('Logo y Boceto de cada producto: siempre a la vista, con su estado, y «+ B
     await nb.locator('.boceteador-producto', { hasText: entero }).first().waitFor();
     await nb.getByRole('button', { name: 'Cancelar' }).click();
   }
+  // Modificar: abre ese boceto en el Boceteador, con su producto. Uno que es una foto no se puede (arriba, el de la Lapicera).
+  await boton('Mochila', 'Boceto').click();
+  assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), ['Ver v1 · Técnico', 'Modificar boceto', 'Descargar', 'Nuevo boceto', 'Subir otro']);
+  if (CAPTURAS) await p.waitForTimeout(500), await p.screenshot({ path: `${CAPTURAS}/menu-modificar.png` });
+  const [pedida] = await Promise.all([p.waitForRequest(/\/boceteador\?repetir=/), menu.getByRole('menuitem', { name: 'Modificar boceto' }).click()]);
+  assert.equal(new URL(pedida.url()).searchParams.get('repetir'), 'boceto:4');
+  const cambio = p.getByRole('dialog', { name: 'Modificar en el Boceteador' });
+  await cambio.getByRole('button', { name: /Cancelar|Cerrar/ }).last().click();
+  await cambio.waitFor({ state: 'hidden' });
   // Subir uno a ese producto elige un archivo.
   await boton('Botella', 'Boceto').click();
   const [selector] = await Promise.all([p.waitForEvent('filechooser'), menu.getByRole('menuitem', { name: 'Subir boceto' }).click()]);

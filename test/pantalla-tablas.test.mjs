@@ -5,6 +5,7 @@
 // Necesita `npm run build` y `npm run dev` corriendo, como el resto. Sin Chromium se saltea; en CI no se saltea nunca.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 
@@ -18,12 +19,14 @@ if (!navegador && process.env.CI) throw new Error(`Las pruebas de pantalla tiene
 const opciones = navegador ? {} : { skip: motivo };
 
 async function api(method, path, body) {
-  const res = await fetch(`${CRM}/api${path}`, { method, headers: body === undefined ? {} : { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const res = await fetch(`${CRM}/api${path}`, { method, headers: body === undefined || body instanceof FormData ? {} : { 'content-type': 'application/json' },
+    body: body === undefined || body instanceof FormData ? body : JSON.stringify(body) });
   const t = await res.text();
   assert.ok(res.ok, `${method} ${path}: ${res.status} ${t}`);
   return t ? JSON.parse(t) : null;
 }
 
+const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
 const RUN = Date.now().toString(36);
 const normal = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
@@ -82,8 +85,8 @@ test('pantalla Proveedores e impresores: ordenar por columna', opciones, async (
 });
 
 // Tanda 1 (17/12/2026): las listas del día a día. En cada una, todas las columnas con encabezado se ordenan (botón con
-// aria-sort), un clic cambia el orden y el total está en la barra de abajo. Si la base de prueba no tiene datos para
-// una pantalla, esa queda anotada y no cuenta (Tareas siempre tiene: la prueba crea una).
+// aria-sort), un clic cambia el orden y el total está en la barra de abajo. La prueba crea una fila para cada
+// pantalla; si una pantalla nueva no tiene datos, falla y hay que sumarle la suya.
 const TANDA_1 = [
   { nombre: 'Tareas (lista)', ruta: '/tasks', antes: () => localStorage.setItem('crm.tasks.vista', 'lista') },
   { nombre: 'Documentos', ruta: '/documentos' },
@@ -139,8 +142,30 @@ async function probarTanda(t, lista) {
 test('pantalla tablas, tanda 1: todas las columnas se ordenan y el total va abajo', opciones, async (t) => {
   const tarea = await api('POST', '/activities', { type: 'task', subject: `Tabla prueba ${RUN}`, due_at: new Date(Date.now() - 3_600_000).toISOString() });
   t.after(() => api('DELETE', `/activities/${tarea.id}`).catch(() => {}));
+  // Una fila para cada pantalla: esta prueba no depende de lo que dejaron las otras (en CI cada parte tiene su base).
+  await api('POST', '/recorridos/libreta', { nombre: `Destino prueba ${RUN}`, direccion: 'Calle Falsa 123' });
+  await api('POST', '/recorridos/muestras', { descripcion: `Muestra prueba ${RUN}`, items: [{ nombre: 'Taza', cantidad: 1 }] });
+  const pedido = await api('POST', '/records/order', { props: { hs_order_name: `Tabla prueba ${RUN}` } });
+  await api('POST', '/no-conformidades', { record_id: pedido.id, destino: 'Producción', descripcion: `Tabla prueba ${RUN}`, severidad: 'Leve' });
+  const pdf = new FormData();
+  pdf.append('archivo', new File([Buffer.from(`%PDF-1.4\n% ${RUN}\n%%EOF`)], `Tabla ${RUN}.pdf`, { type: 'application/pdf' }));
+  for (const [k, v] of [['nombre', `Tabla prueba ${RUN}`], ['categoria', 'catalogo'], ['paginas', '2']]) pdf.append(k, v);
+  const documento = await api('POST', '/documentos', pdf);
+  const enlace = await api('POST', `/documentos/${documento.id}/enlaces`, { email: `tabla.${RUN}@ejemplo.com` });
+  const visor = async (ruta, cuerpo) => {
+    const r = await fetch(`${CRM}/d/${enlace.token}/${ruta}`, { method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': 'Mozilla/5.0 Chrome/140' }, body: JSON.stringify(cuerpo) });
+    assert.ok(r.ok, `visor ${ruta}: ${r.status}`);
+    return r.json().catch(() => null);
+  };
+  const { visita } = await visor('visita', {});
+  await visor('senal', { visita, actual: 1, paginas: { 1: 5000 } });
+  const contacto = await api('POST', '/records/contact', { props: { origen_del_contacto: 'Linkedin', firstname: 'Tabla', lastname: RUN } });
+  const yo = await api('GET', '/me');
+  sql(`INSERT INTO consultas (contact_id, dia, atendio, tipo, producto, cantidad) VALUES (${contacto.id}, date('now'), 'Maru', 'Botellas', 'Botella ${RUN}', 50);
+    INSERT INTO facturaciones (record_id, estado, solicitada_por, pregunta) VALUES (${pedido.id}, 'con_preguntas', ${yo.id}, '{"texto":"¿Va con la fecha de hoy?"}')`);
+  t.after(() => sql(`UPDATE facturaciones SET estado = 'cancelada' WHERE record_id = ${pedido.id}`));
   const sinDatos = await probarTanda(t, TANDA_1);
-  assert.ok(!sinDatos.includes('Tareas (lista)'), 'Tareas tiene que mostrar la tabla');
+  assert.deepEqual(sinDatos, [], 'todas tienen que mostrar la tabla');
 });
 
 // Tanda 2 (17/12/2026): Email marketing y Configuración. La prueba crea una plantilla y una lista fija para que esas dos
@@ -163,8 +188,11 @@ test('pantalla tablas, tanda 2: Email marketing y Configuración', opciones, asy
   t.after(() => api('DELETE', `/marketing/plantillas/${plantilla.id}`).catch(() => {}));
   const lista = await api('POST', '/marketing/segmentos', { nombre: `Tabla prueba ${RUN}`, tipo: 'fijo', descripcion: '', exclusiones: {} });
   t.after(() => api('DELETE', `/marketing/segmentos/${lista.id}`).catch(() => {}));
+  const campana = await api('POST', '/marketing/campanas', { nombre: `Tabla prueba ${RUN}`, plantilla_id: plantilla.id, segmento_id: lista.id });
+  t.after(() => api('DELETE', `/marketing/campanas/${campana.id}`).catch(() => {}));
+  await api('POST', '/marketing/supresion/importar', { filas: [{ email: `tabla.${RUN}@ejemplo.com`, motivo: 'baja' }], fuente: 'hubspot' });
   const sinDatos = await probarTanda(t, TANDA_2);
-  for (const n of ['Segmentos y listas', 'Plantillas', 'Usuarios', 'Propiedades', 'Salud del Hub']) assert.ok(!sinDatos.includes(n), `${n} tiene que mostrar la tabla`);
+  assert.deepEqual(sinDatos, [], 'todas tienen que mostrar la tabla');
 });
 
 // Tanda 3 (17/12/2026): los tableros. Rankings de Rendimiento y de los Inicio de Dirección y de Producción (tablas
@@ -181,7 +209,12 @@ test('pantalla tablas, tanda 3: los rankings de los tableros se ordenan', opcion
     await api('PATCH', `/users/${yo.id}`, { direccion: true });
     t.after(() => api('PATCH', `/users/${yo.id}`, { direccion: false }).catch(() => {}));
   }
+  // Un negocio ganado hoy y un pedido en curso, para que los Inicio tengan sus tablas.
+  const negocio = await api('POST', '/records/deal', { props: { dealname: `Tabla prueba ${RUN}`, pipeline: 'default', dealstage: 'appointmentscheduled', amount: 1000 } });
+  await api('PATCH', `/records/deal/${negocio.id}`, { props: { dealstage: 'closedwon' } });
+  await api('POST', '/records/order', { props: { hs_order_name: `Tabla prueba ${RUN}`, unidad_de_negocio: 'FORMAS SHOP' } });
   const sinDatos = await probarTanda(t, TANDA_3);
+  assert.ok(!sinDatos.includes('Inicio de Dirección'), 'Inicio de Dirección tiene que mostrar sus tablas');
   assert.ok(!sinDatos.includes('Inicio de Producción'), 'Inicio de Producción tiene que mostrar «Por unidad de negocio»');
 });
 

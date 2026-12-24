@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { FiltroPeriodo, isoDia, limitesPeriodo, type Periodo } from '../Fecha';
 import { Link, useSearchParams } from 'react-router-dom';
-import { http, qs, useDebounced, Icon, Cargando, fmtDate, fmtRelative, recordUrl } from '../lib';
+import { http, qs, useDebounced, Cargando, fmtDate, fmtRelative, recordUrl } from '../lib';
 import { ChipFiltro, MostrarOcultar } from '../botones';
 import { Select } from '../Select';
 import { ThCol, useOrden, useOrdenServidor } from '../tablas';

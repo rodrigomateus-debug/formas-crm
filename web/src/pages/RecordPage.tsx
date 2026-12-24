@@ -584,7 +584,6 @@ function gmailUrl(a: Activity): string | null {
 const LINKS_VISIBLES = 3;
 
 function ActivityItem({ a, currentId, onChange }: { a: Activity; currentId: number; onChange: () => void }) {
-  const { meta } = useMeta();
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [edit, setEdit] = useState(false);

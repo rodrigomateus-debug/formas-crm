@@ -147,13 +147,6 @@ export async function grupoAEmpresa(db: D1Database, ctx: Ctx, de: number, a: num
   await marcar(db, ctx, g!.empresas.map((x) => x.id), g!.nombre);
 }
 
-// Para el cálculo de compras: de cada grupo, sus empresas.
-export async function gruposParaCruce(db: D1Database) {
-  const { results } = await db.prepare(`SELECT g.grupo_id, g.company_id FROM grupo_empresas g JOIN records r ON r.id = g.company_id AND r.archived = 0`)
-    .all<{ grupo_id: number; company_id: number }>();
-  return results;
-}
-
 // El cálculo de cada noche guarda los totales del grupo.
 export async function guardarComprasGrupos(db: D1Database, grupos: Array<{ id: number; compras: Record<string, unknown> | null }>) {
   const at = new Date().toISOString();

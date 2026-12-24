@@ -6,7 +6,7 @@ import { assertType, HttpError, OBJECT_TYPES } from './env';
 import { esSobrecargaD1, Sobrecarga } from './sobrecarga';
 import { contarSobrecarga } from './sobrecargaCuenta';
 import { Meta } from './meta';
-import { getRow, mergeRecords, rowToRecord, searchRecords, sqlFor, type Filter } from './records';
+import { getRow, rowToRecord, searchRecords, sqlFor, type Filter } from './records';
 import { associationsOf, primaryCompanyId } from './associations';
 import { limpiarGrupales } from './calendar';
 import { campanasParaClaude } from './campanasActividad';

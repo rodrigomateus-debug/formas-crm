@@ -267,7 +267,6 @@ export function dia(v: string | null) {
 // «mar 15/12» se leía «marzo» (Rodrigo, 16/12/2026) y es el dato que más se mira para saber de cuándo es un pedido (18/12/2026).
 export const fechaCreado = (v: string) => fmtDate(v.slice(0, 10));
 export const hoyIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // «Traer pedidos nuevos» (src/worker/produccionSincro.ts, pedido de Rodrigo del 15/12/2026): trae ya de Finnegans los pedidos de
 // venta nuevos y les arma el PDV, sin esperar la corrida de cada hora. Lo ven administradores y Producción (lo dice el

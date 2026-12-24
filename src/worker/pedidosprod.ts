@@ -36,7 +36,6 @@ export interface ProduccionPedido {
 }
 
 const ANULADOS = CERRADOS.slice(1);
-const LISTOS = ['listo para entergar', 'listo para entregar', 'entregados'];
 
 type Fila = { task_id: string; pdv_task: string; es_pdv: number; nombre: string; estado: string; cantidad: number | null; asignados: string;
   entrega_real: string | null; orden: number; record_id: number | null; codigo: string | null; talle: string | null; grupo_talle: string | null };

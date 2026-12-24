@@ -21,7 +21,7 @@ import { compararTalles, nombreSinTalle, talleCanonico } from './talles';
 import { vehiculos } from './vehiculos';
 import { viajesHechos } from './muestras';
 import { distanciaKm, dondeEntra as posicionNueva, optimizar, textoPactada, ventanaPactada, type Destino, type ModoHora, type Pactada, type Punto } from '../../web/src/ruta';
-import { atiende, conPerfilSql, tienePerfil } from './alcance';
+import { conPerfilSql, tienePerfil } from './alcance';
 import { actualizarEntregaReal, comercialesYBackoffice, pedidosDeTareas, type CambioEntrega } from './entregaReal';
 import { likeContiene, likeEmpieza, sinTildesSql } from './like';
 import { compararItems, nombresCortos, type ItemCambio } from './itemsEntrega';
@@ -430,7 +430,6 @@ async function ponerExtras(db: D1Database, movs: Movimiento[]) {
 // movimiento y la tarjeta muestra la suma de los suyos, así sigue a la tarjeta si se pasa a otro día y, si dos tarjetas
 // se juntan, se suman.
 export interface Bultos { c40: number; c60: number; otros: number }
-export const sinBultos = (): Bultos => ({ c40: 0, c60: 0, otros: 0 });
 export const sumarBultos = (a: Bultos, b?: Bultos | null): Bultos => (b ? { c40: a.c40 + b.c40, c60: a.c60 + b.c60, otros: a.otros + b.otros } : a);
 const CLAVE_BULTOS = /^(?:([^:@\s]{1,40}):(entrega|ingreso|retiro_proveedor|egreso|retiro_impresor|ingreso_impresor)(?:@(\d{1,12}))?|enc:(\d{1,12}))$/;
 async function bultosDe(db: D1Database, claves: string[]) {

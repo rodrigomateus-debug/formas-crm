@@ -2,9 +2,9 @@ import { EMPRESA, tieneOperaciones, tieneSeccion, type ClaveSeccion } from '../.
 import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent as TeclaEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Cargando, useMeta, useDebounced, recordUrl, registrarRuta, OBJECTS, Icon, verComo, esVentas, esOperaciones, esMarketing, soloLogistica, nombresPerfiles, perfilesDe, tienePerfil, PROFILE_LABEL, ROLE_LABEL, SIN_CREAR_PEDIDOS, type CrmRecord, type ObjectType, type User, usaTipo, typeFromPath } from './lib';
+import { Cargando, useMeta, registrarRuta, OBJECTS, Icon, verComo, esVentas, esOperaciones, esMarketing, soloLogistica, nombresPerfiles, perfilesDe, tienePerfil, ROLE_LABEL, SIN_CREAR_PEDIDOS, type ObjectType, type User, usaTipo, typeFromPath } from './lib';
 import { opcionMenu } from './botones';
-import { Avatar, CreateRecord, Modal, UserChip } from './components';
+import { Avatar, CreateRecord, Modal } from './components';
 import Home from './pages/Home';
 import ObjectIndex from './pages/ObjectIndex';
 import RecordPage from './pages/RecordPage';

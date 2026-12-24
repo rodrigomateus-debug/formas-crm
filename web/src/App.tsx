@@ -22,6 +22,7 @@ import ChoferesPage from './pages/Choferes';
 import NoConformidadesPage from './pages/NoConformidades';
 import CharlaPage from './pages/Charla';
 import ConversacionesPage, { useNoLeidas } from './pages/Conversacion';
+import { PresenciaBoton } from './PresenciaBoton';
 import { TemaBoton } from './TemaBoton';
 import { useConectarClaude } from './ConectarClaude';
 import { useInstalar } from './instalar';
@@ -166,6 +167,8 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
           <button className="btn ghost icon menu-btn" onClick={() => setMenu(!menu)} aria-label="Abrir menú"><Icon name="menu" size={20} /></button>
           <GlobalSearch />
           <span className="grow" />
+          {/* Quién está usando el Hub ahora (PresenciaBoton.tsx, 24/12/2026). */}
+          <PresenciaBoton />
           {/* Notificaciones (Notificaciones.tsx): menciones, respuestas, asignaciones y faltantes de entrega. */}
           {/* El tema (claro, oscuro, alto contraste o automático), chiquito al lado de la campanita (TemaBoton.tsx, 16/12/2026). */}
           <TemaBoton />

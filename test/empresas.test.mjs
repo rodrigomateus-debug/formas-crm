@@ -153,7 +153,7 @@ const config = (f) => JSON.parse(leer(f).replace(/^\s*\/\/.*$/gm, ''));
 
 test('los dos Hubs comparten la configuración y no comparten ningún recurso', () => {
   const f = config('wrangler.jsonc'), s = config('wrangler.soutex.jsonc');
-  for (const k of ['main', 'compatibility_date', 'compatibility_flags', 'assets', 'triggers', 'placement', 'observability']) assert.deepEqual(s[k], f[k], k);
+  for (const k of ['main', 'compatibility_date', 'compatibility_flags', 'assets', 'durable_objects', 'exports', 'triggers', 'placement', 'observability']) assert.deepEqual(s[k], f[k], k);
   const enlaces = (c) => ['d1_databases', 'r2_buckets', 'analytics_engine_datasets', 'ratelimits'].flatMap((k) => c[k].map((x) => x.binding ?? x.name));
   assert.deepEqual(enlaces(s), enlaces(f), 'falta un enlace en wrangler.soutex.jsonc');
   const recursos = (c) => [c.name, c.d1_databases[0].database_name, c.r2_buckets[0].bucket_name, ...c.analytics_engine_datasets.map((x) => x.dataset), ...c.ratelimits.map((x) => x.namespace_id), c.vars.APP_URL];

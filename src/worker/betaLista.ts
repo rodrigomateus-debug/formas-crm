@@ -131,6 +131,15 @@ export const BETA: FuncionBeta[] = [
       sinErrores('rotulos'),
     ],
   },
+  {
+    // Quién está usando el Hub ahora (docs/PRESENCIA.md). No se guarda nada, así que el uso no se mide.
+    clave: 'presencia', nombre: 'Quién está en el Hub', desde: '2026-12-24',
+    criterios: [
+      { texto: 'Mirado un día de trabajo con el equipo: aparecen y desaparecen bien, y la base sigue igual', hecho: false },
+      dias('2026-12-24', 14),
+      sinErrores('presencia'),
+    ],
+  },
 ];
 
 export interface CriterioMedido { texto: string; ok: boolean; valor: string }

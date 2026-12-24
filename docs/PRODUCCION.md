@@ -164,10 +164,28 @@ proveedor de cada producto («OC 4321»); un clic la abre en Finnegans GO.
   en cada corrida; se vuelve a pedir solo si no trajo ningún pedido, a las 3 horas, hasta 3 veces.
 - **De qué producto:** cada OC queda en el pedido (cruzado por su número: «PEDVTASTP - 00031577» y «PEDVTASTP - 31577»
   son el mismo) con los códigos de sus renglones de ese pedido; el artículo se cruza por su SKU (el «Código:» de ClickUp o
-  el del renglón atado). Una OC de un pedido que no se pudo atar a ningún artículo se ve en la fila del PDV.
+  el del renglón atado). Una OC de un pedido que no se pudo atar a ningún producto se ve en la fila del PDV
+  (`ocs_libres`; un anulado no cuenta, un entregado sí).
 - **El link:** el visor de documentos de Finnegans GO con `pk` = la transacción de la OC y `docId=71` (confirmado con una
   OC real).
 - Prueba en `test/produccion.test.mjs`.
+
+### Vincular una OC a mano (24/12/2026)
+
+Pedido de Rodrigo: la OC de un artículo genérico viene de Finnegans con otro código y quedaba solo en el PDV. En el producto
+sin OC, en lugar del «—», va **«Elegir OC»** con las OC de ese pedido que no tiene ningún producto (`web/src/ocProducto.tsx`).
+
+- Al elegirla queda en el producto y sale de la fila del PDV. Un producto puede llevar varias (la mercadería y el logo); una OC
+  va a un solo producto. Se saca con la flechita de al lado. La elegida a mano lleva un subrayado punteado y dice quién la eligió.
+- La automática no se edita, y a un producto que ya la tiene no se le suman otras. Sin OC sueltas queda el «—».
+- En una prenda vale para todos sus talles; la pieza de un kit va con la OC del kit; a un anulado no se le vincula y, si se anula
+  después, su OC vuelve a quedar suelta.
+- Se guarda por artículo en `produccion_oc` (migración `0227`), aparte de `ordenes_compra`, que cada lectura borra y reescribe. Si
+  la OC se anula deja de verse; si Finnegans la ata sola al mismo producto, sale una vez y es la automática (`ocsDeProducto`).
+- **Qué cambia y qué no.** Cuenta como OC del producto si se lo saca del pedido en Finnegans: no se anula solo, se pregunta. No
+  toca el costo del logo (sale de la cotización del STP, no de la OC), el proveedor, el estado ni nada en Finnegans.
+- Se ve también en Pedidos, en «Productos» del pedido y en la conversación. Lo hacen Producción y administradores
+  (`POST /api/produccion/oc`; desde Claude, `produccion_oc`). Prueba: `test/produccion-oc.test.mjs`.
 
 ## El estado del PDV sale de sus artículos
 

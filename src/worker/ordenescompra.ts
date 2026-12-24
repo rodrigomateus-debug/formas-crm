@@ -169,27 +169,44 @@ export async function estadoOrdenesCompra(db: D1Database) {
   return { total: c.total ?? 0, pedidos: c.pedidos ?? 0, ultima: v ? JSON.parse(v) : null };
 }
 
-// Para la pantalla: las OC de cada pedido y, por código de producto, las de cada producto.
-export interface OcRef { numero: string; nombre: string | null; url: string | null; proveedor: string | null }
+// Para la pantalla: las OC de cada pedido y, por código de producto o porque se eligieron a mano, las de cada producto.
+// `manual`: la vinculó una persona en Producción (ocManual.ts); sin eso, salió sola por el código del producto.
+export interface OcRef { ie: string; numero: string; nombre: string | null; url: string | null; proveedor: string | null; manual?: { quien: string | null; at: string } }
+export type OcPedido = OcRef & { codigos: string[] | null; aMano: Map<string, { quien: string | null; at: string }> };   // aMano: por artículo (task_id)
 export async function ocsDePedidos(db: D1Database, recordIds: Array<number | null | undefined>) {
   const ids = [...new Set(recordIds.filter((x): x is number => x != null))];
-  const porPedido = new Map<number, Array<OcRef & { codigos: string[] | null }>>();
+  const porPedido = new Map<number, OcPedido[]>();
   if (!ids.length) return porPedido;
-  const { results } = await db.prepare(`SELECT record_id, nombre, transaccion_id, proveedor, codigos FROM ordenes_compra WHERE record_id IN (SELECT value FROM json_each(?))
-      ORDER BY record_id, nombre`).bind(JSON.stringify(ids)).all<{ record_id: number; nombre: string | null; transaccion_id: number | null; proveedor: string | null; codigos: string | null }>();
-  for (const r of results) {
+  const [ocs, manuales] = await db.batch([
+    db.prepare(`SELECT record_id, ie, nombre, transaccion_id, proveedor, codigos FROM ordenes_compra WHERE record_id IN (SELECT value FROM json_each(?))
+      ORDER BY record_id, nombre`).bind(JSON.stringify(ids)),
+    db.prepare(`SELECT m.record_id, m.ie, m.task_id, m.at, u.name AS quien FROM produccion_oc m LEFT JOIN users u ON u.id = m.user_id
+      WHERE m.record_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(ids)),
+  ]);
+  const elegidas = new Map<string, OcPedido['aMano']>();
+  for (const m of manuales.results as Array<{ record_id: number; ie: string; task_id: string; at: string; quien: string | null }>) {
+    const k = `${m.record_id}|${m.ie}`;
+    elegidas.set(k, (elegidas.get(k) ?? new Map()).set(m.task_id, { quien: m.quien, at: m.at }));
+  }
+  for (const r of ocs.results as Array<{ record_id: number; ie: string; nombre: string | null; transaccion_id: number | null; proveedor: string | null; codigos: string | null }>) {
     const l = porPedido.get(r.record_id) ?? [];
-    l.push({ numero: numeroOc(r.nombre), nombre: r.nombre, url: urlOc(r.transaccion_id), proveedor: r.proveedor, codigos: r.codigos == null ? null : lista(r.codigos).map(String) });
+    l.push({ ie: r.ie, numero: numeroOc(r.nombre), nombre: r.nombre, url: urlOc(r.transaccion_id), proveedor: r.proveedor, codigos: r.codigos == null ? null : lista(r.codigos).map(String),
+      aMano: elegidas.get(`${r.record_id}|${r.ie}`) ?? new Map() });
     porPedido.set(r.record_id, l);
   }
   return porPedido;
 }
-// Las OC de un producto del pedido, por su código.
+// Las OC de un producto del pedido: por su código y las elegidas a mano para su artículo de Producción (`task`). Si una está
+// de las dos formas, es la automática: sale una sola vez y no se edita.
 // El código se compara sin espacios de más ni las barras que ClickUp les pone a los guiones bajos («MYA\_123»).
 const normCodigo = (c: unknown) => String(c ?? '').trim().toUpperCase().replace(/\\/g, '').replace(/\s+/g, ' ');
-export const ocsDeCodigo = (ocs: Array<OcRef & { codigos: string[] | null }> | undefined, codigo: string | null | undefined): OcRef[] => {
+const sinInterno = ({ codigos: _c, aMano: _m, ...o }: OcPedido): OcRef => o;
+export const ocsDeProducto = (ocs: OcPedido[] | undefined, codigo: string | null | undefined, task?: string | null): OcRef[] => {
   const c = normCodigo(codigo);
-  if (!c || !ocs) return [];
-  return ocs.filter((o) => o.codigos?.some((x) => normCodigo(x) === c)).map(({ codigos: _c, ...o }) => o);
+  return (ocs ?? []).flatMap((o): OcRef[] => {
+    if (c && o.codigos?.some((x) => normCodigo(x) === c)) return [sinInterno(o)];
+    const manual = task ? o.aMano.get(task) : undefined;
+    return manual ? [{ ...sinInterno(o), manual }] : [];
+  });
 };
-export const sinCodigos = (ocs: Array<OcRef & { codigos: string[] | null }> | undefined): OcRef[] => (ocs ?? []).map(({ codigos: _c, ...o }) => o);
+export const sinCodigos = (ocs: OcPedido[] | undefined): OcRef[] => (ocs ?? []).map(sinInterno);

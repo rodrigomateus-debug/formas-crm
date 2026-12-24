@@ -631,7 +631,8 @@ lleva fotos ni adjuntos.
 - **La ventana** se ordenó probándola con pedidos inventados de 1, 3 y 9 productos (23/12/2026): productos antes que el texto, lo que falta al
   lado de «Enviar» con «Ir», «Se adjunta» para controlar y, al elegir, primero lo más probable y al final lo del chat interno. Lo
   escrito a mano queda si se cierra sin enviar (en esa pestaña del navegador).
-- **En la tabla**, el artículo que ya salió dice «Enviado» y el día. Si cambia de impresor, se va.
+- **En la tabla**, el artículo que ya salió dice «Enviado» y el día. Si cambia de impresor, se va. Un mail a una casilla de la
+  casa (`dominiosInternos`) es una prueba y no lo marca.
 - **Una sola vez**: cada mail se anota antes de salir (`produccion_mails`, migración 0219) y la ventana avisa si ya se mandó. Si
   Gmail no confirma, no se repite solo: hay que mirar Enviados.
 

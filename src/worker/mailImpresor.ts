@@ -14,7 +14,7 @@ import { bajarFotos, elegirFoto, revisarFotos, type FotoMail } from './fotosMail
 import { esGenerico } from './genericos';
 import { serviceToken } from './google';
 import { elegirLogo, empresaDe, EXTENSIONES, subirLogo } from './logos';
-import { fotosConPropias, mailDeEmpresaSql, puedeEditarProduccion, type FilaDb } from './produccion';
+import { esPruebaDeMail, fotosConPropias, mailDeEmpresaSql, puedeEditarProduccion, type FilaDb } from './produccion';
 import { otrasFotos } from './productos';
 import { compararTalles, nombreSinTalle, talleCanonico } from './talles';
 
@@ -210,7 +210,7 @@ async function armar(env: Env, user: User, artTask: string) {
   const asunto = listo ? `PDV - ${pdv!.npdv}- ${resumenArticulos(items.map((x) => ({ nombre: x.nombre, cantidad: x.cantidad! }))).join(', ')}` : null;
   return { art, recordId, impresor: imp?.nombre ?? null, para: imp?.email ?? null, asunto, cuerpo: listo ? textoMail(items) : null, productos, articulos: arts.length, tareas: [...mias],
     faltan, fechas, avisos, cargado, opciones,
-    enviados: previos.results.filter((p) => (JSON.parse(p.tareas) as string[]).some((t) => mias.has(t))).map((p) => ({ at: p.at, para: p.para, quien: p.quien, confirmado: p.estado === 'enviado' })) };
+    enviados: previos.results.filter((p) => !esPruebaDeMail(p.para) && (JSON.parse(p.tareas) as string[]).some((t) => mias.has(t))).map((p) => ({ at: p.at, para: p.para, quien: p.quien, confirmado: p.estado === 'enviado' })) };
 }
 
 // Lo que ve la ventana y el conector. El link de Gmail queda como otra forma de mandarlo: abre el mail sin fotos ni adjuntos.

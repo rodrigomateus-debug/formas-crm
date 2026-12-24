@@ -16,7 +16,7 @@ import { zonaDe, type Zona } from '../../web/src/zonas';
 import { normalizarUbicacion } from '../../web/src/localidades';
 import { esProveedorSql, tieneRelacion } from './relacion';
 import { conAdjuntos } from './encargoAdjuntos';
-import { likeContiene, likeEmpieza } from './like';
+import { likeContiene, likeEmpieza, sinTildesSql } from './like';
 import { validarDestinos } from '../../web/src/destinosExpreso';
 
 // Recorridos (pedido de Rodrigo del 13/11/2026): reemplaza la planilla «Recorridos» de Logística. Vendedoras, backoffice,
@@ -332,14 +332,14 @@ export async function buscarDestinos(env: Env, user: User, q: string) {
   if (t.length < 2) return { destinos: [] as DestinoOpcion[] };
   const like = likeContiene(t), empieza = likeEmpieza(t);
   const [lugares, empresas, expresos, cfg] = await Promise.all([
-    db.prepare(`SELECT * FROM lugares WHERE activo = 1 AND (lower(nombre) LIKE ?1 OR lower(COALESCE(direccion, '')) LIKE ?1 OR lower(COALESCE(localidad, '')) LIKE ?1)
-      ORDER BY (lower(nombre) LIKE ?2) DESC, nombre LIMIT 20`).bind(like, empieza).all<Lugar & { company_id: number | null }>(),
+    db.prepare(`SELECT * FROM lugares WHERE activo = 1 AND (${sinTildesSql('nombre')} LIKE ?1 OR ${sinTildesSql('direccion')} LIKE ?1 OR ${sinTildesSql('localidad')} LIKE ?1)
+      ORDER BY (${sinTildesSql('nombre')} LIKE ?2) DESC, nombre LIMIT 20`).bind(like, empieza).all<Lugar & { company_id: number | null }>(),
     db.prepare(`SELECT r.id, r.name, json_extract(r.props, '$.address') AS address, json_extract(r.props, '$.city') AS city, json_extract(r.props, '$.tipo_de_relacion') AS rel,
         json_extract(r.props, '$.horario_recepcion') AS horario FROM records r
-      WHERE r.object_type = 'company' AND r.archived = 0 AND lower(r.name) LIKE ?1
+      WHERE r.object_type = 'company' AND r.archived = 0 AND COALESCE(r.busqueda, lower(r.name)) LIKE ?1
         AND (${visibleSql('r', user)} OR ${esProveedorSql('r')})
-      ORDER BY (lower(r.name) LIKE ?2) DESC, r.name LIMIT 10`).bind(like, empieza).all<{ id: number; name: string; address: string | null; city: string | null; rel: string | null; horario: string | null }>(),
-    db.prepare("SELECT id, nombre, direccion FROM transportistas WHERE activo = 1 AND tipo = 'expreso' AND lower(nombre) LIKE ? LIMIT 5").bind(like).all<{ id: number; nombre: string; direccion: string | null }>(),
+      ORDER BY (${sinTildesSql('r.name')} LIKE ?2) DESC, r.name LIMIT 10`).bind(like, empieza).all<{ id: number; name: string; address: string | null; city: string | null; rel: string | null; horario: string | null }>(),
+    db.prepare(`SELECT id, nombre, direccion FROM transportistas WHERE activo = 1 AND tipo = 'expreso' AND ${sinTildesSql('nombre')} LIKE ? LIMIT 5`).bind(like).all<{ id: number; nombre: string; direccion: string | null }>(),
     cronogramaConfig(db),
   ]);
   const out: DestinoOpcion[] = [];

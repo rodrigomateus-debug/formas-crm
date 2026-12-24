@@ -126,6 +126,17 @@ test('recorridos: destinos, encargos, cronograma, chofer, avisos, remito e histo
   await api('POST', '/cronograma/lugares/actualizar');
   const ceramica = (await buscar(`ceramica ${RUN}`)).find((d) => d.tipo === 'lugar');
   assert.ok(ceramica, 'y vuelve si la planilla lo vuelve a tener');
+  // Con tilde en el nombre, la calle o la localidad (24/12/2026): aparece escrito con tilde, sin tilde y en mayúsculas.
+  const union = await api('POST', '/recorridos/libreta', { nombre: `Transportes UNIÓN Ñandú ${RUN}`, direccion: `Güemes ${N}`, localidad: 'Villa Martelli', provincia: 'Buenos Aires', tipo: 'expreso' });
+  assert.equal(union.status, 200, JSON.stringify(union.data));
+  for (const q of [`Transportes Unión Ñandú ${RUN}`, `transportes union nandu ${RUN}`, `UNIÓN ÑANDÚ ${RUN}`, `Güemes ${N}`, `guemes ${N}`]) {
+    assert.ok((await buscar(q)).some((d) => d.lugar_id === union.data.id), `«${q}» lo encuentra`);
+    assert.ok((await api('GET', `/cronograma/lugares?q=${encodeURIComponent(q)}`)).data.lugares.some((l) => l.id === union.data.id), `«${q}» también al elegir la dirección de una parada`);
+  }
+  const acentuada = await api('POST', '/records/company', { props: { name: `Peñaló Decoración ${RUN}` } });
+  assert.equal(acentuada.status, 201, JSON.stringify(acentuada.data));
+  assert.ok((await buscar(`peñalo decoracion ${RUN}`)).some((d) => d.company_id === acentuada.data.id), 'y una empresa del CRM con tilde');
+  assert.equal((await api('PATCH', `/recorridos/libreta/${union.data.id}`, { activo: false })).status, 200);
   const mad = (await buscar(`dimilito ${RUN}`)).find((d) => d.tipo === 'lugar');
 
   // ---------- Usuarios: una vendedora y alguien de Logística ----------

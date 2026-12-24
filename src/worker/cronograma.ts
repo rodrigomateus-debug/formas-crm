@@ -23,7 +23,7 @@ import { viajesHechos } from './muestras';
 import { distanciaKm, dondeEntra as posicionNueva, optimizar, textoPactada, ventanaPactada, type Destino, type ModoHora, type Pactada, type Punto } from '../../web/src/ruta';
 import { atiende, conPerfilSql, tienePerfil } from './alcance';
 import { actualizarEntregaReal, comercialesYBackoffice, pedidosDeTareas, type CambioEntrega } from './entregaReal';
-import { likeContiene, likeEmpieza } from './like';
+import { likeContiene, likeEmpieza, sinTildesSql } from './like';
 import { compararItems, nombresCortos, type ItemCambio } from './itemsEntrega';
 import { itemsAntesDe, itemsDePedidos } from './itemsPedido';
 
@@ -2620,8 +2620,8 @@ export async function lugaresPorDireccion(db: D1Database, direcciones: string[])
 export async function buscarLugares(db: D1Database, q: string, de = '') {
   const texto = norm(q).replace(/[%_]/g, ' ').trim();
   const sugeridos = de ? (await lugaresPara(db, [de])).get(de)?.parecidos ?? [] : [];
-  const encontrados = texto.length >= 2 ? (await db.prepare(`SELECT * FROM lugares WHERE activo = 1 AND direccion IS NOT NULL AND (lower(nombre) LIKE ?1 OR lower(direccion) LIKE ?1 OR lower(COALESCE(localidad, '')) LIKE ?1)
-      ORDER BY (lower(nombre) LIKE ?2) DESC, nombre LIMIT 25`).bind(likeContiene(texto), likeEmpieza(texto)).all<Lugar>()).results : [];
+  const encontrados = texto.length >= 2 ? (await db.prepare(`SELECT * FROM lugares WHERE activo = 1 AND direccion IS NOT NULL AND (${sinTildesSql('nombre')} LIKE ?1 OR ${sinTildesSql('direccion')} LIKE ?1 OR ${sinTildesSql('localidad')} LIKE ?1)
+      ORDER BY (${sinTildesSql('nombre')} LIKE ?2) DESC, nombre LIMIT 25`).bind(likeContiene(texto), likeEmpieza(texto)).all<Lugar>()).results : [];
   const vistos = new Set<number>();
   return { lugares: [...(texto ? [] : sugeridos), ...encontrados, ...(texto ? sugeridos : [])].filter((l) => l.direccion && !vistos.has(l.id) && (vistos.add(l.id), true)).slice(0, 25)
     .map((l) => ({ id: l.id, nombre: l.nombre, direccion: direccionLugar(l), horario: l.horario, contacto: l.contacto, observaciones: l.observaciones })) };

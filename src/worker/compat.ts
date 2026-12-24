@@ -6,6 +6,7 @@ import { Meta } from './meta';
 import { createRecord, getRow, updateRecord, searchRecords, rowToRecord, type Filter, type RecordRow } from './records';
 import { associate } from './associations';
 import { createActivity, type ActivityRow } from './activities';
+import { columnaActividad } from './actividadColumnas';
 import { likeContiene } from './like';
 
 // Subconjunto de la API de HubSpot (crm/v3, crm/v4, owners, pipelines) sobre el CRM propio.
@@ -171,14 +172,6 @@ async function translateFilters(db: D1Database, groups: Array<{ filters?: Array<
 
 // ---------- Actividades (tasks, notes, emails, calls, meetings) ----------
 
-const ACT_COL: Record<string, string> = {
-  hs_timestamp: "COALESCE(CASE WHEN a.type = 'task' THEN a.due_at END, a.occurred_at)", hubspot_owner_id: 'a.owner_id', hs_object_id: 'a.id',
-  hs_createdate: 'a.created_at', hs_lastmodifieddate: 'a.updated_at', hs_task_status: 'a.status', hs_task_subject: 'a.subject', hs_task_body: 'a.body',
-  hs_task_priority: 'UPPER(a.priority)', hs_task_type: 'UPPER(a.task_type)', hs_email_subject: 'a.subject', hs_email_text: 'a.body', hs_note_body: 'a.body',
-  hs_call_title: 'a.subject', hs_call_body: 'a.body', hs_meeting_title: 'a.subject', hs_meeting_body: 'a.body', hs_meeting_start_time: 'a.occurred_at',
-  hs_email_direction: "CASE a.direction WHEN 'in' THEN 'INCOMING_EMAIL' ELSE 'EMAIL' END",
-};
-
 function activityOut(a: ActivityRow, wanted: string[] | null, om: OwnerMap) {
   const meta = JSON.parse(a.meta || '{}') as Record<string, unknown>;
   const ts = a.type === 'task' ? a.due_at : a.occurred_at;
@@ -207,7 +200,7 @@ async function searchActivities(db: D1Database, type: ActivityRow['type'], body:
   for (const g of groups) {
     const ands: string[] = [];
     for (const f of g.filters ?? []) {
-      const col = ACT_COL[f.propertyName];
+      const col = columnaActividad(type, f.propertyName);
       if (!col) throw new HttpError(400, `Propiedad no soportada en ${PLURAL[type]}: ${f.propertyName}`);
       const v = toVal(f.propertyName === 'hs_timestamp' ? 'hs_timestamp' : f.propertyName, f.value);
       const op = String(f.operator).toUpperCase();
@@ -227,7 +220,7 @@ async function searchActivities(db: D1Database, type: ActivityRow['type'], body:
   }
   const where = `a.type = ? AND a.archived = 0${ors.length ? ` AND (${ors.join(' OR ')})` : ''}`;
   const sort = (body.sorts?.[0] ?? {}) as { propertyName?: string; direction?: string };
-  const sortCol = ACT_COL[sort.propertyName ?? 'hs_timestamp'] ?? ACT_COL.hs_timestamp;
+  const sortCol = columnaActividad(type, sort.propertyName ?? 'hs_timestamp') ?? columnaActividad(type, 'hs_timestamp');
   const limit = Math.min(Number(body.limit) || 10, 200);
   const offset = Number(body.after) || 0;
   const [list, count] = await db.batch([

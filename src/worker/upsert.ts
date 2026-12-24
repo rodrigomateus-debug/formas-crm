@@ -11,7 +11,7 @@ import { likeContiene } from './like';
 
 export async function findContact(db: D1Database, p: Props) {
   if (p.email) {
-    const r = await db.prepare("SELECT * FROM records WHERE object_type = 'contact' AND archived = 0 AND email = ? LIMIT 1").bind(String(p.email).toLowerCase()).first<RecordRow>();
+    const r = await db.prepare("SELECT * FROM records INDEXED BY records_email WHERE object_type = 'contact' AND archived = 0 AND email = ? ORDER BY updated_at DESC LIMIT 1").bind(String(p.email).toLowerCase()).first<RecordRow>();
     if (r) return r;
   }
   for (const k of ['phone', 'mobilephone', 'hs_whatsapp_phone_number']) {

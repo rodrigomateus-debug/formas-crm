@@ -54,6 +54,9 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Cómo se arregló.** El `OR` pasó a ser dos búsquedas (`UNION ALL` o dos `EXISTS`), cada una por su índice, con
   `CROSS JOIN` cuando hace falta fijar el orden. Para Producción, índices que empiezan por lo que se busca
   (`(pdv_task, es_pdv, estado)`, `(record_id, es_pdv)`). PRs #436, #443, #461, #468, #477, #504 y #506.
+  Con `email = ?` y tipo de ficha en el mismo filtro, SQLite elige el índice por tipo y lee todos los contactos: hay que
+  nombrar el bueno (`INDEXED BY records_email`). Y una fecha dentro de `COALESCE(CASE …)` no usa el índice de esa fecha:
+  si el tipo ya se sabe, va la columna sola (`src/worker/actividadColumnas.ts`).
 - **Qué cuidar.**
   - Mirá el plan de cada consulta nueva sobre tablas que crecen. Que ande rápido en local no dice nada: la base local está vacía.
   - La pantalla que da el error puede ser la víctima. Buscá qué corría antes o a la par

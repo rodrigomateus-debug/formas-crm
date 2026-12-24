@@ -611,6 +611,9 @@ lleva fotos ni adjuntos.
   entregado). Un subartículo tiene su propio mail. Otro impresor, otro mail.
 - **El artículo** (`articuloCorto.ts`): en el asunto y el texto, qué es y cuántos («55 Gorros»), sumando los del mismo tipo. Lo que
   no se reconoce va con su nombre corto. Abajo, la lista con foto, nombre completo (sin el proveedor), cantidad y talles.
+- **Fotos** (`fotosMail.ts`): van adentro del mail, no como link. Si la guardada ya no está en la tienda, va otra del mismo producto (la
+  cotización, la ficha o el mismo SKU en otras cotizaciones); si no hay, va sin foto y la ventana lo avisa. Los mails de entregas
+  también se saltean la que ya no está.
 - **Fechas**: DD/MM/AAAA. Egreso = «Egreso imp.»; retiro = «Retiro imp.» o, si lo trae el impresor, «Ingreso imp.». Sin egreso no
   dice cuándo se lo enviamos. Con fechas distintas va un renglón por fecha. Sin retiro, con el retiro antes del egreso, sin
   cantidad o con el nombre genérico de Finnegans **no se arma**: dice qué falta. Las fechas se cargan ahí mismo y quedan en Producción.

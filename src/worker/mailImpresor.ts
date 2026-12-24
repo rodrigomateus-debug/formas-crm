@@ -10,10 +10,12 @@ import { hoyBsAs } from './cronograma';
 import { bajarArchivo } from './drive';
 import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
+import { bajarFotos, elegirFoto, revisarFotos, type FotoMail } from './fotosMail';
 import { esGenerico } from './genericos';
 import { serviceToken } from './google';
 import { elegirLogo, empresaDe, EXTENSIONES, subirLogo } from './logos';
 import { fotosConPropias, mailDeEmpresaSql, puedeEditarProduccion, type FilaDb } from './produccion';
+import { otrasFotos } from './productos';
 import { compararTalles, nombreSinTalle, talleCanonico } from './talles';
 
 // El mail al impresor (lo que hacía el bot de ClickUp para Ceci y Sole). Desde un artículo, junta los del mismo PDV que van a
@@ -179,12 +181,15 @@ async function archivosDe(db: D1Database, user: User, items: Item[], arts: FilaD
 async function armar(env: Env, user: User, artTask: string) {
   const db = env.DB;
   const { art, pdv, imp, arts, items, recordId } = await leerPedido(env, user, artTask);
-  const [fotos, { cargado, opciones }, previos] = await Promise.all([
-    fotosConPropias(db, arts.map((a) => ({ ...a, record_id: recordId }))), archivosDe(db, user, items, arts, recordId),
+  const [fotos, otras, { cargado, opciones }, previos] = await Promise.all([
+    fotosConPropias(db, arts.map((a) => ({ ...a, record_id: recordId }))), otrasFotos(db, arts.map((a) => a.task_id)), archivosDe(db, user, items, arts, recordId),
     db.prepare(`SELECT m.tareas, m.para, m.estado, m.at, u.name AS quien FROM produccion_mails m LEFT JOIN users u ON u.id = m.user_id
       WHERE m.pdv_task = ? AND m.impresor = ? ORDER BY m.at DESC LIMIT 10`).bind(art.pdv_task, art.impresor).all<{ tareas: string; para: string; estado: string; at: string; quien: string | null }>(),
   ]);
-  const productos: ProductoMail[] = items.map((x) => ({ tarea: x.tareas[0], nombre: x.nombre, cantidad: x.cantidad, talles: x.talles, foto: x.tareas.map((t) => fotos.get(t)).find(Boolean) ?? null }));
+  // La foto que ya no anda se cambia por otra del mismo producto: la ventana muestra la que va a llegar.
+  const candidatas = items.map((x) => [...new Set([...x.tareas.map((t) => fotos.get(t)), ...x.tareas.flatMap((t) => otras.get(t) ?? [])])].filter((u): u is string => !!u));
+  const como = await revisarFotos(candidatas.flat());
+  const productos: ProductoMail[] = items.map((x, i) => ({ tarea: x.tareas[0], nombre: x.nombre, cantidad: x.cantidad, talles: x.talles, foto: elegirFoto(candidatas[i], como) }));
   // Lo que falta para que el mail no salga con un hueco ni con una fecha que no es.
   const faltan: string[] = [], avisos: string[] = [], hoy = hoyBsAs();
   if (!pdv?.npdv) faltan.push('El PDV no tiene número.');
@@ -196,6 +201,8 @@ async function armar(env: Env, user: User, artTask: string) {
     else if (x.retiro < hoy) avisos.push(`La fecha de retiro de ${x.nombre} ya pasó (${fecha(x.retiro)}).`);
     if (x.retiro && !x.egreso) avisos.push(`${x.nombre} no tiene fecha de egreso: el mail no dice cuándo se lo enviamos.`);
   }
+  const rotas = productos.filter((p, i) => !p.foto && candidatas[i].length).map((p) => p.nombre);
+  if (rotas.length) avisos.push(`${rotas.length === 1 ? 'La foto guardada' : 'Las fotos guardadas'} de ${rotas.join(', ')} ya no ${rotas.length === 1 ? 'anda: va' : 'andan: van'} sin foto.`);
   // Las fechas que faltan o están al revés: la ventana deja cargarlas ahí mismo.
   const fechas = items.filter((x) => !x.retiro || (x.egreso && x.retiro < x.egreso)).map((x) => ({ tareas: x.tareas, nombre: x.nombre, egreso: x.egreso, retiro: x.retiro }));
   const mias = new Set(arts.map((a) => a.task_id));
@@ -274,14 +281,18 @@ function b64(bytes: Uint8Array) {
 }
 const texto64 = (s: string) => b64(new TextEncoder().encode(s));
 export interface Archivo { nombre: string; mime: string; bytes: Uint8Array }
-export function mimeConAdjuntos(m: { desde: string; nombre: string; para: string | string[]; cc?: string[]; asunto: string; texto: string; html: string; message_id?: string }, archivos: Archivo[]) {
-  const id = crypto.randomUUID().replace(/-/g, ''), mixto = `mix${id}`, alt = `alt${id}`;
+export function mimeConAdjuntos(m: { desde: string; nombre: string; para: string | string[]; cc?: string[]; asunto: string; texto: string; html: string; message_id?: string; fotos?: FotoMail[] }, archivos: Archivo[]) {
+  const id = crypto.randomUUID().replace(/-/g, ''), mixto = `mix${id}`, alt = `alt${id}`, rel = `rel${id}`;
   const enc = (s: string) => `=?UTF-8?B?${texto64(s).replace(/\r\n/g, '')}?=`;
   const gente = (xs: string | string[]) => [xs].flat().map((x) => `<${x}>`).join(', ');
-  const parte = (tipo: string, s: string) => [`--${alt}\r\nContent-Type: ${tipo}; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n`, texto64(s), '\r\n'];
+  const parte = (tipo: string, s: string, de = alt) => [`--${de}\r\nContent-Type: ${tipo}; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n`, texto64(s), '\r\n'];
   return new Blob([
     `From: ${enc(m.nombre)} <${m.desde}>\r\nTo: ${gente(m.para)}\r\n${m.cc?.length ? `Cc: ${gente(m.cc)}\r\n` : ''}${m.message_id ? `Message-ID: ${m.message_id}\r\n` : ''}Subject: ${enc(m.asunto)}\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary="${mixto}"\r\n\r\n`,
-    `--${mixto}\r\nContent-Type: multipart/alternative; boundary="${alt}"\r\n\r\n`, ...parte('text/plain', m.texto), ...parte('text/html', m.html), `--${alt}--\r\n`,
+    `--${mixto}\r\nContent-Type: multipart/alternative; boundary="${alt}"\r\n\r\n`, ...parte('text/plain', m.texto),
+    // Las fotos van adentro, atadas al HTML por su Content-ID.
+    ...(m.fotos?.length ? [`--${alt}\r\nContent-Type: multipart/related; boundary="${rel}"\r\n\r\n`, ...parte('text/html', m.html, rel),
+      ...m.fotos.flatMap((f) => [`--${rel}\r\nContent-Type: ${f.mime}\r\nContent-Transfer-Encoding: base64\r\nContent-ID: <${f.cid}>\r\nContent-Disposition: inline\r\n\r\n`, b64(f.bytes)]), `--${rel}--\r\n`]
+      : parte('text/html', m.html)), `--${alt}--\r\n`,
     ...archivos.flatMap((a) => {
       const mime = /^[\w.+-]+\/[\w.+-]+$/.test(a.mime) ? a.mime : 'application/octet-stream';
       const simple = a.nombre.normalize('NFD').replace(/[^\x20-\x7e]/g, '').replace(/["\\]/g, '') || 'archivo';
@@ -341,8 +352,11 @@ export async function mandarMailImpresor(env: Env, ctx: Ctx, artTask: string, b:
   // Con bocetos o logos distintos (o alguno sin), la lista dice cuál es de cada producto: el impresor no tiene que adivinar.
   const distintos = (['boceto', 'logo'] as const).some((s) => new Set(suyos.map((x) => x[s]?.drive ?? x[s]?.id)).size > 1);
   const productos: ProductoMail[] = m.productos.map((p, i) => ({ ...p, ...(distintos ? { archivos: `Boceto: ${suyos[i].boceto?.nombre ?? 'no lleva'} · Logo: ${suyos[i].logo?.nombre ?? 'no lleva'}` } : {}) }));
+  // La foto va adentro del mail. La que no se pudo bajar (pesa mucho, tardó) va como link, si sigue andando.
+  const adentro = await bajarFotos(env, productos.map((p) => p.foto));
+  const links = await fotosParaMail(env, productos.map((p) => p.foto).filter((f) => f && !adentro.has(f)));
   const blob = mimeConAdjuntos({ desde: ctx.user.email, nombre: ctx.user.name, para, asunto, texto: `${cuerpo}\n\n${listaTexto(productos)}`,
-    html: htmlMail(cuerpo, productos, await fotosParaMail(env, productos.map((p) => p.foto))) }, archivos);
+    html: htmlMail(cuerpo, productos, new Map([...links, ...[...adentro].map(([u, f]) => [u, `cid:${f.cid}`] as const)])), fotos: [...adentro.values()] }, archivos);
   const token = await serviceToken(env, ctx.user.email, SEND_SCOPE);
 
   // Se reserva antes de salir: con la misma clave no sale dos veces, aunque se corte la respuesta.

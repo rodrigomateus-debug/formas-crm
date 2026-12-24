@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { http, useAsync, useMeta, formatValue, type CrmRecord } from '../lib';
 import { EtapaPedido, OcLinks, PersonaProd, TallesProducto, type OcRef, type PersonaProduccion } from '../components';
 import { dia, Flecha, FotoProducto, hoyIso } from './Produccion';
+import { verboColapsar } from '../vistaControles';
 import { ETAPA_BOCETO, esCorporate } from '../etapasPedido';
 
 // Producción en la lista y el tablero de Pedidos (pedido de Rodrigo del 17/11/2026): el pantallazo de la vendedora, como
@@ -72,21 +73,27 @@ function Entregado({ a }: { a: ArticuloPedido }) {
 export const PREF_PRODUCTOS = { table: 'crm.pedidos.productos', board: 'crm.pedidos.tablero.productos' } as const;
 export const productosCerradosAca = (pref: string) => { try { return localStorage.getItem(pref) === 'cerrados'; } catch { return false; } };
 export const recordarProductosAca = (pref: string, cerrados: boolean) => { try { localStorage.setItem(pref, cerrados ? 'cerrados' : 'abiertos'); } catch { /* sin almacenamiento */ } };
+const SIN_IDS: Set<number> = new Set();
 export function useProductosAbiertos(pref: string = PREF_PRODUCTOS.table, control?: { cerrados: boolean; todos: (abrir: boolean) => void }) {
   const [propios, setPropios] = useState(() => productosCerradosAca(pref));
-  const [excepciones, setExcepciones] = useState<Set<number>>(new Set());
+  // Los pedidos abiertos o cerrados aparte. Valen mientras no cambie «todos» (con el botón, o porque se abrió otra vista):
+  // ahí cada pedido vuelve a seguir a los demás.
+  const [aparte, setAparte] = useState<{ cerrados: boolean; ids: Set<number> }>({ cerrados: false, ids: SIN_IDS });
   const cerrados = control ? control.cerrados : propios;
-  // Al cambiar todos (con el botón, o porque se abrió otra vista), cada pedido vuelve a seguir a los demás.
-  useEffect(() => { setExcepciones((s) => (s.size ? new Set() : s)); }, [cerrados]);
+  useEffect(() => { setAparte((s) => (s.cerrados === cerrados ? s : { cerrados, ids: SIN_IDS })); }, [cerrados]);
+  const excepciones = aparte.cerrados === cerrados ? aparte.ids : SIN_IDS;
   const alternar = useCallback((id: number) => {
-    setExcepciones((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  }, []);
+    setAparte((s) => { const n = new Set(s.cerrados === cerrados ? s.ids : SIN_IDS); if (n.has(id)) n.delete(id); else n.add(id); return { cerrados, ids: n }; });
+  }, [cerrados]);
   return {
     cerrados,
     abierto: (r: CrmRecord) => (cerrados || CERRADOS.includes(r.props.hs_pipeline_stage)) === excepciones.has(r.id),
     alternar,
-    todos: (abrir: boolean) => {
-      setExcepciones(new Set());
+    // `aLaVista`: los pedidos con productos que se ven. Al expandir, los entregados y anulados siguen cerrados, salvo que no
+    // haya otros: ahí se abren esos (si no, «Expandir» no haría nada).
+    todos: (abrir: boolean, aLaVista: CrmRecord[] = []) => {
+      const soloCerrados = abrir && aLaVista.every((r) => CERRADOS.includes(r.props.hs_pipeline_stage));
+      setAparte({ cerrados: !abrir, ids: soloCerrados ? new Set(aLaVista.map((r) => r.id)) : SIN_IDS });
       if (control) { control.todos(abrir); return; }
       setPropios(!abrir); recordarProductosAca(pref, !abrir);
     },
@@ -100,7 +107,7 @@ export function FlechaPedido({ p, abierto, onToggle, nombre }: { p?: ProduccionP
   const n = p.articulos.length;
   return (
     <button type="button" className="btn ghost xs ped-flecha" onClick={onToggle} aria-expanded={abierto}
-      aria-label={`${abierto ? 'Cerrar' : 'Ver'} los productos de ${nombre}`} title={`${abierto ? 'Cerrar' : 'Ver'} ${n === 1 ? 'el producto' : `los ${n} productos`}`}>
+      aria-label={`${verboColapsar(abierto)} los productos de ${nombre}`} title={`${verboColapsar(abierto)} ${n === 1 ? 'el producto' : `los ${n} productos`}`}>
       <Flecha abierto={abierto} />
     </button>
   );
@@ -269,21 +276,33 @@ export function FilasProductos({ p, r, columns, sel, onAbrir }: { p: ProduccionP
 // ---------- Tablero: los productos adentro de la tarjeta del pedido, como en el tablero de Producción ----------
 
 // Con «Expandir productos», cada tarjeta muestra sus productos como hijos (foto, nombre, cantidad, estado y quién lo tiene),
-// hasta 4 y «+ N productos más»; colapsada, solo «N productos» para abrirla. Cada tarjeta se abre o se cierra aparte.
+// hasta 4 y «+ N productos más»; colapsada, «N productos» y sus fotos (hasta 3 y «+N»): un clic en cualquiera de los dos la
+// abre ahí mismo. Va al final de la tarjeta (PropBoard.tsx). Cada tarjeta se abre o se cierra aparte.
 const MAX_HIJOS = 4;
+const MAX_FOTOS = 3;
 export function ProductosTarjeta({ p, r, abierto, onToggle }: { p?: ProduccionPedido; r: CrmRecord; abierto: boolean; onToggle: () => void }) {
   const [todos, setTodos] = useState(false);
+  const [rotas, setRotas] = useState<string[]>([]);
   if (!p?.articulos.length) return null;
   const n = p.articulos.length;
   const arts = todos ? p.articulos : p.articulos.slice(0, MAX_HIJOS);
   const resto = n - arts.length;
   const parar = (e: React.MouseEvent) => e.stopPropagation();
+  const conFoto = p.articulos.map((a) => a.foto).filter((u): u is string => !!u && !rotas.includes(u)).slice(0, MAX_FOTOS);
+  const accion = `${verboColapsar(abierto)} ${n === 1 ? 'el producto' : `los ${n} productos`}`;
   return (
     <div className={`ped-card-prods${abierto ? ' abierto' : ''}`}>
       <button type="button" className="ped-card-toggle" onClick={(e) => { parar(e); onToggle(); }} aria-expanded={abierto}
-        title={abierto ? 'Ocultar los productos' : 'Ver los productos con su estado'}>
+        title={accion} aria-label={`${accion} de ${r.name}`}>
         <Flecha abierto={abierto} />{n === 1 ? '1 producto' : `${n} productos`}
       </button>
+      {/* Las fotos repiten la acción del renglón de arriba: no suman otra parada con Tab. */}
+      {!abierto && conFoto.length > 0 && (
+        <button type="button" className="card-fotos" tabIndex={-1} aria-hidden title={accion} onClick={(e) => { parar(e); onToggle(); }}>
+          {conFoto.map((u, i) => <span key={`${i}-${u}`} className="thumb"><img src={u} alt="" loading="lazy" draggable={false} onError={() => setRotas((x) => [...x, u])} /></span>)}
+          {n > conFoto.length && <span className="thumb more">+{n - conFoto.length}</span>}
+        </button>
+      )}
       {abierto && (
         <div className="prod-hijos ped-hijos">
           {arts.map((a) => (

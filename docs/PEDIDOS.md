@@ -253,10 +253,11 @@ cliente, sin el detalle interno (proveedor, impresor, fechas de ingreso y retiro
   desde «Columnas».
 - **Tablero**, como el de Producción: cada tarjeta con sus productos adentro (hasta 4 y «+ N productos más»), con su
   estado y quién lo tiene; arriba, quién tiene el pedido, cuántos están listos, lo que le toca y, si Producción propuso
-  otra fecha, «Nueva fecha mar 24/11 +4 d» (la pactada ya está en la tarjeta). Con los productos a la vista no van las
-  miniaturas ni el resumen de ClickUp («2 en el impresor…»).
-- **Abrir y cerrar**: la flecha de cada pedido (en la tarjeta, «3 productos»), o «Colapsar productos» / «Expandir
-  productos» para todos: el tablero queda compacto, sin el detalle por producto, o con el detalle. Por defecto,
+  otra fecha, «Nueva fecha mar 24/11 +4 d» (la pactada ya está en la tarjeta). Los productos van **al final de la tarjeta**,
+  en un solo bloque (pedido del 24/12/2026): «6 productos» con sus fotos (hasta 3 y «+3») y, al expandir, el
+  detalle en ese mismo lugar. Con los productos a la vista no van las fotos ni el resumen de ClickUp («2 en el impresor…»).
+- **Abrir y cerrar**: la flecha de cada pedido (en la tarjeta, «3 productos» o sus fotos), o «Colapsar productos» / «Expandir
+  productos» para todos ([cómo se decide qué dice](BOTONES.md#expandir-y-colapsar-todo)): el tablero queda compacto, sin el detalle por producto, o con el detalle. Por defecto,
   abiertos, salvo los entregados y anulados. Un clic en un producto abre la vista previa del pedido.
 - **Dónde queda «expandir o colapsar todos»** (pedido de Rodrigo del 17/11/2026): en una **vista guardada**, es parte de
   la vista, como los filtros o las columnas. Al cambiarlo se prende «Guardar» («Cambios sin guardar en …»), «Descartar»

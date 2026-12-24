@@ -77,7 +77,7 @@ export const SECUENCIAS_TOOLS: Tool[] = [
       + 'Mostrale a la persona el asunto, el texto y a cuántos sale antes de programar.',
     readOnly: true, ver: puedeVerSecuencias,
     inputSchema: { type: 'object', properties: { id: ID, contact_id: { type: 'integer' } }, required: ['id'] },
-    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'POST', `/secuencias/${Number(a.id)}/vista-previa`, { body: { contact_id: a.contact_id } }),
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', `/secuencias/${Number(a.id)}/vista-previa`, { query: { contact_id: a.contact_id } }),
   },
   {
     name: 'secuencia_prueba',

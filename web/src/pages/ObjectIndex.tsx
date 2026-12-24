@@ -63,7 +63,9 @@ interface ViewConfig {
   widths?: Record<string, number>;   // ancho de cada columna (se arrastra el borde del encabezado)
   productos?: 'abiertos' | 'cerrados';   // pedidos: los productos de cada pedido a la vista o no (sin dato, lo de este navegador)
 }
-const withOwners = (v: ViewConfig): ViewConfig => sinProveedorDe(v.owner && !v.owners ? { ...v, owners: [v.owner], owner: undefined } : v);
+// Al abrirla, `owners` ya viene en [] (SIN_FILTROS): vacío también cuenta como que no tiene.
+const conPropietarios = (v: ViewConfig): ViewConfig => (v.owner && !v.owners?.length ? { ...v, owners: [v.owner], owner: undefined } : v);
+const withOwners = (v: ViewConfig): ViewConfig => sinProveedorDe(conPropietarios(v));
 // «Proveedor de» es parte de «Relación» desde el 17/12/2026 (migración 0159): en una vista guardada con esa columna se ve
 // «Relación» (una sola vez, si ya estaba). Sus filtros y su orden los traduce el servidor (records.ts).
 function sinProveedorDe(v: ViewConfig): ViewConfig {
@@ -105,7 +107,8 @@ const storeKey = (t: ObjectType) => `crm.view.${t}`;
 const SIN_FILTROS = { groups: [] as Filter[][], owner: undefined, owners: [] as string[], dates: {}, tags: [] as string[], unidades: [] as string[], relacion: undefined, cerrados: undefined };
 // Filtros de una vista: los avanzados (grupos O) más los rápidos (propietarios, fechas, etiquetas, unidades, relación) en
 // cada grupo.
-export function gruposDeVista(c: ViewConfig, type: ObjectType) {
+export function gruposDeVista(v: ViewConfig, type: ObjectType) {
+  const c = conPropietarios(v);
   const quick = quickFilters(c.owners, c.dates, c.tags, c.unidades, relacionDe(type, c.relacion));
   return (c.groups?.length ? c.groups : [[]]).map((g) => [...g, ...quick]).filter((g) => g.length);
 }

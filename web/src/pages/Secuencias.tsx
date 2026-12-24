@@ -505,7 +505,7 @@ function ConClaude({ f, onClose, onListo }: { f: Form; onClose: () => void; onLi
 
 // El mail como le llega a uno de los contactos.
 function VistaMail({ id, tick }: { id: number; tick: string }) {
-  const res = useAsync(() => http<Previa>('POST', `/secuencias/${id}/vista-previa`, {}), [id, tick]);
+  const res = useAsync(() => http<Previa>('GET', `/secuencias/${id}/vista-previa`), [id, tick]);
   if (res.error) return <div className="muted" role="alert">{res.error}</div>;
   if (!res.data) return <Cargando chico />;
   return <MailArmado p={res.data} />;
@@ -751,7 +751,7 @@ export function cuantoTarda(salen: number, c: Pick<Config, 'por_corrida' | 'por_
 
 function Programar({ s, cfg, onClose, onListo }: { s: Secuencia; cfg?: Config; onClose: () => void; onListo: () => void }) {
   const toast = useToast();
-  const res = useAsync(() => http<Previa>('POST', `/secuencias/${s.id}/vista-previa`, {}), [s.id]);
+  const res = useAsync(() => http<Previa>('GET', `/secuencias/${s.id}/vista-previa`), [s.id]);
   const manana = new Date(Date.now() + 86_400_000).toLocaleDateString('en-CA', { timeZone: ZONA });
   const [despues, setDespues] = useState(false);
   const [fecha, setFecha] = useState(manana);

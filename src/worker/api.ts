@@ -2392,6 +2392,8 @@ api.get('/secuencias/:id/envios', async (c) => c.json(await enviosDeSecuencia(c.
   { estado: c.req.query('estado'), limite: Number(c.req.query('limite')) || undefined, despues: Number(c.req.query('despues')) || undefined })));
 api.post('/secuencias/:id/contactos', async (c) => c.json(await sumarContactos(c.env.DB, c.get('ctx'), idc(c), await cuerpoDe<CuerpoContactos>(c))));
 api.post('/secuencias/:id/contactos/sacar', async (c) => c.json(await sacarContactos(c.env.DB, c.get('ctx'), idc(c), await cuerpoDe(c))));
+// Solo lee: va por GET para que ande en «Ver como». El POST queda por las pantallas abiertas de antes.
+api.get('/secuencias/:id/vista-previa', async (c) => c.json(await vistaPreviaSecuencia(c.env, c.get('ctx'), idc(c), { contact_id: c.req.query('contact_id') })));
 api.post('/secuencias/:id/vista-previa', async (c) => c.json(await vistaPreviaSecuencia(c.env, c.get('ctx'), idc(c), await cuerpoDe(c))));
 api.post('/secuencias/:id/prueba', async (c) => c.json(await probarSecuencia(c.env, c.get('ctx'), idc(c))));
 api.post('/secuencias/:id/programar', async (c) => c.json(await programarSecuencia(c.env, c.get('ctx'), idc(c), await cuerpoDe(c))));

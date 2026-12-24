@@ -20,8 +20,8 @@ const como = (u) => ({ 'x-dev-user': u.email });
 const usuario = (nombre, clave, extra = {}) => call('POST', '/users', { email: `${clave}.psec.${RUN}@formas.ar`, name: nombre, role: 'member', profile: 'comercial', ...extra });
 after(async () => { await call('PUT', '/secuencias/config', { activo: false, usuarios: [] }); await browser?.close(); });
 
-async function abrir(u, ruta, viewport = { width: 1440, height: 1000 }) {
-  const p = await browser.newPage({ viewport, deviceScaleFactor: FOTOS ? 2 : 1, extraHTTPHeaders: u ? como(u) : {} });
+async function abrir(u, ruta, viewport = { width: 1440, height: 1000 }, cabeceras = {}) {
+  const p = await browser.newPage({ viewport, deviceScaleFactor: FOTOS ? 2 : 1, extraHTTPHeaders: { ...(u ? como(u) : {}), ...cabeceras } });
   p.setDefaultTimeout(15_000);
   p.errores = [];
   p.on('pageerror', (e) => p.errores.push(e.message));
@@ -144,4 +144,35 @@ test('secuencias: sumar desde Contactos, configurar y quién no la ve', opciones
   await prod.locator('.sidebar .nav-link').first().waitFor();
   assert.equal(await prod.locator('a[href="/secuencias"]').count(), 0);
   await prod.close();
+});
+
+test('secuencias: en «Ver como» se ve el mail, y una vista vieja conserva su filtro de propietario', opciones, async () => {
+  const u = await usuario('Vista Ejemplo', 'vista'), otra = await usuario('Otra Ejemplo', 'otra');
+  const contacto = (nombre, de) => call('POST', '/records/contact', { props: { origen_del_contacto: 'Linkedin', firstname: nombre, lastname: RUN, email: `${nombre}.${RUN}@ejemplo.com`, owner_id: de.id } });
+  await contacto('Propio', u); await contacto('Ajeno', otra);
+  const s = await call('POST', '/secuencias', { nombre: `Mirada ${RUN}`, asunto: 'Hola', texto: 'Hola {{nombre}}, texto de prueba' }, como(u));
+
+  // Mirando como otra persona no se cambia nada, pero el mail se ve.
+  const v = await abrir(null, `/secuencias/${s.id}`, undefined, { 'x-ver-como': String(u.id) });
+  await v.frameLocator('iframe[title="El mail como llega"]').getByText('texto de prueba').waitFor();
+  assert.equal((await fetch(`${CRM}/api/secuencias/${s.id}`, { method: 'PUT', headers: { 'content-type': 'application/json', 'x-ver-como': String(u.id) }, body: '{"nombre":"no"}' })).status, 403);
+  await v.close();
+
+  // Las vistas viejas guardaban un solo propietario (`owner`), no la lista (`owners`).
+  const vista = await call('POST', '/views/contact', { name: `Vieja ${RUN}`, shared: 0, config: { q: RUN, groups: [], columns: ['email'], sort: 'hs_lastmodifieddate', dir: 'desc', owner: String(u.id) } });
+  const l = await abrir(null, `/contacts?v=${vista.id}`);
+  await l.getByText(`Propio ${RUN}`).first().waitFor();
+  assert.equal(await l.getByText(`Ajeno ${RUN}`).count(), 0, 'en la lista, solo los de esa persona');
+  await l.close();
+  const mia = await call('POST', '/secuencias', { nombre: `Con vista ${RUN}` });
+  const a = await abrir(null, `/secuencias/${mia.id}`);
+  await a.getByRole('button', { name: 'Agregar contactos' }).click();
+  const pedido = a.waitForRequest((r) => r.method() === 'POST' && /\/secuencias\/\d+\/contactos$/.test(r.url()));
+  await a.getByRole('dialog').getByText('Los de una vista de Contactos').click();
+  await a.getByRole('combobox', { name: 'Vista de Contactos' }).click();
+  await a.getByRole('option', { name: `Vieja ${RUN}` }).click();
+  await a.getByRole('dialog').getByRole('button', { name: 'Agregar', exact: true }).click();
+  assert.deepEqual((await pedido).postDataJSON().filtro.groups.flat().filter((f) => f.prop === 'owner_id').map((f) => f.values ?? [f.value]).flat().map(String), [String(u.id)]);
+  assert.deepEqual(a.errores, []);
+  await a.close();
 });

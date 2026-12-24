@@ -32,3 +32,11 @@ export const likeContiene = (texto: unknown) => `%${recortar(String(texto ?? '')
 export const likeEmpieza = (texto: unknown) => `${recortar(String(texto ?? ''), LIKE_MAX_BYTES - 1)}%`;
 /** `%texto`, recortado (se queda con el final) para que entre en D1. */
 export const likeTermina = (texto: unknown) => `%${recortar(String(texto ?? ''), LIKE_MAX_BYTES - 1, true)}`;
+
+// Las letras con tilde del castellano (y las de nombres de afuera más comunes). lower() de SQLite solo baja las letras
+// sin tilde: por eso van también las mayúsculas.
+const TILDES: Record<string, string> = { a: 'áàäâãÁÀÄÂÃ', e: 'éèëêÉÈËÊ', i: 'íìïîÍÌÏÎ', o: 'óòöôõÓÒÖÔÕ', u: 'úùüûÚÙÜÛ', n: 'ñÑ', c: 'çÇ' };
+/** La columna en minúsculas y sin tildes, para compararla con un texto pasado por `norm` (que las saca). Recorre la
+ *  tabla: solo para tablas chicas, como la libreta de destinos; los registros tienen `records.busqueda`. */
+export const sinTildesSql = (columna: string) => Object.entries(TILDES)
+  .reduce((sql, [sin, letras]) => [...letras].reduce((s, l) => `replace(${s}, '${l}', '${sin}')`, sql), `lower(COALESCE(${columna}, ''))`);

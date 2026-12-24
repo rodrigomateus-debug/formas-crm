@@ -195,7 +195,7 @@ regresos rápidos y conserva la última lectura en memoria al recibir el 429 tra
 | hub.formas.ar no contesta 200 / tarda más de 3 s | lento | no contesta |
 | Certificado o token de Cloudflare por vencer | menos de 14 días | menos de 3 |
 | Última publicación fallida | — | sí |
-| Último respaldo bueno | más de 36 h | más de 72 h |
+| Último respaldo bueno, contado desde el informe | más de 36 h | más de 72 h |
 | Informe viejo o algo que no se pudo medir | sí | — |
 
 Cada aviso trae un `arreglo` sugerido. Se ve en Configuración → Salud del Hub → «Solidez de la base» (con el detalle de

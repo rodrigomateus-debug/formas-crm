@@ -37,6 +37,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 | Bajar una parte de la pantalla aparte (`lazy`) | Uses `importarConRecarga` | [14](#14-publicar-pantallas-abiertas-y-migraciones) |
 | Sumar una migración | Sea compatible con el código anterior y no repita número con otro PR abierto | [14](#14-publicar-pantallas-abiertas-y-migraciones) |
 | Contar lo que hace la gente desde afuera | Descartes a los programas por cómo actúan, no solo por cómo se presentan | [18](#18-un-robot-que-parece-una-persona) |
+| Agregar un aviso de Salud del Hub | Compares contra la hora en que se midió y sepas cada cuánto tiene que pasar | [20](#20-un-aviso-que-suena-todos-los-días) |
 | Escribir una prueba | Los números de PDV salgan de un rango que no use otra; las fechas «hace N horas» valgan a cualquier hora | [16](#16-pruebas-que-fallan-al-azar) |
 
 ## Base de datos (D1)
@@ -54,6 +55,9 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Cómo se arregló.** El `OR` pasó a ser dos búsquedas (`UNION ALL` o dos `EXISTS`), cada una por su índice, con
   `CROSS JOIN` cuando hace falta fijar el orden. Para Producción, índices que empiezan por lo que se busca
   (`(pdv_task, es_pdv, estado)`, `(record_id, es_pdv)`). PRs #436, #443, #461, #468, #477, #504 y #506.
+  Con `email = ?` y tipo de ficha en el mismo filtro, SQLite elige el índice por tipo y lee todos los contactos: hay que
+  nombrar el bueno (`INDEXED BY records_email`). Y una fecha dentro de `COALESCE(CASE …)` no usa el índice de esa fecha:
+  si el tipo ya se sabe, va la columna sola (`src/worker/actividadColumnas.ts`).
 - **Qué cuidar.**
   - Mirá el plan de cada consulta nueva sobre tablas que crecen. Que ande rápido en local no dice nada: la base local está vacía.
   - La pantalla que da el error puede ser la víctima. Buscá qué corría antes o a la par
@@ -68,9 +72,12 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Qué pasó.** «Falta en el Hub» una empresa que sí estaba, y el buscador daba error al pegar un texto largo.
 - **Por qué.** `LIKE` en SQLite ignora mayúsculas pero no tildes. Y D1 rechaza patrones de `LIKE` o `GLOB` de más de 50 bytes.
 - **Cómo se arregló.** Columna `records.busqueda` (nombre, empresa y razón social, sin tildes) mantenida por triggers
-  (#300), y `src/worker/like.ts`, que recorta el patrón (#434).
-- **Qué cuidar.** Nunca armar un `%${texto}%` a mano. Antes de dar por perdido un registro, buscarlo por otro dato.
-- **Pruebas.** `test/buscar-sin-tildes.test.mjs`, `test/like-largo.test.mjs`.
+  (#300), y `src/worker/like.ts`, que recorta el patrón (#434). El 24/12/2026 pasó de nuevo en la libreta de destinos: el
+  texto buscado perdía la tilde y el nombre guardado no, así que «Unión» no aparecía de ninguna forma. Se compara con
+  `sinTildesSql` (`like.ts`).
+- **Qué cuidar.** Nunca armar un `%${texto}%` a mano. Si el texto pasa por `norm`, la columna también tiene que ir sin
+  tildes: `records.busqueda`, o `sinTildesSql` en una tabla chica. Antes de dar por perdido un registro, buscarlo por otro dato.
+- **Pruebas.** `test/buscar-sin-tildes.test.mjs`, `test/like-largo.test.mjs`, `test/recorridos.test.mjs` (destinos).
 
 ### 3. Una tarea se corta a la mitad y no queda rastro
 
@@ -236,7 +243,11 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   descartadas y aviso con «Reintentar» (#331), y pregunta antes de descartar lo escrito (#340).
 - **Qué cuidar.** Al fallar un cambio, volver a leer del servidor en vez de restaurar la pantalla entera: eso deshace
   otros cambios. Mientras carga, dejar lo de antes atenuado para que no titile (#98).
-- **Prueba.** No hay una propia: se probó a mano.
+- **Guardar antes de que llegue.** En el Boceteador, guardar enseguida de elegir el logo podía dejar el boceto sin el logo, porque su
+  archivo todavía se estaba bajando. Ahora guardar lo espera y, si no se pudo bajar, avisa una
+  vez y el segundo intento guarda sin logo (que un fallo no trabe el guardado). Lo que se manda en segundo
+  plano se espera antes de guardar. Prueba: `test/pantalla-boceteador.test.mjs`.
+- **Pruebas.** La del Boceteador, arriba. El resto no tiene una propia: se probó a mano.
 
 ### 13. Flotantes tapados y pantallas corridas
 
@@ -326,6 +337,18 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Qué cuidar.** Un número demasiado bueno se revisa antes de mostrarlo: mirá cuánto tardó cada clic desde que salió el mail.
   El tiempo solo no alcanza: un filtro que vuelve horas después y toca un solo link todavía pasaría.
 - **Prueba.** `test/seguimiento-campanas.test.mjs`.
+
+### 20. Un aviso que suena todos los días
+
+- **Qué pasó.** Salud del Hub avisaba cada mañana que el último respaldo tenía 44 horas y que Finnegans no se leía hacía 9. El
+  respaldo de cada día había salido bien y no había ninguna factura nueva para leer.
+- **Por qué.** El respaldo se medía contra la hora de ahora con datos del informe del día anterior, que sale antes que el
+  respaldo. Y Finnegans se lee cuando hay una factura nueva o a la noche: no leer durante horas es lo normal.
+- **Cómo se arregló.** El respaldo se mide contra la hora del informe. Finnegans avisa si hay facturas en la cola sin leer o si
+  tampoco corrió la lectura de la noche (`avisoFinnegans` en `src/worker/saludBaseCalc.ts`).
+- **Qué cuidar.** Un dato guardado se compara contra la hora en que se midió. Y antes de avisar «hace mucho que no pasa», ver
+  cada cuánto tiene que pasar. Un aviso que suena siempre tapa al que importa.
+- **Prueba.** `test/salud-base-calc.test.mjs`.
 
 ## Para sumar una entrada
 

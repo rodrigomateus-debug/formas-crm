@@ -1,9 +1,11 @@
 // Solidez de la base (guardia del 23/12/2026, migración 0218): cinco consultas que se repiten todo el día arrancaban por la
 // tabla equivocada o no podían usar su índice. Arma la base con las migraciones, sin el servidor, y mira el plan.
+// Desde la guardia del 24/12/2026, también la lista de supresión, el contacto por mail exacto y las actividades por fecha.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync, readdirSync } from 'node:fs';
+import { columnaActividad } from '../src/worker/actividadColumnas.ts';
 
 const RAIZ = new URL('../', import.meta.url).pathname;
 const db = new DatabaseSync(':memory:');
@@ -57,4 +59,38 @@ test('sin distinguir mayúsculas, como antes; con dos iguales, el último que ca
   ins.run(3, 'contact', 'ana@ejemplo.com', 1, '2026-01-01', '2026-03-01');
   const contacto = sacar('documentosSeguimiento.ts', /sel \+ "(INDEXED BY[^"]*)"/);
   assert.equal(db.prepare('SELECT id FROM records ' + contacto).get('ANA@ejemplo.com').id, 2);
+});
+
+test('buscar el contacto de un mail no recorre todos los contactos (supresión, alta, integraciones y Darwin)', () => {
+  const supresion = sacar('marketing.ts', /\((SELECT r\.id FROM records r [^)]*?r\.email = s\.email[^)]*)\) AS contact_id/);
+  const p = plan(`SELECT s.email, (${supresion}) AS contact_id FROM mk_supresion s`);
+  assert.ok(p.some((d) => /^SEARCH r USING .*records_email \(email=\?\)/.test(d)), p.join('\n'));
+  const una = [
+    sacar('records.ts', /"(SELECT r\.id, u\.name AS duenio FROM records r[^"]*r\.email = \?[^"]*)"/),
+    sacar('upsert.ts', /"(SELECT \* FROM records[^"]*email = \?[^"]*)"/),
+    sacar('darwin.ts', /"(SELECT id, owner_id FROM records[^"]*email = \?[^"]*)"/),
+  ];
+  for (const sql of una) empieza(plan(sql), /records_email \(email=\?\)/);
+  // Las fichas las cargó la prueba de arriba: la 2 es la activa que cambió última.
+  for (const sql of una) assert.equal(db.prepare(sql).get('ANA@ejemplo.com').id, 2, sql);
+  db.prepare("INSERT INTO mk_supresion (email, motivo, fuente) VALUES ('ana@ejemplo.com', 'baja', 'crm')").run();
+  assert.equal(db.prepare(`SELECT (${supresion}) AS id FROM mk_supresion s`).get().id, 2);
+});
+
+test('las actividades por fecha (API compatible con HubSpot) van por tipo y fecha, y traen lo mismo que antes', () => {
+  const ANTES = "COALESCE(CASE WHEN a.type = 'task' THEN a.due_at END, a.occurred_at)";
+  const armar = (col) => `SELECT a.id FROM activities a WHERE a.type = ?1 AND a.archived = 0 AND ((${columnaActividad('email', 'hs_email_direction')} = 'EMAIL' AND ${col} >= ?2 AND ${col} < ?3)) ORDER BY ${col} DESC, a.id LIMIT 200`;
+  empieza(plan(armar(columnaActividad('email', 'hs_timestamp'))), /activities_type_time \(type=\? AND occurred_at>\? AND occurred_at<\?\)/);
+  assert.equal(columnaActividad('task', 'hs_timestamp'), ANTES, 'en las tareas vale el vencimiento');
+  const ins = db.prepare("INSERT INTO activities (id, type, occurred_at, due_at, direction) VALUES (?, ?, ?, ?, 'out')");
+  let id = 0;
+  for (const type of ['email', 'note', 'task']) {
+    for (const [o, d] of [['2026-01-05', null], ['2026-01-06', '2026-03-01'], ['2026-03-01', '2026-01-07'], ['2026-01-06', null]]) ins.run(++id, type, o, d);
+  }
+  for (const type of ['email', 'note', 'task']) {
+    const con = (col) => db.prepare(armar(col)).all(type, '2026-01-01', '2026-02-01').map((r) => r.id);
+    const ahora = con(columnaActividad(type, 'hs_timestamp'));
+    assert.equal(ahora.length, 3, type);
+    assert.deepEqual(ahora, con(ANTES), type);
+  }
 });

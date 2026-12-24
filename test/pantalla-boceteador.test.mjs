@@ -286,10 +286,26 @@ test('nuevo boceto: viene cargado con el producto y su logo, y el editor usa tod
     await foto('10-generico');
     await nb.getByRole('button', { name: 'Cancelar' }).click();
   } else {
+    // El archivo del logo tarda en bajar: guardar enseguida lo espera, no sale sin logo.
+    await p.route(`**/api/logos/${logo.id}/archivo`, async (r) => { await new Promise((ok) => setTimeout(ok, 1500)); await r.continue(); });
     await nb.getByLabel('Logo del cliente').first().click();
     await p.getByRole('option', { name: /Logo color · en curvas/ }).click();
     const d = await datos(varios);
     assert.deepEqual([d.f_producto, d.f_cantidad, d.producto.claves, d.logo.nombre, d.logo.auto], ['Mochila plegable', '25 unidades', [`GE_${RUN}`], logo.nombre, false]);
+    // Si el logo no baja, avisa y no guarda; al insistir, guarda sin logo.
+    const camino = `**/api/logos/${logo.id}/archivo`;
+    await p.unroute(camino);
+    await p.route(camino, (r) => r.fulfill({ status: 502, json: { error: 'No se pudo bajar el logo.' } }));
+    await abrir(varios);
+    await elegir('Mochila plegable');
+    await nb.getByLabel('Logo del cliente').first().click();
+    await p.getByRole('option', { name: /Logo color · en curvas/ }).click();
+    await nb.getByRole('button', { name: 'Guardar en el pedido' }).click();
+    await p.getByText(/El logo no se cargó/).waitFor();
+    assert.ok(await nb.isVisible());
+    const sin = await datos(varios);
+    assert.deepEqual([sin.f_producto, sin.logo ?? null], ['Mochila plegable', null]);
+    await p.unroute(camino);
     // Con el código solo no se sabe cuál de los dos es: no elige.
     await abrir(varios, `&producto=GE_${RUN}`);
     await nb.getByText('Elegí el producto').waitFor();

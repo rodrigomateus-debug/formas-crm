@@ -11,7 +11,7 @@ import { fotosDeArticulos } from './productos';
 import { pedirRelectura, TAREAS_SERVICIO_SQL, tareasServicio } from './servicios';
 import { admiteNotas, resumenNotas, skusDeArticulos, type ResumenNotas } from './notasproducto';
 import { costosLogoDeArticulos, type CostoLogo } from './costoslogo';
-import { ocsDeCodigo, ocsDePedidos, sinCodigos, type OcRef } from './ordenescompra';
+import { ocsDeProducto, ocsDePedidos, sinCodigos, type OcRef } from './ordenescompra';
 import { conPerfilSql, equipoInterno, tienePerfil, visibleSql } from './alcance';
 import { recalcularTallesPdvs } from './tallesdb';
 import { etapaDesdeProduccion, tareaDelHub, type TareaNueva } from './produccionhub';
@@ -858,6 +858,7 @@ export interface PdvVista extends ArticuloVista {
   // PDV (va a ese producto); con varios, no: se cambia en cada uno.
   entrega_editable: boolean;
   ocs?: OcRef[];   // todas las órdenes de compra del pedido (también las que no se pudieron atar a un producto)
+  ocs_libres?: OcRef[];   // las que no tiene ningún producto: las de la fila del PDV y las que se pueden vincular a mano
   creado: string | null;   // fecha de creación del PDV, AAAA-MM-DD (SELECT_PDV)
   evento: boolean;   // el pedido es un evento (tipo_de_pedido EVENTO, el mismo dato del «★ Evento» del Cronograma)
   // Listo para avanzar (pedido de Rodrigo del 16/12/2026): el comercial pasó el pedido a «Listo para producción» y Producción
@@ -956,7 +957,12 @@ function armarPdv(p: FilaPdv, arts: FilaDb[], editables: string[], verCerrados: 
     grupos[a.grupo_talle] = { nombre: nombreSinTalle(a.nombre), costo_logo: costoLogoDeGrupo(suyos.map((x) => costos.get(x.task_id)), suyos.map((x) => x.cantidad)) };
   }
   const kits = kitsDesglosados(arts, notas.skus);
-  const ocDe = (a: FilaDb) => ocsDeCodigo(ocs.get(p.record_id ?? -1), notas.skus.get(a.task_id));
+  // La pieza de un kit no tiene producto propio en el pedido: va con la OC del kit.
+  const suyas = ocs.get(p.record_id ?? -1);
+  const ocDe = (a: FilaDb) => { const k = kits.get(a.task_id)?.task_id ?? a.task_id; return ocsDeProducto(suyas, notas.skus.get(k), k); };
+  // Las que no tiene ningún producto (también cuentan los entregados que no se ven; los anulados, no): se ven en el PDV y se
+  // pueden vincular a mano (ocManual.ts).
+  const conProducto = new Set(vivos.flatMap((a) => ocDe(a).map((o) => o.ie)));
   return {
     ...articulo(p), estado: ver(p.estado), npdv: p.npdv, unidad: p.unidad, vendedor: p.vendedor, record_id: p.record_id, pedido: p.pedido, owner_id: p.owner_id,
     entrega_prometida: p.entrega_prometida, creado: p.creado_pdv, evento: String(p.tipo_pedido ?? '').toUpperCase() === 'EVENTO',
@@ -968,9 +974,8 @@ function armarPdv(p: FilaPdv, arts: FilaDb[], editables: string[], verCerrados: 
       costo_logo: costos.get(a.task_id) ?? null, ...(piezas.has(a.task_id) ? { piezas: piezas.get(a.task_id)!.length } : {}),
       // Subartículo creado desde otro artículo (pieza de un kit): se puede renombrar, borrar y ponerle foto (renombrarPieza…).
       ...(a.kit_task && arts.some((x) => x.task_id === a.kit_task) ? { de: a.kit_task } : {}),
-      // La pieza de un kit no tiene producto propio en el pedido: va con la OC del kit.
-      ...(kits.has(a.task_id) ? { kit: kits.get(a.task_id), oc: ocDe(arts.find((x) => x.task_id === kits.get(a.task_id)!.task_id)!) } : { oc: ocDe(a) }) })),
-    ocs: sinCodigos(ocs.get(p.record_id ?? -1)),
+      ...(kits.has(a.task_id) ? { kit: kits.get(a.task_id) } : {}), oc: ocDe(a) })),
+    ocs: sinCodigos(suyas), ocs_libres: sinCodigos(suyas?.filter((o) => !conProducto.has(o.ie))),
   };
 }
 

@@ -1130,12 +1130,14 @@ export function EstadoClickup({ estado, color }: { estado: string; color: string
 
 // Órdenes de compra de Finnegans (ordenescompra.ts, pedido de Rodrigo del 17/11/2026): «OC 1234», cada una con link a la OC
 // en Finnegans GO. En Producción y en Pedidos, en cada producto y en el pedido.
-export interface OcRef { numero: string; nombre: string | null; url: string | null; proveedor: string | null }
+// `manual`: la vinculó a mano alguien en Producción (ocProducto.tsx); se distingue con un subrayado punteado.
+export interface OcRef { ie: string; numero: string; nombre: string | null; url: string | null; proveedor: string | null; manual?: { quien: string | null; at: string } }
+export const ocElegida = (o: OcRef) => (o.manual ? `Elegida a mano${o.manual.quien ? ` por ${o.manual.quien}` : ''}` : null);
 function OcLink({ o }: { o: OcRef }) {
-  const title = [o.nombre, o.proveedor].filter(Boolean).join(' · ') + (o.url ? ' — abrir en Finnegans' : '');
+  const title = [o.nombre, o.proveedor, ocElegida(o)].filter(Boolean).join(' · ') + (o.url ? ' — abrir en Finnegans' : '');
   return o.url
-    ? <a href={o.url} target="_blank" rel="noreferrer" className="oc-link" title={title} onClick={(e) => e.stopPropagation()}>{o.numero}</a>
-    : <span className="oc-link" title={title}>{o.numero}</span>;
+    ? <a href={o.url} target="_blank" rel="noreferrer" className={`oc-link${o.manual ? ' manual' : ''}`} title={title} onClick={(e) => e.stopPropagation()}>{o.numero}</a>
+    : <span className={`oc-link${o.manual ? ' manual' : ''}`} title={title}>{o.numero}</span>;
 }
 // `max`: mostrar solo las primeras y un «+N» que abre todas (pedido de Rodrigo del 03/12/2026: un pedido con 12 OC
 // estiraba mucho la fila del pedido en Pedidos). Si sobra una sola, se muestran todas: «+1» no ahorra nada.

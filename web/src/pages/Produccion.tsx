@@ -11,6 +11,7 @@ import { PestanasVistas, esFija, useDefectoFijas, useOrdenPestanas, type VistaGu
 import { UnidadFilter } from './QuickFilters';
 import { textoTotalPdv, type TotalBultosPdv } from '../bultos';
 import { Avatar, ChipEvento, ChipAvanzar, Modal, UnidadBadge, UserAvatar, EtapaPedido, EstadoClickup, estiloEstado, etapaPedidoSlug, LISTO_VENTAS, nombreEstado, seElige, OcLinks, MasGlobo, type OcRef } from '../components';
+import { OcCelda, type CambioOc } from '../ocProducto';
 import { CargarNc, DetalleNc } from './NoConformidades';
 import { Select, type Sugerencia } from '../Select';
 import { SelectorFecha } from '../Fecha';
@@ -72,6 +73,7 @@ interface Pdv extends Articulo {
   entrega_prometida: string | null; etapa: string | null; etapa_auto: boolean; listos: number; total: number; editable: boolean;
   asignados_todos: number[]; articulos: Articulo[];
   ocs?: OcRef[];   // todas las órdenes de compra del pedido
+  ocs_libres?: OcRef[];   // las que no tiene ningún producto: van en la fila del PDV y se pueden vincular a mano (ocProducto.tsx)
   creado: string | null;   // fecha de creación del PDV: la del pedido de venta en Finnegans o el alta en ClickUp (produccion.ts)
 fotos_reales?: FotoRealPdv[];   // las «Foto real» que sacó el depósito a sus productos al salir o al entrar (Rodrigo 16/12/2026)
 bultos?: TotalBultosPdv | null;   // el total de bultos del PDV, de todas sus tarjetas del Cronograma (Rodrigo 16/12/2026)
@@ -116,7 +118,8 @@ interface ConfigProduccion { unidades: string[]; replica_clickup?: boolean; hub_
 // 'quitado': un artículo «Quitado en Finnegans» (valor: 'anular' o 'mantener'; POST /produccion/:task/quitado-finnegans).
 // 'cantidad_fin': la cantidad que cambió en Finnegans (valor: 'usar' o 'mantener'; POST /produccion/:task/cantidad-finnegans).
 // 'boceto': abre la ventana para decir cómo está el boceto (POST /produccion/boceto).
-type Campo = 'boceto' | 'pieza' | 'quitado' | 'cantidad_fin' | 'pieza_nombre' | 'pieza_foto' | 'pieza_borrar' | 'estado' | 'asignados' | 'entrega_real' | 'ingreso_proveedor' | 'retiro_proveedor' | 'egreso_impresor' | 'retiro_impresor' | 'ingreso_impresor' | 'proveedor' | 'impresor' | 'cantidad_controlada';
+// 'oc': vincular a mano una OC suelta del pedido, o sacarla (valor: { oc, accion }; POST /produccion/oc).
+type Campo = 'oc' | 'boceto' | 'pieza' | 'quitado' | 'cantidad_fin' | 'pieza_nombre' | 'pieza_foto' | 'pieza_borrar' | 'estado' | 'asignados' | 'entrega_real' | 'ingreso_proveedor' | 'retiro_proveedor' | 'egreso_impresor' | 'retiro_impresor' | 'ingreso_impresor' | 'proveedor' | 'impresor' | 'cantidad_controlada';
 
 const UNIDADES = [
   { value: 'FORMAS SHOP', label: 'Formas Shop' }, { value: 'CORPORATE', label: 'Corporate' },
@@ -149,6 +152,7 @@ type AgruparProd = '' | 'etapa' | 'estado_producto' | 'unidad' | 'vendedor' | 'c
 const AGRUPAR_PROD: Array<[AgruparProd, string]> = [['etapa', 'Estado del PDV'], ['estado_producto', 'Estado del producto'], ['unidad', 'Unidad de negocio'], ['vendedor', 'Comercial'],
   ['cliente', 'Cliente'], ['familia', 'Familia'], ['subfamilia', 'Subfamilia']];
 // Las columnas de la tabla que se pueden sacar o agregar («Columnas»), en orden. «PDV / artículo» va siempre.
+const ANULADOS = ['anulado', 'anulada', 'cancelado'];
 const COLUMNAS_PROD: Array<[string, string]> = [['creado', 'Creado'], ['estado', 'Estado'], ['asignado', 'Asignado'], ['cantidad', 'Cantidad'], ['pactada', 'Pactada'],
   ['real', 'Real'], ['oc', 'OC'], ['proveedor', 'Proveedor'], ['impresor', 'Impresor'], ['ingreso_proveedor', 'Ingreso prov.'], ['retiro_proveedor', 'Retiro prov.'],
   ['egreso_impresor', 'Egreso imp.'], ['retiro_impresor', 'Retiro imp.'], ['ingreso_impresor', 'Ingreso imp.']];
@@ -418,7 +422,15 @@ export default function ProduccionPage() {
       ponerPdv({ pdv: r.pdvs[0] ?? null }, ultimo, consulta);
     } catch (e) { toast((e as Error).message, true); }
   };
+  const vincularOc = async (pdv: Pdv, tareas: string[], c: CambioOc) => {
+    const consulta = numeroCarga.current;
+    try {
+      const { resultado: r, ultimo } = await guardarPdv(pdv.task_id, () => http<{ pdv: Pdv | null }>('POST', '/produccion/oc', { tareas, ...c }));
+      ponerPdv(r, ultimo, consulta);
+    } catch (e) { toast((e as Error).message, true); recargar.current(); }
+  };
   const editar = async (pdv: Pdv, taskId: string, campo: Campo, valor: unknown, boceto?: MarcaBoceto): Promise<void> => {
+    if (campo === 'oc') return vincularOc(pdv, [taskId], valor as CambioOc);
     if (!boceto && preguntar(pdv, [taskId], campo, valor, (b) => { editar(pdv, taskId, campo, valor, b); })) return;
     const consulta = numeroCarga.current;
     if (campo === 'pieza') {
@@ -469,6 +481,7 @@ export default function ProduccionPage() {
   // Un producto con talles: el mismo cambio en todos sus talles (PATCH /produccion/grupo). Si ClickUp no acepta alguno, los
   // otros quedan y se avisa; la pantalla muestra cómo quedó.
   const editarGrupo = async (pdv: Pdv, tareas: string[], campo: Campo, valor: unknown, boceto?: MarcaBoceto): Promise<void> => {
+    if (campo === 'oc') return vincularOc(pdv, tareas, valor as CambioOc);
     if (!boceto && preguntar(pdv, tareas, campo, valor, (b) => { editarGrupo(pdv, tareas, campo, valor, b); })) return;
     const consulta = numeroCarga.current;
     setV((cur) => cur && { ...cur, pdvs: cur.pdvs.map((p) => (p.task_id !== pdv.task_id ? p : tareas.reduce((x, t) => aplicar(x, t, campo, valor), p))) });
@@ -1392,8 +1405,8 @@ const GrupoPdv = memo(function GrupoPdv({ marcados, marcar, p, v, editar, editar
         {ver('cantidad') && <td className="numcell muted">{productos.length > 1 ? `${productos.length} art.` : ''}</td>}
         {ver('pactada') && <td className="prod-pactada" title="Entrega pactada: la que puso el comercial en Finnegans">{pactada ? dia(pactada) : <span className="muted">—</span>}</td>}
         {ver('real') && <td><span className="prod-real"><FechaCelda valor={p.entrega_real} editable={ed} label={`Entrega real del PDV ${p.npdv}`} alerta={atrasado(p.entrega_real)} calculada={p.entrega_editable === false} onChange={(x) => editar(p, p.task_id, 'entrega_real', x)} /><Corrida pactada={pactada} real={p.entrega_real} /></span></td>}
-        {/* Las OC del pedido que no quedaron en ningún artículo (o todas, si el pedido no muestra artículos). */}
-        {ver('oc') && <td><OcLinks ocs={ocsSueltas(p)} /></td>}
+        {/* Las OC del pedido que no tiene ningún producto. */}
+        {ver('oc') && <td><OcLinks ocs={p.ocs_libres} /></td>}
         {nArt > 0 && <td colSpan={nArt} className="small muted">
           {!ed && !p.editable && <span>Se trabaja en ClickUp</span>}
         </td>}
@@ -1448,7 +1461,8 @@ function FilaArticulo({ casilla, marcada, a, p, v, ed, editar, provs, imps, list
       {ver('cantidad') && <td className="numcell">{a.cantidad != null ? a.cantidad.toLocaleString('es-AR') : <span className="muted">—</span>}</td>}
       {ver('pactada') && <td />}
       {ver('real') && <td><span className="prod-real"><FechaCelda valor={a.entrega_real} editable={ed} onChange={set('entrega_real')} label={`Entrega real de ${a.nombre}`} alerta={atras(a.entrega_real)} /><Corrida pactada={p.entrega_prometida ? p.entrega_prometida.slice(0, 10) : null} real={a.entrega_real} /></span></td>}
-      {ver('oc') && <td><OcLinks ocs={a.oc} vacio={<span className="muted">—</span>} /></td>}
+      {/* A un talle la OC se le elige en el renglón de su producto, y a la pieza de un kit, en el del kit. */}
+      {ver('oc') && <td><OcCelda ocs={a.oc} libres={p.ocs_libres} editable={ed && !enGrupo && !a.kit && !ANULADOS.includes(a.estado)} onChange={(x) => editar(p, a.task_id, 'oc', x)} nombre={a.nombre} /></td>}
       {ver('proveedor') && <td className="opcion-cell" title={a.proveedor_sku ? `Por el SKU ${a.proveedor_sku}` : undefined}><OpcionCelda v={v} campo="proveedor" valor={a.proveedor} editable={ed} onChange={set('proveedor')} opciones={provs} label={`Proveedor de ${a.nombre}`} /></td>}
       {ver('impresor') && <td className="opcion-cell"><OpcionCelda v={v} campo="impresor" valor={a.impresor} editable={ed} onChange={set('impresor')} opciones={imps} label={`Impresor de ${a.nombre}`} /></td>}
       {ver('ingreso_proveedor') && <td><FechaCelda valor={a.ingreso_proveedor} editable={ed} onChange={set('ingreso_proveedor')} label={`Ingreso del proveedor de ${a.nombre}`} /></td>}
@@ -1618,7 +1632,7 @@ function FilaGrupoTalles({ casilla, marcada, g, p, v, ed, editarGrupo, provs, im
       {ver('cantidad') && <td className="numcell"><b>{cant.toLocaleString('es-AR')}</b></td>}
       {ver('pactada') && <td />}
       {ver('real') && <td><span className="prod-real">{fecha('entrega_real', 'Entrega real')}<Corrida pactada={p.entrega_prometida ? p.entrega_prometida.slice(0, 10) : null} real={de('entrega_real') ?? null} /></span></td>}
-      {ver('oc') && <td><OcLinks ocs={ocs} vacio={<span className="muted">—</span>} /></td>}
+      {ver('oc') && <td><OcCelda ocs={ocs} libres={p.ocs_libres} editable={ed && !ts.every((a) => ANULADOS.includes(a.estado))} onChange={(x) => editarGrupo(p, ts.map((a) => a.task_id), 'oc', x)} nombre={g.nombre} /></td>}
       {ver('proveedor') && <td className="opcion-cell"><OpcionCelda v={v} campo="proveedor" valor={de('proveedor') ?? null} varios={de('proveedor') === undefined} editable={ed} onChange={set('proveedor')} opciones={provs} label={`Proveedor de ${g.nombre}`} /></td>}
       {ver('impresor') && <td className="opcion-cell"><OpcionCelda v={v} campo="impresor" valor={de('impresor') ?? null} varios={de('impresor') === undefined} editable={ed} onChange={set('impresor')} opciones={imps} label={`Impresor de ${g.nombre}`} /></td>}
       {ver('ingreso_proveedor') && <td>{fecha('ingreso_proveedor', 'Ingreso del proveedor')}</td>}
@@ -1693,9 +1707,6 @@ function EstadoTalles({ ts, v, editable, onChange, nombre }: { ts: Articulo[]; v
   return <span title={cuantos}><Select value={VARIOS} placeholder="Varios estados" onChange={(x) => onChange(x.target.value)} className="input sm st-select prod-varios-sel" style={estiloEstado('#87909e')}
     aria-label={`Estado de todos los talles de ${nombre}`}>{lista}</Select></span>;
 }
-
-// Las OC del pedido que no están en ninguno de los artículos que se ven (las que no se pudieron atar a un producto).
-const ocsSueltas = (p: Pdv) => (p.ocs ?? []).filter((o) => !p.articulos.some((a) => a.oc?.some((x) => x.nombre === o.nombre)));
 
 // Si el logo cargado no está listo para producir (tiene textos sin curvas o no es vectorial), un aviso al lado del nombre;
 // se resuelve en el pedido (Productos → Logo). El «Sin logo» de los productos sin logo cargado se sacó del listado (pedido
@@ -2143,6 +2154,7 @@ const TarjetaPdv = memo(function TarjetaPdv({ p, v, editar, editarGrupo, onAbrir
 function HijoArticulo({ a, p, v, ed, editar }: { a: Articulo; p: Pdv; v: Vista; ed: boolean; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void }) {
   const prov = etiquetaOpcion(v, 'proveedor', a.proveedor);
   const imp = etiquetaOpcion(v, 'impresor', a.impresor);
+  const eligeOc = ed && !a.kit && !ANULADOS.includes(a.estado) && (!!p.ocs_libres?.length || !!a.oc?.length);
   return (
     <div className={`prod-hijo${a.de ? ' prod-hijo-sub' : ''}${CERRADOS.includes(a.estado) ? ' cerrado' : ''}`}>
       <div className="row" style={{ gap: 8, minWidth: 0, alignItems: 'flex-start' }}>
@@ -2155,7 +2167,7 @@ function HijoArticulo({ a, p, v, ed, editar }: { a: Articulo; p: Pdv; v: Vista; 
           {!a.notas && <span className="prod-hijo-nota"><Notas a={a} p={p} v={v} /></span>}
           <div className="small muted ellipsis prod-card-provs">
             {[a.cantidad != null && `${a.cantidad.toLocaleString('es-AR')} u.`, prov && <NombreProveedor>{prov.label}</NombreProveedor>, imp && <>imp. <NombreProveedor>{imp.label}</NombreProveedor></>,
-              !!a.oc?.length && <OcLinks ocs={a.oc} />]
+              (!!a.oc?.length || eligeOc) && <OcCelda compacta ocs={a.oc} libres={p.ocs_libres} editable={eligeOc} onChange={(x) => editar(p, a.task_id, 'oc', x)} nombre={a.nombre} />]
               .filter(Boolean).map((x, i) => <Fragment key={i}>{i > 0 && ' · '}{x}</Fragment>)}
           </div>
         </div>
@@ -2177,6 +2189,7 @@ function HijoTalles({ g, p, v, ed, editarGrupo }: { g: Extract<Producto, { k: 'g
   const prov = comun(ts.map((a) => a.proveedor)), imp = comun(ts.map((a) => a.impresor));
   const provE = prov ? etiquetaOpcion(v, 'proveedor', prov) : null, impE = imp ? etiquetaOpcion(v, 'impresor', imp) : null;
   const ocs = [...new Map(ts.flatMap((a) => a.oc ?? []).map((o) => [o.nombre ?? o.numero, o])).values()];
+  const eligeOc = ed && !ts.every((a) => ANULADOS.includes(a.estado)) && (!!p.ocs_libres?.length || !!ocs.length);
   const conNotas = ts.find((a) => a.notas) ?? ts[0];
   return (
     <div className={`prod-hijo${ts.every((a) => CERRADOS.includes(a.estado)) ? ' cerrado' : ''}`}>
@@ -2189,7 +2202,7 @@ function HijoTalles({ g, p, v, ed, editarGrupo }: { g: Extract<Producto, { k: 'g
           <TallesResumen ts={ts} v={v} />
           <div className="small muted ellipsis prod-card-provs">
             {[`${cant.toLocaleString('es-AR')} u.`, prov === undefined ? 'varios proveedores' : provE && <NombreProveedor>{provE.label}</NombreProveedor>,
-              imp === undefined ? 'varios impresores' : impE && <>imp. <NombreProveedor>{impE.label}</NombreProveedor></>, !!ocs.length && <OcLinks ocs={ocs} />]
+              imp === undefined ? 'varios impresores' : impE && <>imp. <NombreProveedor>{impE.label}</NombreProveedor></>, (!!ocs.length || eligeOc) && <OcCelda compacta ocs={ocs} libres={p.ocs_libres} editable={eligeOc} onChange={set('oc')} nombre={g.nombre} />]
               .filter(Boolean).map((x, i) => <Fragment key={i}>{i > 0 && ' · '}{x}</Fragment>)}
           </div>
         </div>

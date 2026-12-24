@@ -228,6 +228,8 @@ Producción trabaja con los pedidos, no con la parte comercial:
 - **Tareas, actividad y conversaciones**: las suyas y las de lo que ve.
 - **Boceto de cada producto** (23/12/2026): lo marcan Producción y los administradores. Logística lo ve en Producción sin
   cambiarlo, y Ventas en los productos de sus pedidos, cuando falta o está para aprobar.
+- **OC vinculada a mano a un producto** (24/12/2026): la eligen y la sacan Producción y los administradores. La ven los mismos que ya
+  ven las OC en Producción, en Pedidos y en el pedido.
 
 Se controla en el mismo lugar que Ventas (`src/worker/alcance.ts`, `esProduccion`), también con Claude.
 

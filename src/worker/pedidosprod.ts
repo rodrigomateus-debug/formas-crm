@@ -4,7 +4,7 @@ import { compararTalles, nombreSinTalle, talleCanonico } from './talles';
 import { fotosDeRenglones, fotosSql, type StpItem } from './productos';
 import { TIPO_SQL, tareasServicio } from './servicios';
 import { calcularEntrega } from './remitos';
-import { ocsDeCodigo, ocsDePedidos, sinCodigos, type OcRef } from './ordenescompra';
+import { ocsDeProducto, ocsDePedidos, sinCodigos, type OcRef } from './ordenescompra';
 import { skusDeArticulos } from './notasproducto';
 import { adjuntosSql, armarAdjuntos, type Adjuntos } from './productos';
 
@@ -79,7 +79,7 @@ export async function produccionDePedidos(db: D1Database, ids: number[]): Promis
       entrega_real: [previo?.entrega_real, pdv.entrega_real].filter((x): x is string => !!x).sort().pop() ?? null,
       articulos: [...(previo?.articulos ?? []), ...suyos.map((a): ArticuloArmado => ({
         id: a.task_id, nombre: nombres.get(a.task_id) ?? a.nombre, cantidad: a.cantidad, foto: fotos.get(a.task_id) ?? null, etapa: etapaArticulo(a.estado), produccion: true,
-        asignados: de(a.asignados), entrega_real: a.entrega_real, oc: ocsDeCodigo(ocs.get(rid), skus.get(a.task_id)),
+        asignados: de(a.asignados), entrega_real: a.entrega_real, oc: ocsDeProducto(ocs.get(rid), skus.get(a.task_id), a.task_id),
         _talle: a.talle, _grupo: a.grupo_talle ? `${a.pdv_task}|${a.grupo_talle}` : null, _estado: a.estado,
       }))],
     };
@@ -109,7 +109,7 @@ export async function produccionDePedidos(db: D1Database, ids: number[]): Promis
       const { fotos: fl } = fotosDeRenglones(lineas, items);
       const articulos = lineas.map((l, i) => ({ l, foto: fl[i] })).filter(({ l }) => !servicio.has(`${rid}:${l.pos}`)).map(({ l, foto }): ArticuloArmado => ({
         id: `li-${l.pos}`, nombre: (l.name ?? l.li_name ?? l.description ?? l.code ?? 'Producto').trim(), cantidad: l.quantity, foto: foto ?? null,
-        etapa: null, produccion: false, asignados: [], entrega_real: null, oc: ocsDeCodigo(ocs.get(rid), l.code),
+        etapa: null, produccion: false, asignados: [], entrega_real: null, oc: ocsDeProducto(ocs.get(rid), l.code),
         _talle: talleDe.get(`${rid}:${l.pos}`)?.talle ?? null, _grupo: talleDe.get(`${rid}:${l.pos}`)?.grupo_talle ?? null,
       }));
       if (articulos.length) out[rid] = { asignados: [], listos: 0, total: 0, entrega_real: null, articulos, ocs: sinCodigos(ocs.get(rid)) };

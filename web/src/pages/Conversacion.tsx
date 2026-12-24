@@ -25,7 +25,7 @@ export interface Adjunto { id: number; nombre: string; mime: string; size: numbe
 const urlImagen = (id: number, descargar = false) => `/api/mensaje-adjuntos/${id}${descargar ? '?descargar=1' : ''}`;
 type Evento =
   | { key: string; kind: 'cambio'; at: string; prop: string; antes: string | null; despues: string | null; user_id: number | null; actor: string | null; source: string }
-  | { key: string; kind: 'articulo'; at: string; articulo: string; es_pdv: boolean; antes: string | null; despues: string | null; user_id: number | null; actor: string | null; source: string }
+  | { key: string; kind: 'articulo'; at: string; campo: string; articulo: string; es_pdv: boolean; antes: string | null; despues: string | null; user_id: number | null; actor: string | null; source: string }
   | { key: string; kind: 'boceto'; at: string; accion: 'subido' | 'aprobado'; boceto_id: number; nombre: string; producto: string | null; version: number; tipo: string; mime: string | null; user_id: number | null }
   | { key: string; kind: 'remito'; at: string; remito_id: number; numero: string | null; estado: string; origen: string; chofer: string | null; user_id: number | null }
   | { key: string; kind: 'logo'; at: string; accion: 'subido' | 'elegido'; logo_id: number; nombre: string; archivo: string; formato: string; vista: 'pdf' | 'svg' | 'imagen' | null;
@@ -241,6 +241,9 @@ function EventoLinea({ e, type, estados }: { e: Evento; type: ObjectType; estado
       const nombre = CAMBIO[e.prop] ?? (propOf(meta, type, e.prop)?.label ?? e.prop).toLowerCase();
       texto = <><Quien meta={meta} id={e.user_id} actor={e.actor} source={e.source} /> cambió {nombre}{e.antes != null && e.antes !== '' ? <> de {val(e.prop, e.antes)}</> : null} a <b>{val(e.prop, e.despues)}</b></>;
     }
+  } else if (e.kind === 'articulo' && e.campo === 'oc') {
+    icono = 'receipt';
+    texto = <><Quien meta={meta} id={e.user_id} actor={e.actor} source={e.source} /> {e.despues ? 'vinculó' : 'sacó'} la <b>{e.despues ?? e.antes}</b> {e.despues ? 'a' : 'de'} «{e.articulo}»</>;
   } else if (e.kind === 'articulo') {
     texto = <><Quien meta={meta} id={e.user_id} actor={e.actor} source={e.source} /> pasó {e.es_pdv ? 'el PDV' : <>«{e.articulo}»</>} {e.antes ? <>de {est(e.antes)} </> : null}a {est(e.despues)}</>;
   } else if (e.kind === 'boceto') {
@@ -297,11 +300,13 @@ function resumenEventos(evs: Evento[], meta: Meta, type: ObjectType) {
   const etapa = [...cambios].reverse().find((e) => e.prop === 'hs_pipeline_stage' || e.prop === 'dealstage');
   if (etapa) chips.push(`Etapa: ${formatValue(meta, type, etapa.prop, etapa.despues) || etapa.despues || '—'}`);
   const otros = cambios.filter((e) => e !== etapa && e.prop !== 'hs_pipeline_stage' && e.prop !== 'dealstage').length;
-  const arts = evs.filter((e): e is Extract<Evento, { kind: 'articulo' }> => e.kind === 'articulo');
+  const deArts = evs.filter((e): e is Extract<Evento, { kind: 'articulo' }> => e.kind === 'articulo');
+  const arts = deArts.filter((e) => e.campo !== 'oc'), deOc = deArts.length - arts.length;
   if (arts.length) {
     const finales = new Set(arts.map((a) => a.despues));
     chips.push(finales.size === 1 && arts[0].despues ? `${plural(arts.length, 'artículo', 'artículos')} → ${arts[0].despues.charAt(0).toUpperCase()}${arts[0].despues.slice(1)}` : plural(arts.length, 'cambio en producción', 'cambios en producción'));
   }
+  if (deOc) chips.push(plural(deOc, 'cambio de OC', 'cambios de OC'));
   const subidos = evs.filter((e) => e.kind === 'boceto' && e.accion === 'subido').length;
   const aprobados = evs.filter((e) => e.kind === 'boceto' && e.accion === 'aprobado').length;
   if (subidos) chips.push(plural(subidos, 'boceto subido', 'bocetos subidos'));

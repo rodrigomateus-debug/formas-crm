@@ -440,6 +440,9 @@ Cada boceto es de un producto del pedido. En una primera etapa producción sigue
   quedan igual. El PDV sale del pedido y se cambian la cantidad y las observaciones del producto y del logo, viendo la ficha al
   lado. Si cambió otra cosa, «abrir el Boceteador» sigue ahí con lo ya escrito.
 - **«Modificar»**, en el visor de un boceto técnico y en el menú del casillero «Boceto» de cada producto del pedido, lo abre entero en el Boceteador. Queda una versión nueva.
+- **Las fotos al modificar** (Ro, 24/12/2026): al modificar o repetir con el Boceteador entero, el editor vuelve a traer todas las fotos del
+  producto en formas.shop (por su código), con la que tiene el boceto marcada. No cambia nada solo; al tocar otra, el logo sigue con su
+  medida. Si el código no está en el catálogo del Boceteador, el boceto sigue con su foto y lo dice (mensaje `hub-fotos`).
 - **La nota**: el repetido dice de cuál sale y qué cambió («Repite el de PDV 90210. Cambia: cantidad 100 → 250…»), para quien lo
   mira. Queda aprobado, como todos.
 - **Bocetos de antes**: los que se hicieron acá guardan sus datos en un `.json` al lado del PDF en Drive (`bocetos.datos_drive_id`,

@@ -1,3 +1,4 @@
+import { bocetosPorProducto, ultimoBoceto } from './bocetoRegla';
 import type { Ctx, Env } from './env';
 import { llamarApi, type Exec } from './mcpPuente';
 
@@ -112,7 +113,7 @@ export const FICHA_TOOLS: Tool[] = [
       + 'registro, como «boceto:12»; tiene que ser PDF) abre «Repetir con cambios»: logo, medida y boceto quedan igual y cambian el PDV (sale del pedido), la cantidad y las '
       + 'observaciones. Sin `repetir`, abre el Boceteador para uno nuevo, con el producto traído de formas.shop por su código (fotos, medidas, color, material y área de '
       + 'impresión) y el logo que ese producto ya tiene elegido (logo_cambiar); con un solo producto no hace falta `producto`. NO lo guarda: el PDF se dibuja en el navegador, así que la persona abre el link, lo mira y toca '
-      + '«Guardar en el pedido». producto: la clave de productos_logo_boceto.',
+      + '«Guardar en el pedido». producto: la clave de productos_logo_boceto; si dos productos comparten la clave (SKU genérico), «clave|nombre».',
     readOnly: true,
     inputSchema: {
       type: 'object',
@@ -243,7 +244,7 @@ export const FICHA_TOOLS: Tool[] = [
 // es del producto.
 type Renglon = { code: string | null; name: string; tipo?: string | null; grupo?: string | null; image_url?: string | null };
 type LogoRes = { logos: Array<{ id: number; etiqueta: string | null; nombre: string; principal: number; curvas: string }>; elegidos: Array<{ producto: string; logo_id: number }> };
-type BocetoRes = { bocetos: Array<{ id: number; producto: string | null; estado: string; tipo: string; version: number }> };
+type BocetoRes = { bocetos: Array<{ id: number; producto: string | null; producto_nombre?: string | null; estado: string; tipo: string; version: number }> };
 export function logoYBocetoPorProducto(prods: { items?: Renglon[]; grupos?: Record<string, { nombre: string }> | null }, bocetos: BocetoRes, logos: LogoRes) {
   const lista: Array<{ producto: string; nombre: string; foto: string | null; claves: string[] }> = [];
   const deGrupo = new Map<string, (typeof lista)[number]>();
@@ -259,8 +260,9 @@ export function logoYBocetoPorProducto(prods: { items?: Renglon[]; grupos?: Reco
   }
   const nombre = (l: LogoRes['logos'][number]) => l.etiqueta || l.nombre.replace(/\.[a-z0-9]+$/i, '');
   const sugerido = logos.logos.find((l) => l.principal) ?? logos.logos[0] ?? null;
-  return lista.map(({ claves, ...p }) => {
-    const bs = bocetos.bocetos.filter((b) => b.producto != null && claves.includes(b.producto));
+  const deCada = bocetosPorProducto(bocetos.bocetos, lista);
+  return lista.map(({ claves, ...p }, i) => {
+    const bs = deCada[i];
     const idElegido = logos.elegidos.find((e) => claves.includes(e.producto))?.logo_id;
     const elegido = idElegido ? logos.logos.find((l) => l.id === idElegido) ?? null : null;
     const logo = elegido ?? sugerido;
@@ -268,7 +270,7 @@ export function logoYBocetoPorProducto(prods: { items?: Renglon[]; grupos?: Reco
       ...p,
       logo: elegido ? 'elegido' : logo ? 'sugerido' : 'falta',
       logo_id: logo?.id ?? null, logo_nombre: logo ? nombre(logo) : null, logo_curvas: logo?.curvas ?? null,
-      boceto: !bs.length ? 'falta' : bs.reduce((u, b) => (b.id > u.id ? b : u)).estado === 'aprobado' ? 'aprobado' : 'para_aprobar',
+      boceto: !bs.length ? 'falta' : ultimoBoceto(bs)!.estado === 'aprobado' ? 'aprobado' : 'para_aprobar',
       bocetos: bs.map((b) => ({ id: b.id, estado: b.estado, tipo: b.tipo, version: b.version })),
     };
   });

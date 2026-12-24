@@ -3,6 +3,7 @@ import { Cargando } from '../lib';
 import { http, useAsync, useToast, Icon, cabecerasVerComo } from '../lib';
 import { Modal } from '../components';
 import { Select } from '../Select';
+import { bocetosPorProducto, ultimoBoceto } from '../../../src/worker/bocetoRegla';
 import { subir as subirBoceto, useBocetos, type BocetosRes } from './Bocetos';
 import { subirLogo, useLogos, nombreLogo, type LogosRes } from './Logos';
 import { productosParaElegir, type RenglonPedido } from '../talles';
@@ -37,9 +38,9 @@ interface Producto { key: string; nombre: string; claves: string[]; foto: string
 // Si el producto ya tiene logo y boceto (pedido de Rodrigo del 07/12/2026: ver en la lista cuál falta). Logo: el elegido para
 // el producto o, si no se eligió, el que se sugiere de la empresa (no se aplica solo; Ro, 21/12/2026).
 // Boceto: el estado del último cargado (arranca aprobado; «para aprobar» si Producción vio que está mal).
-export function estadoArchivos(p: { claves: string[] }, bocetos: BocetosRes | null | undefined, logos: LogosRes | null | undefined) {
-  const bs = (bocetos?.bocetos ?? []).filter((b) => b.producto != null && p.claves.includes(b.producto));
-  const boceto = !bs.length ? 'falta' as const : bs.reduce((u, b) => (b.id > u.id ? b : u)).estado === 'aprobado' ? 'aprobado' as const : 'para_aprobar' as const;
+export function estadoArchivos(p: Producto, productos: Producto[], bocetos: BocetosRes | null | undefined, logos: LogosRes | null | undefined) {
+  const bs = bocetosPorProducto(bocetos?.bocetos ?? [], productos)[productos.indexOf(p)] ?? [];
+  const boceto = !bs.length ? 'falta' as const : ultimoBoceto(bs)!.estado === 'aprobado' ? 'aprobado' as const : 'para_aprobar' as const;
   const idElegido = logos?.elegidos.find((e) => p.claves.includes(e.producto))?.logo_id;
   const elegido = idElegido ? logos?.logos.find((l) => l.id === idElegido) ?? null : null;
   const sugerido = logos ? logos.logos.find((l) => l.principal) ?? logos.logos[0] ?? null : null;
@@ -135,7 +136,7 @@ export function CargarAdjunto({ recordId, adjunto, onClose }: { recordId: number
                       : <span className="product-img none" aria-hidden><Icon name="order" size={18} /></span>}
                     <span className="grow" style={{ minWidth: 0 }}>
                       <span className="product-name ellipsis" title={x.nombre}>{x.nombre}</span>
-                      <Estados e={listos ? estadoArchivos(x, bo.data, lg.data) : null} cargando={bo.loading || lg.loading} />
+                      <Estados e={listos ? estadoArchivos(x, productos, bo.data, lg.data) : null} cargando={bo.loading || lg.loading} />
                     </span>
                   </button>
                 );

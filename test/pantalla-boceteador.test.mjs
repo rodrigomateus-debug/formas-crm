@@ -117,7 +117,7 @@ test('repetir con cambios y nuevo boceto', browser ? {} : { skip: 'sin Chromium'
   if (!BOCETO_PDF) assert.equal(b.nota, 'Repite el de PDV 90210 · Café del Puerto. Cambia: cantidad 100 unidades → 250 unidades, observaciones del producto. Logo, medida y boceto iguales.');
   const datos = await api('GET', `/bocetos/${b.id}/datos`);
   assert.deepEqual([datos.f_pdv, datos.f_cantidad, datos.f_obsprod], ['90455', BOCETO_PDF ? '250' : '250 unidades', 'Entregar en cajas de 25']);
-  await p.locator('.boceto-chip').first().waitFor();
+  await p.locator('.prod-casilla.esta', { hasText: 'Boceto' }).first().waitFor();
 
   // El link que arma el conector abre la misma pantalla cargada, una sola vez.
   p.on('dialog', (d) => d.accept());
@@ -128,7 +128,7 @@ test('repetir con cambios y nuevo boceto', browser ? {} : { skip: 'sin Chromium'
   assert.equal(new URL(p.url()).search, '');
   // «Cambió algo de esto» lleva lo escrito al Boceteador entero.
   await corta.getByRole('button', { name: /abrir el Boceteador/ }).click();
-  const entero = p.getByRole('dialog', { name: 'Cambiar en el Boceteador' });
+  const entero = p.getByRole('dialog', { name: 'Modificar en el Boceteador' });
   await entero.getByRole('button', { name: 'Guardar en el pedido' }).and(p.locator(':enabled')).waitFor();
   await foto('3-entero');
   await entero.getByRole('button', { name: 'Cancelar' }).click();
@@ -152,8 +152,8 @@ test('repetir con cambios y nuevo boceto', browser ? {} : { skip: 'sin Chromium'
     const n = (await api('GET', `/records/order/${nuevo.id}/bocetos`)).bocetos.find((x) => x.producto === `CUA${RUN}`);
     const d = await api('GET', `/bocetos/${n.id}/datos`);
     assert.deepEqual([d.f_pdv, d.f_producto, d.f_cantidad, d.f_cliente], ['90455', 'Cuaderno A5', '80 unidades', 'Café del Puerto']);
-    // Recién guardado se abre para revisar; «Cambiar» lo vuelve a abrir.
-    await p.getByRole('button', { name: 'Cambiar', exact: true }).click();
+    // Recién guardado se abre para revisar; «Modificar» lo vuelve a abrir.
+    await p.getByRole('button', { name: 'Modificar', exact: true }).click();
     await entero.getByRole('button', { name: 'Guardar en el pedido' }).and(p.locator(':enabled')).waitFor();
     await entero.getByRole('button', { name: 'Cancelar' }).click();
   } else await nb.getByRole('button', { name: 'Cancelar' }).click();

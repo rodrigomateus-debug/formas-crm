@@ -44,13 +44,16 @@ de Finnegans. `src/worker/controlFin.ts`, solo administradores, por ahora sin pa
 
 - **Ver** (`GET /api/pedidos/control?desde&hasta`, `pedidos_control_finnegans`): hasta 31 días por vez, 3 consultas a
   Finnegans. Dice cuántos coinciden, cuáles están en el Hub sin su pedido de Finnegans, cuáles faltan, cuáles tienen otro
-  monto, cuáles están anulados solo en el Hub y cuáles sobran. No cambia nada.
+  monto u otro CUIT, cuáles están anulados solo en el Hub y cuáles sobran. No cambia nada.
 - **Enlazar y traer** (`POST /api/pedidos/control`, `pedidos_control_aplicar`): solo los que se eligen, hasta 40 por vez.
   - Enlazar pone el número, el total, la fecha y la razón social de Finnegans. No cambia la etapa ni la fecha de modificación.
     Si el pedido tiene negocio, el monto del negocio sigue al del pedido, como siempre (`montos.ts`).
   - Traer da de alta un pedido viejo que nunca entró, como «Entregado» y con su fecha: no arma PDV en Producción ni crea
     tareas o avisos. Se ata a un negocio solo si el negocio tiene cargado ese número. Los de los últimos 30 días no se
     traen por acá, porque entran solos. Sus productos los lee después la corrida de cada hora.
+  - Corregir el cliente (`corregir_cliente`) le pone a un pedido ya enlazado la razón social y el CUIT de Finnegans. La empresa
+    que tiene queda, y esa razón social pasa a ser una de las suyas (`razones.ts`). Los cambios nuevos entran solos y con aviso
+    (`aplicarRazones`); esto es para los que cambiaron en Finnegans antes de que el Hub los mirara.
 
 Los pedidos que maneja Soutex y factura Formas por un tema administrativo no son del Hub de Formas (Rodrigo, 23/12/2026): los
 PEDVTAST y los del mismo cliente cargados con otro tipo de pedido (`esDeSoutex`, `scripts/pedidos-totales.mjs`). No entran

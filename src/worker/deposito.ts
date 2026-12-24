@@ -322,7 +322,7 @@ async function conBocetos(db: D1Database, tarjetas: TarjetaDeposito[]) {
   const pedidos = [...new Set(tarjetas.map((t) => t.pedido_id).filter((x): x is number => !!x))];
   if (!pedidos.length) return;
   const [bocs, arts] = await Promise.all([
-    db.prepare(`SELECT id, record_id, producto, producto_nombre, tipo, estado, version, nombre, mime FROM bocetos
+    db.prepare(`SELECT id, record_id, producto, producto_nombre, tipo, CASE WHEN cliente IN ('espera', 'mandar') THEN 'para_aprobar' ELSE estado END AS estado, version, nombre, mime FROM bocetos
         WHERE archived = 0 AND record_id IN (SELECT value FROM json_each(?)) ORDER BY version DESC, id DESC`).bind(JSON.stringify(pedidos))
       .all<{ id: number; record_id: number; producto: string | null; producto_nombre: string | null; tipo: string; estado: string; version: number; nombre: string; mime: string | null }>(),
     db.prepare(`SELECT p.task_id, p.codigo, p.nombre, COALESCE(p.record_id, d.record_id) AS record_id FROM produccion p LEFT JOIN produccion d ON d.task_id = p.pdv_task

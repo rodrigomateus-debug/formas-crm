@@ -40,6 +40,9 @@ const MAILS_SECUENCIAS = `sec_tandas t JOIN users u ON u.id = t.user_id AND u.ro
 // Los mails al impresor, sin los de los administradores.
 const MAILS_IMPRESOR = `produccion_mails m JOIN users u ON u.id = m.user_id WHERE u.role <> 'admin'`;
 
+// Los mails de bocetos a clientes, sin los de los administradores ni las pruebas a casillas de la casa.
+const BOCETOS_CLIENTE = `boceto_envios e JOIN users u ON u.id = e.user_id WHERE u.role <> 'admin' AND e.para NOT LIKE '%@formas%'`;
+
 export const BETA: FuncionBeta[] = [
   {
     clave: 'charla', nombre: 'Charla semanal', ruta: '/charla', desde: '2026-12-23',
@@ -95,6 +98,17 @@ export const BETA: FuncionBeta[] = [
         sql: `SELECT COUNT(*) AS n FROM ${MAILS_IMPRESOR} AND m.estado <> 'enviado' AND m.at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-${DIAS_SIN_ERRORES} days')`, meta: 0, maximo: true },
       dias('2026-12-23', 14),
       sinErrores('-impresor'),   // las rutas: borrador-impresor y mail-impresor
+    ],
+  },
+  {
+    // «Mandar bocetos al cliente» y «Qué contestó el cliente» (bocetosCliente.ts). Se abren desde el pedido y el negocio.
+    clave: 'bocetos-cliente', nombre: 'Bocetos al cliente', desde: '2026-12-24',
+    criterios: [
+      { texto: 'Personas que mandaron bocetos', sql: `SELECT COUNT(DISTINCT e.user_id) AS n FROM ${BOCETOS_CLIENTE} AND e.estado = 'enviado'`, meta: 3 },
+      { texto: 'Mails enviados', sql: `SELECT COUNT(*) AS n FROM ${BOCETOS_CLIENTE} AND e.estado = 'enviado'`, meta: 15 },
+      { texto: 'Mails con la respuesta del cliente anotada', sql: `SELECT COUNT(*) AS n FROM ${BOCETOS_CLIENTE} AND EXISTS (SELECT 1 FROM boceto_envio_items i WHERE i.envio_id = e.id AND i.respuesta IS NOT NULL)`, meta: 10 },
+      dias('2026-12-24', 14),
+      sinErrores('bocetos/cliente'),
     ],
   },
   {

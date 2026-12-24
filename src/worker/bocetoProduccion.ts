@@ -1,5 +1,5 @@
 import { actualizarBoceto, bocetoPorId } from './bocetos';
-import { bocetoDe, EN_IMPRESOR, ESPERA_BOCETO, MARCAS_BOCETO, preguntaBoceto, type Boceto, type EligeBoceto, type MarcaBoceto } from './bocetoRegla';
+import { bocetoDe, estadoArchivo, EN_IMPRESOR, ESPERA_BOCETO, MARCAS_BOCETO, preguntaBoceto, type Boceto, type EligeBoceto, type EstadoArchivo, type MarcaBoceto } from './bocetoRegla';
 import { comercialesYBackoffice } from './entregaReal';
 import type { Ctx, Env } from './env';
 import { HttpError, now } from './env';
@@ -12,7 +12,7 @@ import { esGenerico, nombreSinTalle } from './talles';
 // se pide confirmar, y la comercial recibe un aviso si el producto ya está en el impresor.
 
 type Art = Pick<FilaDb, 'task_id' | 'pdv_task' | 'nombre' | 'estado' | 'codigo' | 'impresor' | 'record_id' | 'grupo_talle' | 'kit_task'>;
-export interface BocetoArticulo { boceto: Boceto | null; por: { quien: string | null; at: string } | null; archivos: Array<{ id: number; estado: string; version: number }> }   // el último cargado, primero
+export interface BocetoArticulo { boceto: Boceto | null; por: { quien: string | null; at: string } | null; archivos: Array<{ id: number; estado: EstadoArchivo; version: number }> }   // el último cargado, primero
 
 const norm = (s: string | null | undefined) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 const json = (v: unknown) => JSON.stringify(v);
@@ -22,11 +22,11 @@ export async function bocetosDeArticulos(db: D1Database, arts: Art[]): Promise<M
   const out = new Map<string, BocetoArticulo>();
   if (!arts.length) return out;
   const pedidos = json([...new Set(arts.map((a) => a.record_id).filter((x): x is number => x != null))]);
-  type B = { id: number; record_id: number; producto: string | null; producto_nombre: string | null; estado: string; version: number; created_at: string };
+  type B = { id: number; record_id: number; producto: string | null; producto_nombre: string | null; estado: string; cliente: string | null; version: number; created_at: string };
   type R = { record_id: number; clickup_task: string | null; code: string | null; grupo_talle: string | null };
   type M = { task_id: string; marca: MarcaBoceto; at: string; quien: string | null };
   const [bocs, renglones, marcas, impresores] = await db.batch([
-    db.prepare(`SELECT id, record_id, producto, producto_nombre, estado, version, created_at FROM bocetos
+    db.prepare(`SELECT id, record_id, producto, producto_nombre, estado, cliente, version, created_at FROM bocetos
       WHERE archived = 0 AND record_id IN (SELECT value FROM json_each(?)) ORDER BY id DESC`).bind(pedidos),
     db.prepare('SELECT record_id, clickup_task, code, grupo_talle FROM line_items WHERE record_id IN (SELECT value FROM json_each(?))').bind(pedidos),
     db.prepare(`SELECT m.task_id, m.marca, m.at, u.name AS quien FROM produccion_boceto m LEFT JOIN users u ON u.id = m.user_id
@@ -66,9 +66,9 @@ export async function bocetosDeArticulos(db: D1Database, arts: Art[]): Promise<M
     if (!archivos.length && kit) archivos = archivosDe(kit, [kit]);
     const marca = ultima(suyos) ?? (kit ? ultima([kit]) : null);
     const boceto = bocetoDe({ estado: a.estado, marca, sinLogo: !!a.impresor && sinLogo.has(a.impresor),
-      archivo: archivos.length ? { aprobado: archivos[0].estado === 'aprobado', nuevo: archivos[0].created_at } : null });
-    out.set(a.task_id, { boceto, por: marca && boceto === marca.marca && archivos[0]?.estado !== 'aprobado' ? { quien: marca.quien, at: marca.at } : null,
-      archivos: archivos.map(({ id, estado, version }) => ({ id, estado, version })) });
+      archivo: archivos.length ? { estado: estadoArchivo(archivos[0]), nuevo: archivos[0].created_at } : null });
+    out.set(a.task_id, { boceto, por: marca && boceto === marca.marca && !(archivos[0] && estadoArchivo(archivos[0]) === 'aprobado') ? { quien: marca.quien, at: marca.at } : null,
+      archivos: archivos.map((b) => ({ id: b.id, estado: estadoArchivo(b), version: b.version })) });
   }
   return out;
 }
@@ -96,7 +96,7 @@ const guardar = (db: D1Database, taskId: string, marca: MarcaBoceto, userId: num
 function choca(x: BocetoArticulo | undefined, marca: MarcaBoceto): string | null {
   if (marca === 'aprobado' || !x) return null;
   if (x.archivos[0]?.estado === 'aprobado') return 'ya tiene un boceto cargado en el pedido. Si está mal, pasalo a «para aprobar»; si no va, quitalo del pedido.';
-  return marca === 'falta' && x.archivos.length ? 'ya tiene un boceto cargado en el pedido, para aprobar.' : null;
+  return marca === 'falta' && x.archivos.length ? `ya tiene un boceto cargado en el pedido, ${x.archivos[0].estado === 'esperando_cliente' ? 'esperando al cliente' : 'para aprobar'}.` : null;
 }
 
 async function cambiarArchivo(db: D1Database, ctx: Ctx, id: number, estado: 'aprobado' | 'para_aprobar') {
@@ -106,7 +106,7 @@ async function cambiarArchivo(db: D1Database, ctx: Ctx, id: number, estado: 'apr
 }
 
 async function ponerMarca(db: D1Database, ctx: Ctx, taskId: string, x: BocetoArticulo | undefined, marca: MarcaBoceto) {
-  // Aprobado con un archivo para aprobar: se aprueba ese archivo (el último), así el pedido y Producción dicen lo mismo.
+  // Aprobado con un archivo sin aprobar (para aprobar o esperando al cliente): se aprueba ese archivo (el último), así el pedido y Producción dicen lo mismo.
   if (marca === 'aprobado' && x?.archivos.length && x.archivos[0].estado !== 'aprobado') await cambiarArchivo(db, ctx, x.archivos[0].id, 'aprobado');
   await guardar(db, taskId, marca, ctx.user.id).run();
 }
@@ -156,7 +156,7 @@ export async function controlarBoceto(db: D1Database, fila: FilaDb, estado: stri
   const x = (opts.bocetos ?? await bocetosDePdvs(db, [fila.pdv_task])).get(fila.task_id);
   const pregunta = preguntaBoceto(fila.estado, estado, x?.boceto);
   if (pregunta === 'imprimir' && !dice && !opts.libre) {
-    throw new HttpError(409, `${fila.nombre} ${x?.boceto === 'para_aprobar' ? 'tiene el boceto para aprobar' : 'no tiene un boceto aprobado'}. Para pasarlo a «${estado}», decí cómo está el boceto (\`boceto\`): aprobado, no_lleva o falta (pasarlo igual).`,
+    throw new HttpError(409, `${fila.nombre} ${x?.boceto === 'para_aprobar' ? 'tiene el boceto para aprobar' : x?.boceto === 'esperando_cliente' ? 'tiene el boceto esperando que lo apruebe el cliente' : 'no tiene un boceto aprobado'}. Para pasarlo a «${estado}», decí cómo está el boceto (\`boceto\`): aprobado, no_lleva o falta (pasarlo igual).`,
       { falta_boceto: true });
   }
   return { x, pregunta };

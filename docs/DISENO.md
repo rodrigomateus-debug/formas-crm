@@ -1,0 +1,60 @@
+# Diseño del Hub
+
+Cómo se ve y se comporta una pantalla del Hub. Leerlo antes de tocar cualquier pantalla, mail o ventana. Lo que ya tiene su
+propio documento no se repite acá: [botones](BOTONES.md), [tablas](TABLAS.md), [celular](MOVIL.md). Las reglas de producto están en
+[PRODUCTO.md](PRODUCTO.md).
+
+## Sobrio
+
+- **Sin adornos.** Nada de franja o borde de color al costado de tarjetas, paneles o mails, ni encabezados gigantes, íconos
+  adentro de un círculo, sombras de más, contornos resaltados o texto de relleno. La jerarquía la dan la letra, el
+  espacio y líneas divisorias finas.
+- **El color dice algo.** Marca un estado o un dato, no decora. Azul, para links y para el botón principal. Rojo, para lo que falta, lo
+  vencido y lo que borra. Nunca va solo: el estado también se lee en palabras.
+- **Un solo color de fondo** por pantalla o ventana.
+- **Cada dato, una vez.** Si la columna ya dice «PDV», la fila lleva solo el número. Un segundo renglón que repite el título,
+  una fila vacía o una barra en 0 % se sacan.
+
+## Alineado
+
+- Anchos parejos y bordes que coinciden, sin márgenes ni espacios vacíos de más. Los montos, en columna, para compararlos de un vistazo.
+- **El dato clave no se corta nunca.** El número de PDV se ve entero; si falta lugar, se acorta el nombre del cliente o del comercial.
+- Las listas largas adentro de una celda o tarjeta muestran las primeras y el resto en «+N» (`MasGlobo`). En la tabla de Producción, dos
+  renglones por fila como máximo.
+- Las acciones no tapan texto ni otros botones: van en el menú «⋯» o al pie de la tarjeta. En la tabla de Producción aparecen al
+  pasar el mouse, a la derecha del nombre, y con el dedo se ven siempre.
+
+## Listas y filtros
+
+- **Buscador a la derecha**, último en la fila de la vista (`.search.a-la-derecha`). Sin esa fila, al final de la de filtros.
+- **Los totales van solo en la barra de abajo**, nunca en el título ni arriba de la lista.
+- **Toda lista abre con todas las fechas**, y el filtro lo dice: «todas». Los filtros de fecha usan el calendario del Hub
+  (`web/src/Fecha.tsx`), con «El año pasado» y rango, no el del navegador.
+- El orden de pestañas, filtros y vista es el mismo en todos los módulos: está al principio de `web/src/styles.css`.
+- «Expandir todo» y «Colapsar todo» es un solo botón, que dice lo que va a hacer (`BotonColapsar`).
+
+## Ventanas, carga y errores
+
+- Evitar abrir una ventana adentro de otra. Si algo necesita lugar, usa todo el espacio de la ventana que ya está abierta.
+- Calendarios, listas y menús se abren por encima de la ventana, nunca detrás (`useFloating`).
+- Una sola animación de carga: `Cargando`, de `web/src/lib.tsx`. `test/cargando-regla.test.mjs` falla si aparece otra.
+- Si algo no cargó, se dice y se ofrece reintentar (`AvisoError`).
+
+## Cómo se arma
+
+- Colores, bordes y letra salen de los tokens de `web/src/styles.css`. No se escribe un color a mano en un componente.
+- Se prueba en claro, oscuro y contraste, y en el celular: el texto baja de renglón y no se corta. Con movimiento reducido, nada se anima.
+- Antes de crear una pieza, buscar si ya existe en `web/src/botones.tsx`, `web/src/vistaControles.tsx`, `web/src/components.tsx`,
+  `web/src/lib.tsx` o `web/src/Fecha.tsx`.
+- La hoja de estilos es una sola: antes de crear una clase, buscar el nombre en `web/src`, que puede ser de otra pantalla.
+- Fechas y montos, con las funciones de `web/src/lib.tsx`. El mes va en letras («03 dic 2026»), así no se confunde con el día.
+
+## Mails
+
+- Texto simple, sin tarjetas, bordes ni fondos de color. Azul solo en los links y rojo solo en el dato que falta.
+- Un aviso de cambio nombra qué cambió y dice cómo quedó el resto.
+- Las partes comunes están en `src/worker/avisos.ts`.
+
+## Antes de publicar
+
+Todo cambio que se ve lleva una captura, con datos inventados, para que un superadmin la mire antes de publicarlo.

@@ -365,6 +365,9 @@ pedidos y negocios; Producción y Logística, los de los pedidos; administradore
 mail o a la conversación: los mismos, menos «Solo mira». Depósito, solo ver y bajar los de la mesa. Marketing, nada. Lo del chat
 interno de un pedido no se manda por mail.
 
+**Bocetos al cliente** (24/12/2026): los mandan y anotan qué contestó las comerciales y su back office, en lo suyo, y los administradores.
+Producción y Logística ven cómo está cada uno, sin mandarlos. «Solo mira», Marketing y Depósito, no. Desde Claude, igual.
+
 ## NP del proveedor (pedido de Rodrigo del 16/12/2026)
 
 El número de pedido o de retiro que da el proveedor (`npproveedor.ts`, `NpProveedor.tsx`). Se carga en los productos del

@@ -1,3 +1,4 @@
+import { estadoArchivo, type EstadoArchivo } from './bocetoRegla';
 import { nombreSinTalle } from './talles';
 
 // Archivos de la conversación ya cargados en un producto (pedido de Rodrigo del 18/12/2026: «cuando una imagen o boceto o
@@ -7,9 +8,9 @@ import { nombreSinTalle } from './talles';
 // un producto, con el mismo nombre (sin importar mayúsculas ni tildes, como Depósito) y el mismo tamaño. Así vale también para
 // lo cargado antes de esta marca, y para el archivo que alguien subió directo al producto y además mandó por la conversación.
 
-export interface Asignacion { como: 'boceto' | 'logo'; producto: string; producto_nombre: string; estado?: 'aprobado' | 'para_aprobar' }
+export interface Asignacion { como: 'boceto' | 'logo'; producto: string; producto_nombre: string; estado?: EstadoArchivo }
 export type AdjuntoBase = { id: number; nombre: string; size: number | null };
-export type BocetoBase = { nombre: string; size: number | null; producto: string | null; producto_nombre: string | null; estado: string };
+export type BocetoBase = { nombre: string; size: number | null; producto: string | null; producto_nombre: string | null; estado: string; cliente?: string | null };
 export type LogoElegidoBase = { nombre: string; size: number | null; producto: string };
 export type RenglonBase = { code: string | null; name: string | null; grupo_talle?: string | null };
 
@@ -38,7 +39,7 @@ export function asignacionesDe(adjuntos: AdjuntoBase[], bocetos: BocetoBase[], l
       if (!mismo(a, b)) continue;
       const producto = b.producto ?? '';
       poner({ como: 'boceto', producto, producto_nombre: b.producto_nombre || nombreDe.get(producto) || producto || 'General',
-        estado: b.estado === 'aprobado' ? 'aprobado' : 'para_aprobar' });
+        estado: estadoArchivo(b) });
     }
     for (const l of logos) if (mismo(a, l)) poner({ como: 'logo', producto: l.producto, producto_nombre: nombreDe.get(l.producto) || l.producto });
     if (lista.length) out[String(a.id)] = lista;

@@ -62,6 +62,9 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   firmado (`/mcp/archivo/…`), vence a las 2 horas, abre solo ese archivo y vuelve a mirar los permisos de quien lo pidió. Quien
   lo tenga mientras vale puede bajarlo. `boceto_mandar` sin `mandar: true` devuelve el borrador y no manda nada; el mismo mail no sale
   dos veces en 3 días, y queda en la actividad del pedido o negocio. Prueba: `test/bocetos-claude.test.mjs`.
+- **Bocetos al cliente** (`bocetosCliente.ts`, 24/12/2026): `bocetos_cliente` (qué se puede mandar, a quién y qué contestó),
+  `bocetos_cliente_mandar` (sin `mandar: true`, solo el borrador), `bocetos_cliente_respuesta` (qué dijo de cada producto) y
+  `bocetos_esperando` (lo que espera respuesta). Si no hay un contacto propuesto, Claude pregunta: no lo supone.
 - **Documentos completo** (`documentosMcp.ts`): además de la biblioteca, enlaces y visitas, `documento_visitantes`,
   `convertir_visitante`, `documento_editar` (nombre, categoría o quitarlo: quien lo subió o admin), `documento_enlaces` y
   `desactivar_enlace_documento` (quien lo creó o admin). Subir el PDF y la tapa quedan en pantalla.

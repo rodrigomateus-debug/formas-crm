@@ -3,12 +3,13 @@
 // estado dice dónde está; el boceto va aparte y acompaña al producto en cualquier estado.
 
 // sin_dato: ya está en el impresor y nadie cargó ni dijo nada del boceto (se pregunta, no se afirma que falta).
-export type Boceto = 'falta' | 'para_aprobar' | 'aprobado' | 'no_lleva' | 'sin_dato';
+// esperando_cliente: se le mandó al cliente para que lo apruebe y todavía no contestó (bocetosCliente.ts; Ro, 24/12/2026).
+export type Boceto = 'falta' | 'para_aprobar' | 'esperando_cliente' | 'aprobado' | 'no_lleva' | 'sin_dato';
 export type MarcaBoceto = 'falta' | 'aprobado' | 'no_lleva';
 // Lo que se elige en la ventana: una marca o, si hay un archivo cargado que está mal, pasarlo a «para aprobar».
 export type EligeBoceto = MarcaBoceto | 'para_aprobar';
 export const MARCAS_BOCETO: readonly MarcaBoceto[] = ['aprobado', 'falta', 'no_lleva'];
-export const NOMBRE_BOCETO: Record<Boceto, string> = { falta: 'Falta boceto', para_aprobar: 'Boceto para aprobar', aprobado: 'Boceto aprobado', no_lleva: 'No lleva boceto', sin_dato: '¿Boceto?' };
+export const NOMBRE_BOCETO: Record<Boceto, string> = { falta: 'Falta boceto', para_aprobar: 'Boceto para aprobar', esperando_cliente: 'Esperando al cliente', aprobado: 'Boceto aprobado', no_lleva: 'No lleva boceto', sin_dato: '¿Boceto?' };
 
 export const ESPERA_BOCETO = 'boceto pendiente';
 export const EN_IMPRESOR = 'en el impresor';
@@ -18,7 +19,7 @@ const ANTES_DE_IMPRIMIR = ['pedido confirmado', 'pendiente de anticipo', 'pendie
   'en control de depósito', EN_IMPRESOR];
 
 // Los que cuentan en «Sin boceto»: todo lo que todavía no tiene un boceto aprobado, según lo que se sabe.
-export const sinBoceto = (b: Boceto | null | undefined) => b === 'falta' || b === 'para_aprobar' || b === 'sin_dato';
+export const sinBoceto = (b: Boceto | null | undefined) => b === 'falta' || b === 'para_aprobar' || b === 'esperando_cliente' || b === 'sin_dato';
 export const bocetoResuelto = (b: Boceto | null | undefined) => b === 'aprobado' || b === 'no_lleva';
 
 // Pasar de `de` a `a` da por aprobada la impresión: con el boceto sin resolver, hay que confirmarlo.
@@ -45,11 +46,16 @@ export function bocetosPorProducto<B extends { producto: string | null; producto
 // El que vale: el último cargado.
 export const ultimoBoceto = <B extends { id: number }>(bs: B[]): B | null => bs.reduce<B | null>((u, b) => (u && u.id > b.id ? u : b), null);
 
+// Cómo está un archivo cargado. `cliente` (la columna de bocetos): con espera o mandar, el cliente todavía no aprobó esa versión.
+export type EstadoArchivo = 'aprobado' | 'para_aprobar' | 'esperando_cliente';
+export const estadoArchivo = (b: { estado: string; cliente?: string | null }): EstadoArchivo =>
+  b.estado !== 'aprobado' ? 'para_aprobar' : b.cliente === 'espera' || b.cliente === 'mandar' ? 'esperando_cliente' : 'aprobado';
+
 // El boceto de un artículo. Con archivos cargados manda el último: arranca aprobado, y si Producción lo pasó a «para aprobar» no
-// alcanza con que haya uno anterior aprobado. Lo único que le gana a uno para aprobar es un «no lleva» marcado después.
-export function bocetoDe(x: { estado: string; archivo: { aprobado: boolean; nuevo: string } | null; marca: { marca: MarcaBoceto; at: string } | null; sinLogo: boolean }): Boceto | null {
-  if (x.archivo?.aprobado) return 'aprobado';
-  if (x.archivo) return x.marca?.marca === 'no_lleva' && x.marca.at >= x.archivo.nuevo ? 'no_lleva' : 'para_aprobar';
+// alcanza con que haya uno anterior aprobado. Lo único que le gana a uno sin aprobar es un «no lleva» marcado después.
+export function bocetoDe(x: { estado: string; archivo: { estado: EstadoArchivo; nuevo: string } | null; marca: { marca: MarcaBoceto; at: string } | null; sinLogo: boolean }): Boceto | null {
+  if (x.archivo?.estado === 'aprobado') return 'aprobado';
+  if (x.archivo) return x.marca?.marca === 'no_lleva' && x.marca.at >= x.archivo.nuevo ? 'no_lleva' : x.archivo.estado;
   if (x.marca) return x.marca.marca;
   if (x.sinLogo) return 'no_lleva';
   return x.estado === ESPERA_BOCETO ? 'falta' : x.estado === EN_IMPRESOR ? 'sin_dato' : null;

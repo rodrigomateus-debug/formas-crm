@@ -12,6 +12,7 @@ import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { bajarFotos, elegirFoto, revisarFotos, type FotoMail } from './fotosMail';
 import { esGenerico } from './genericos';
+import { estadoArchivo } from './bocetoRegla';
 import { serviceToken } from './google';
 import { elegirLogo, empresaDe, EXTENSIONES, subirLogo } from './logos';
 import { fotosConPropias, mailDeEmpresaSql, puedeEditarProduccion, type FilaDb } from './produccion';
@@ -125,12 +126,12 @@ async function archivosDe(db: D1Database, user: User, items: Item[], arts: FilaD
   const vacio = (x: Item): Cargado => ({ boceto: null, bocetos: [], logo: null, clave: x.codigo ?? x.nombre, masNuevo: null });
   if (!recordId) return { cargado: items.map(vacio), opciones };
   const empresa = await empresaDe(db, { id: recordId, object_type: 'order' });
-  type B = { id: number; producto: string | null; producto_nombre: string | null; nombre: string; size: number | null; estado: string; drive_id: string; created_at: string; elegido_at: string | null };
+  type B = { id: number; producto: string | null; producto_nombre: string | null; nombre: string; size: number | null; estado: string; cliente: string | null; drive_id: string; created_at: string; elegido_at: string | null };
   type L = { id: number; nombre: string; size: number | null; etiqueta: string | null; drive_id: string; producto: string | null };
   type R = { clickup_task: string | null; code: string | null; grupo_talle: string | null };
   type A = { id: number; nombre: string; mime: string; size: number | null; drive_id: string | null; interno: number };
   const [bocs, elegidos, delCliente, renglones, conv] = await db.batch([
-    db.prepare('SELECT id, producto, producto_nombre, nombre, size, estado, drive_id, created_at, elegido_at FROM bocetos WHERE record_id = ? AND archived = 0 ORDER BY id DESC').bind(recordId),
+    db.prepare('SELECT id, producto, producto_nombre, nombre, size, estado, cliente, drive_id, created_at, elegido_at FROM bocetos WHERE record_id = ? AND archived = 0 ORDER BY id DESC').bind(recordId),
     db.prepare('SELECT l.id, l.nombre, l.size, l.etiqueta, l.drive_id, pl.producto FROM producto_logos pl JOIN logos l ON l.id = pl.logo_id AND l.archived = 0 WHERE pl.record_id = ? ORDER BY pl.updated_at DESC').bind(recordId),
     db.prepare('SELECT id, nombre, size, etiqueta, drive_id, NULL AS producto FROM logos WHERE company_id = ? AND archived = 0 ORDER BY principal DESC, created_at DESC LIMIT 40').bind(empresa ?? 0),
     db.prepare('SELECT clickup_task, code, grupo_talle FROM line_items WHERE record_id = ? ORDER BY position').bind(recordId),
@@ -138,7 +139,7 @@ async function archivosDe(db: D1Database, user: User, items: Item[], arts: FilaD
       AND (m.interno = 0 OR ?) ORDER BY a.id DESC LIMIT 80`).bind(recordId, equipoInterno(user) ? 1 : 0),
   ]) as unknown as [{ results: B[] }, { results: L[] }, { results: L[] }, { results: R[] }, { results: A[] }];
   const boceto = (b: B): ArchivoMail => ({ id: `boceto:${b.id}`, nombre: b.nombre, size: b.size, drive: b.drive_id, url: `/api/bocetos/${b.id}/archivo`,
-    detalle: `Boceto${b.producto_nombre ? ` de ${b.producto_nombre}` : ''}${b.estado === 'aprobado' ? '' : ', sin aprobar'}`, ...(b.estado === 'aprobado' ? {} : { sin_aprobar: true as const }) });
+    detalle: `Boceto${b.producto_nombre ? ` de ${b.producto_nombre}` : ''}${estadoArchivo(b) === 'aprobado' ? '' : b.estado === 'aprobado' ? ', esperando al cliente' : ', sin aprobar'}`, ...(estadoArchivo(b) === 'aprobado' ? {} : { sin_aprobar: true as const }) });
   // Cuándo se eligió ese boceto para el mail. Vacío: nadie lo eligió. Que esté aprobado no lo decide: todos arrancan aprobados.
   const iso = (x: string | null) => (x ?? '').replace(' ', 'T'), decidido = (b: B) => iso(b.elegido_at);
   const logo = (l: L): ArchivoMail => ({ id: `logo:${l.id}`, nombre: l.nombre, size: l.size, drive: l.drive_id, url: `/api/logos/${l.id}/archivo`, detalle: `Logo${l.etiqueta ? ` ${l.etiqueta}` : ''} de la empresa` });
@@ -281,13 +282,13 @@ function b64(bytes: Uint8Array) {
 }
 const texto64 = (s: string) => b64(new TextEncoder().encode(s));
 export interface Archivo { nombre: string; mime: string; bytes: Uint8Array }
-export function mimeConAdjuntos(m: { desde: string; nombre: string; para: string | string[]; cc?: string[]; asunto: string; texto: string; html: string; message_id?: string; fotos?: FotoMail[] }, archivos: Archivo[]) {
+export function mimeConAdjuntos(m: { desde: string; nombre: string; para: string | string[]; cc?: string[]; asunto: string; texto: string; html: string; message_id?: string; responde_a?: string; fotos?: FotoMail[] }, archivos: Archivo[]) {
   const id = crypto.randomUUID().replace(/-/g, ''), mixto = `mix${id}`, alt = `alt${id}`, rel = `rel${id}`;
   const enc = (s: string) => `=?UTF-8?B?${texto64(s).replace(/\r\n/g, '')}?=`;
   const gente = (xs: string | string[]) => [xs].flat().map((x) => `<${x}>`).join(', ');
   const parte = (tipo: string, s: string, de = alt) => [`--${de}\r\nContent-Type: ${tipo}; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n`, texto64(s), '\r\n'];
   return new Blob([
-    `From: ${enc(m.nombre)} <${m.desde}>\r\nTo: ${gente(m.para)}\r\n${m.cc?.length ? `Cc: ${gente(m.cc)}\r\n` : ''}${m.message_id ? `Message-ID: ${m.message_id}\r\n` : ''}Subject: ${enc(m.asunto)}\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary="${mixto}"\r\n\r\n`,
+    `From: ${enc(m.nombre)} <${m.desde}>\r\nTo: ${gente(m.para)}\r\n${m.cc?.length ? `Cc: ${gente(m.cc)}\r\n` : ''}${m.message_id ? `Message-ID: ${m.message_id}\r\n` : ''}${m.responde_a ? `In-Reply-To: ${m.responde_a}\r\nReferences: ${m.responde_a}\r\n` : ''}Subject: ${enc(m.asunto)}\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary="${mixto}"\r\n\r\n`,
     `--${mixto}\r\nContent-Type: multipart/alternative; boundary="${alt}"\r\n\r\n`, ...parte('text/plain', m.texto),
     // Las fotos van adentro, atadas al HTML por su Content-ID.
     ...(m.fotos?.length ? [`--${alt}\r\nContent-Type: multipart/related; boundary="${rel}"\r\n\r\n`, ...parte('text/html', m.html, rel),

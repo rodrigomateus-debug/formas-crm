@@ -11,7 +11,7 @@ import { Select } from '../Select';
 import { NotasDelProducto, useCambioNotas, type ResumenNotas } from '../notasProducto';
 import { LogoProducto, logoDe, useLogos } from './Logos';
 import { Boceteador, useBoceteadorDeLink, usePuedeBocetear, type AbrirBoceteador } from './Boceteador';
-import { AvisoSubida, BocetoChips, BocetoVisor, BotonArchivos, BotonBocetoProducto, SoltarBocetos, useBocetos, useSubirBocetos, type Boceto, type ProductoRef } from './Bocetos';
+import { AvisoSubida, BocetoChips, BocetoVisor, BotonArchivos, BotonBocetoProducto, FilaCliente, SoltarBocetos, usePuedeMandarCliente, VentanaCliente, type AbrirCliente, useBocetos, useSubirBocetos, type Boceto, type ProductoRef } from './Bocetos';
 import { useCambioArchivos } from './CargarAdjunto';
 import { BotonNp, ChipNpProducto, ModalNp, useNp } from './NpProveedor';
 
@@ -150,6 +150,9 @@ export function ProductosPedido({ recordId, max, onCambio, empresas = '', res }:
   const puedeBocetear = edita && puedeSubir;
   const [boceteador, setBoceteador] = useState<AbrirBoceteador | null>(null);
   useBoceteadorDeLink(`/orders/${recordId}`, puedeBocetear, setBoceteador);
+  // Mandarle los bocetos al cliente y anotar qué contestó (BocetosCliente.tsx).
+  const puedeCliente = usePuedeMandarCliente();
+  const [cliente, setCliente] = useState<AbrirCliente | null>(null);
   const usar = async (b: Boceto, key: string) => {
     const p = productos.find((x) => x.key === key);
     try { await http('POST', `/bocetos/${b.id}/usar`, { order_id: recordId, producto: p?.key ?? null, producto_nombre: p?.nombre ?? b.producto_nombre }); toast('Boceto agregado al pedido'); cambio(); }
@@ -215,6 +218,7 @@ export function ProductosPedido({ recordId, max, onCambio, empresas = '', res }:
                   motivo={edita && !puedeSubir ? 'Falta elegir la carpeta de Drive (Configuración → Integraciones)' : undefined}
                   onVer={(b) => abrir(b)} onModificar={(b) => setBoceteador({ repetir: `boceto:${b.id}`, entero: true, producto: opcion?.id ?? clave })}
                   onNuevo={puedeBocetear ? () => setBoceteador({ producto: opcion?.id ?? clave }) : undefined}
+                  onCliente={puedeCliente ? (b, ver) => setCliente({ ver, soloBoceto: b.id }) : undefined}
                   onArchivos={(f) => sub.elegir(f, { key: clave, nombre })} />}
             {abierto && notas}
           </div>}
@@ -248,6 +252,7 @@ export function ProductosPedido({ recordId, max, onCambio, empresas = '', res }:
       {pg && !sub.cuadro && <div className="panel-body" style={{ paddingTop: 0 }}><AvisoSubida p={pg} /></div>}
       {/* Quién lo tiene en producción (asignado en ClickUp), con su foto: a quién preguntarle cómo viene. */}
       {deClickup && items.length > 0 && <div className="panel-body small muted" style={{ paddingTop: 0 }}>Según ClickUp: {d?.pedido ? `el pedido ${d.pedido} no tiene renglones en Finnegans` : 'este PDV no tiene pedido de Finnegans'}, así que van sin precio.</div>}
+      <FilaCliente ultimos={[...[...bocetosDe.values()], sinProducto].map((l) => ultimoBoceto(l)).filter((b): b is Boceto => !!b)} onAbrir={setCliente} />
       {shown.map(entrada)}
       {entregadas.map(entrada)}
       {(d?.cotizacion_fotos?.length ?? 0) > 0 && (
@@ -300,6 +305,7 @@ export function ProductosPedido({ recordId, max, onCambio, empresas = '', res }:
       {ver && <BocetoVisor key={ver.id} b={ver} esPedido productos={productos} subidos={subidos} onIr={(b) => setVer(bocetos.find((y) => y.id === b.id) ?? b)}
         onClose={() => abrir(null)} onCambio={cambio} logos={{ type: 'order', recordId, res: lg.data, onCambio: () => lg.reload() }}
         onBoceteador={puedeBocetear ? (b) => { abrir(null); setBoceteador({ repetir: `boceto:${b.id}`, entero: true, producto: b.producto ?? undefined }); } : undefined} />}
+      {cliente && <VentanaCliente type="order" recordId={recordId} {...cliente} onCerrar={() => setCliente(null)} onCambio={cambio} />}
       {boceteador && <Boceteador type="order" recordId={recordId} {...boceteador} onClose={() => setBoceteador(null)} onGuardado={(b) => { setBoceteador(null); cambio(); abrir(b, [b]); }} />}
     </SoltarBocetos>
   );

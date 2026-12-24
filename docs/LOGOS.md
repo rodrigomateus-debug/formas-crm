@@ -40,7 +40,7 @@ En la conversación de un pedido o negocio, los logos y bocetos que ya se hicier
   que vivía en otra conversación, que se borra con su mensaje.
 - Permisos: lo de un pedido que el usuario no ve no aparece. Los logos de la empresa sí, sin decir de qué pedido.
 - Subir dos veces el mismo archivo como logo no deja otra copia (mismo nombre, tamaño y bytes).
-- Desde Claude: `usados_antes`, `usar_de_antes` y `cargar_usado_antes`.
+- Desde Claude: `usados_antes`, `usar_de_antes` (también un boceto del mismo registro) y `cargar_usado_antes`.
 
 API: `GET/POST /records/:type/:id/usados-antes`, `POST /records/:type/:id/bocetos/desde-adjunto`. Pruebas:
 `test/usados-antes.test.mjs` y `test/pantalla-usados-antes.test.mjs`.

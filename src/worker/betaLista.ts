@@ -108,6 +108,15 @@ export const BETA: FuncionBeta[] = [
       sinErrores('cotizacion'),
     ],
   },
+  {
+    // Los rótulos de las cajas (docs/ROTULOS.md). No se guarda nada al imprimir, así que el uso no se mide.
+    clave: 'rotulos', nombre: 'Rótulos de las cajas', desde: '2026-12-23',
+    criterios: [
+      { texto: 'Impresos en la Zebra de verdad, con el tamaño justo y el QR leído', hecho: false },
+      dias('2026-12-23', 14),
+      sinErrores('rotulos'),
+    ],
+  },
 ];
 
 export interface CriterioMedido { texto: string; ok: boolean; valor: string }

@@ -72,3 +72,16 @@ export async function llamarApi(env: Env, ctx: Ctx, exec: Exec | undefined, meto
   if (!res.ok) throw new HttpError(res.status, data?.error ?? `Error ${res.status}`, data && typeof data === 'object' ? data : undefined);
   return data;
 }
+
+// Un archivo de una ruta de la pantalla (un boceto, un logo, un adjunto), con el mismo permiso que ahí. El cuerpo sin leer: quien no
+// lo use, lo cancela.
+export async function pedirArchivo(env: Env, ctx: Ctx, exec: Exec | undefined, ruta: string) {
+  const res = await puente(ctx).fetch(new Request(`http://mcp.local/api${ruta}`), env, (exec ?? sinExec([])) as ExecutionContext);
+  if (!res.ok) throw new HttpError(res.status, 'No se pudo abrir el archivo.');
+  return res;
+}
+
+// Lo que contesta una herramienta cuando, además de los datos, trae una imagen para que Claude la vea (mcp.ts).
+export class ConImagen {
+  constructor(readonly datos: unknown, readonly imagen: { base64: string; mime: string }) {}
+}

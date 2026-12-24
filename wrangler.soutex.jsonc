@@ -29,6 +29,10 @@
     { "binding": "TIEMPOS_API", "dataset": "soutex_hub_tiempos_api" },
     { "binding": "LECTURAS_FICHAS", "dataset": "soutex_hub_lecturas_fichas" }
   ],
+  // Quién está usando el Hub ahora (src/worker/presencia.ts, docs/PRESENCIA.md): en memoria, sin tocar D1. Para apagarlo, sacar
+  // «durable_objects» y dejar «exports» y la clase.
+  "durable_objects": { "bindings": [{ "name": "PRESENCIA", "class_name": "Presencia" }] },
+  "exports": { "Presencia": { "type": "durable-object", "storage": "sqlite" } },
   "r2_buckets": [
     { "binding": "DOCUMENTOS", "bucket_name": "soutex-hub-documentos" }
   ],

@@ -1800,6 +1800,31 @@ a.prod-foto:hover { border-color: var(--accent-ink); }
 .popover.tema-pop { right: 0; top: 46px; min-width: 190px; }
 .tema-pop .opt .check { margin-left: auto; color: var(--accent-ink); }
 
+/* Quién está usando el Hub ahora, al lado del tema (PresenciaBoton.tsx). */
+.presencia { position: relative; flex: none; }
+.presencia-btn { display: flex; align-items: center; height: 38px; padding: 0 6px; border: 0; border-radius: var(--r-control); background: none; font: inherit; cursor: pointer; }
+.presencia-btn:hover, .presencia-btn[aria-expanded="true"] { background: var(--ui-surface-sunken); }
+.presencia-btn { gap: 5px; }
+.presencia-foto { position: relative; display: block; flex: none; width: 26px; height: 26px; }
+.presencia .avatar { display: grid; width: 26px; height: 26px; font-size: 10px; }
+.presencia .presencia-mas { background: var(--ui-surface-sunken); color: var(--ui-ink-2); }
+.presencia-btn:hover .presencia-mas { background: var(--ui-line); }
+/* Con Claude: la carita del agente, y la foto (o al revés, si además lo usa a mano) chiquita abajo. */
+.presencia .presencia-agente { background: var(--accent-soft); color: var(--accent-ink); }
+.presencia-agente svg { width: 18px; height: 18px; }
+.presencia-foto .chiquita { position: absolute; right: -4px; bottom: -4px; }
+.presencia .chiquita .avatar { width: 15px; height: 15px; font-size: 6.5px; box-shadow: 0 0 0 1.5px var(--ui-surface); }
+.chiquita .presencia-agente svg { width: 12px; height: 12px; stroke-width: 2.4; }
+.presencia .quieto .avatar { background: var(--ui-surface-sunken); color: var(--ui-ink-3); }
+.presencia .quieto .avatar img { filter: grayscale(1); opacity: .45; }
+.popover.presencia-pop { right: 0; top: 46px; width: 300px; max-height: min(420px, calc(100vh - 80px)); padding: 6px; }
+.presencia-titulo { display: flex; align-items: center; gap: 8px; padding: 6px 8px 8px; font-size: 13px; font-weight: 600; }
+.presencia-fila { display: flex; align-items: center; gap: 10px; padding: 6px 8px; }
+.presencia-fila > span:last-child { display: flex; flex-direction: column; min-width: 0; font-size: 13px; line-height: 1.35; }
+.presencia-fila b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.presencia-fila.quieta b { color: var(--ui-ink-2); }
+@media (max-width: 860px) { .presencia { display: none; } }
+
 /* La campanita (Notificaciones.tsx). */
 .campanita { position: relative; margin-right: 8px; }
 .campanita-btn { position: relative; width: 38px; height: 38px; color: var(--ui-ink-2); }

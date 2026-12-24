@@ -1,3 +1,4 @@
+import { EMPRESA } from '../empresa';
 import { npDeArticulos, npsDistintos } from './npproveedor';
 import { logosDeArticulos } from './logos';
 import type { Ctx, Env, User } from './env';
@@ -1204,6 +1205,8 @@ function conBoceto(p: PdvVista, bocetos: Map<string, BocetoArticulo>): PdvVista 
 const npsDe = (db: D1Database, arts: Array<FilaDb & { record_id: number | null }>) =>
   npDeArticulos(db, arts).catch((e) => { console.error('produccion: np', (e as Error).message); return new Map<string, string>(); });
 // Si ya salió el mail al impresor que tiene ahora: cada artículo con el último que lo incluyó. Con otro impresor, no cuenta.
+// Un mail a una casilla de la casa es una prueba: el impresor no lo recibió, así que no cuenta como enviado.
+export const esPruebaDeMail = (para: string) => EMPRESA.dominiosInternos.includes(para.split('@')[1] ?? '');
 async function mailsDeArticulos(db: D1Database, arts: FilaDb[]) {
   const out = new Map<string, MailMandado>();
   const pdvs = [...new Set(arts.filter((a) => a.impresor).map((a) => a.pdv_task))];
@@ -1211,7 +1214,7 @@ async function mailsDeArticulos(db: D1Database, arts: FilaDb[]) {
   const { results } = await db.prepare('SELECT impresor, tareas, para, estado, at FROM produccion_mails WHERE pdv_task IN (SELECT value FROM json_each(?)) ORDER BY at')
     .bind(JSON.stringify(pdvs)).all<{ impresor: string; tareas: string; para: string; estado: string; at: string }>();
   const impresor = new Map(arts.map((a) => [a.task_id, a.impresor]));
-  for (const m of results) for (const t of JSON.parse(m.tareas) as string[]) if (impresor.get(t) === m.impresor) out.set(t, { at: m.at, para: m.para, confirmado: m.estado === 'enviado' });
+  for (const m of results) if (!esPruebaDeMail(m.para)) for (const t of JSON.parse(m.tareas) as string[]) if (impresor.get(t) === m.impresor) out.set(t, { at: m.at, para: m.para, confirmado: m.estado === 'enviado' });
   return out;
 }
 const mailsDe = (db: D1Database, arts: FilaDb[]) => mailsDeArticulos(db, arts).catch((e) => { console.error('produccion: mails', (e as Error).message); return new Map<string, MailMandado>(); });

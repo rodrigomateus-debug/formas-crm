@@ -136,6 +136,11 @@ test('mail al impresor: el texto pedido, las fechas, los adjuntos y el envío', 
   g.gmail.falla = 403;
   assert.match((await mandar({ sin_lo_que_falta: true })).data.error, /no salió/);
   g.gmail.falla = null;
+  // A una casilla de la casa sale igual, pero es una prueba: ni la ventana ni la tabla lo dan por enviado al impresor.
+  assert.equal((await mandar({ para: prod.email, clave: `prueba-${RUN}`, sin_lo_que_falta: true })).status, 200);
+  assert.equal(g.gmail.mails.splice(0).length, 1);
+  assert.deepEqual((await mail()).enviados, []);
+  assert.ok((await call('GET', '/produccion?unidades=CORPORATE')).data.pdvs.find((x) => x.npdv === npdv).articulos.every((a) => !a.mail_impresor));
   const ok = await mandar({ adjuntos: { [gorro]: { logo: null }, [lapicera]: { boceto: null, logo: null } } });
   assert.equal(ok.status, 200, JSON.stringify(ok.data));
   assert.equal((await mandar({ sin_lo_que_falta: true })).data.ya_estaba, true);

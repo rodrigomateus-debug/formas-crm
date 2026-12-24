@@ -40,7 +40,7 @@ function EstadoSecuencia({ estado }: { estado: Estado }) {
 }
 
 interface Config {
-  activo: boolean; habilitada: boolean; puede_armar: boolean; puede_cambiar: boolean; por_dia: number; por_corrida: number; desde: string; hasta: string; rebotes_pct: number; medir: boolean;
+  activo: boolean; habilitada: boolean; puede_armar: boolean; puede_cambiar: boolean; por_dia: number; por_corrida: number; desde: string; hasta: string; rebotes_pct: number; medir: boolean; seguir: boolean; seguir_por_dia: number;
   usuarios?: Array<{ id: number; name: string }>;
 }
 const traerConfig = () => http<Config>('GET', '/secuencias/config');
@@ -215,18 +215,18 @@ function Nueva({ onClose }: { onClose: () => void }) {
 function Configurar({ c, onClose, onListo }: { c: Config; onClose: () => void; onListo: () => void }) {
   const { meta } = useMeta();
   const toast = useToast();
-  const [f, setF] = useState({ activo: c.activo, usuarios: (c.usuarios ?? []).map((u) => u.id), por_dia: String(c.por_dia), por_corrida: String(c.por_corrida), desde: c.desde, hasta: c.hasta, rebotes_pct: String(c.rebotes_pct), medir: c.medir });
+  const [f, setF] = useState({ activo: c.activo, usuarios: (c.usuarios ?? []).map((u) => u.id), por_dia: String(c.por_dia), por_corrida: String(c.por_corrida), desde: c.desde, hasta: c.hasta, rebotes_pct: String(c.rebotes_pct), medir: c.medir, seguir: c.seguir, seguir_por_dia: String(c.seguir_por_dia) });
   const [guardando, setGuardando] = useState(false);
   const posibles = meta.users.filter((u) => u.active && (armaSecuencias(u) || f.usuarios.includes(u.id)));
   const guardar = async () => {
     if (f.activo && !c.activo && !confirm('Desde ahora, las personas elegidas pueden mandar mails reales a sus clientes. ¿Prender los envíos?')) return;
     setGuardando(true);
     try {
-      await http('PUT', '/secuencias/config', { ...f, por_dia: Number(f.por_dia), por_corrida: Number(f.por_corrida), rebotes_pct: Number(f.rebotes_pct) });
+      await http('PUT', '/secuencias/config', { ...f, por_dia: Number(f.por_dia), por_corrida: Number(f.por_corrida), rebotes_pct: Number(f.rebotes_pct), seguir_por_dia: Number(f.seguir_por_dia) });
       toast('Configuración guardada'); onListo();
     } catch (e) { toast((e as Error).message, true); setGuardando(false); }
   };
-  const num = (k: 'por_dia' | 'por_corrida' | 'rebotes_pct', texto: string, max: number) =>
+  const num = (k: 'por_dia' | 'por_corrida' | 'rebotes_pct' | 'seguir_por_dia', texto: string, max: number) =>
     <label className="field">{texto}<input className="input" type="number" min={1} max={max} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>;
   return (
     <Modal title="Configurar envíos" onClose={onClose} footer={<>
@@ -251,6 +251,9 @@ function Configurar({ c, onClose, onListo }: { c: Config; onClose: () => void; o
         </div>
         <label className="row" style={{ gap: 8 }}><input type="checkbox" checked={f.medir} onChange={(e) => setF({ ...f, medir: e.target.checked })} />Contar quién abre
           <span className="small muted">Es estimado, y el mail lo avisa.</span></label>
+        <label className="row" style={{ gap: 8 }}><input type="checkbox" checked={f.seguir} onChange={(e) => setF({ ...f, seguir: e.target.checked })} />Tarea para seguir a los interesados
+          <span className="small muted">Al día siguiente, con el mail escrito. No sale solo.</span></label>
+        {f.seguir && <div className="sec-par">{num('seguir_por_dia', 'Tareas por día y persona', 50)}</div>}
       </div>
     </Modal>
   );
@@ -580,7 +583,7 @@ function Historial({ s }: { s: Secuencia }) {
 // ---------- Los contactos ----------
 
 interface Envio { id: number; contact_id: number | null; nombre: string | null; empresa: string | null; email: string; estado: string; motivo: string | null; motivo_texto: string | null; enviado_at: string | null; rebote_at: string | null; baja_at: string | null; error: string | null;
-  respondio_at: string | null; automatica_at: string | null; miro_at: string | null; abierto_at: string | null; aperturas: number; respuesta_url: string | null;
+  respondio_at: string | null; automatica_at: string | null; miro_at: string | null; abierto_at: string | null; aperturas: number; respuesta_url: string | null; seguimiento: { tarea: number; estado: string } | null;
   catalogo: { paginas: number; de: number | null; segundos: number; visitas: number } | null }
 async function todosLosEnvios(id: number) {
   const r: Envio[] = [];
@@ -640,6 +643,8 @@ const tiempo = (s: number) => (s < 60 ? `${s} s` : `${n(Math.round(s / 60))} min
 const queMiro = (e: Envio) => (e.catalogo ? `${n(e.catalogo.paginas)}${e.catalogo.de ? ` de ${n(e.catalogo.de)}` : ''} ${(e.catalogo.de ?? e.catalogo.paginas) === 1 ? 'página' : 'páginas'}, ${tiempo(e.catalogo.segundos)}` : '');
 const queAbrio = (e: Envio) => (e.aperturas ? `${n(e.aperturas)} ${e.aperturas === 1 ? 'vez' : 'veces'}` : e.miro_at || e.respondio_at ? 'Sí' : '');
 const quePaso = (e: Envio) => (e.baja_at ? 'Pidió la baja' : e.rebote_at ? 'Rebotó' : e.respondio_at ? 'Respondió' : e.automatica_at ? 'Respuesta automática' : e.estado === 'enviado' ? 'Sin respuesta' : comoEsta(e));
+const SEGUIMIENTO: Record<string, string> = { pendiente: 'Para mandar', sin_confirmar: 'Sin confirmar', enviado: 'Mandado', cerrado: 'Cerrado' };
+const seguir = (e: Envio) => (e.seguimiento ? SEGUIMIENTO[e.seguimiento.estado] ?? '' : '');
 const TABS = { interesados: 'Interesados', todos: 'Todos', perdidos: 'Rebotes y bajas' } as const;
 const EN_TAB: Record<keyof typeof TABS, (e: Envio) => boolean> = { interesados: (e) => !!(e.respondio_at || e.miro_at), todos: () => true, perdidos: (e) => !!(e.rebote_at || e.baja_at) };
 
@@ -650,9 +655,9 @@ function Resultados({ s, tick, recargar }: { s: Secuencia; tick: number; recarga
   const [q, setQ] = useState('');
   const todos = [...(res.data ?? [])].sort((a, b) => Number(!!b.respondio_at) - Number(!!a.respondio_at) || (b.catalogo?.segundos ?? -1) - (a.catalogo?.segundos ?? -1) || b.aperturas - a.aperturas);
   const deTab = todos.filter(EN_TAB[tab]);
-  const visibles = filtrarPorTexto(deTab, q, (e) => [e.nombre, e.empresa, e.email, quePaso(e)]);
+  const visibles = filtrarPorTexto(deTab, q, (e) => [e.nombre, e.empresa, e.email, quePaso(e), seguir(e)]);
   const { filas, orden, setOrden } = useOrden(visibles, {
-    contacto: (e) => e.nombre || e.email, abrio: (e) => e.aperturas || (queAbrio(e) ? 0.5 : null), catalogo: (e) => e.catalogo?.segundos ?? null, estado: quePaso, cuando: (e) => e.enviado_at,
+    contacto: (e) => e.nombre || e.email, abrio: (e) => e.aperturas || (queAbrio(e) ? 0.5 : null), catalogo: (e) => e.catalogo?.segundos ?? null, estado: quePaso, cuando: (e) => e.enviado_at, seguimiento: (e) => seguir(e) || null,
   }, null, 'secuencia-resultados');
   const conCatalogo = !!s.resultados?.con_catalogo;
   const vacio = { interesados: 'Todavía nadie respondió ni miró el catálogo.', todos: 'Todavía no hay contactos.', perdidos: 'Ninguno rebotó ni pidió la baja.' }[tab];
@@ -674,6 +679,7 @@ function Resultados({ s, tick, recargar }: { s: Secuencia; tick: number; recarga
             {conCatalogo && <ThCol col="catalogo" orden={orden} onOrden={setOrden} titulo="Ordenar por tiempo mirando el catálogo">Catálogo</ThCol>}
             <ThCol col="abrio" orden={orden} onOrden={setOrden} titulo={ESTIMADO}>Abrió</ThCol>
             <ThCol col="cuando" orden={orden} onOrden={setOrden}>Salió</ThCol>
+            <ThCol col="seguimiento" orden={orden} onOrden={setOrden} titulo="La tarea para escribirle a quien se interesó y no contestó">Seguimiento</ThCol>
             <th aria-label="Respuesta" />
           </tr></thead>
           <tbody>
@@ -684,10 +690,11 @@ function Resultados({ s, tick, recargar }: { s: Secuencia; tick: number; recarga
                 {conCatalogo && <td>{queMiro(e)}</td>}
                 <td>{queAbrio(e)}</td>
                 <td className="small muted">{horaAr(e.enviado_at)}</td>
+                <td>{e.seguimiento && <Link to={`/tasks?tarea=${e.seguimiento.tarea}`}>{seguir(e)}</Link>}</td>
                 <td className="numcell">{e.respuesta_url && <a className="btn sm" href={e.respuesta_url} target="_blank" rel="noreferrer">Ver respuesta</a>}</td>
               </tr>
             ))}
-            {!filas.length && <tr><td colSpan={6} className="vacio-tabla">{q.trim() ? `Ningún contacto con «${q.trim()}».` : vacio}</td></tr>}
+            {!filas.length && <tr><td colSpan={7} className="vacio-tabla">{q.trim() ? `Ningún contacto con «${q.trim()}».` : vacio}</td></tr>}
           </tbody>
         </table>
       </div>}

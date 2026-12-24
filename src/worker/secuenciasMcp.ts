@@ -10,6 +10,7 @@ interface Tool {
 }
 
 const ID = { type: 'integer', description: 'El número de la secuencia, como lo devuelve `secuencias`.' };
+const TAREA = { type: 'integer', description: 'El número de la tarea del seguimiento, como lo devuelve `secuencia_seguimientos`.' };
 const TEXTO = 'Texto simple, sin firma (se agrega sola). Variables: {{nombre}} (nombre de pila; si falta, se omite), {{empresa}} y {{catalogo}} (el link personal al catálogo; sin ella, va al final).';
 
 export const SECUENCIAS_TOOLS: Tool[] = [
@@ -37,6 +38,31 @@ export const SECUENCIAS_TOOLS: Tool[] = [
     readOnly: true, ver: puedeVerSecuencias,
     inputSchema: { type: 'object', properties: { dias: { type: 'integer', description: 'Solo las que empezaron en los últimos N días. Sin esto, todas.' } } },
     run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', '/secuencias/por-comercial', { query: { dias: a.dias } }),
+  },
+  {
+    name: 'secuencia_seguimientos',
+    description: 'Los interesados de las secuencias: quienes miraron el catálogo o abrieron varias veces y no contestaron. Al día hábil siguiente, cada uno tiene una tarea con el mail de seguimiento escrito. Sin `tarea`, los abiertos '
+      + '(con `cerrados`, también los que ya salieron o se cerraron). Con `tarea`: qué hizo, el asunto y el texto del mail.',
+    readOnly: true, ver: puedeVerSecuencias,
+    inputSchema: { type: 'object', properties: { tarea: TAREA, cerrados: { type: 'boolean' } } },
+    run: (a, ctx, env, _b, exec) => (a.tarea ? llamarApi(env, ctx, exec, 'GET', `/secuencias/seguimientos/${Number(a.tarea)}`)
+      : llamarApi(env, ctx, exec, 'GET', '/secuencias/seguimientos', { query: { cerrados: a.cerrados ? 1 : undefined } })),
+  },
+  {
+    name: 'secuencia_seguimiento_escribir',
+    description: 'Cambia el borrador de un seguimiento propio. No manda nada. Con `texto`, guarda ese mail tal cual (incluí la firma, como viene en el borrador). Sin `texto`, lo escribe el Hub; `pedido` dice qué cambiar. '
+      + 'El mail no tiene que decir que sabemos que abrió el mail o miró el catálogo.',
+    ver: puedeArmar,
+    inputSchema: { type: 'object', properties: { tarea: TAREA, texto: { type: 'string' }, pedido: { type: 'string' } }, required: ['tarea'] },
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'POST', `/secuencias/seguimientos/${Number(a.tarea)}/escribir`, { body: a.texto ? { texto: a.texto, guardar: true } : { pedido: a.pedido } }),
+  },
+  {
+    name: 'secuencia_seguimiento_mandar',
+    description: 'Manda un seguimiento propio desde la casilla de la persona, en la misma conversación, y completa la tarea. Es un mail real a un cliente: mostrale antes el destinatario y el texto, y usala solo si la persona lo confirma. '
+      + 'Con `texto` manda ese; sin `texto`, el borrador guardado.',
+    ver: puedeArmar,
+    inputSchema: { type: 'object', properties: { tarea: TAREA, texto: { type: 'string' } }, required: ['tarea'] },
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'POST', `/secuencias/seguimientos/${Number(a.tarea)}/mandar`, { body: { texto: a.texto } }),
   },
   {
     name: 'secuencia_guardar',
@@ -127,7 +153,8 @@ export const SECUENCIAS_TOOLS: Tool[] = [
     ver: (u) => u.role === 'admin',
     inputSchema: { type: 'object', properties: { activo: { type: 'boolean' }, usuarios: { type: 'array', items: { type: 'integer' } }, por_dia: { type: 'integer', description: 'Tope de mails por día y casilla (1 a 1000).' },
       por_corrida: { type: 'integer', description: 'Mails cada 5 minutos por casilla (1 a 40).' }, desde: { type: 'string' }, hasta: { type: 'string' },
-      rebotes_pct: { type: 'integer', description: 'Con más de este porcentaje de rebotes, la tanda se pausa sola.' }, medir: { type: 'boolean', description: 'Contar las aperturas (el mail lo avisa). En false, los mails salen sin la imagen que las cuenta.' }, correr: { type: 'boolean' } } },
+      rebotes_pct: { type: 'integer', description: 'Con más de este porcentaje de rebotes, la tanda se pausa sola.' }, medir: { type: 'boolean', description: 'Contar las aperturas (el mail lo avisa). En false, los mails salen sin la imagen que las cuenta.' },
+      seguir: { type: 'boolean', description: 'Crear al día siguiente las tareas para seguir a los interesados.' }, seguir_por_dia: { type: 'integer', description: 'Tope de esas tareas por día y persona (1 a 50).' }, correr: { type: 'boolean' } } },
     run: async ({ correr, ...body }, ctx, env, _b, exec) => {
       const r = await llamarApi(env, ctx, exec, 'PUT', '/secuencias/config', { body });
       return correr === true ? { ...r, corrida: await llamarApi(env, ctx, exec, 'POST', '/secuencias/correr') } : r;

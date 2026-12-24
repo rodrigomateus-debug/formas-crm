@@ -153,6 +153,7 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
 - **Secuencias** (`secuenciasMcp.ts`, 22/12/2026, [SECUENCIAS.md](SECUENCIAS.md)): `secuencias`, `secuencia_envios`, `secuencias_por_comercial`,
   `secuencia_guardar`, `secuencia_copiar`, `secuencia_borrar`, `secuencia_contactos`, `secuencia_vista_previa`, `secuencia_prueba`,
   `secuencia_programar` (mails reales a clientes: pide la versión de la vista previa aprobada), `secuencia_estado`,
+  `secuencia_seguimientos`, `secuencia_seguimiento_escribir`, `secuencia_seguimiento_mandar` (mail real: mostrarlo antes),
   `secuencia_firma`, `secuencias_config` y `secuencias_guardar_config` (administradores). Comercial, Back office y admin desde
   su propia casilla; Marketing solo mira.
 - **Cotizaciones de formas.shop** (`cotizacionesMcp.ts`, 23/12/2026, [STP-API.md](STP-API.md)): `cotizaciones_shop` (las de un

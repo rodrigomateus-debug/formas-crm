@@ -477,6 +477,9 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
     const lineas: Linea[] = rows.map((r) => esDoc(r.kind)
       ? { titulo: r.rec_name || 'Documento', detalle: `${r.kind === 'documento_fuerte' ? '🔥 ' : ''}${r.detalle ?? ''}${r.act_subject ? ' · tarea de seguimiento' : ''}`,
           url: r.activity_id ? `${APP_URL(env)}/tasks?tarea=${r.activity_id}` : `${APP_URL(env)}/documentos?doc=${r.document_id ?? ''}` }
+      // Los seguimientos del día de las secuencias (secuenciasSeguir.ts): uno solo por persona.
+      : r.kind === 'secuencia_seguir'
+      ? { titulo: 'Interesados en tus secuencias', detalle: r.detalle ?? '', url: `${APP_URL(env)}/tasks` }
       : r.kind === 'tarea_mencion'
       ? { titulo: r.act_subject || 'Tarea', detalle: `${r.by_name ?? 'Alguien'}: «${recorte(textoPlano(r.com_body ?? ''))}»`, url: `${APP_URL(env)}/tasks?tarea=${r.activity_id}` }
       : r.kind === 'mencion'

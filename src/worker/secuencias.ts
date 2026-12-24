@@ -17,6 +17,7 @@ import { buildWhere, type SearchParams } from './records';
 import { DOMINIOS_FORMAS, esProveedorSql, tieneRelacionSql } from './relacion';
 import { hoyDePrueba } from './reloj';
 import { ABRIO, CATALOGO_JSON, INTERESADO, leerRespuestas, resultadosDe, SUMAS, tokenPixel } from './secuenciasResultados';
+import { correrSeguimientos } from './secuenciasSeguir';
 import { armarSecuencia, CABECERA_ENVIO, leerRebote, variablesDesconocidas, VARIABLES_SECUENCIA } from './secuenciasMail';
 
 // Secuencias, parte 1 (docs/SECUENCIAS.md): tandas de un mail personalizado, con su catálogo, que cada comercial manda desde
@@ -52,8 +53,8 @@ const appUrl = (env: Env) => (env.APP_URL ?? 'http://localhost:8787').replace(/\
 
 // ---------- Configuración (solo administradores) ----------
 
-export interface ConfigSecuencias { activo: boolean; usuarios: number[]; por_dia: number; por_corrida: number; desde: string; hasta: string; rebotes_pct: number; medir: boolean }
-const DEFAULT: ConfigSecuencias = { activo: false, usuarios: [], por_dia: 400, por_corrida: 20, desde: '09:30', hasta: '17:30', rebotes_pct: 5, medir: true };
+export interface ConfigSecuencias { activo: boolean; usuarios: number[]; por_dia: number; por_corrida: number; desde: string; hasta: string; rebotes_pct: number; medir: boolean; seguir: boolean; seguir_por_dia: number }
+const DEFAULT: ConfigSecuencias = { activo: false, usuarios: [], por_dia: 400, por_corrida: 20, desde: '09:30', hasta: '17:30', rebotes_pct: 5, medir: true, seguir: true, seguir_por_dia: 15 };
 
 export async function leerConfig(db: D1Database): Promise<ConfigSecuencias> {
   const r = await db.prepare("SELECT value FROM settings WHERE key = 'secuencias'").first<{ value: string }>();
@@ -85,6 +86,11 @@ export async function guardarConfig(db: D1Database, ctx: Ctx, body: Partial<Reco
     if (typeof body.medir !== 'boolean') throw new HttpError(400, 'Medir aperturas va en true o false.');
     c.medir = body.medir;
   }
+  if (body.seguir !== undefined) {
+    if (typeof body.seguir !== 'boolean') throw new HttpError(400, 'Las tareas de seguimiento van en true o false.');
+    c.seguir = body.seguir;
+  }
+  if (body.seguir_por_dia !== undefined) c.seguir_por_dia = entero(body.seguir_por_dia, 1, 50, 'El tope de seguimientos por día');
   // Gmail corta en 2.000 por día con Workspace: el tope queda lejos, porque la casilla también se usa para trabajar.
   if (body.por_dia !== undefined) c.por_dia = entero(body.por_dia, 1, 1000, 'El tope por día y casilla');
   if (body.por_corrida !== undefined) c.por_corrida = entero(body.por_corrida, 1, 40, 'Los mails cada 5 minutos');
@@ -155,7 +161,7 @@ function exigir(t: Tanda, estados: Estado[], version?: unknown) {
 
 // El motivo por el que un renglón (`v`, de sec_envios) no sale, o NULL si sale. La usan el conteo y la reserva justo antes
 // de mandar, así lo que se ve al revisar es lo que pasa. `u`: la dueña o el dueño de la tanda.
-function motivoSql(v: string, u: User) {
+export function motivoSql(v: string, u: User) {
   const marca = (p: string) => `LOWER(COALESCE(json_extract(r.props, '$.${p}'), '')) IN ('true', '1')`;
   const internos = DOMINIOS_FORMAS.map((d) => `'${d}'`).join(', ');
   return `(SELECT CASE
@@ -239,11 +245,13 @@ export async function enviosDeSecuencia(db: D1Database, ctx: Ctx, id: number, q:
   else if (q.estado) { w.push('v.estado = ?'); b.push(q.estado); }
   const { results } = await db.prepare(`SELECT v.id, v.contact_id, c.name AS nombre, json_extract(c.props, '$.company') AS empresa, v.email, v.estado,
       CASE WHEN v.estado = 'pendiente' THEN ${motivoSql('v', u)} ELSE v.motivo END AS motivo, v.enviado_at, v.rebote_at, v.rebote, v.rebote_detalle, v.baja_at, v.error,
-      v.respondio_at, v.automatica_at, v.miro_at, v.abierto_at, v.apertura_at, v.aperturas, v.thread_id, CASE WHEN v.miro_at IS NOT NULL THEN ${CATALOGO_JSON} END AS catalogo
+      v.respondio_at, v.automatica_at, v.miro_at, v.abierto_at, v.apertura_at, v.aperturas, v.thread_id, CASE WHEN v.miro_at IS NOT NULL THEN ${CATALOGO_JSON} END AS catalogo,
+      (SELECT json_object('tarea', s.task_id, 'estado', CASE WHEN s.enviado_at IS NOT NULL THEN 'enviado' WHEN s.reservado_at IS NOT NULL THEN 'sin_confirmar' WHEN a.archived = 1 OR a.status = 'COMPLETED' THEN 'cerrado' ELSE 'pendiente' END)
+        FROM sec_seguimientos s JOIN activities a ON a.id = s.task_id WHERE s.envio_id = v.id) AS seguimiento
     FROM sec_envios v LEFT JOIN records c ON c.id = v.contact_id WHERE ${w.join(' AND ')} ORDER BY v.id LIMIT ${limite + 1}`)
-    .bind(...b).all<{ id: number; motivo: string | null; thread_id: string | null; catalogo: string | null } & Record<string, unknown>>();
+    .bind(...b).all<{ id: number; motivo: string | null; thread_id: string | null; catalogo: string | null; seguimiento: string | null } & Record<string, unknown>>();
   return {
-    envios: results.slice(0, limite).map(({ thread_id, catalogo, ...r }) => ({ ...r, catalogo: parse<unknown>(catalogo, null),
+    envios: results.slice(0, limite).map(({ thread_id, catalogo, seguimiento, ...r }) => ({ ...r, catalogo: parse<unknown>(catalogo, null), seguimiento: parse<unknown>(seguimiento, null),
       // La conversación en Gmail: solo para quien la mandó, que es de quien es la casilla.
       respuesta_url: r.respondio_at && thread_id && t.user_id === ctx.user.id ? `https://mail.google.com/mail/?authuser=${encodeURIComponent(u.email)}#all/${thread_id}` : null,
       motivo_texto: r.motivo ? MOTIVOS[r.motivo] ?? r.motivo : null })),
@@ -399,7 +407,7 @@ export async function guardarFirma(db: D1Database, ctx: Ctx, body: { firma?: unk
 
 // ---------- Ver y probar ----------
 
-async function firmaDe(db: D1Database, userId: number) {
+export async function firmaDe(db: D1Database, userId: number) {
   return (await db.prepare('SELECT firma FROM sec_casillas WHERE user_id = ?').bind(userId).first<{ firma: string }>())?.firma ?? '';
 }
 
@@ -425,22 +433,22 @@ export async function vistaPreviaSecuencia(env: Env, ctx: Ctx, id: number, body:
   return { de: `${u.name} <${u.email}>`, para: elegido?.email ?? 'ejemplo', asunto: m.asunto, texto: m.texto, html: m.html, salen: n.faltan, no_salen: n.no_salen, falta: loQueFalta(t, firma), version: t.updated_at };
 }
 
-class ErrorGmail extends Error {
+export class ErrorGmail extends Error {
   constructor(message: string, public tipo: 'rechazo' | 'esperar' | 'permiso' | 'incierto') { super(message); }
 }
 
 const api = (env: Env) => env.GMAIL_API_URL ?? 'https://gmail.googleapis.com';
 
 // Un mail por Gmail. Distingue lo que seguro no salió (Gmail lo rechazó) de lo que no se sabe (corte o error de Google).
-async function mandar(env: Env, token: string, m: { de: User; para: string; asunto: string; texto: string; html: string; messageId: string; bajaUrl: string }) {
-  const raw = b64url(armarMail(m.de.email, m.para, m.asunto, m.texto, m.html, m.de.name, m.messageId, undefined, [
-    `${CABECERA_ENVIO}: ${m.messageId}`, `List-Unsubscribe: <${m.bajaUrl}>`, 'List-Unsubscribe-Post: List-Unsubscribe=One-Click',
+export async function mandar(env: Env, token: string, m: { de: User; para: string; asunto: string; texto: string; html: string; messageId: string; bajaUrl?: string; hilo?: { id: string; message_id: string } }) {
+  const raw = b64url(armarMail(m.de.email, m.para, m.asunto, m.texto, m.html, m.de.name, m.messageId, m.hilo?.message_id, [
+    `${CABECERA_ENVIO}: ${m.messageId}`, ...(m.bajaUrl ? [`List-Unsubscribe: <${m.bajaUrl}>`, 'List-Unsubscribe-Post: List-Unsubscribe=One-Click'] : []),
   ]));
   let res: Response;
   let cuerpo: string;
   try {
     res = await fetch(`${api(env)}/gmail/v1/users/me/messages/send`, {
-      method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ raw }), signal: AbortSignal.timeout(20_000),
+      method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ raw, ...(m.hilo ? { threadId: m.hilo.id } : {}) }), signal: AbortSignal.timeout(20_000),
     });
     cuerpo = await res.text();
   } catch (e) { throw new ErrorGmail(`Gmail no contestó: ${(e as Error).message}`, 'incierto'); }
@@ -455,7 +463,7 @@ async function mandar(env: Env, token: string, m: { de: User; para: string; asun
   throw new ErrorGmail(`Gmail no confirmó: ${detalle}`, 'incierto');
 }
 
-const messageIdDe = (id: number) => `<secuencia.${id}.${azar(12, BAJAS)}@${EMPRESA.dominio}>`;
+export const messageIdDe = (id: number) => `<secuencia.${id}.${azar(12, BAJAS)}@${EMPRESA.dominio}>`;
 
 // El mail de prueba: solo a la propia casilla de quien arma la secuencia.
 export async function probarSecuencia(env: Env, ctx: Ctx, id: number) {
@@ -474,7 +482,7 @@ export async function probarSecuencia(env: Env, ctx: Ctx, id: number) {
 
 // ---------- Programar, pausar, cancelar ----------
 
-const habilitada = (c: ConfigSecuencias, u: User) => c.usuarios.includes(u.id);
+export const habilitada = (c: ConfigSecuencias, u: User) => c.usuarios.includes(u.id);
 
 export async function programarSecuencia(env: Env, ctx: Ctx, id: number, body: { cuando?: unknown; version?: unknown }) {
   const db = env.DB;
@@ -579,8 +587,8 @@ h1{font-size:22px;color:${EMPRESA.colores.principal};margin:0 0 14px}p{line-heig
 
 // ---------- La corrida (cron de campañas, cada 5 minutos) ----------
 
-const hoy = () => hoyDePrueba() ?? hoyBA();
-async function enHorario(db: D1Database, c: ConfigSecuencias) {
+export const hoy = () => hoyDePrueba() ?? hoyBA();
+export async function enHorario(db: D1Database, c: ConfigSecuencias) {
   const hora = new Date(Date.now() - 3 * 3600_000).toISOString().slice(11, 16);
   return hora >= c.desde && hora < c.hasta && esHabil(hoy(), await feriados(db));
 }
@@ -696,6 +704,19 @@ export async function gmail<T>(env: Env, token: string, ruta: string): Promise<T
   return res.json<T>();
 }
 
+// El mail en Enviados, por su encabezado; null si no está.
+export async function buscarEnEnviados(env: Env, token: string, b: Budget, v: { email: string; message_id: string; reservado_at: string }) {
+  const q = encodeURIComponent(`in:sent to:${v.email} after:${Math.floor(Date.parse(v.reservado_at) / 1000) - 60}`);
+  b.take();
+  const lista = await gmail<{ messages?: { id: string }[] }>(env, token, `messages?q=${q}&maxResults=5`);
+  for (const { id } of lista.messages ?? []) {
+    b.take();
+    const m = await gmail<{ id: string; threadId?: string; payload?: { headers?: { name: string; value: string }[] } }>(env, token, `messages/${id}?format=metadata&metadataHeaders=${CABECERA_ENVIO}&metadataHeaders=Message-ID`);
+    if (m.payload?.headers?.some((h) => h.value.trim() === v.message_id)) return m;
+  }
+  return null;
+}
+
 // Los que Gmail no confirmó (o que una corrida cortada dejó a medias): se los busca en Enviados. Si están, salieron. Si
 // pasaron 15 minutos y no están, quedan en error: no se reintentan solos.
 async function resolverDudosos(env: Env, b: Budget) {
@@ -708,15 +729,7 @@ async function resolverDudosos(env: Env, b: Budget) {
     if (b.left() < 25) return;
     if (!tokens.has(v.casilla)) { b.take(); tokens.set(v.casilla, await serviceToken(env, v.casilla)); }
     const token = tokens.get(v.casilla)!;
-    const q = encodeURIComponent(`in:sent to:${v.email} after:${Math.floor(Date.parse(v.reservado_at) / 1000) - 60}`);
-    b.take();
-    const lista = await gmail<{ messages?: { id: string }[] }>(env, token, `messages?q=${q}&maxResults=5`);
-    let esta: { id: string; threadId?: string } | null = null;
-    for (const { id } of lista.messages ?? []) {
-      b.take();
-      const m = await gmail<{ id: string; threadId?: string; payload?: { headers?: { name: string; value: string }[] } }>(env, token, `messages/${id}?format=metadata&metadataHeaders=${CABECERA_ENVIO}&metadataHeaders=Message-ID`);
-      if (m.payload?.headers?.some((h) => h.value.trim() === v.message_id)) { esta = m; break; }
-    }
+    const esta = await buscarEnEnviados(env, token, b, v);
     if (esta) {
       await db.prepare("UPDATE sec_envios SET estado = 'enviado', enviado_at = reservado_at, gmail_id = ?, thread_id = ?, error = NULL WHERE id = ? AND estado = 'dudoso'").bind(esta.id, esta.threadId ?? null, v.id).run();
     } else if (v.reservado_at < hace(DUDOSO_MIN * 60_000)) {
@@ -857,6 +870,8 @@ export async function correrSecuencias(env: Env, o: { hasta?: number; ya?: boole
     await mandarLoQueToca();
     // Al final y con lo que quede de la corrida: también con los envíos apagados o fuera de horario.
     await leerRespuestas(env, b, hasta, o.ya).catch((e) => anotarFalla(db, e, { origen: 'tarea', ruta: 'secuencias: respuestas' }).catch(() => undefined));
+    // Después de leer las respuestas: a quien ya contestó no se le arma seguimiento.
+    await correrSeguimientos(env, b, hasta).catch((e) => anotarFalla(db, e, { origen: 'tarea', ruta: 'secuencias: seguimientos' }).catch(() => undefined));
   } finally {
     await db.prepare("UPDATE settings SET value = '' WHERE key = 'secuencias_llave' AND value = ?").bind(llave).run();
   }

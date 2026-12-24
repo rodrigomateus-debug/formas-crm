@@ -30,6 +30,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 | Agregar una tabla atada a una ficha | Esté en `src/worker/combinar.ts`, para que al combinar pase al que queda | [9](#9-combinar-registros-deja-cosas-atadas-al-archivado) |
 | Filtrar o cortar una lista | Lo que queda afuera se vea en algún lado y el orden sea estable | [10](#10-registros-que-desaparecen-de-una-lista) |
 | Apagar una tarea o una integración | Lo que colgaba de ella y sigue haciendo falta pase a otro lado | [17](#17-apagar-una-integración-apagó-otra-cosa) |
+| Usar los filtros de una vista guardada | Los saques con `gruposDeVista`, que entiende las vistas viejas | [19](#19-una-vista-guardada-antes-de-un-cambio-pierde-un-filtro) |
 | Agregar un campo de monto | Uses `InputNumero`, no `type="number"` | [11](#11-montos-el-punto-de-miles) |
 | Mostrar algo que llega del servidor | Una respuesta vieja no pise a la nueva y el error se pueda reintentar | [12](#12-la-pantalla-muestra-algo-viejo-o-pierde-lo-escrito) |
 | Agregar un calendario, menú o modal | Flote arriba de los modales y entre en el celular | [13](#13-flotantes-tapados-y-pantallas-corridas) |
@@ -240,6 +241,17 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Cómo se arregló.** Los `.popover` van en `document.body` con `z-index: 200` (#449); los botones cortan renglón (#462).
 - **Qué cuidar.** Usar `useFloating` para lo que flota. Probar con textos largos y ancho de celular.
 - **Pruebas.** `test/pantalla-lote-fechas.test.mjs`, `test/pantalla-prioridades.test.mjs`.
+
+### 19. Una vista guardada antes de un cambio pierde un filtro
+
+- **Qué pasó.** Una vista de antes, con un solo propietario (`owner`), se podía abrir sin ese filtro y mostrar los registros de
+  todos. Al sumar esa vista a una secuencia, también. Se encontró revisando, sin que nadie lo reportara.
+- **Por qué.** La traducción de `owner` a `owners` miraba si `owners` faltaba, pero al abrir la vista ya venía como lista vacía.
+  Secuencias, además, leía la configuración guardada sin traducirla.
+- **Cómo se arregló.** `gruposDeVista` (`web/src/pages/ObjectIndex.tsx`) traduce siempre, y una lista vacía cuenta como que falta.
+- **Qué cuidar.** Los filtros de una vista guardada salen de `gruposDeVista`, no de leer `config` a mano. Probar con una vista
+  que tenga el formato de antes: un filtro que se pierde no da error, muestra de más.
+- **Prueba.** `test/pantalla-secuencias.test.mjs`.
 
 ## Publicar
 

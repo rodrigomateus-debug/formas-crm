@@ -63,15 +63,16 @@ test('repetir con cambios y nuevo boceto', browser ? {} : { skip: 'sin Chromium'
   const emp = await api('POST', '/records/company', { props: { name: 'Café del Puerto' } });
   const crear = (pdv) => api('POST', '/records/order', { props: { hs_order_name: `PDV ${pdv} · Café del Puerto`, pdv_finnegans: pdv }, associations: [emp.id] });
   const viejo = await crear('90210');
-  const subir = (nombre, contenido, type, producto) => {
+  const subir = (nombre, contenido, type, producto, nombreProducto = 'Taza de cerámica') => {
     const fd = new FormData();
     fd.append('archivo', new File([contenido], nombre, { type }));
-    fd.append('producto', producto); fd.append('producto_nombre', 'Taza de cerámica');
+    fd.append('producto', producto); fd.append('producto_nombre', nombreProducto);
     return api('POST', `/records/order/${viejo.id}/bocetos`, fd);
   };
   const TAZ = `TAZ${RUN}`;
-  await subir('Boceto en curvas.pdf', '%PDF-1.4 CURVAS', 'application/pdf', TAZ);
-  await subir('Boceto foto.png', 'x', 'image/png', TAZ);
+  // Cada uno de un producto: de las versiones de uno mismo se ve solo la última.
+  await subir('Boceto en curvas.pdf', '%PDF-1.4 CURVAS', 'application/pdf', `BOL${RUN}`, 'Bolsa en curvas');
+  await subir('Boceto foto.png', 'x', 'image/png', `LLA${RUN}`, 'Llavero foto');
   const b0 = await subir('Boceto taza.pdf', BOCETO_PDF ? readFileSync(BOCETO_PDF) : '%PDF-1.4 ficha', 'application/pdf', TAZ);
   const nuevo = await crear('90455');
   enLaBase(`INSERT INTO line_items (record_id, position, code, name, quantity) VALUES (${nuevo.id}, 0, 'CUA${RUN}', 'Cuaderno A5', 80), (${nuevo.id}, 1, '${TAZ}', 'Taza de cerámica', 250);
@@ -91,16 +92,16 @@ test('repetir con cambios y nuevo boceto', browser ? {} : { skip: 'sin Chromium'
   const usados = p.getByRole('dialog', { name: 'Usados antes' });
   const repetir = usados.getByRole('button', { name: 'Repetir con cambios' });
   // Una imagen no se puede repetir; uno en curvas lo dice y se vuelve a la lista.
-  await usados.locator('.logo-op-btn', { hasText: 'Boceto foto' }).click();
+  await usados.locator('.logo-op-btn', { hasText: 'Llavero foto' }).click();
   assert.equal(await repetir.count(), 0);
-  await usados.locator('.logo-op-btn', { hasText: 'Boceto en curvas' }).click();
+  await usados.locator('.logo-op-btn', { hasText: 'Bolsa en curvas' }).click();
   await repetir.click();
   const corta = p.getByRole('dialog', { name: 'Repetir con cambios' });
   await corta.getByText('No se pudo abrir ese boceto.').waitFor();
   await corta.locator('.modal-foot').getByRole('button', { name: 'Cerrar' }).click();
 
   // El que sí: PDV y cantidad del pedido, producto propuesto, lo demás como estaba.
-  await usados.locator('.logo-op-btn', { hasText: 'Boceto taza' }).click();
+  await usados.locator('.logo-op-btn', { hasText: 'Taza de cerámica' }).click();
   await foto('1-usados-antes');
   await repetir.click();
   await corta.getByText('Queda igual').waitFor();

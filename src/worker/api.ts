@@ -39,6 +39,7 @@ import { asignarChofer, esDia, colgarMovimiento, revisarColgados, guardarEnviado
 import { cronogramaVentas, diasVentas, direccionesVentas } from './cronogramaVentas';
 import { resolverCantidad, resolverQuitado } from './cambiosFinnegans';
 import { avisarBocetoMal, avisarFaltaBoceto, marcarBoceto } from './bocetoProduccion';
+import { vincularOc } from './ocManual';
 import { agregarOpcion, combinarOpciones, guardarMailProduccion, buscarEmpresasParaOpcion, listaOpciones, agregarPieza, borrarPieza, fotoPieza, renombrarPieza, servirFotoPieza, editarProduccion, editarProduccionGrupo, editarProduccionLote, guardarProduccionConfig, produccionConfig, produccionDeEmpresa, produccionDePedido, puedeEditarProduccion, recalcularPorServicios, replicaClickup, sumarPersonasProduccion, vistaProduccion } from './produccion';
 import { adjuntosSql, armarAdjuntos, armarFotos, extrasDePedidos, fotosSql, orderProducts, type Adjuntos } from './productos';
 import { cambiarTipo } from './servicios';
@@ -129,6 +130,7 @@ import { erroresApi } from './errores';
 import { bandejaApi } from './bandeja';
 import { chequeosApi } from './chequeos';
 import { betaApi, enBeta } from './beta';
+import { presenciaApi, presenciaPara } from './presencia';
 import { saludBaseApi } from './saludBase';
 import { cambioUnico } from './cambiosUnicos';
 import { limpiarApodo } from './apodo';
@@ -158,7 +160,7 @@ api.use('*', cambioUnico);
 // no puede): quién es, «Hoy en el depósito» y salir de «Ver como». Todo lo demás contesta 403, también por Claude (el conector
 // pasa por acá con llamarApi y, además, solo le muestra sus herramientas; mcp.ts).
 const DEPOSITO_PUEDE: Array<[string, RegExp]> = [
-  ['GET', /^(?:\/api)?\/(?:me|meta)$/],
+  ['GET', /^(?:\/api)?\/(?:me|meta|presencia\/pase)$/],
   ['GET', /^(?:\/api)?\/deposito\/(?:dia|buscar)$/],
   // Los rótulos de las cajas de una entrega (rotulos.ts): los datos y la hoja para imprimir.
   ['GET', /^(?:\/api)?\/deposito\/rotulos(?:\/hoja)?$/],
@@ -248,6 +250,7 @@ api.use('*', async (c, next) => {
 // Salud del Hub (errores.ts): la pantalla avisa sus errores y un administrador los mira y marca resueltos.
 api.route('/', erroresApi);
 api.route('/', betaApi);   // lo que está en prueba (beta.ts)
+api.route('/', presenciaApi);   // quién está usando el Hub ahora (presencia.ts)
 api.route('/', chequeosApi);   // chequeos de datos (chequeos.ts)
 api.route('/', saludBaseApi);   // solidez de la base (saludBase.ts)
 api.route('/', cotizacionesApi);   // cotizaciones de formas.shop (cotizaciones.ts)
@@ -314,7 +317,7 @@ api.get('/meta', async (c) => {
   const me = c.get('ctx').user;
   // Perfil Depósito: solo quién es (su pantalla no usa propiedades, pipelines, etiquetas ni la lista de usuarios).
   if (esDeposito(me)) {
-    return c.json({ ...quienSoy(c.env, c.get('ctx')), me: { ...me, codigo_hash: undefined, deal_pipelines: [] }, properties: [], pipelines: [], users: [{ id: me.id, name: me.name, photo_url: me.photo_url ?? null, active: 1 }],
+    return c.json({ ...quienSoy(c.env, c.get('ctx')), presencia: await presenciaPara(c.env, c.get('ctx')), me: { ...me, codigo_hash: undefined, deal_pipelines: [] }, properties: [], pipelines: [], users: [{ id: me.id, name: me.name, photo_url: me.photo_url ?? null, active: 1 }],
       teams: [], tags: [], key_props: {}, orden_vistas: {}, vistas_defecto: {}, menu: {}, crea_pedidos: false });
   }
   const [users, mine, ajustes, ordenVistas, defectos] = await db.batch([
@@ -353,6 +356,8 @@ api.get('/meta', async (c) => {
     menu: prefMenuDe(prefs.menu),
     // Lo que lleva la etiqueta «Beta» (betaLista.ts).
     beta: enBeta(prefs.beta),
+    // El pase para mostrarse conectado y ver quién está (presencia.ts), sin volver a leer la base.
+    presencia: await presenciaPara(c.env, c.get('ctx')),
     // Los pedidos vienen de Finnegans (pedidosAMano.ts): sin la llave nadie ve «Crear pedido».
     crea_pedidos: permiteCrearPedidos(modoPedidos(prefs.pedidos), c.get('ctx')),
     // Los Hubs de las otras empresas del grupo, para pasar de uno a otro.
@@ -2190,8 +2195,8 @@ api.post('/records/:type/:id/bocetos/desde-adjunto', async (c) => {
   bocetoAClickup(c, rec, b);
   return c.json(b, 201);
 });
-// Buscar entre todos los que ve: ?q= (cliente, PDV, producto o archivo), &estado= y &limite=.
-api.get('/bocetos/buscar', async (c) => c.json(await buscarBocetos(c.env.DB, c.get('ctx').user, { q: c.req.query('q'), estado: c.req.query('estado'), limite: Number(c.req.query('limite')) })));
+// Buscar entre todos los que ve: ?q= (cliente, PDV, producto o archivo), &estado=, &limite= y &todas=1 (también las versiones anteriores).
+api.get('/bocetos/buscar', async (c) => c.json(await buscarBocetos(c.env.DB, c.get('ctx').user, { q: c.req.query('q'), estado: c.req.query('estado'), limite: Number(c.req.query('limite')), todas: c.req.query('todas') === '1' })));
 // Mandárselos al cliente por mail y anotar qué contestó (bocetosCliente.ts): con qué se arma, mandarlo, la respuesta y lo que espera.
 api.get('/records/:type/:id/bocetos/cliente', async (c) => {
   const rec = await registroVisible(c, Number(c.req.param('id')));
@@ -2577,6 +2582,9 @@ api.post('/produccion/lote', async (c) => {
 // Cómo está el boceto de uno o varios artículos: { tareas, boceto: 'aprobado' | 'falta' | 'no_lleva' | null } (null saca lo marcado).
 // Va aparte del estado (bocetoProduccion.ts). Producción y administradores.
 api.post('/produccion/boceto', async (c) => c.json(await marcarBoceto(c.env, c.get('ctx'), await c.req.json())));
+// Vincular a mano una OC suelta del pedido a un producto, o sacarla: { tareas, oc, accion: 'vincular' | 'sacar' } (ocManual.ts).
+// Producción y administradores. No escribe nada en Finnegans.
+api.post('/produccion/oc', async (c) => c.json(await vincularOc(c.env, c.get('ctx'), await c.req.json())));
 // El aviso a las comerciales de lo que ya está en el impresor sin boceto, a mano: para probarlo. Avisa a gente de verdad.
 api.post('/produccion/avisos-boceto', async (c) => { requireRole(c.get('ctx'), 'admin'); return c.json(await avisarFaltaBoceto(c.env, { ya: true })); });
 // Los proveedores e impresores de Producción con su empresa, su uso y los que parecen repetidos. Va antes que «/:task».

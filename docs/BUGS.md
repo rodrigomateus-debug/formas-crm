@@ -221,8 +221,9 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Cómo se arregló.** Primero los que se pueden armar, más un chequeo de Salud del Hub que dice cuáles faltan y por qué
   (#442). Todo orden paginado termina en `id` (#329).
 - **Qué cuidar.** Si una cola tiene tope, lo que no se puede procesar no puede quedar siempre primero. Si una regla deja
-  algo afuera, tiene que verse en algún lado.
-- **Pruebas.** `test/produccion-hub.test.mjs`, `test/tareas.test.mjs`.
+  algo afuera, tiene que verse en algún lado: «Usados antes» sacaba los bocetos del mismo pedido y decía que no había ninguno
+  (24/12/2026).
+- **Pruebas.** `test/produccion-hub.test.mjs`, `test/tareas.test.mjs`, `test/usados-antes.test.mjs`.
 
 ## Pantalla
 

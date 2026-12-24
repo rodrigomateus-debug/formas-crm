@@ -15,7 +15,7 @@ import { bocetosDePdvs } from './bocetoProduccion';
 import { sinBoceto, type Boceto } from './bocetoRegla';
 import { estadosSinServicios, TIPO_SQL, tipoPorDefecto } from './servicios';
 import { admiteNotas, avisarNotasDelPedido, resumenNotas, skuDe } from './notasproducto';
-import { ocsDeCodigo, ocsDePedidos } from './ordenescompra';
+import { ocsDeProducto, ocsDePedidos } from './ordenescompra';
 import { recalcularTallesPdvs, recalcularTallesPedidos } from './tallesdb';
 import { compararTalles, nombreSinTalle, raizTalle, talleCanonico, TALLES_VERSION } from './talles';
 import { limpiarTextoWeb } from './textoweb';
@@ -306,7 +306,7 @@ export async function orderProducts(env: Env, recordId: number, props: Record<st
   const estados = results.some((r) => r.status) ? await estadosPec(db) : [];
   // Las notas de Producción de cada SKU (notasproducto.ts): qué pasó con este producto en otras ventas.
   const notas = await resumenNotas(db, results.map((r) => ({ sku: r.code, raiz: raizTalle(r.code, r.talle, r.grupo_talle) })));
-  // Las órdenes de compra de Finnegans de cada producto, por su código (ordenescompra.ts).
+  // Las órdenes de compra de Finnegans de cada producto, por su código o elegidas a mano en Producción (ordenescompra.ts).
   const ocs = (await ocsDePedidos(db, [recordId])).get(recordId);
   // Un servicio (envío, setup, un adicional) no se produce: va sin estado de producción ni asignados (servicios.ts).
   const generico = (r: { code: string | null }) => esGenericoSku(r.code);
@@ -321,7 +321,7 @@ export async function orderProducts(env: Env, recordId: number, props: Record<st
     // El SKU, si puede llevar notas (los genéricos no), y el resumen de sus notas vigentes.
     sku: r.tipo !== 'servicio' && admiteNotas(r.code) ? skuDe(r.code) : null, notas: r.tipo !== 'servicio' ? notas.get(skuDe(r.code)) ?? null : null,
     asignados: (r.tipo !== 'servicio' && r.clickup_task && prod?.porTarea.get(r.clickup_task)) || [],
-    oc: r.tipo !== 'servicio' ? ocsDeCodigo(ocs, r.code) : [],
+    oc: r.tipo !== 'servicio' ? ocsDeProducto(ocs, r.code, r.clickup_task) : [],
     status_color: estados.find((e) => e.status === String(r.status ?? '').toLowerCase().trim())?.color ?? null,
     quantity: r.quantity, unit_price: r.unit_price, discount: r.discount, tax_included: !!r.tax_included, currency: r.currency ?? 'ARS',
     subtotal: r.quantity != null && r.unit_price != null ? Math.round(r.quantity * r.unit_price * (1 - r.discount / 100) * 100) / 100 : null,
@@ -360,7 +360,7 @@ export async function orderProducts(env: Env, recordId: number, props: Record<st
     items.push({
       code: a.codigo, name: a.nombre || a.ficha || a.codigo || 'Producto', description: null, image_url: a.image_url, tipo: 'producto',
       status: a.estado || null, clickup_task: a.task_id, sku: admiteNotas(a.codigo) ? skuDe(a.codigo) : null, notas: notasSueltas.get(skuDe(a.codigo)) ?? null,
-      asignados: prod?.porTarea.get(a.task_id) ?? [], oc: ocsDeCodigo(ocs, a.codigo), status_color: await colorDe(a.estado),
+      asignados: prod?.porTarea.get(a.task_id) ?? [], oc: ocsDeProducto(ocs, a.codigo, a.task_id), status_color: await colorDe(a.estado),
       quantity: a.cantidad, unit_price: null, discount: 0, tax_included: false, currency: items[0]?.currency ?? 'ARS', subtotal: null,
       talle: null, grupo: null, sin_renglon: true,
       // Se sacó del pedido en Finnegans y Producción todavía no lo anuló (cambiosFinnegans.ts).

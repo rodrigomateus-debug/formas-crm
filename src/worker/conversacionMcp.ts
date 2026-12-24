@@ -48,9 +48,10 @@ export const CONVERSACION_TOOLS: Tool[] = [
   },
   {
     name: 'usados_antes',
-    description: 'Los logos y bocetos que ya se hicieron para la empresa de un pedido o negocio (los logos de la empresa, los bocetos de sus otros pedidos y negocios, y los '
-      + 'archivos con «logo» o «boceto» en el nombre mandados en esas conversaciones), del más nuevo al más viejo. Son sugerencias: no se aplican solos. en_este: ya está en este '
-      + 'registro. `clave` es la que pide usar_de_antes.',
+    description: 'Los logos y bocetos que ya se hicieron para la empresa de un pedido o negocio (los logos de la empresa, los bocetos de sus pedidos y negocios, también los de este, y los '
+      + 'archivos con «logo», «boceto» o «bto» en el nombre mandados en las otras conversaciones), del más nuevo al más viejo. De cada boceto, solo la última versión. Son sugerencias: no se '
+      + 'aplican solos. en_este: ya está en este registro. en_uso: los productos de este registro que lo tienen (usarlo en otro no se lo saca). estado y con_cliente (espera, mandar, cambios): si un boceto '
+      + 'no está aprobado, decilo; al usarlo en otro producto sigue sin aprobar. `clave` es la que pide usar_de_antes.',
     readOnly: true,
     inputSchema: { type: 'object', properties: { id: REGISTRO }, required: ['id'] },
     run: async (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', (await ficha(env, a.id)).replace(/conversacion$/, 'usados-antes')),
@@ -65,7 +66,7 @@ export const CONVERSACION_TOOLS: Tool[] = [
   },
   {
     name: 'cargar_usado_antes',
-    description: 'Asigna a un producto del pedido un adjunto que entró con usar_de_antes («Cargar en un producto»). adjunto: su id. como: boceto (PDF o imagen; queda aprobado) o '
+    description: 'Asigna a un producto del pedido un adjunto que entró con usar_de_antes («Cargar en un producto»). adjunto: su id. como: boceto (PDF o imagen; queda aprobado, salvo que el original no lo esté) o '
       + 'logo (si vino de los logos de la empresa; queda elegido para el producto). producto: la clave de productos_logo_boceto. tipo del boceto: tecnico o referencia.',
     inputSchema: {
       type: 'object',

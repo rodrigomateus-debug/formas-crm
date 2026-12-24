@@ -249,7 +249,9 @@ fácil se rompe, así que:
   `npm test` corre todo junto como siempre.
 - **Volver a la versión anterior** (`.github/workflows/volver-atras.yml`): GitHub → Actions → «Volver a la versión
   anterior» → Run workflow, con el motivo (y, si se quiere, el id de una versión). En segundos vuelve el Worker anterior;
-  la base no se toca. Después se arregla en un PR y la próxima publicación pone el código nuevo.
+  la base no se toca. Después se arregla en un PR y la próxima publicación pone el código nuevo. Cloudflare no deja volver a
+  una versión anterior a la que estrenó, renombró o borró un Durable Object (`exports` en `wrangler.jsonc`, [PRESENCIA.md](PRESENCIA.md)):
+  esos cambios se publican solos.
 
 ## Freno del conector y prueba de índices (plan unificado, PR E)
 

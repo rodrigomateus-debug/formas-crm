@@ -27,6 +27,6 @@ test('sin marca, vencida, de otro árbol, de un fork o de una corrida que no ter
 
 test('el workflow publica solo con la suite en verde o con el árbol ya probado', () => {
   const yml = readFileSync(new URL('../.github/workflows/deploy.yml', import.meta.url), 'utf8');
-  assert.ok(yml.includes("(needs.test.result == 'success' || (needs.test.result == 'skipped' && needs.ya-probado.result == 'success' && needs.ya-probado.outputs.probado == 'si'))"));
+  assert.ok(yml.includes("((needs.test.result == 'success' && needs.tipos.result == 'success') || (needs.test.result == 'skipped' && needs.tipos.result == 'skipped' && needs.ya-probado.result == 'success' && needs.ya-probado.outputs.probado == 'si'))"));
   assert.ok(yml.includes("if: ${{ !cancelled() && needs.ya-probado.outputs.probado != 'si' }}"));
 });

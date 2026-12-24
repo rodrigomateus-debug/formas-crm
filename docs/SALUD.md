@@ -243,6 +243,10 @@ fácil se rompe, así que:
   Si el árbol es otro, la marca venció (3 días), viene de un fork o GitHub no contesta, main corre la suite entera antes de
   publicar. Para que sirva: mergear de a un PR y sin que main se mueva después de la última corrida del PR; si se movió,
   actualizar la rama y esperar el verde. Lo decide `scripts/arbol-probado.mjs`. Relanzada a mano, la suite corre siempre.
+- **La suite corre repartida en 6 partes a la vez**, cada una en su máquina, con su base y su servidor
+  (`scripts/pruebas-por-partes.mjs`). Entre todas corren todos los archivos de `test/`, y si falla una no se publica. Por eso
+  cada archivo de pruebas tiene que andar solo: lo que necesita lo crea él, no el archivo anterior. En la máquina de cada uno,
+  `npm test` corre todo junto como siempre.
 - **Volver a la versión anterior** (`.github/workflows/volver-atras.yml`): GitHub → Actions → «Volver a la versión
   anterior» → Run workflow, con el motivo (y, si se quiere, el id de una versión). En segundos vuelve el Worker anterior;
   la base no se toca. Después se arregla en un PR y la próxima publicación pone el código nuevo.

@@ -68,9 +68,12 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Qué pasó.** «Falta en el Hub» una empresa que sí estaba, y el buscador daba error al pegar un texto largo.
 - **Por qué.** `LIKE` en SQLite ignora mayúsculas pero no tildes. Y D1 rechaza patrones de `LIKE` o `GLOB` de más de 50 bytes.
 - **Cómo se arregló.** Columna `records.busqueda` (nombre, empresa y razón social, sin tildes) mantenida por triggers
-  (#300), y `src/worker/like.ts`, que recorta el patrón (#434).
-- **Qué cuidar.** Nunca armar un `%${texto}%` a mano. Antes de dar por perdido un registro, buscarlo por otro dato.
-- **Pruebas.** `test/buscar-sin-tildes.test.mjs`, `test/like-largo.test.mjs`.
+  (#300), y `src/worker/like.ts`, que recorta el patrón (#434). El 24/12/2026 pasó de nuevo en la libreta de destinos: el
+  texto buscado perdía la tilde y el nombre guardado no, así que «Unión» no aparecía de ninguna forma. Se compara con
+  `sinTildesSql` (`like.ts`).
+- **Qué cuidar.** Nunca armar un `%${texto}%` a mano. Si el texto pasa por `norm`, la columna también tiene que ir sin
+  tildes: `records.busqueda`, o `sinTildesSql` en una tabla chica. Antes de dar por perdido un registro, buscarlo por otro dato.
+- **Pruebas.** `test/buscar-sin-tildes.test.mjs`, `test/like-largo.test.mjs`, `test/recorridos.test.mjs` (destinos).
 
 ### 3. Una tarea se corta a la mitad y no queda rastro
 

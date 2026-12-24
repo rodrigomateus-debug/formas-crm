@@ -8,7 +8,7 @@ import { enLaBase, olvidarEstadosClickup } from './enLaBase.mjs';
 
 const BASE = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
-const PDV = String(60000 + Math.floor(Math.random() * 20000));
+const PDV = String(90000 + Math.floor(Math.random() * 9000));
 const PDV_V = String(Number(PDV) + 1);   // un pedido viejo del mismo cliente, ya entregado en otra dirección
 const CLIENTE = `Nestle ${RUN} S.A.`;
 // «Hoy», fijo: los pedidos de prueba tienen fechas fijas (el ingreso del proveedor el 16/11, la entrega de la caja el 24/11,

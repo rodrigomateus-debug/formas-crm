@@ -21,7 +21,7 @@ const st = {};
 before(async () => {
   st.ana = await usuario('ana-ncimp', { profile: 'comercial' });
   st.pia = await usuario('pia-ncimp', { profile: 'produccion' });
-  const npdv = String(80000 + Math.floor(Math.random() * 9999));
+  const npdv = String(1490000 + Math.floor(Math.random() * 9000));
   st.npdv = npdv;
   st.pedido = (await call('POST', '/records/order', { props: { hs_order_name: `PDV ${npdv} · Importar ${RUN}`, pdv_finnegans: npdv, owner_id: st.ana.id, unidad_de_negocio: 'CORPORATE' } })).data;
   st.pdvTask = `imp-pdv-${RUN}`; st.art = `imp-a1-${RUN}`;
@@ -29,7 +29,7 @@ before(async () => {
     ('${st.art}', '${st.pdvTask}', 0, ${st.pedido.id}, 'Mochila ${RUN}', '${npdv}', 'pdv', 'CORPORATE')`);
   // Una NC nueva del Hub, para ver qué pasa si Studio trae el mismo número.
   st.delHub = (await call('POST', '/no-conformidades', { record_id: st.pedido.id, destino: 'Producción', descripcion: `Del Hub ${RUN}` }, como(st.ana))).data;
-  st.n = 900000 + Math.floor(Math.random() * 90000);
+  st.n = 900000 + Math.floor(Math.random() * 40000);
 });
 
 const casos = () => [

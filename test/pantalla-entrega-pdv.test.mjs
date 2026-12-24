@@ -13,7 +13,7 @@ if (!navegador && process.env.CI) throw new Error(`Las pruebas de pantalla tiene
 test.after(() => navegador?.close());
 
 test('Producción: la entrega real del PDV sale de sus artículos', navegador ? {} : { skip: motivo }, async (t) => {
-  const RUN = Date.now().toString(36), N = 60000 + Math.floor(Math.random() * 9000);
+  const RUN = Date.now().toString(36), N = 1360000 + Math.floor(Math.random() * 9000);
   const sql = (command) => enLaBase(command);
   // Como en producción, con la réplica apagada: si no, solo se edita Formas Shop y ninguna fecha de Corporate es un botón.
   const config = async (method, body) => (await fetch(`${CRM}/api/produccion/config`, { method, ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) })).json();

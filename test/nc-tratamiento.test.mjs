@@ -27,7 +27,7 @@ before(async () => {
   st.ana = await usuario('ana-nctr', { profile: 'comercial' });
   st.bea = await usuario('bea-nctr', { profile: 'comercial' });
   st.pia = await usuario('pia-nctr', { profile: 'produccion' });
-  st.npdv = String(60000 + Math.floor(Math.random() * 9999));
+  st.npdv = String(1340000 + Math.floor(Math.random() * 9000));
   st.pedido = (await call('POST', '/records/order', { props: { hs_order_name: `PDV ${st.npdv} · Tratamiento ${RUN}`, pdv_finnegans: st.npdv, owner_id: st.ana.id } })).data;
   st.nc = (await call('POST', '/no-conformidades', { record_id: st.pedido.id, destino: 'Producción', descripcion: `Logo en otro color ${RUN}`, causa: 'Otro color',
     severidad: 'Grave' }, como(st.ana))).data;
@@ -97,7 +97,7 @@ test('bitácora: la nota queda en la NC y en la conversación del pedido, y nomb
 });
 
 test('una que vino de Studio sin pedido: quien gestiona le pone el pedido y después lleva notas', async () => {
-  const numero = 950000 + Math.floor(Math.random() * 40000);
+  const numero = 940000 + Math.floor(Math.random() * 20000);
   const out = JSON.parse(sql(`INSERT INTO no_conformidades (numero, fecha_reclamo, canal, destino, descripcion, estado, origen, studio_id) VALUES (${numero}, '2026-11-01', 'Cliente', 'Producción', 'Sin pedido ${RUN}', 'En proceso', 'studio', 'NC-${numero}') RETURNING id`));
   const id = out[0].results[0].id;
   assert.equal((await call('POST', `/no-conformidades/${id}/notas`, { texto: 'hola' }, como(st.pia))).status, 400);

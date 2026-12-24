@@ -80,7 +80,7 @@ test('sin ClickUp, a quien entra a Producción se le puede asignar enseguida', a
   assert.equal((await persona(vende))[0].produccion, 0);
 
   // Si ya figuraba de ClickUp sin usuario, se ata: no queda dos veces.
-  const cu = 700000000 + Math.floor(Math.random() * 1e7);
+  const cu = 720000000 + Math.floor(Math.random() * 1e7);
   sql(`INSERT INTO clickup_personas (clickup_id, nombre, email) VALUES (${cu}, 'Vieja ${RUN}', 'vieja.${RUN}@formas.ar')`);
   const vieja = await crear('Vieja', { profile: 'produccion' });
   assert.deepEqual((await persona(vieja)).map((x) => x.clickup_id), [cu]);

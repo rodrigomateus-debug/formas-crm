@@ -11,7 +11,7 @@ import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
-const NPDV = String(80000 + Math.floor(Math.random() * 9000));
+const NPDV = String(1470000 + Math.floor(Math.random() * 9000));
 const STAGE = { confirmado: '4b27b500-f031-4927-9811-68a0b525cbae' };
 const SKU_PS = `PICPS_GE_${RUN}`.toUpperCase(), SKU_D = `PICD_GE_${RUN}`.toUpperCase(), SKU_X = `PIC_GE_X${RUN}`.toUpperCase(), NORMAL = `TAZ${RUN}`.toUpperCase();
 async function call(method, path, body, headers = {}) {

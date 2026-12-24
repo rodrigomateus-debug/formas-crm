@@ -16,7 +16,7 @@ const PDV_F = String(Number(PDV) + 5);   // el remito dice el producto con otro 
 const PDV_G = String(Number(PDV) + 8);   // un remito de dos pedidos (G y H): cada renglón va a uno
 const PDV_H = String(Number(PDV) + 9);
 const NRO = (n) => `R-0001-${String(n).padStart(8, '0')}`;
-const BASE_NRO = 20000 + Math.floor(Math.random() * 70000);
+const BASE_NRO = 20000 + Math.floor(Math.random() * 30000);
 
 // CUIT con su dígito verificador.
 function cuit(prefijo = '30') {

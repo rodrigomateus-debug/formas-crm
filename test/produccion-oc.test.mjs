@@ -34,7 +34,7 @@ test('Vincular una OC a mano: reglas, permisos, conector y pantalla', async (t) 
   t.after(() => call('PUT', '/produccion/config', { replica_clickup: antes.replica_clickup, unidades: antes.unidades }));
   assert.equal((await call('PUT', '/produccion/config', { replica_clickup: false })).status, 200);
   const [ceci, logi] = [await usuario('produccion'), await usuario('logistica')];
-  const base = 700000 + Math.floor(Math.random() * 90000);
+  const base = 1620000 + Math.floor(Math.random() * 9000);
   const npdv = String(base), n1 = base + 1, n2 = base + 2, n3 = base + 3;
   const ped = (await call('POST', '/records/order', { props: { hs_order_name: `PDV ${npdv} · OC ${RUN}`, pdv_finnegans: npdv, unidad_de_negocio: 'CORPORATE', cliente_clickup: `Cliente ${RUN}`, hs_pipeline_stage: CONFIRMADO, fecha_de_entrega: '2027-01-15' } })).data;
   // Dos genéricos con el mismo SKU: la OC va al que se eligió, no a los dos.

@@ -8,7 +8,7 @@ import { googleFalso } from './google-falso.mjs';
 
 const BASE = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
-const PDV = String(70000 + Math.floor(Math.random() * 20000));
+const PDV = String(70000 + Math.floor(Math.random() * 10000));
 const PDV_ML = String(Number(PDV) + 1);
 const PDV_B = String(Number(PDV) + 2);
 const PDV_C = String(Number(PDV) + 3);   // de una vendedora que todavía no tiene usuario en el CRM

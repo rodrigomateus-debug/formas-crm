@@ -10,7 +10,7 @@ import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
-const NPDV = String(70000 + Math.floor(Math.random() * 9000));
+const NPDV = String(1410000 + Math.floor(Math.random() * 9000));
 const STAGE = { confirmado: '4b27b500-f031-4927-9811-68a0b525cbae' };
 const MAZO = `PICPS_GE_M${RUN}`.toUpperCase(), GORRO = `PICPS_GE_G${RUN}`.toUpperCase();
 const FICHA = 'PRODUCCION SIMPLE DE PRUEBA GENERICO';

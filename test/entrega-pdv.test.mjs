@@ -27,9 +27,10 @@ before(async () => {
 });
 after(async () => { como = null; if (antes) await call('PUT', '/produccion/config', { replica_clickup: antes.replica_clickup, unidades: antes.unidades }); });
 
+const BASE = 1400000 + Math.floor(Math.random() * 9000);   // seguidos: ninguno se repite dentro de la prueba
 // Un pedido con su PDV cargado a mano en la base: `arts` = [fecha, estado, extra].
 async function armar(fechaPdv, arts) {
-  const npdv = String(70000 + Math.floor(Math.random() * 9000)), k = `ep-${RUN}-${++n}`;
+  const npdv = String(BASE + ++n), k = `ep-${RUN}-${n}`;
   const p = (await call('POST', '/records/order', { props: { hs_order_name: `PDV ${npdv} · Prueba ${RUN}`, pdv_finnegans: npdv, unidad_de_negocio: 'CORPORATE',
     hs_pipeline_stage: CONFIRMADO, fecha_de_entrega: '2027-01-10', owner_id: vende.id } })).data;
   assert.ok(p?.id, JSON.stringify(p));

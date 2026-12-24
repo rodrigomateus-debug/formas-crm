@@ -386,11 +386,13 @@ Cada boceto es de un producto del pedido. En una primera etapa producción sigue
 
 - En **Productos**, el menú **+ Boceto** permite crear uno nuevo o subir archivos. También se pueden soltar
   sobre el panel. El CRM lee cada PDF y propone el producto a partir del nombre.
-- **«Logo» y «Boceto» de cada producto** (23/12/2026) están siempre a la vista, también con la fila plegada o con un solo
-  producto (los entregados, al abrirlos; los servicios no llevan). Si falta, «+»; si ya está, en verde y con un check; si el último
-  boceto está para aprobar, con un aviso. El menú de «Boceto» trae cada versión (el visor deja aprobarla, cambiarla o quitarla),
-  **Nuevo boceto**, que abre el Boceteador con ese producto ya elegido, y subir otro. «Solo mira» ve lo que hay, sin agregar.
-  La marca al lado del estado dice lo mismo que el botón: con el estado en «boceto pendiente» y uno ya cargado, «Boceto aprobado».
+- **«Logo» y «Boceto» de cada producto** (23/12/2026) son dos casilleros iguales, siempre a la vista, también con la fila plegada
+  o con un solo producto (los entregados, al abrirlos; los servicios no llevan). Punteado con «+» si falta; con la miniatura, un
+  check y el estado escrito si ya está («En curvas», «Aprobado»); en ámbar y con un aviso si hay que revisarlo («Para aprobar»,
+  «Sin curvas», «No vectorial»). Todo lo que se puede hacer va en el menú del casillero, no en botones sueltos al lado. El de
+  «Boceto» trae cada versión (el visor deja aprobarla, cambiarla o quitarla), descargar la última, **Nuevo boceto**, que abre el
+  Boceteador con ese producto ya elegido, y subir otro. «Solo mira» ve lo que hay, sin agregar. La marca al lado del estado no
+  repite lo que dice el casillero. Las miniaturas de PDF se bajan recién cuando están por verse (`web/src/miniatura.ts`).
   Si dos productos comparten un SKU genérico, el boceto es del que tiene ese nombre (`bocetosPorProducto`, `bocetoRegla.ts`).
 - **Mientras sube** (aviso de Rodrigo del 13/11/2026: parecía que no hacía nada hasta el «subido»): arriba del recuadro y en
   el renglón del producto se ve qué está haciendo, con una barrita: «Leyendo…» (el PDF, para proponer el producto),

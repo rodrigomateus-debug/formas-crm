@@ -4,6 +4,7 @@ import { http, useAsync, useToast, fmtDate, Icon, type ObjectType, cabecerasVerC
 import { Modal, teclasAlSalir } from '../components';
 import { Select } from '../Select';
 import { MenuMas, type AccionMas } from '../MenuMas';
+import { bajarArchivo, usePrimeraHoja } from '../miniatura';
 import { ultimoBoceto } from '../../../src/worker/bocetoRegla';
 import { LogoProducto, useLogos, type LogosRes } from './Logos';
 import { Boceteador, useBoceteadorDeLink, usePuedeBocetear, type AbrirBoceteador } from './Boceteador';
@@ -305,32 +306,56 @@ export function BocetoChips({ lista, onAbrir }: { lista: Boceto[]; onAbrir: (b: 
   );
 }
 
-// El botón «Boceto» de cada producto del pedido, siempre a la vista (23/12/2026): «+ Boceto» si falta, verde y con un check si
-// está aprobado, con un aviso si el último está para aprobar. El menú trae cada versión (el visor deja aprobar, cambiar o quitar),
-// hacer uno en el Boceteador para ese producto y subir otro.
+// Los casilleros «Logo» y «Boceto» de cada producto del pedido (23/12/2026), los dos iguales y siempre a la vista: vacío y punteado si
+// falta; con la miniatura, un check y su estado si ya está. Todo lo que se puede hacer va en el menú del casillero.
+export function Casilla({ titulo, mini, estado, revisar }: { titulo: string; mini?: ReactNode; estado?: string; revisar?: boolean }) {
+  return <>
+    <span className="prod-casilla-mini">{mini ?? <Icon name="plus" size={16} />}
+      {mini && <span className="prod-casilla-marca"><Icon name={revisar ? 'alert' : 'check'} size={10} /></span>}</span>
+    <span className="prod-casilla-texto"><b>{titulo}</b><span>{estado ?? 'Agregar'}</span></span>
+  </>;
+}
+// Sin permiso para cargar: dice que falta, sin invitar a agregarlo.
+export function CasillaVacia({ titulo }: { titulo: string }) {
+  return <span className="prod-casilla nada"><span className="prod-casilla-texto"><b>{titulo}</b><span>Sin cargar</span></span></span>;
+}
+
+function BocetoMini({ b }: { b: Boceto }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const hoja = usePrimeraHoja(esPdf(b) ? urlArchivo(b) : null, ref);
+  const [rota, setRota] = useState<number | null>(null);
+  const src = esPdf(b) ? hoja : rota === b.id ? null : urlArchivo(b);
+  return <span ref={ref} className="logo-mini">{src ? <img src={src} alt="" loading="lazy" onError={() => setRota(b.id)} />
+    : <span className="logo-ext">{esPdf(b) ? 'PDF' : 'IMG'}</span>}</span>;
+}
+
+// El menú trae cada versión (el visor deja aprobar, cambiar o quitar), bajar la última, hacer uno en el Boceteador para ese producto
+// y subir otro.
 export function BotonBocetoProducto({ nombre, lista, talles, puede, motivo, subiendo, onVer, onNuevo, onArchivos }: {
   nombre: string; lista: Boceto[]; talles?: boolean; puede: boolean; motivo?: string; subiendo: boolean;
   onVer: (b: Boceto) => void; onNuevo?: () => void; onArchivos: (f: File[]) => void;
 }) {
   const ultimo = ultimoBoceto(lista);
-  if (!ultimo && !puede) return motivo ? <button type="button" className="btn sm prod-boton" disabled title={motivo}><Icon name="plus" size={14} />Boceto</button>
-    : <span className="prod-boton-nada">Sin boceto</span>;
+  if (!ultimo && !puede) return motivo ? <button type="button" className="prod-casilla" disabled title={motivo} aria-label={`Boceto de ${nombre}. ${motivo}`}><Casilla titulo="Boceto" /></button>
+    : <CasillaVacia titulo="Boceto" />;
   const mal = ultimo?.estado === 'para_aprobar';
   const texto = ultimo ? `Boceto de ${nombre}: v${ultimo.version} · ${TIPO_LABEL[ultimo.tipo]} · ${mal ? 'para aprobar' : 'aprobado'}` : `Agregar boceto a ${nombre}`;
   const versiones = [...lista].sort((a, b) => b.id - a.id).map((b): AccionMas => ({
     label: `Ver v${b.version} · ${TIPO_LABEL[b.tipo]}${b.estado === 'aprobado' ? '' : ' · para aprobar'}`, icon: 'eye',
     title: [b.nombre, b.nota, puede && 'Desde ahí se aprueba, se cambia o se quita'].filter(Boolean).join(' · '), onClick: () => onVer(b),
   }));
+  const contenido = <Casilla titulo="Boceto" mini={ultimo && <BocetoMini b={ultimo} />} revisar={mal} estado={ultimo ? (mal ? 'Para aprobar' : 'Aprobado') : undefined} />;
+  const clase = `prod-casilla${mal ? ' revisar' : ultimo ? ' esta' : ''}`;
   const menu = (elegir?: () => void) => (
     <MenuMas label={texto} ancho={260} items={[...versiones,
+      ...(ultimo ? [{ label: 'Descargar', icon: 'download', title: ultimo.nombre, onClick: () => bajarArchivo(urlArchivo(ultimo, true), ultimo.nombre) }] : []),
       ...(puede && onNuevo ? [{ label: 'Nuevo boceto', icon: 'boceto', title: `Hacerlo en el Boceteador, con ${nombre} ya elegido`, onClick: onNuevo }] : []),
       ...(puede && elegir ? [{ label: ultimo ? 'Subir otro' : 'Subir boceto', icon: 'upload', title: `PDF o foto${talles ? ', vale para todos sus talles' : ''}`, onClick: elegir }] : []),
-    ]} boton={{ className: `btn sm prod-boton${mal ? ' revisar' : ultimo ? ' esta' : ''}`, title: texto,
-      contenido: <><Icon name={mal ? 'alert' : ultimo ? 'check' : 'plus'} size={14} />Boceto</> }} />
+    ]} boton={{ className: clase, title: texto, contenido }} />
   );
   if (!puede) return menu();
-  return <BotonArchivos className="btn sm prod-boton" multiple={false} disabled={subiendo} title="Esperá a que termine de subir el boceto anterior" onArchivos={onArchivos} disparador={menu}>
-    <Icon name={mal ? 'alert' : ultimo ? 'check' : 'plus'} size={14} />Boceto</BotonArchivos>;
+  return <BotonArchivos className={clase} multiple={false} disabled={subiendo} title="Esperá a que termine de subir el boceto anterior" onArchivos={onArchivos} disparador={menu}>
+    {contenido}</BotonArchivos>;
 }
 
 // El boceto grande, con lo que se puede hacer: aprobar, cambiar tipo o producto, abrir en Drive, descargar, quitar.

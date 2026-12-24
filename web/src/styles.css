@@ -4472,18 +4472,27 @@ button.product-name:hover, button.product-name:focus-visible { color: var(--acce
 .product-item .st-pec { max-width: 100%; height: auto; min-height: 27px; padding-block: 3px; white-space: normal; }
 .producto-compra, .producto-acciones { justify-content: space-between; gap: 2px 5px; }
 .producto-compra { margin-block: -4px; }
-.producto-acciones { justify-content: flex-start; gap: 6px 8px; }
-.producto-acciones > :is(.nota-prod-mas, .nota-prod-chip) { margin-left: auto; }
-/* «Logo» y «Boceto» de cada producto: sin fondo si falta, verde y con un check si está, con aviso si hay que revisarlo. */
-.btn.prod-boton { height: 32px; min-height: 32px; padding: 0 10px; gap: 5px; font-size: 12.5px; font-weight: 500; color: var(--accent-ink); }
-.btn.prod-boton.esta { background: var(--ui-positive-soft); border-color: transparent; color: var(--ui-positive-ink); }
-.btn.prod-boton.revisar { background: var(--ui-warning-soft); border-color: transparent; color: var(--ui-warning-ink); }
-.prod-boton-grupo { display: inline-flex; align-items: center; gap: 2px; width: 120px; }   /* mismo ancho con y sin «descargar»: quedan en columna */
-.prod-boton-grupo > .prod-boton { flex: 1; justify-content: center; }
-.producto-acciones > .prod-boton { width: 108px; justify-content: center; }
-.product-item.plegado .producto-acciones { border-top: 0; padding-block: 0; margin-bottom: 0; }
-.prod-boton-ojo { display: inline-flex; color: var(--ui-warning-ink); }
-.prod-boton-nada { display: inline-flex; align-items: center; min-height: 32px; padding-right: 8px; font-size: 12.5px; color: var(--ui-ink-2); }
+.producto-acciones { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px; }
+.producto-acciones > :is(.nota-prod-mas, .nota-prod-chip) { grid-column: 1 / -1; justify-self: start; }
+/* Los casilleros «Logo» y «Boceto» de cada producto, dos columnas iguales: punteado si falta; con miniatura, check y estado si está. */
+.prod-casilla { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 48px; padding: 5px 8px 5px 6px; border: 1px dashed var(--ui-line-strong, var(--ui-line)); border-radius: var(--r-control);
+  background: none; color: var(--ui-ink-2); font: inherit; text-align: left; }
+button.prod-casilla { cursor: pointer; }
+button.prod-casilla:hover:not(:disabled) { border-color: var(--accent-ink); }
+.prod-casilla:disabled { opacity: .55; cursor: not-allowed; }
+.prod-casilla.esta { border: 1px solid transparent; background: var(--ui-positive-soft); }
+.prod-casilla.revisar { border: 1px solid transparent; background: var(--ui-warning-soft); }
+.prod-casilla.nada { border-color: var(--ui-line); padding-left: 10px; }
+.prod-casilla-mini { position: relative; display: grid; place-items: center; width: 34px; height: 34px; flex: none; color: var(--accent-ink); }
+.prod-casilla-mini .logo-mini { width: 34px; height: 34px; background: #fff; }
+.prod-casilla-marca { position: absolute; right: -5px; bottom: -4px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; color: #fff; background: var(--ui-positive-ink); }
+.revisar .prod-casilla-marca { background: var(--ui-warning-ink); }
+.prod-casilla-texto { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; font-size: 11.5px; }
+.prod-casilla-texto > span { white-space: nowrap; }
+.prod-casilla-texto b { font-size: 12.5px; font-weight: 600; color: var(--ui-ink); }
+.esta .prod-casilla-texto > span { color: var(--ui-positive-ink); }
+.revisar .prod-casilla-texto > span { color: var(--ui-warning-ink); }
+.product-item.plegado .producto-acciones { border-top: 0; padding-block: 2px 0; margin-bottom: 0; }
 .productos-pedido .producto-compra .btn, .producto-acciones .btn.ghost, .producto-acciones .nota-prod-mas { padding: 0; min-height: 34px; height: auto; border: 0;
   box-shadow: none; color: var(--accent-ink); font-weight: 500; font-size: 12.5px; }
 .producto-acciones .nota-prod-mas { color: var(--ui-ink-2); gap: 6px; }
@@ -4500,9 +4509,7 @@ button.product-name:hover, button.product-name:focus-visible { color: var(--acce
   .producto-titulo .product-name { font-size: 13.5px; }
   .producto-talles .prod-talle { padding-inline: 7px; }
   .producto-acciones .btn.ghost, .producto-acciones .nota-prod-mas { font-size: 12px; }
-  .prod-boton-grupo { width: 102px; }
-  .producto-acciones > .prod-boton { width: 90px; }
-  .btn.prod-boton { padding-inline: 4px; gap: 4px; }
+  .prod-casilla { gap: 8px; padding-inline: 5px 4px; }
 }
 @media (max-width: 760px), (pointer: coarse) {
   .productos-pedido :is(button, .oc-boton[href]), .productos-pedido .producto-compra .btn,

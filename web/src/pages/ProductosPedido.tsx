@@ -3,7 +3,7 @@ import { http, useMeta, tienePerfil, soloMira, useToast, useAsync, fmtMoneyExact
 import { EstadoClickup, PersonaProd, TallesProducto, type PersonaProduccion, type OcRef } from '../components';
 import { ChipGenerico, type TipoGenerico } from '../genericos';
 import { ChipBoceto } from '../bocetoProduccion';
-import { bocetosPorProducto, ESPERA_BOCETO, ultimoBoceto, type Boceto as EstadoBoceto } from '../../../src/worker/bocetoRegla';
+import { bocetosPorProducto, ultimoBoceto, type Boceto as EstadoBoceto } from '../../../src/worker/bocetoRegla';
 import { opcionesDeBoceto, productosParaElegir } from '../talles';
 import { MostrarOcultar } from '../botones';
 import { MenuMas, type AccionMas } from '../MenuMas';
@@ -323,11 +323,10 @@ function ProductoPedido({ x, archivo, plegable, abierto, onAbrir, detalleTalles,
   const entregado = entradaEntregada(x);
   const mismoEstado = filas.every((t) => t.status === it.status);
   const cantidadTexto = cantidad == null ? 'Cantidad sin cargar' : qty(cantidad) + (cantidad === 1 ? ' unidad' : ' unidades');
-  // La marca del boceto dice lo mismo que el botón: con uno cargado manda el último. Aprobado, solo se aclara al lado de «boceto pendiente».
-  const estado = it.status ?? '';
+  // Con un boceto cargado, o si falta, lo dice el casillero de abajo: la marca no lo repite (queda para «No lleva boceto» y lo que
+  // Producción marcó sin archivo).
   const marca = filas.find((t) => t.boceto)?.boceto;
-  const boceto: EstadoBoceto | null | undefined = !archivo ? marca : archivo.estado === 'para_aprobar' ? 'para_aprobar'
-    : estado.toLowerCase() === ESPERA_BOCETO ? 'aprobado' : null;
+  const boceto: EstadoBoceto | null | undefined = archivo || marca === 'falta' ? null : marca;
   const sinRenglon = filas.find((t) => t.quitado_fin) ?? filas.find((t) => t.sin_renglon);
   return (
     <div className={`assoc-item product-item${abierto ? ' abierto' : ' plegado'}${entregado ? ' producto-entregado' : ''}`}>
@@ -382,7 +381,7 @@ function ProductoPedido({ x, archivo, plegable, abierto, onAbrir, detalleTalles,
       {(estados.length > 0 || asignados.length > 0 || boceto) && <div className="producto-estado">
         {entregado && !abierto ? <span className="chip-entregado"><Icon name="check" size={12} />Entregado</span>
           : estados.map((t) => <EstadoClickup key={t.status} estado={t.status!} color={t.status_color} />)}
-        {!(entregado && !abierto) && <ChipBoceto a={{ estado, boceto }} />}
+        {!(entregado && !abierto) && <ChipBoceto a={{ estado: it.status ?? '', boceto }} />}
         {asignados.length > 0 && <span className="producto-asignados">{asignados.map((p) => (
           <span key={p.id} className="user-inline" title={`Lo tiene ${p.nombre}`}><PersonaProd p={p} size="xs" />{p.nombre.split(' ')[0]}</span>
         ))}</span>}

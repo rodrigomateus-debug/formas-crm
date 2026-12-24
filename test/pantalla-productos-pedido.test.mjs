@@ -45,7 +45,7 @@ test('Productos del pedido agrupa talles, separa servicios y conserva los permis
     await p.setViewportSize({ width, height: 920 });
     await p.goto(`${CRM}/orders/${pedido.id}`);
     await panel.locator('.product-name').first().waitFor();
-    await (role === 'viewer' ? panel.getByText('Sin logo') : panel.getByRole('button', { name: /^Agregar logo a .*Sugerido: Marca de ejemplo/ })).first().waitFor();
+    await (role === 'viewer' ? panel.getByText('Sin cargar') : panel.getByRole('button', { name: /^Agregar logo a .*Sugerido: Marca de ejemplo/ })).first().waitFor();
     if (width < 760) assert.ok(await p.locator('.m-ficha .productos-pedido').isVisible());
   };
   const entra = async () => assert.ok(await panel.evaluate((e) => e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().right <= innerWidth + 1));
@@ -138,8 +138,8 @@ test('Logo y Boceto de cada producto: siempre a la vista, con su estado, y «+ B
     it('CUA', 'Cuaderno A5', { quitado_fin: '2026-12-21T12:00:00Z', sin_renglon: true }),
     it('ENV', 'Envío', { tipo: 'servicio', status: null })];
   const bocetos = [bo(1, 'TAZ', 'Taza de cerámica'), bo(2, 'LAP', 'Lapicera metálica'), bo(3, 'LAP', 'Lapicera metálica', { version: 2, estado: 'para_aprobar' }),
-    bo(4, 'X_GE_1', 'Mochila plegable'), bo(5, 'REM-M', 'Remera', { tipo: 'referencia' })];
-  const logos = [{ id: 1, principal: 1, nombre: 'Marca color.svg', etiqueta: null, curvas: 'ok', formato: 'svg', vista: null }, { id: 2, principal: 0, nombre: 'Marca foto.png', etiqueta: null, curvas: 'no_vectorial', formato: 'png', vista: null }];
+    bo(4, 'X_GE_1', 'Mochila plegable'), bo(5, 'REM-M', 'Remera', { tipo: 'referencia', nombre: 'Remera.pdf', mime: 'application/pdf' })];
+  const logos = [{ id: 1, principal: 1, nombre: 'Marca color.svg', etiqueta: null, curvas: 'ok', formato: 'svg', vista: 'svg' }, { id: 2, principal: 0, nombre: 'Marca foto.png', etiqueta: null, curvas: 'no_vectorial', formato: 'png', vista: 'imagen' }];
   let rol = 'admin', configurado = true;
   await p.addInitScript(() => localStorage.setItem('crm:preview-chat', '0'));
   await p.route('**/api/meta', async (r) => { const m = await (await r.fetch()).json(); m.me = { ...m.me, role: rol, profile: 'produccion', perfiles: '["produccion"]' }; await r.fulfill({ json: m }); });
@@ -148,10 +148,19 @@ test('Logo y Boceto de cada producto: siempre a la vista, con su estado, y «+ B
   await p.route(ruta + 'bocetos', (r) => r.fulfill({ json: { configurado, bocetos: items.length > 1 ? bocetos : [], de_negocios: [] } }));
   await p.route(ruta + 'np', (r) => r.fulfill({ json: { puede_cargar: rol !== 'viewer', general: null, productos: {} } }));
   await p.route(ruta + 'logos', (r) => r.fulfill({ json: { configurado, company_id: 1, empresa: 'Empresa de ejemplo', elegidos: items.length > 1 ? [{ producto: 'TAZ', logo_id: 1 }, { producto: 'LAP', logo_id: 2 }, { producto: 'REM-M', logo_id: 1 }] : [], logos } }));
+  // Dibujos inventados para las miniaturas.
+  const svg = (c) => ({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 60"><circle cx="24" cy="30" r="16" fill="${c}"/><rect x="28" y="16" width="26" height="28" rx="5" fill="#12143a" opacity=".85"/></svg>` });
+  const hoja = { contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 60"><rect x="8" y="3" width="44" height="54" fill="#fff" stroke="#aab"/><rect x="13" y="8" width="34" height="4" fill="#12143a"/><rect x="20" y="18" width="20" height="26" rx="4" fill="#cfd5e6"/><circle cx="30" cy="30" r="6" fill="#e4572e"/><path d="M13 49h34M13 53h22" stroke="#aab" stroke-width="2"/></svg>' };
+  await p.route('**/api/logos/*/archivo*', (r) => r.fulfill({ ...svg(r.request().url().includes('/1/') ? '#e4572e' : '#2989dc'), headers: r.request().url().includes('descargar') ? { 'content-disposition': 'attachment; filename="Marca color.svg"' } : {} }));
+  const otra = await browser.newPage();
+  await otra.setContent('<h1 style="color:#e4572e">Boceto de ejemplo</h1><div style="width:300px;height:400px;background:#cfd5e6"></div>');
+  const pdf = await otra.pdf();
+  await otra.close();
+  await p.route('**/api/bocetos/*/archivo*', (r) => r.fulfill(r.request().url().includes('/5/') ? { contentType: 'application/pdf', body: pdf } : hoja));
   await p.route('https://formas-bocetos-con-logo.pages.dev/**', (r) => r.fulfill({ contentType: 'text/html', body: '<body>' }));
   const panel = p.locator('.productos-pedido');
   const fila = (nombre) => panel.locator('.product-item', { has: p.locator('.product-name', { hasText: nombre }) });
-  const boton = (nombre, cual) => fila(nombre).locator('.prod-boton', { hasText: cual });
+  const boton = (nombre, cual) => fila(nombre).locator('.prod-casilla', { hasText: cual });
   const abrir = async (width = 1440, role = 'admin') => {
     rol = role;
     await p.setViewportSize({ width, height: 1000 });
@@ -166,25 +175,38 @@ test('Logo y Boceto de cada producto: siempre a la vista, con su estado, y «+ B
 
   for (const width of [1440, 390, 320]) {
     await abrir(width);
-    assert.equal(await panel.locator('.prod-boton').count(), 14, `los dos en los 7 productos, también plegados (${width})`);
+    assert.equal(await panel.locator('.prod-casilla').count(), 14, `los dos en los 7 productos, también plegados (${width})`);
     const estados = {};
     for (const n of ['Botella', 'Taza', 'Lapicera', 'Bolso', 'Mochila', 'Remera', 'Cuaderno']) estados[n] = [await clase(n, 'Logo'), await clase(n, 'Boceto')].join(' ');
-    assert.deepEqual(estados, { Botella: 'falta falta', Taza: 'esta esta', Lapicera: 'esta revisar', Bolso: 'falta falta', Mochila: 'falta esta', Remera: 'esta esta', Cuaderno: 'falta falta' });
-    assert.equal(await fila('Envío').locator('.prod-boton').count(), 0);
-    // La marca dice lo mismo que el botón, y no depende solo del color.
-    assert.match(await fila('Taza').locator('.producto-estado').innerText(), /Boceto aprobado/);
-    assert.match(await fila('Lapicera').locator('.producto-estado').innerText(), /Boceto para aprobar/);
+    assert.deepEqual(estados, { Botella: 'falta falta', Taza: 'esta esta', Lapicera: 'revisar revisar', Bolso: 'falta falta', Mochila: 'falta esta', Remera: 'esta esta', Cuaderno: 'falta falta' });
+    assert.equal(await fila('Envío').locator('.prod-casilla').count(), 0);
+    // El estado va escrito en el casillero (no depende solo del color) y no se repite arriba.
+    assert.match(await boton('Taza', 'Logo').innerText(), /En curvas/);
+    assert.match(await boton('Taza', 'Boceto').innerText(), /Aprobado/);
+    assert.match(await boton('Lapicera', 'Logo').innerText(), /No vectorial/);
+    assert.match(await boton('Lapicera', 'Boceto').innerText(), /Para aprobar/);
+    assert.match(await boton('Botella', 'Boceto').innerText(), /Agregar/);
+    assert.equal(await panel.locator('.prod-boceto').count(), 0);
+    // Los dos casilleros, del mismo tamaño, en la misma línea y con el texto entero.
+    for (const n of ['Botella', 'Taza', 'Lapicera']) {
+      const [l, b] = [await boton(n, 'Logo').boundingBox(), await boton(n, 'Boceto').boundingBox()];
+      assert.ok(Math.abs(l.width - b.width) < 1 && Math.abs(l.y - b.y) < 1 && Math.abs(l.height - b.height) < 1, `${n} (${width})`);
+    }
+    assert.ok(await panel.locator('.prod-casilla').evaluateAll((e) => e.every((x) => x.scrollWidth <= x.clientWidth + 1)), `texto entero (${width})`);
     assert.equal(await boton('Taza', 'Boceto').getAttribute('aria-label'), 'Boceto de Taza de cerámica: v1 · Técnico · aprobado');
     assert.match(await boton('Lapicera', 'Logo').getAttribute('aria-label'), /No vectorial/);
     assert.ok(await panel.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), `sin correrse (${width})`);
     await foto(`panel-${width}`);
   }
   await abrir();
+  // De un PDF, la miniatura es su primera hoja.
+  await boton('Remera', 'Boceto').scrollIntoViewIfNeeded();
+  await boton('Remera', 'Boceto').locator('img[src^="data:image/png"]').waitFor();
   // Con boceto: verlo, uno nuevo o subir otro. El último, primero.
   await boton('Lapicera', 'Boceto').click();
   const menu = p.getByRole('menu');
-  assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), ['Ver v2 · Técnico · para aprobar', 'Ver v1 · Técnico', 'Nuevo boceto', 'Subir otro']);
-  if (CAPTURAS) await p.screenshot({ path: `${CAPTURAS}/menu.png` });
+  assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), ['Ver v2 · Técnico · para aprobar', 'Ver v1 · Técnico', 'Descargar', 'Nuevo boceto', 'Subir otro']);
+  if (CAPTURAS) await p.waitForTimeout(500), await p.screenshot({ path: `${CAPTURAS}/menu.png` });
   await menu.getByRole('menuitem', { name: 'Ver v2' }).click();
   await p.getByRole('dialog').getByRole('button', { name: 'Aprobar' }).waitFor();
   await p.keyboard.press('Escape');
@@ -201,18 +223,27 @@ test('Logo y Boceto de cada producto: siempre a la vista, con su estado, y «+ B
   const [selector] = await Promise.all([p.waitForEvent('filechooser'), menu.getByRole('menuitem', { name: 'Subir boceto' }).click()]);
   assert.ok(!selector.isMultiple());
   await selector.setFiles([]);
+  // El logo: verlo, bajar el original o cambiarlo, en su menú. Sin logo, va derecho a elegirlo.
   await boton('Taza', 'Logo').click();
+  assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), ['Ver logo', 'Descargar original', 'Cambiar o sacar']);
+  if (CAPTURAS) await p.waitForTimeout(500), await p.screenshot({ path: `${CAPTURAS}/menu-logo.png` });
+  const [bajada] = await Promise.all([p.waitForEvent('download'), menu.getByRole('menuitem', { name: 'Descargar original' }).click()]);
+  assert.equal(bajada.suggestedFilename(), 'Marca color.svg');
+  await boton('Botella', 'Logo').click();
+  await p.getByRole('dialog', { name: 'Logo de Botella' }).getByRole('button', { name: 'Cerrar' }).last().click();
+  await boton('Taza', 'Logo').click();
+  await menu.getByRole('menuitem', { name: 'Cambiar o sacar' }).click();
   await p.getByRole('dialog', { name: 'Logo de Taza de cerámica' }).getByRole('button', { name: 'Sacar el logo de este producto' }).waitFor();
 
   // «Solo mira»: ve lo que hay, sin agregar nada.
   await abrir(1440, 'viewer');
-  assert.match(await fila('Botella').locator('.producto-acciones').innerText(), /Sin logo\s+Sin boceto/);
+  assert.match(await fila('Botella').locator('.producto-acciones').innerText(), /Logo\s+Sin cargar\s+Boceto\s+Sin cargar/);
   await boton('Taza', 'Boceto').click();
-  assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), ['Ver v1 · Técnico']);
+  assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), ['Ver v1 · Técnico', 'Descargar']);
   // Un pedido de un solo producto también los tiene; sin la carpeta de Drive, «+ Boceto» queda apagado y dice por qué.
   items = [items[0]];
   await abrir(390, 'member');
-  assert.equal(await panel.locator('.prod-boton').count(), 2);
+  assert.equal(await panel.locator('.prod-casilla').count(), 2);
   configurado = false;
   await abrir(390, 'member');
   assert.ok(await boton('Botella', 'Boceto').isDisabled());

@@ -30,13 +30,13 @@ export function MenuMas({ items, principal, boton, label = 'Más acciones', anch
   useEffect(() => { if (open) pop.current?.querySelector<HTMLButtonElement>('button')?.focus(); }, [open]);
   if (!items.length) return null;
   const r = open ? btn.current?.getBoundingClientRect() : undefined;
-  const pos = r && 'left' in style ? { ...style, left: Math.max(8, r.right - ancho) } : style;
+  const pos = r && 'left' in style ? { ...style, left: Math.max(8, boton ? Math.min(r.left, window.innerWidth - ancho - 8) : r.right - ancho) } : style;
   return (
     <>
       <button ref={btn} type="button" className={boton ? boton.className : principal ? 'btn primary sm' : `menu-mas-btn${open ? ' on' : ''}`}
         aria-label={principal ?? label} title={boton?.title ?? principal ?? label} aria-haspopup="menu" aria-expanded={open}
         onClick={() => (open ? cerrar(false) : setOpen(true))}>
-        {boton ? <>{boton.contenido}<Icon name="down" size={13} /></> : principal ? <><Icon name="plus" size={16} />{principal}<Icon name="down" size={14} /></> : <Icon name="dots" size={16} />}
+        {boton ? boton.contenido : principal ? <><Icon name="plus" size={16} />{principal}<Icon name="down" size={14} /></> : <Icon name="dots" size={16} />}
       </button>
       {open && createPortal(
         <div ref={pop} className="popover menu-mas-pop" role="menu" aria-label={principal ?? label} style={{ ...pos, width: ancho, minWidth: ancho }}>

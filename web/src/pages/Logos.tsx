@@ -219,7 +219,7 @@ export function LogoProducto({ type, recordId, producto, productoNombre, res, on
     if (!logo) {
       if (!puede) return <CasillaVacia titulo="Logo" />;
       const texto = `Agregar logo a ${productoNombre}${sugerido ? `. Sugerido: ${nombreLogo(sugerido)}` : ''}`;
-      return <><button type="button" className="prod-casilla" onClick={() => setAbierto(true)} title={texto} aria-label={texto}><Casilla titulo="Logo" /></button>{cuadro}</>;
+      return <><button type="button" className="producto-casillero" onClick={() => setAbierto(true)} title={texto} aria-label={texto}><Casilla titulo="Logo" /></button>{cuadro}</>;
     }
     const texto = `Logo de ${productoNombre}: ${nombreLogo(logo)} · ${CURVAS[logo.curvas].label}`;
     const revisar = estado === 'textos' || estado === 'no_vectorial';
@@ -229,7 +229,7 @@ export function LogoProducto({ type, recordId, producto, productoNombre, res, on
           { label: 'Ver logo', icon: 'eye', title: nombreLogo(logo), onClick: () => setVer(logo) },
           { label: 'Descargar original', icon: 'download', title: `${logo.nombre} (${logo.formato.toUpperCase()})`, onClick: () => bajarArchivo(urlLogo(logo, true), logo.nombre) },
           ...(puede ? [{ label: 'Cambiar o sacar', icon: 'edit', title: 'Elegir otro de la empresa, subir uno nuevo o dejarlo sin logo', onClick: () => setAbierto(true) }] : []),
-        ]} boton={{ className: `prod-casilla ${revisar ? 'revisar' : 'esta'}`, title: texto,
+        ]} boton={{ className: `producto-casillero ${revisar ? 'revisar' : 'esta'}`, title: texto,
           contenido: <Casilla titulo="Logo" mini={<LogoMini logo={logo} />} revisar={revisar}
             estado={{ ok: 'En curvas', textos: 'Sin curvas', sin_verificar: 'Cargado', no_vectorial: 'No vectorial' }[logo.curvas]} /> }} />
         {cuadro}

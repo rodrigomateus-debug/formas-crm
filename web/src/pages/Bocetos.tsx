@@ -310,14 +310,14 @@ export function BocetoChips({ lista, onAbrir }: { lista: Boceto[]; onAbrir: (b: 
 // falta; con la miniatura, un check y su estado si ya está. Todo lo que se puede hacer va en el menú del casillero.
 export function Casilla({ titulo, mini, estado, revisar }: { titulo: string; mini?: ReactNode; estado?: string; revisar?: boolean }) {
   return <>
-    <span className="prod-casilla-mini">{mini ?? <Icon name="plus" size={16} />}
-      {mini && <span className="prod-casilla-marca"><Icon name={revisar ? 'alert' : 'check'} size={10} /></span>}</span>
-    <span className="prod-casilla-texto"><b>{titulo}</b><span>{estado ?? 'Agregar'}</span></span>
+    <span className="producto-casillero-mini">{mini ?? <Icon name="plus" size={16} />}
+      {mini && <span className="producto-casillero-marca"><Icon name={revisar ? 'alert' : 'check'} size={10} /></span>}</span>
+    <span className="producto-casillero-texto"><b>{titulo}</b><span>{estado ?? 'Agregar'}</span></span>
   </>;
 }
 // Sin permiso para cargar: dice que falta, sin invitar a agregarlo.
 export function CasillaVacia({ titulo }: { titulo: string }) {
-  return <span className="prod-casilla nada"><span className="prod-casilla-texto"><b>{titulo}</b><span>Sin cargar</span></span></span>;
+  return <span className="producto-casillero nada"><span className="producto-casillero-texto"><b>{titulo}</b><span>Sin cargar</span></span></span>;
 }
 
 function BocetoMini({ b }: { b: Boceto }) {
@@ -339,7 +339,7 @@ export function BotonBocetoProducto({ nombre, lista, talles, puede, motivo, subi
   onVer: (b: Boceto) => void; onModificar?: (b: Boceto) => void; onNuevo?: () => void; onArchivos: (f: File[]) => void;
 }) {
   const ultimo = ultimoBoceto(lista);
-  if (!ultimo && !puede) return motivo ? <button type="button" className="prod-casilla" disabled title={motivo} aria-label={`Boceto de ${nombre}. ${motivo}`}><Casilla titulo="Boceto" /></button>
+  if (!ultimo && !puede) return motivo ? <button type="button" className="producto-casillero" disabled title={motivo} aria-label={`Boceto de ${nombre}. ${motivo}`}><Casilla titulo="Boceto" /></button>
     : <CasillaVacia titulo="Boceto" />;
   const mal = ultimo?.estado === 'para_aprobar';
   const texto = ultimo ? `Boceto de ${nombre}: v${ultimo.version} · ${TIPO_LABEL[ultimo.tipo]} · ${mal ? 'para aprobar' : 'aprobado'}` : `Agregar boceto a ${nombre}`;
@@ -348,7 +348,7 @@ export function BotonBocetoProducto({ nombre, lista, talles, puede, motivo, subi
     title: [b.nombre, b.nota, puede && 'Desde ahí se aprueba, se cambia o se quita'].filter(Boolean).join(' · '), onClick: () => onVer(b),
   }));
   const contenido = <Casilla titulo="Boceto" mini={ultimo && <BocetoMini b={ultimo} />} revisar={mal} estado={ultimo ? (mal ? 'Para aprobar' : 'Aprobado') : undefined} />;
-  const clase = `prod-casilla${mal ? ' revisar' : ultimo ? ' esta' : ''}`;
+  const clase = `producto-casillero${mal ? ' revisar' : ultimo ? ' esta' : ''}`;
   const menu = (elegir?: () => void) => (
     <MenuMas label={texto} ancho={260} items={[...versiones,
       ...(puede && onModificar && ultimo && seModifica(ultimo) ? [{ label: 'Modificar boceto', icon: 'edit', title: `Abrir la v${ultimo.version} en el Boceteador para cambiarle algo: queda una versión nueva`, onClick: () => onModificar(ultimo) }] : []),

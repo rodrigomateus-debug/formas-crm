@@ -160,7 +160,7 @@ test('Logo y Boceto de cada producto: siempre a la vista, con su estado, y «+ B
   await p.route('https://formas-bocetos-con-logo.pages.dev/**', (r) => r.fulfill({ contentType: 'text/html', body: '<body>' }));
   const panel = p.locator('.productos-pedido');
   const fila = (nombre) => panel.locator('.product-item', { has: p.locator('.product-name', { hasText: nombre }) });
-  const boton = (nombre, cual) => fila(nombre).locator('.prod-casilla', { hasText: cual });
+  const boton = (nombre, cual) => fila(nombre).locator('.producto-casillero', { hasText: cual });
   const abrir = async (width = 1440, role = 'admin') => {
     rol = role;
     await p.setViewportSize({ width, height: 1000 });
@@ -175,11 +175,11 @@ test('Logo y Boceto de cada producto: siempre a la vista, con su estado, y «+ B
 
   for (const width of [1440, 390, 320]) {
     await abrir(width);
-    assert.equal(await panel.locator('.prod-casilla').count(), 14, `los dos en los 7 productos, también plegados (${width})`);
+    assert.equal(await panel.locator('.producto-casillero').count(), 14, `los dos en los 7 productos, también plegados (${width})`);
     const estados = {};
     for (const n of ['Botella', 'Taza', 'Lapicera', 'Bolso', 'Mochila', 'Remera', 'Cuaderno']) estados[n] = [await clase(n, 'Logo'), await clase(n, 'Boceto')].join(' ');
     assert.deepEqual(estados, { Botella: 'falta falta', Taza: 'esta esta', Lapicera: 'revisar revisar', Bolso: 'falta falta', Mochila: 'falta esta', Remera: 'esta esta', Cuaderno: 'falta falta' });
-    assert.equal(await fila('Envío').locator('.prod-casilla').count(), 0);
+    assert.equal(await fila('Envío').locator('.producto-casillero').count(), 0);
     // El estado va escrito en el casillero (no depende solo del color) y no se repite arriba.
     assert.match(await boton('Taza', 'Logo').innerText(), /En curvas/);
     assert.match(await boton('Taza', 'Boceto').innerText(), /Aprobado/);
@@ -192,7 +192,7 @@ test('Logo y Boceto de cada producto: siempre a la vista, con su estado, y «+ B
       const [l, b] = [await boton(n, 'Logo').boundingBox(), await boton(n, 'Boceto').boundingBox()];
       assert.ok(Math.abs(l.width - b.width) < 1 && Math.abs(l.y - b.y) < 1 && Math.abs(l.height - b.height) < 1, `${n} (${width})`);
     }
-    assert.ok(await panel.locator('.prod-casilla').evaluateAll((e) => e.every((x) => x.scrollWidth <= x.clientWidth + 1)), `texto entero (${width})`);
+    assert.ok(await panel.locator('.producto-casillero').evaluateAll((e) => e.every((x) => x.scrollWidth <= x.clientWidth + 1)), `texto entero (${width})`);
     assert.equal(await boton('Taza', 'Boceto').getAttribute('aria-label'), 'Boceto de Taza de cerámica: v1 · Técnico · aprobado');
     assert.match(await boton('Lapicera', 'Logo').getAttribute('aria-label'), /No vectorial/);
     assert.ok(await panel.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), `sin correrse (${width})`);
@@ -252,7 +252,7 @@ test('Logo y Boceto de cada producto: siempre a la vista, con su estado, y «+ B
   // Un pedido de un solo producto también los tiene; sin la carpeta de Drive, «+ Boceto» queda apagado y dice por qué.
   items = [items[0]];
   await abrir(390, 'member');
-  assert.equal(await panel.locator('.prod-casilla').count(), 2);
+  assert.equal(await panel.locator('.producto-casillero').count(), 2);
   configurado = false;
   await abrir(390, 'member');
   assert.ok(await boton('Botella', 'Boceto').isDisabled());

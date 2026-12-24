@@ -117,7 +117,7 @@ test('repetir con cambios y nuevo boceto', browser ? {} : { skip: 'sin Chromium'
   if (!BOCETO_PDF) assert.equal(b.nota, 'Repite el de PDV 90210 · Café del Puerto. Cambia: cantidad 100 unidades → 250 unidades, observaciones del producto. Logo, medida y boceto iguales.');
   const datos = await api('GET', `/bocetos/${b.id}/datos`);
   assert.deepEqual([datos.f_pdv, datos.f_cantidad, datos.f_obsprod], ['90455', BOCETO_PDF ? '250' : '250 unidades', 'Entregar en cajas de 25']);
-  await p.locator('.prod-casilla.esta', { hasText: 'Boceto' }).first().waitFor();
+  await p.locator('.producto-casillero.esta', { hasText: 'Boceto' }).first().waitFor();
 
   // El link que arma el conector abre la misma pantalla cargada, una sola vez.
   p.on('dialog', (d) => d.accept());

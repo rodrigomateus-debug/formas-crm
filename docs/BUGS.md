@@ -240,6 +240,9 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Por qué.** El flotante tenía menos `z-index` que el modal o quedaba cortado por su scroll. En el celular, un botón con
   texto largo no bajaba de renglón y ensanchaba la página.
 - **Cómo se arregló.** Los `.popover` van en `document.body` con `z-index: 200` (#449); los botones cortan renglón (#462).
+- **Una clase con el mismo nombre en dos pantallas.** Hay una sola hoja de estilos: una clase nueva que ya se usaba en otro lado (la
+  casilla de Producción) le cambia el alto a sus filas. Antes de inventar un nombre, buscarlo en `web/src` (#570). Prueba:
+  `test/pantalla-produccion-acciones.test.mjs`.
 - **Qué cuidar.** Usar `useFloating` para lo que flota. Probar con textos largos y ancho de celular.
 - **Pruebas.** `test/pantalla-lote-fechas.test.mjs`, `test/pantalla-prioridades.test.mjs`.
 

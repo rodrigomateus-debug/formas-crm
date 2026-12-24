@@ -150,7 +150,7 @@ export function CargarAdjunto({ recordId, adjunto, onClose }: { recordId: number
           <option value="tecnico">Técnico (final, con medidas)</option>
           <option value="referencia">Referencia (foto o boceto rápido)</option>
         </Select></label>}
-      <p className="small muted" style={{ margin: 0 }}>{como === 'boceto' ? 'Queda como boceto del producto, ya aprobado, igual que si lo subieras ahí.' : 'Se guarda en los logos de la empresa (se revisa si está en curvas) y queda elegido para este producto.'} El archivo sigue en la conversación.</p>
+      <p className="small muted" style={{ margin: 0 }}>{como === 'boceto' ? (/^boceto:/.test(adjunto.origen ?? '') ? 'Queda como boceto del producto, aprobado salvo que el original no lo esté. Si otro producto ya lo usa, lo sigue teniendo.' : 'Queda como boceto del producto, ya aprobado, igual que si lo subieras ahí.') : 'Se guarda en los logos de la empresa (se revisa si está en curvas) y queda elegido para este producto.'} El archivo sigue en la conversación.</p>
     </Modal>
   );
 }

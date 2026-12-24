@@ -2190,8 +2190,8 @@ api.post('/records/:type/:id/bocetos/desde-adjunto', async (c) => {
   bocetoAClickup(c, rec, b);
   return c.json(b, 201);
 });
-// Buscar entre todos los que ve: ?q= (cliente, PDV, producto o archivo), &estado= y &limite=.
-api.get('/bocetos/buscar', async (c) => c.json(await buscarBocetos(c.env.DB, c.get('ctx').user, { q: c.req.query('q'), estado: c.req.query('estado'), limite: Number(c.req.query('limite')) })));
+// Buscar entre todos los que ve: ?q= (cliente, PDV, producto o archivo), &estado=, &limite= y &todas=1 (también las versiones anteriores).
+api.get('/bocetos/buscar', async (c) => c.json(await buscarBocetos(c.env.DB, c.get('ctx').user, { q: c.req.query('q'), estado: c.req.query('estado'), limite: Number(c.req.query('limite')), todas: c.req.query('todas') === '1' })));
 // Mandárselos al cliente por mail y anotar qué contestó (bocetosCliente.ts): con qué se arma, mandarlo, la respuesta y lo que espera.
 api.get('/records/:type/:id/bocetos/cliente', async (c) => {
   const rec = await registroVisible(c, Number(c.req.param('id')));

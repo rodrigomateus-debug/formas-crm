@@ -23,8 +23,9 @@ textos convertidos a trazos) en el formato que sea.
 - **Producción**: al lado del nombre del artículo, «Logo» en rojo si el logo cargado tiene textos sin curvas o no es
   vectorial. No se muestra en los artículos ya listos, entregados o anulados. El «Sin logo» de los artículos sin logo
   cargado se sacó el 16/12/2026 (confundía y no se usaba).
-- En **Productos**, «Logo sugerido» abre el cuadro para revisar la propuesta de la empresa. La sugerencia se
-  aplica al elegirla. Si no hay una sugerencia, «+ Logo» abre el mismo cuadro para elegir o subir el original.
+- En **Productos**, el botón «Logo» de cada producto está siempre a la vista (23/12/2026): «+ Logo» si falta, verde y con un
+  check si ya se eligió, con un aviso si tiene textos sin curvas o no es vectorial. Abre el cuadro para elegir, subir, cambiar o
+  sacar. La sugerencia de la empresa se ve al pasar el mouse y en el cuadro; se aplica recién al elegirla.
 
 ## Usados antes (Ro, 21/12/2026)
 

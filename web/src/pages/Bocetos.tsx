@@ -3,6 +3,8 @@ import { Cargando } from '../lib';
 import { http, useAsync, useToast, fmtDate, Icon, type ObjectType, cabecerasVerComo } from '../lib';
 import { Modal, teclasAlSalir } from '../components';
 import { Select } from '../Select';
+import { MenuMas, type AccionMas } from '../MenuMas';
+import { ultimoBoceto } from '../../../src/worker/bocetoRegla';
 import { LogoProducto, useLogos, type LogosRes } from './Logos';
 import { Boceteador, useBoceteadorDeLink, usePuedeBocetear, type AbrirBoceteador } from './Boceteador';
 
@@ -118,7 +120,7 @@ interface Pendiente { file: File; producto: string; productoNombre: string; tipo
 // Cómo va la subida (aviso de Rodrigo del 13/11/2026: subías un PDF y parecía que no hacía nada hasta el «subido»).
 // Leyendo: pdf.js lee el PDF para proponer el producto. Subiendo: el archivo va al CRM (con el %). Guardando: el CRM lo
 // guarda en Drive (sin %, es lo que más tarda en los PDF grandes).
-export interface Progreso { fase: 'leyendo' | 'subiendo' | 'guardando'; archivo: string; producto: string | null; n: number; de: number; pct: number }
+export interface Progreso { fase: 'leyendo' | 'subiendo' | 'guardando'; archivo: string; producto: string | null; productoNombre?: string; n: number; de: number; pct: number }
 
 export function AvisoSubida({ p }: { p: Progreso }) {
   const pct = Math.round(p.pct * 100);
@@ -176,7 +178,7 @@ export function useSubirBocetos(type: ObjectType, recordId: number, productos: P
     ocupado.current = true;
     const subidos: Boceto[] = [];
     for (const [i, p] of lista.entries()) {
-      const base = { archivo: p.file.name, producto: p.producto || null, n: i + 1, de: lista.length };
+      const base = { archivo: p.file.name, producto: p.producto || null, productoNombre: p.productoNombre, n: i + 1, de: lista.length };
       setProgreso({ ...base, fase: 'subiendo', pct: 0 });
       try { subidos.push(await subir(type, recordId, p, (pct) => setProgreso({ ...base, fase: pct >= 1 ? 'guardando' : 'subiendo', pct }))); }
       catch (e) { toast(`${p.file.name}: ${(e as Error).message}`, true); }
@@ -301,6 +303,34 @@ export function BocetoChips({ lista, onAbrir }: { lista: Boceto[]; onAbrir: (b: 
       ))}
     </div>
   );
+}
+
+// El botón «Boceto» de cada producto del pedido, siempre a la vista (23/12/2026): «+ Boceto» si falta, verde y con un check si
+// está aprobado, con un aviso si el último está para aprobar. El menú trae cada versión (el visor deja aprobar, cambiar o quitar),
+// hacer uno en el Boceteador para ese producto y subir otro.
+export function BotonBocetoProducto({ nombre, lista, talles, puede, motivo, subiendo, onVer, onNuevo, onArchivos }: {
+  nombre: string; lista: Boceto[]; talles?: boolean; puede: boolean; motivo?: string; subiendo: boolean;
+  onVer: (b: Boceto) => void; onNuevo?: () => void; onArchivos: (f: File[]) => void;
+}) {
+  const ultimo = ultimoBoceto(lista);
+  if (!ultimo && !puede) return motivo ? <button type="button" className="btn sm prod-boton" disabled title={motivo}><Icon name="plus" size={14} />Boceto</button>
+    : <span className="prod-boton-nada">Sin boceto</span>;
+  const mal = ultimo?.estado === 'para_aprobar';
+  const texto = ultimo ? `Boceto de ${nombre}: v${ultimo.version} · ${TIPO_LABEL[ultimo.tipo]} · ${mal ? 'para aprobar' : 'aprobado'}` : `Agregar boceto a ${nombre}`;
+  const versiones = [...lista].sort((a, b) => b.id - a.id).map((b): AccionMas => ({
+    label: `Ver v${b.version} · ${TIPO_LABEL[b.tipo]}${b.estado === 'aprobado' ? '' : ' · para aprobar'}`, icon: 'eye',
+    title: [b.nombre, b.nota, puede && 'Desde ahí se aprueba, se cambia o se quita'].filter(Boolean).join(' · '), onClick: () => onVer(b),
+  }));
+  const menu = (elegir?: () => void) => (
+    <MenuMas label={texto} ancho={260} items={[...versiones,
+      ...(puede && onNuevo ? [{ label: 'Nuevo boceto', icon: 'boceto', title: `Hacerlo en el Boceteador, con ${nombre} ya elegido`, onClick: onNuevo }] : []),
+      ...(puede && elegir ? [{ label: ultimo ? 'Subir otro' : 'Subir boceto', icon: 'upload', title: `PDF o foto${talles ? ', vale para todos sus talles' : ''}`, onClick: elegir }] : []),
+    ]} boton={{ className: `btn sm prod-boton${mal ? ' revisar' : ultimo ? ' esta' : ''}`, title: texto,
+      contenido: <><Icon name={mal ? 'alert' : ultimo ? 'check' : 'plus'} size={14} />Boceto</> }} />
+  );
+  if (!puede) return menu();
+  return <BotonArchivos className="btn sm prod-boton" multiple={false} disabled={subiendo} title="Esperá a que termine de subir el boceto anterior" onArchivos={onArchivos} disparador={menu}>
+    <Icon name={mal ? 'alert' : ultimo ? 'check' : 'plus'} size={14} />Boceto</BotonArchivos>;
 }
 
 // El boceto grande, con lo que se puede hacer: aprobar, cambiar tipo o producto, abrir en Drive, descargar, quitar.

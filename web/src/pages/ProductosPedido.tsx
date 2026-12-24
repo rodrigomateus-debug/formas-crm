@@ -3,15 +3,15 @@ import { http, useMeta, tienePerfil, soloMira, useToast, useAsync, fmtMoneyExact
 import { EstadoClickup, PersonaProd, TallesProducto, type PersonaProduccion, type OcRef } from '../components';
 import { ChipGenerico, type TipoGenerico } from '../genericos';
 import { ChipBoceto } from '../bocetoProduccion';
-import type { Boceto as EstadoBoceto } from '../../../src/worker/bocetoRegla';
-import { productosParaElegir } from '../talles';
+import { bocetosPorProducto, ESPERA_BOCETO, ultimoBoceto, type Boceto as EstadoBoceto } from '../../../src/worker/bocetoRegla';
+import { opcionesDeBoceto, productosParaElegir } from '../talles';
 import { MostrarOcultar } from '../botones';
 import { MenuMas, type AccionMas } from '../MenuMas';
 import { Select } from '../Select';
 import { NotasDelProducto, useCambioNotas, type ResumenNotas } from '../notasProducto';
-import { LogoProducto, useLogos } from './Logos';
+import { LogoProducto, logoDe, useLogos } from './Logos';
 import { Boceteador, useBoceteadorDeLink, usePuedeBocetear, type AbrirBoceteador } from './Boceteador';
-import { AvisoSubida, BocetoChips, BocetoVisor, BotonArchivos, SoltarBocetos, useBocetos, useSubirBocetos, type Boceto, type ProductoRef } from './Bocetos';
+import { AvisoSubida, BocetoChips, BocetoVisor, BotonArchivos, BotonBocetoProducto, SoltarBocetos, useBocetos, useSubirBocetos, type Boceto, type ProductoRef } from './Bocetos';
 import { useCambioArchivos } from './CargarAdjunto';
 import { BotonNp, ChipNpProducto, ModalNp, useNp } from './NpProveedor';
 
@@ -136,12 +136,18 @@ export function ProductosPedido({ recordId, max, onCambio, empresas = '', res }:
   // Se cargó un boceto o un logo desde la conversación del pedido (CargarAdjunto.tsx).
   useCambioArchivos(recordId, () => { bo.reload(); lg.reload(); res.reload(); onCambio?.(); });
   const bocetos = bo.data?.bocetos ?? [];
-  const deProducto = (...k: string[]) => bocetos.filter((b) => b.producto != null && k.includes(b.producto));
-  // Sin producto: los que no son de ningún renglón (los de cualquier talle de un producto son de ese producto).
-  const sinProducto = bocetos.filter((b) => !items.some((it) => claveProducto(it) === b.producto));
+  const bocetosDe = useMemo(() => {
+    const listas = bocetosPorProducto(bo.data?.bocetos ?? [], entradas.map((x) => (x.k === 'item' ? { nombre: x.it.name, claves: [claveProducto(x.it)] } : { nombre: x.nombre, claves: x.talles.map(claveProducto) })));
+    return new Map(entradas.map((x, i) => [x.key, listas[i]]));
+  }, [bo.data, entradas]);
+  // Sin producto: los que no son de ninguno (los de cualquier talle de un producto son de ese producto).
+  const sinProducto = bocetos.filter((b) => ![...bocetosDe.values()].some((l) => l.includes(b)));
+  // Con cuál se abre el Boceteador para un producto: el mismo código puede ser de dos (genéricos), así que va la opción.
+  const opciones = useMemo(() => opcionesDeBoceto(d?.items ?? [], d?.grupos), [d]);
+  const edita = usePuedeBocetear() && !soloMira(meta);
   const puedeSubir = !!bo.data?.configurado && !soloMira(meta);
   // El Boceteador adentro del Hub: uno nuevo, o cambiarle algo a uno del pedido (Boceteador.tsx).
-  const puedeBocetear = usePuedeBocetear() && puedeSubir;
+  const puedeBocetear = edita && puedeSubir;
   const [boceteador, setBoceteador] = useState<AbrirBoceteador | null>(null);
   useBoceteadorDeLink(`/orders/${recordId}`, puedeBocetear, setBoceteador);
   const usar = async (b: Boceto, key: string) => {
@@ -177,12 +183,16 @@ export function ProductosPedido({ recordId, max, onCambio, empresas = '', res }:
     const k = x.key;
     const plegable = entradas.length > 1 || entradaEntregada(x);
     const abierto = !plegable || (abiertas.get(k) ?? x === pendientes[0]);
-    const archivos = deProducto(...filas.map(claveProducto));
-    const progreso = pg && pg.fase !== 'leyendo' && pg.producto === clave ? pg : null;
+    const claves = filas.map(claveProducto);
+    const archivos = bocetosDe.get(k) ?? [];
+    const opcion = opciones.find((o) => o.nombre === nombre && claves.some((c) => o.claves.includes(c)));
+    // El logo elegido puede estar guardado con el código de cualquiera de sus talles.
+    const claveLogo = claves.find((c) => logoDe(lg.data, c).logo) ?? clave;
+    const progreso = pg && pg.fase !== 'leyendo' && pg.producto === clave && (!pg.productoNombre || pg.productoNombre === nombre) ? pg : null;
     const notas = <NotasDelProducto sku={nota.sku} resumen={nota.notas} nombre={nombre} foto={nota.image_url} recordId={recordId}
       taskId={nota.clickup_task} puedeAgregar={abierto && puedeNotas} textoAgregar={productos.length > 1 ? 'Nota' : 'Agregar nota'} />;
     return (
-      <ProductoPedido key={k} x={x} plegable={plegable} abierto={abierto}
+      <ProductoPedido key={k} x={x} archivo={ultimoBoceto(archivos)} plegable={plegable} abierto={abierto}
         onAbrir={() => setAbiertas((v) => new Map(v).set(k, !abierto))}
         detalleTalles={verTalles.has(k)} onTalles={() => setVerTalles((v) => { const n = new Set(v); if (n.has(k)) n.delete(k); else n.add(k); return n; })}
         total={entradas.length === 1 && !deClickup && d?.currency === it.currency ? d.total : undefined}
@@ -197,15 +207,15 @@ export function ProductosPedido({ recordId, max, onCambio, empresas = '', res }:
             <div className="producto-ocs"><OcProducto ocs={ocs} /></div>
             {notas}
           </div>}
-          {/* Si se repite un boceto desde la conversación se ve enseguida, aunque el producto esté plegado. */}
-          <BocetoChips lista={abierto ? archivos : archivos.slice(0, 1)} onAbrir={(b) => abrir(b)} />
-          {abierto && <div className="producto-acciones">
-            <LogoProducto compacto type="order" recordId={recordId} producto={clave} productoNombre={nombre} res={lg.data} onCambio={() => lg.reload()} />
+          {/* «Logo» y «Boceto» siempre a la vista, también plegado, con lo que ya está en verde (23/12/2026). En los entregados, al abrir. */}
+          {(abierto || !entradaEntregada(x)) && <div className="producto-acciones">
+            <LogoProducto compacto puede={edita} type="order" recordId={recordId} producto={claveLogo} productoNombre={nombre} res={lg.data} onCambio={() => lg.reload()} />
             {progreso ? <span className="boceto-subiendo" aria-hidden><span className="spinner"><Cargando icono /></span>{progreso.fase === 'subiendo' ? `Subiendo… ${Math.round(progreso.pct * 100)} %` : 'Guardando en Drive…'}</span>
-              : puedeSubir && productos.length > 1 && <BotonArchivos className="btn ghost sm agregar boceto-mas" multiple={false} disabled={sub.subiendo}
-                  title={`Subir un boceto de ${nombre}${x.k === 'grupo' ? ' (vale para todos sus talles)' : ''}`}
-                  onArchivos={(f) => sub.elegir(f, { key: clave, nombre })}><Icon name="plus" size={14} />Boceto</BotonArchivos>}
-            {notas}
+              : bo.data && <BotonBocetoProducto nombre={nombre} lista={archivos} talles={x.k === 'grupo'} puede={edita && puedeSubir} subiendo={sub.subiendo}
+                  motivo={edita && !puedeSubir ? 'Falta elegir la carpeta de Drive (Configuración → Integraciones)' : undefined}
+                  onVer={(b) => abrir(b)} onNuevo={puedeBocetear ? () => setBoceteador({ producto: opcion?.id ?? clave }) : undefined}
+                  onArchivos={(f) => sub.elegir(f, { key: clave, nombre })} />}
+            {abierto && notas}
           </div>}
         </>}
       </ProductoPedido>
@@ -297,8 +307,8 @@ export function ProductosPedido({ recordId, max, onCambio, empresas = '', res }:
 const qty = (n: number) => n.toLocaleString('es-AR', { maximumFractionDigits: 2 });
 
 // El resumen siempre queda a la vista. Desplegar una fila no vuelve a pedir datos al servidor.
-function ProductoPedido({ x, plegable, abierto, onAbrir, detalleTalles, onTalles, total, menu, children }: {
-  x: EntradaProducto; plegable: boolean; abierto: boolean; onAbrir: () => void;
+function ProductoPedido({ x, archivo, plegable, abierto, onAbrir, detalleTalles, onTalles, total, menu, children }: {
+  x: EntradaProducto; archivo: Boceto | null; plegable: boolean; abierto: boolean; onAbrir: () => void;
   detalleTalles: boolean; onTalles: () => void; total?: number; menu?: ReactNode; children: ReactNode;
 }) {
   const filas = x.k === 'item' ? [x.it] : x.talles;
@@ -313,6 +323,11 @@ function ProductoPedido({ x, plegable, abierto, onAbrir, detalleTalles, onTalles
   const entregado = entradaEntregada(x);
   const mismoEstado = filas.every((t) => t.status === it.status);
   const cantidadTexto = cantidad == null ? 'Cantidad sin cargar' : qty(cantidad) + (cantidad === 1 ? ' unidad' : ' unidades');
+  // La marca del boceto dice lo mismo que el botón: con uno cargado manda el último. Aprobado, solo se aclara al lado de «boceto pendiente».
+  const estado = it.status ?? '';
+  const marca = filas.find((t) => t.boceto)?.boceto;
+  const boceto: EstadoBoceto | null | undefined = !archivo ? marca : archivo.estado === 'para_aprobar' ? 'para_aprobar'
+    : estado.toLowerCase() === ESPERA_BOCETO ? 'aprobado' : null;
   const sinRenglon = filas.find((t) => t.quitado_fin) ?? filas.find((t) => t.sin_renglon);
   return (
     <div className={`assoc-item product-item${abierto ? ' abierto' : ' plegado'}${entregado ? ' producto-entregado' : ''}`}>
@@ -364,10 +379,10 @@ function ProductoPedido({ x, plegable, abierto, onAbrir, detalleTalles, onTalles
           </div>
         ))}
       </div>}
-      {(estados.length > 0 || asignados.length > 0) && <div className="producto-estado">
+      {(estados.length > 0 || asignados.length > 0 || boceto) && <div className="producto-estado">
         {entregado && !abierto ? <span className="chip-entregado"><Icon name="check" size={12} />Entregado</span>
           : estados.map((t) => <EstadoClickup key={t.status} estado={t.status!} color={t.status_color} />)}
-        <ChipBoceto a={{ estado: it.status ?? '', boceto: filas.find((t) => t.boceto)?.boceto }} />
+        {!(entregado && !abierto) && <ChipBoceto a={{ estado, boceto }} />}
         {asignados.length > 0 && <span className="producto-asignados">{asignados.map((p) => (
           <span key={p.id} className="user-inline" title={`Lo tiene ${p.nombre}`}><PersonaProd p={p} size="xs" />{p.nombre.split(' ')[0]}</span>
         ))}</span>}

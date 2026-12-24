@@ -385,9 +385,13 @@ Pedido de Rodrigo del 6/11/2026: los bocetos (PDF, o una foto de referencia) que
 Cada boceto es de un producto del pedido. En una primera etapa producción sigue trabajando en ClickUp.
 
 - En **Productos**, el menú **+ Boceto** permite crear uno nuevo o subir archivos. También se pueden soltar
-  sobre el panel. El CRM lee cada PDF y propone el producto a partir del nombre. Cuando hay varios productos,
-  el botón **+ Boceto** de un artículo permite subir un archivo directamente a ese artículo. Con la fila plegada
-  se ve el último boceto. Al desplegarla se ven todas sus versiones y las acciones de logo y notas.
+  sobre el panel. El CRM lee cada PDF y propone el producto a partir del nombre.
+- **«Logo» y «Boceto» de cada producto** (23/12/2026) están siempre a la vista, también con la fila plegada o con un solo
+  producto (los entregados, al abrirlos; los servicios no llevan). Si falta, «+»; si ya está, en verde y con un check; si el último
+  boceto está para aprobar, con un aviso. El menú de «Boceto» trae cada versión (el visor deja aprobarla, cambiarla o quitarla),
+  **Nuevo boceto**, que abre el Boceteador con ese producto ya elegido, y subir otro. «Solo mira» ve lo que hay, sin agregar.
+  La marca al lado del estado dice lo mismo que el botón: con el estado en «boceto pendiente» y uno ya cargado, «Boceto aprobado».
+  Si dos productos comparten un SKU genérico, el boceto es del que tiene ese nombre (`bocetosPorProducto`, `bocetoRegla.ts`).
 - **Mientras sube** (aviso de Rodrigo del 13/11/2026: parecía que no hacía nada hasta el «subido»): arriba del recuadro y en
   el renglón del producto se ve qué está haciendo, con una barrita: «Leyendo…» (el PDF, para proponer el producto),
   «Subiendo… 45 %» y «Guardando en Drive…» (lo que más tarda); con varios, «1 de 3». **Al terminar se abre solo el visor**

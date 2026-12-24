@@ -31,6 +31,20 @@ export function preguntaBoceto(de: string, a: string, b: Boceto | null | undefin
   return apruebaImpresion(de, a) ? 'imprimir' : sigueSinBoceto(de, a) ? 'avanza' : null;
 }
 
+// Los bocetos cargados de cada producto de un pedido, para las pantallas y el conector. Van por el código (en una prenda, el de
+// cualquiera de sus talles). Dos productos distintos pueden compartir un SKU genérico: ahí decide el nombre, como en Producción
+// (archivosDe de bocetoProduccion.ts); si no alcanza, no es de ninguno.
+const llano = (s: string | null | undefined) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+export function bocetosPorProducto<B extends { producto: string | null; producto_nombre?: string | null }>(bocetos: B[], productos: Array<{ nombre: string; claves: string[] }>): B[][] {
+  return productos.map((p) => bocetos.filter((b) => {
+    if (b.producto == null || !p.claves.includes(b.producto)) return false;
+    const comparten = productos.some((q) => q !== p && q.claves.includes(b.producto!) && llano(q.nombre) !== llano(p.nombre));
+    return !comparten || (!!b.producto_nombre && llano(p.nombre).startsWith(llano(b.producto_nombre)));
+  }));
+}
+// El que vale: el último cargado.
+export const ultimoBoceto = <B extends { id: number }>(bs: B[]): B | null => bs.reduce<B | null>((u, b) => (u && u.id > b.id ? u : b), null);
+
 // El boceto de un artículo. Con archivos cargados manda el último: arranca aprobado, y si Producción lo pasó a «para aprobar» no
 // alcanza con que haya uno anterior aprobado. Lo único que le gana a uno para aprobar es un «no lleva» marcado después.
 export function bocetoDe(x: { estado: string; archivo: { aprobado: boolean; nuevo: string } | null; marca: { marca: MarcaBoceto; at: string } | null; sinLogo: boolean }): Boceto | null {

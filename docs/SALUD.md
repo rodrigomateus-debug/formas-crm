@@ -238,6 +238,11 @@ fácil se rompe, así que:
   segunda lleva `-- seguro: <motivo>`. También falla si una migración nueva repite número.
 - **De a una publicación por vez y con reintentos.** «Probar y publicar» no corre dos publicaciones juntas (lo del 10013
   del 15/12) y, si subir el código falla por algo pasajero, reintenta 2 veces.
+- **La suite no se corre dos veces sobre el mismo código.** El PR se prueba ya combinado con main. Si main no se movió en el
+  medio, al mergear queda el mismo árbol de git (el mismo código, letra por letra) y «Probar y publicar» publica directo.
+  Si el árbol es otro, la marca venció (3 días), viene de un fork o GitHub no contesta, main corre la suite entera antes de
+  publicar. Para que sirva: mergear de a un PR y sin que main se mueva después de la última corrida del PR; si se movió,
+  actualizar la rama y esperar el verde. Lo decide `scripts/arbol-probado.mjs`. Relanzada a mano, la suite corre siempre.
 - **Volver a la versión anterior** (`.github/workflows/volver-atras.yml`): GitHub → Actions → «Volver a la versión
   anterior» → Run workflow, con el motivo (y, si se quiere, el id de una versión). En segundos vuelve el Worker anterior;
   la base no se toca. Después se arregla en un PR y la próxima publicación pone el código nuevo. Cloudflare no deja volver a

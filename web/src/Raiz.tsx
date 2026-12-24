@@ -2,6 +2,7 @@ import { EMPRESA } from '../../src/empresa';
 import { lazy, Suspense } from 'react';
 import { useMeta, Cargando, esDeposito } from './lib';
 import { useModoMovil } from './movil/modo';
+import { usePresencia } from './presencia';
 import { importarConRecarga } from './recargaVersion';
 
 // Qué CRM se dibuja: el de escritorio o la versión celular (perfiles Ventas y Logística en el teléfono, docs/MOVIL.md). Cada uno se baja
@@ -15,6 +16,7 @@ export default function Raiz() {
   const { meta } = useMeta();
   const modo = useModoMovil(meta.me);
   const deposito = esDeposito(meta.me);
+  usePresencia();   // quién está usando el Hub: se cuenta en todas las versiones; las fotos van solo en la de escritorio
   return (
     <Suspense fallback={<Cargando pantalla texto={`Abriendo ${EMPRESA.hub}…`} />}>
       {deposito ? <Deposito /> : modo.movil ? <Movil perfil={modo.movil} /> : <Escritorio puedeVolver={modo.puedeVolver} />}

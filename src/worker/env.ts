@@ -14,6 +14,8 @@ export interface Env {
   TIEMPOS_API?: AnalyticsEngineDataset;
   // Rastro de quién abre cada ficha (lecturaFichas.ts), en Analytics Engine y no en D1. Sin el binding no se registra.
   LECTURAS_FICHAS?: AnalyticsEngineDataset;
+  // Quién está usando el Hub ahora (presencia.ts): un Durable Object, no D1. Sin el binding, no se muestra nada.
+  PRESENCIA?: DurableObjectNamespace;
   // Cloudflare Access: el equipo (ej. "formas" en formas.cloudflareaccess.com) y el AUD de la aplicación.
   ACCESS_TEAM_DOMAIN?: string;
   ACCESS_AUD?: string;
@@ -139,6 +141,7 @@ export interface Ctx {
   sourceDetail?: string;
   desdeConector?: boolean; // También si se entró al MCP con un token de integración de otro origen.
   tokenId?: number;   // el token con que entró (integraciones y choferes)
+  claudeConectado?: boolean;   // el token es del «Conectar con Claude» de una persona (conectar.ts), no uno hecho a mano para una integración
   // Quién hizo el cambio afuera, cuando no es el usuario de la sincronización: en ClickUp, quien tiene asignado el PDV.
   // El historial lo guarda a su nombre (userId: su usuario del CRM, si lo tiene). Lo demás sigue siendo de `user`.
   // `via`: por dónde lo hizo, si no es el origen del pedido (el chofer, desde su app): el historial y la conversación lo

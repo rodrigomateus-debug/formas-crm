@@ -130,6 +130,7 @@ import { erroresApi } from './errores';
 import { bandejaApi } from './bandeja';
 import { chequeosApi } from './chequeos';
 import { betaApi, enBeta } from './beta';
+import { presenciaApi, presenciaPara } from './presencia';
 import { saludBaseApi } from './saludBase';
 import { cambioUnico } from './cambiosUnicos';
 import { limpiarApodo } from './apodo';
@@ -159,7 +160,7 @@ api.use('*', cambioUnico);
 // no puede): quién es, «Hoy en el depósito» y salir de «Ver como». Todo lo demás contesta 403, también por Claude (el conector
 // pasa por acá con llamarApi y, además, solo le muestra sus herramientas; mcp.ts).
 const DEPOSITO_PUEDE: Array<[string, RegExp]> = [
-  ['GET', /^(?:\/api)?\/(?:me|meta)$/],
+  ['GET', /^(?:\/api)?\/(?:me|meta|presencia\/pase)$/],
   ['GET', /^(?:\/api)?\/deposito\/(?:dia|buscar)$/],
   // Los rótulos de las cajas de una entrega (rotulos.ts): los datos y la hoja para imprimir.
   ['GET', /^(?:\/api)?\/deposito\/rotulos(?:\/hoja)?$/],
@@ -249,6 +250,7 @@ api.use('*', async (c, next) => {
 // Salud del Hub (errores.ts): la pantalla avisa sus errores y un administrador los mira y marca resueltos.
 api.route('/', erroresApi);
 api.route('/', betaApi);   // lo que está en prueba (beta.ts)
+api.route('/', presenciaApi);   // quién está usando el Hub ahora (presencia.ts)
 api.route('/', chequeosApi);   // chequeos de datos (chequeos.ts)
 api.route('/', saludBaseApi);   // solidez de la base (saludBase.ts)
 api.route('/', cotizacionesApi);   // cotizaciones de formas.shop (cotizaciones.ts)
@@ -315,7 +317,7 @@ api.get('/meta', async (c) => {
   const me = c.get('ctx').user;
   // Perfil Depósito: solo quién es (su pantalla no usa propiedades, pipelines, etiquetas ni la lista de usuarios).
   if (esDeposito(me)) {
-    return c.json({ ...quienSoy(c.env, c.get('ctx')), me: { ...me, codigo_hash: undefined, deal_pipelines: [] }, properties: [], pipelines: [], users: [{ id: me.id, name: me.name, photo_url: me.photo_url ?? null, active: 1 }],
+    return c.json({ ...quienSoy(c.env, c.get('ctx')), presencia: await presenciaPara(c.env, c.get('ctx')), me: { ...me, codigo_hash: undefined, deal_pipelines: [] }, properties: [], pipelines: [], users: [{ id: me.id, name: me.name, photo_url: me.photo_url ?? null, active: 1 }],
       teams: [], tags: [], key_props: {}, orden_vistas: {}, vistas_defecto: {}, menu: {}, crea_pedidos: false });
   }
   const [users, mine, ajustes, ordenVistas, defectos] = await db.batch([
@@ -354,6 +356,8 @@ api.get('/meta', async (c) => {
     menu: prefMenuDe(prefs.menu),
     // Lo que lleva la etiqueta «Beta» (betaLista.ts).
     beta: enBeta(prefs.beta),
+    // El pase para mostrarse conectado y ver quién está (presencia.ts), sin volver a leer la base.
+    presencia: await presenciaPara(c.env, c.get('ctx')),
     // Los pedidos vienen de Finnegans (pedidosAMano.ts): sin la llave nadie ve «Crear pedido».
     crea_pedidos: permiteCrearPedidos(modoPedidos(prefs.pedidos), c.get('ctx')),
     // Los Hubs de las otras empresas del grupo, para pasar de uno a otro.

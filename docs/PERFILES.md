@@ -594,6 +594,12 @@ Los chequeos de datos (misma pantalla; `salud_chequeos` y `salud_chequeo_arregla
 La ve cada perfil en las pantallas que ya ve; no cambia permisos. Qué le falta a cada función (Configuración → Salud del Hub), solo
 administradores; sacarla de beta, solo superadmins ([BETA.md](BETA.md)). Desde Claude, `funciones_beta` y `beta_cambiar`, igual.
 
+## Quién está usando el Hub (pedido de Rodrigo del 24/12/2026)
+
+Las fotos de arriba a la derecha las ven todos los perfiles, igual, en la versión de escritorio: solo quién está y si lo usa a mano o
+con Claude ([PRESENCIA.md](PRESENCIA.md)). Los invitados de afuera («Solo mira» con otro dominio) no las ven ni aparecen. Nadie crea, edita
+ni borra nada. Desde Claude, `quien_esta_en_el_hub`, con el mismo permiso.
+
 ## N° de PDV de un negocio elegido de la lista (pedido de Rodrigo del 17/12/2026)
 
 El campo «N° de PDV» de un negocio (al pasar a «Pasos operativos» o, en Corporate, a «Cierre ganado», y en la ficha, la tabla,

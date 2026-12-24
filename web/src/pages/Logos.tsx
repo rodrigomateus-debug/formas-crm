@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { http, useAsync, useMeta, useToast, fmtDate, Icon, type ObjectType, cabecerasVerComo } from '../lib';
 import { Modal, teclasAlSalir } from '../components';
-import { BotonArchivos, SoltarBocetos, VistaPdf } from './Bocetos';
+import { MenuMas } from '../MenuMas';
+import { bajarArchivo, usePrimeraHoja } from '../miniatura';
+import { BotonArchivos, Casilla, CasillaVacia, SoltarBocetos, VistaPdf } from './Bocetos';
 
 // Logos del cliente (pedido de Rodrigo del 13/11/2026): el original «en curvas» (AI, EPS, CDR, SVG, PDF…) se guarda una vez
 // en la empresa (Drive: <empresa>/Logos) y en cada producto del pedido o negocio (y en su boceto) se elige cuál va; sin
@@ -85,35 +87,14 @@ export function EstadoCurvas({ curvas, corto }: { curvas: Curvas; corto?: boolea
 }
 
 // La miniatura: la imagen o el SVG tal cual; el PDF (o el AI), su primera página dibujada con pdf.js; lo demás, el formato.
-const miniaturas = new Map<number, string>();
 export function LogoMini({ logo, grande }: { logo: Logo; grande?: boolean }) {
-  const [src, setSrc] = useState<string | null>(() => (logo.vista === 'pdf' ? miniaturas.get(logo.id) ?? null : logo.vista ? urlLogo(logo) : null));
-  useEffect(() => {
-    if (logo.vista !== 'pdf' || miniaturas.has(logo.id)) return;
-    let vivo = true;
-    (async () => {
-      try {
-        const pdfjs = await import('pdfjs-dist');
-        pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
-        const res = await fetch(urlLogo(logo), { credentials: 'same-origin', headers: cabecerasVerComo() });
-        if (!res.ok) return;
-        const doc = await pdfjs.getDocument({ data: new Uint8Array(await res.arrayBuffer()) }).promise;
-        const page = await doc.getPage(1);
-        const vp = page.getViewport({ scale: 200 / Math.max(page.getViewport({ scale: 1 }).width, page.getViewport({ scale: 1 }).height) });
-        const canvas = document.createElement('canvas');
-        canvas.width = vp.width; canvas.height = vp.height;
-        await page.render({ canvasContext: canvas.getContext('2d')!, viewport: vp }).promise;
-        await doc.destroy();
-        const url = canvas.toDataURL('image/png');
-        miniaturas.set(logo.id, url);
-        if (vivo) setSrc(url);
-      } catch { /* sin miniatura: queda el formato */ }
-    })();
-    return () => { vivo = false; };
-  }, [logo]);
+  const ref = useRef<HTMLSpanElement>(null);
+  const hoja = usePrimeraHoja(logo.vista === 'pdf' ? urlLogo(logo) : null, ref);
+  const [rota, setRota] = useState<number | null>(null);
+  const src = logo.vista === 'pdf' ? hoja : logo.vista && rota !== logo.id ? urlLogo(logo) : null;
   return (
-    <span className={`logo-mini${grande ? ' grande' : ''}`}>
-      {src ? <img src={src} alt="" loading="lazy" onError={() => setSrc(null)} /> : <span className="logo-ext">{logo.formato.toUpperCase()}</span>}
+    <span ref={ref} className={`logo-mini${grande ? ' grande' : ''}`}>
+      {src ? <img src={src} alt="" loading="lazy" onError={() => setRota(logo.id)} /> : <span className="logo-ext">{logo.formato.toUpperCase()}</span>}
     </span>
   );
 }
@@ -221,24 +202,47 @@ export function BajarLogo({ logo, className = 'btn ghost xs icon logo-bajar' }: 
 }
 
 // La fichita del logo de un producto: cuál va y cómo está; un clic abre el cuadro para elegir otro o subir uno nuevo. Al
-// lado, para bajarlo.
-export function LogoProducto({ type, recordId, producto, productoNombre, res, onCambio, compacto }: {
-  compacto?: boolean;
+// lado, para bajarlo. `compacto`: el casillero «Logo» de cada producto del pedido, siempre a la vista (23/12/2026): vacío si falta;
+// con el logo y un check si ya está, y verlo, descargarlo o cambiarlo en su menú.
+export function LogoProducto({ type, recordId, producto, productoNombre, res, onCambio, compacto, puede = true }: {
+  compacto?: boolean; puede?: boolean;
   type: ObjectType; recordId: number; producto: string; productoNombre: string; res: LogosRes | null | undefined; onCambio: () => void;
 }) {
   const [abierto, setAbierto] = useState(false);
+  const [ver, setVer] = useState<Logo | null>(null);
   if (!res) return null;
   const { logo, sugerido } = logoDe(res, producto);
   const estado = logo ? logo.curvas : null;
   const cuadro = abierto && createPortal(<ElegirLogo type={type} recordId={recordId} producto={producto} productoNombre={productoNombre} res={res}
     onClose={() => setAbierto(false)} onCambio={onCambio} />, document.body);
+  if (compacto) {
+    if (!logo) {
+      if (!puede) return <CasillaVacia titulo="Logo" />;
+      const texto = `Agregar logo a ${productoNombre}${sugerido ? `. Sugerido: ${nombreLogo(sugerido)}` : ''}`;
+      return <><button type="button" className="producto-casillero" onClick={() => setAbierto(true)} title={texto} aria-label={texto}><Casilla titulo="Logo" /></button>{cuadro}</>;
+    }
+    const texto = `Logo de ${productoNombre}: ${nombreLogo(logo)} · ${CURVAS[logo.curvas].label}`;
+    const revisar = estado === 'textos' || estado === 'no_vectorial';
+    return (
+      <>
+        <MenuMas label={texto} ancho={230} items={[
+          { label: 'Ver logo', icon: 'eye', title: nombreLogo(logo), onClick: () => setVer(logo) },
+          { label: 'Descargar original', icon: 'download', title: `${logo.nombre} (${logo.formato.toUpperCase()})`, onClick: () => bajarArchivo(urlLogo(logo, true), logo.nombre) },
+          ...(puede ? [{ label: 'Cambiar o sacar', icon: 'edit', title: 'Elegir otro de la empresa, subir uno nuevo o dejarlo sin logo', onClick: () => setAbierto(true) }] : []),
+        ]} boton={{ className: `producto-casillero ${revisar ? 'revisar' : 'esta'}`, title: texto,
+          contenido: <Casilla titulo="Logo" mini={<LogoMini logo={logo} />} revisar={revisar}
+            estado={{ ok: 'En curvas', textos: 'Sin curvas', sin_verificar: 'Cargado', no_vectorial: 'No vectorial' }[logo.curvas]} /> }} />
+        {cuadro}
+        {ver && <LogoVisor logo={ver} puedeEditar={puede} onClose={() => setVer(null)} onCambio={onCambio} />}
+      </>
+    );
+  }
   // Sin logo elegido: «+ Logo» (con el que se sugiere, si la empresa tiene), igual que «+ Boceto». Antes decía «Falta logo» en naranja y se
   // confundía con un error (pedido de Rodrigo del 16/12/2026).
   if (!logo) return (
     <>
       <button type="button" className="btn ghost sm agregar boceto-mas" onClick={() => setAbierto(true)} title={sugerido ? `Sin elegir. Sugerido: ${nombreLogo(sugerido)}` : 'Este producto no tiene logo: elegí o subí el original en curvas'}>
-        {compacto && sugerido ? <><Icon name="image" size={16} />Logo sugerido<span className="mostrar-flecha"><Icon name="chevron" size={13} /></span></>
-          : <><Icon name="plus" size={14} />Logo{sugerido && <span className="muted ellipsis" style={{ maxWidth: 140, fontWeight: 400 }}>sugerido: {nombreLogo(sugerido)}</span>}</>}
+        <Icon name="plus" size={14} />Logo{sugerido && <span className="muted ellipsis" style={{ maxWidth: 140, fontWeight: 400 }}>sugerido: {nombreLogo(sugerido)}</span>}
       </button>
       {cuadro}
     </>

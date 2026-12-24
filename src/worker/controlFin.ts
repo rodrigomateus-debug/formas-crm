@@ -22,6 +22,8 @@ import { pedidosNuevos, totalesPorPedido, vendedoresPorPedido } from '../../scri
 //   que valen son los de Finnegans. No cambia la etapa, ni el lugar del pedido en las listas (la fecha de modificación).
 // - Traer: dar de alta un pedido viejo que nunca entró. Entra «Entregado», con la fecha del pedido de Finnegans, así que no
 //   arma PDV en Producción ni crea tareas, avisos ni festejos. Los de los últimos 30 días no se traen por acá: entran solos.
+// - Corregir el cliente: a un pedido ya enlazado se le pone la razón social y el CUIT de Finnegans. Los cambios de ahora entran
+//   solos (cambiosFinnegans.ts, aplicarRazones); esto es para los que cambiaron allá antes de que el Hub los mirara.
 //
 // Finnegans cobra por consulta: cada control son 3 (el token y un informe por empresa).
 
@@ -30,13 +32,15 @@ const MAX_DIAS = 31;
 export const DIAS_RECIENTES = 30;
 const MAX_POR_VEZ = 40;
 
-interface DelHub { id: number; name: string; pedido: string | null; pdv: string | number | null; unidad: string | null; total: number | null; etapa: string | null; fecha: string | null; updated_at: string }
+interface DelHub { id: number; name: string; pedido: string | null; pdv: string | number | null; unidad: string | null; total: number | null; etapa: string | null; fecha: string | null; updated_at: string; razon: string | null; cuit: string | null }
 interface DeFinnegans { pedido: string; cliente: string; fecha: string; total: number | null; vendedor: string | null }
 export interface Control {
   desde: string; hasta: string; en_finnegans: number; enlazados: number;
   sin_enlace: Array<DeFinnegans & { id: number; nombre: string; total_hub: number | null; monto_distinto: boolean }>;
   faltan: Array<DeFinnegans & { reciente: boolean }>;
   monto_distinto: Array<DeFinnegans & { id: number; total_hub: number | null }>;
+  // Enlazados con un CUIT que no es el del pedido en Finnegans (con los dos cargados).
+  cliente_distinto: Array<DeFinnegans & { id: number; cuit: string; cliente_hub: string | null; cuit_hub: string }>;
   anulados_solo_en_hub: Array<DeFinnegans & { id: number; nombre: string }>;
   sobran: Array<{ id: number; nombre: string; pedido: string; fecha: string | null }>;
   // Los que maneja Soutex: no cuentan en lo demás. Con `id`, los que están en el Hub (no deberían).
@@ -72,7 +76,7 @@ type Leido = Awaited<ReturnType<typeof leerFinnegans>>;
 
 const delHub = async (db: D1Database) => (await db.prepare(`SELECT id, name, updated_at, json_extract(props, '$.pedido_finnegans') AS pedido, json_extract(props, '$.pdv_finnegans') AS pdv,
     json_extract(props, '$.unidad_de_negocio') AS unidad, json_extract(props, '$.hs_total_price') AS total, json_extract(props, '$.hs_pipeline_stage') AS etapa,
-    json_extract(props, '$.fecha_pedido') AS fecha FROM records WHERE object_type = 'order' AND archived = 0`).all<DelHub>()).results;
+    json_extract(props, '$.fecha_pedido') AS fecha, json_extract(props, '$.razon_social') AS razon, json_extract(props, '$.cuit') AS cuit FROM records WHERE object_type = 'order' AND archived = 0`).all<DelHub>()).results;
 
 const distinto = (a: number | null, b: number | null) => a != null && b != null && Math.abs(Number(a) - Number(b)) > Math.max(5, Math.abs(Number(b)) * 0.01);
 const unidadDe = (clave: string) => UNIDAD[clave.split(' - ')[0]];
@@ -88,7 +92,7 @@ function comparar(hub: DelHub[], leido: Leido, desde: string, hasta: string): Co
     if (n) sueltos.set(n, [...(sueltos.get(n) ?? []), r]);
   }
   const reciente = sumarDias(hoyBsAs(), -DIAS_RECIENTES);
-  const out: Control = { desde, hasta, en_finnegans: 0, enlazados: 0, sin_enlace: [], faltan: [], monto_distinto: [], anulados_solo_en_hub: [], sobran: [], de_soutex: [] };
+  const out: Control = { desde, hasta, en_finnegans: 0, enlazados: 0, sin_enlace: [], faltan: [], monto_distinto: [], cliente_distinto: [], anulados_solo_en_hub: [], sobran: [], de_soutex: [] };
   for (const [clave, p] of Object.entries(pedidos)) {
     const f: DeFinnegans = { pedido: clave, cliente: p.cliente ?? '', fecha: p.fecha ?? '', total: totales[clave] ?? null, vendedor: vendedores[clave] ?? (p.vendedor || null) };
     const ya = porClave.get(clave);
@@ -98,6 +102,8 @@ function comparar(hub: DelHub[], leido: Leido, desde: string, hasta: string): Co
       out.enlazados++;
       if (ya.etapa === STAGE.anulado) out.anulados_solo_en_hub.push({ ...f, id: ya.id, nombre: ya.name });
       else if (distinto(ya.total, f.total)) out.monto_distinto.push({ ...f, id: ya.id, total_hub: ya.total });
+      const cuit = soloNumeros(p.cuit), cuitHub = soloNumeros(ya.cuit);
+      if (cuit.length === 11 && cuitHub && cuit !== cuitHub) out.cliente_distinto.push({ ...f, id: ya.id, cuit, cliente_hub: ya.razon, cuit_hub: cuitHub });
       continue;
     }
     // El mismo número, todavía sin su pedido de Finnegans y de la misma unidad (o sin unidad). Cada unidad tiene su numeración.
@@ -117,19 +123,21 @@ export async function controlPedidos(env: Env, q: { desde?: unknown; hasta?: unk
   return comparar(await delHub(env.DB), leido, desde, hasta);
 }
 
-export interface Aplicar { desde?: unknown; hasta?: unknown; enlazar?: Array<{ id?: number; pedido?: string }>; traer?: string[] }
-export interface Aplicado { enlazados: Array<{ id: number; pedido: string }>; traidos: Array<{ id: number; pedido: string; negocio: number | null }>; no: Array<{ id?: number; pedido: string; motivo: string }> }
+export interface Aplicar { desde?: unknown; hasta?: unknown; enlazar?: Array<{ id?: number; pedido?: string }>; traer?: string[]; corregir_cliente?: string[] }
+export interface Aplicado { enlazados: Array<{ id: number; pedido: string }>; traidos: Array<{ id: number; pedido: string; negocio: number | null }>;
+  clientes: Array<{ id: number; pedido: string; antes: string | null; cuit_antes: string | null; ahora: string; cuit: string }>; no: Array<{ id?: number; pedido: string; motivo: string }> }
 
 export async function aplicarControl(env: Env, ctx: Ctx, body: Aplicar): Promise<Aplicado> {
   const { desde, hasta } = periodo(body.desde, body.hasta);
   const enlazar = Array.isArray(body.enlazar) ? body.enlazar : [];
   const traer = Array.isArray(body.traer) ? body.traer : [];
-  if (!enlazar.length && !traer.length) throw new HttpError(400, 'Decí qué pedidos enlazar (enlazar: [{id, pedido}]) o traer (traer: ["PEDVTAFP - 123"]).');
-  if (enlazar.length + traer.length > MAX_POR_VEZ) throw new HttpError(400, `Hasta ${MAX_POR_VEZ} pedidos por vez.`);
+  const corregir = Array.isArray(body.corregir_cliente) ? body.corregir_cliente : [];
+  if (!enlazar.length && !traer.length && !corregir.length) throw new HttpError(400, 'Decí qué pedidos enlazar (enlazar: [{id, pedido}]), traer (traer: ["PEDVTAFP - 123"]) o corregir (corregir_cliente: ["PEDVTAFP - 123"]).');
+  if (enlazar.length + traer.length + corregir.length > MAX_POR_VEZ) throw new HttpError(400, `Hasta ${MAX_POR_VEZ} pedidos por vez.`);
   const db = env.DB;
   const { pedidos, totales, vendedores } = await leerFinnegans(env, desde, hasta);
   const fin: Ctx = { ...ctx, source: 'finnegans', sourceDetail: 'Control 1 a 1' };
-  const out: Aplicado = { enlazados: [], traidos: [], no: [] };
+  const out: Aplicado = { enlazados: [], traidos: [], clientes: [], no: [] };
   // Lo que dice Finnegans del pedido: es lo que vale.
   const datos = (clave: string): Record<string, unknown> => {
     const p = pedidos[clave];
@@ -160,6 +168,23 @@ export async function aplicarControl(env: Env, ctx: Ctx, body: Aplicar): Promise
     await db.prepare('UPDATE records SET updated_at = ? WHERE id = ?').bind(r.updated_at, id).run();
     await completar(db, fin, id);
     out.enlazados.push({ id, pedido: clave });
+  }
+
+  for (const t of corregir) {
+    const clave = llavePedido(t) ?? '';
+    const no = (motivo: string, id?: number) => out.no.push({ ...(id ? { id } : {}), pedido: clave || String(t), motivo });
+    const p = pedidos[clave];
+    if (!p) { no('Finnegans no tiene ese pedido en el período.'); continue; }
+    const r = (await delHub(db)).find((x) => llavePedido(x.pedido) === clave);
+    if (!r) { no('No está enlazado en el Hub.'); continue; }
+    const razon = String(p.cliente ?? '').trim(), cuit = soloNumeros(p.cuit);
+    if (!razon || cuit.length !== 11) { no('Finnegans no manda la razón social y el CUIT de ese pedido.', r.id); continue; }
+    if (soloNumeros(r.cuit) === cuit) { no('Ya tiene el CUIT de Finnegans.', r.id); continue; }
+    await updateRecord(db, fin, 'order', r.id, { razon_social: razon, cuit }, { system: true, strict: false });
+    // Su empresa, con las reglas de siempre: la que ya tiene queda.
+    await resolverEmpresa(db, fin, r.id).catch(() => undefined);
+    await db.prepare('UPDATE records SET updated_at = ? WHERE id = ?').bind(r.updated_at, r.id).run();
+    out.clientes.push({ id: r.id, pedido: clave, antes: r.razon, cuit_antes: soloNumeros(r.cuit) || null, ahora: razon, cuit });
   }
 
   const reciente = sumarDias(hoyBsAs(), -DIAS_RECIENTES);

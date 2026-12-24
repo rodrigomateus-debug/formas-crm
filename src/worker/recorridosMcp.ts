@@ -97,7 +97,7 @@ export const RECORRIDOS_TOOLS: Tool[] = [
   {
     name: 'recorridos_destinos',
     description: 'La libreta de destinos del recorrido. Con `q`, busca (libreta, empresas del Hub y direcciones); sin `q`, la libreta entera. Con '
-      + '`lugar_id`, los días en que ya se fue a ese destino.',
+      + '`lugar_id`, los días en que ya se fue a ese destino. Un expreso con `sin_probar` true es nuevo: todavía no se usó.',
     readOnly: true,
     inputSchema: { type: 'object', properties: { q: { type: 'string' }, lugar_id: { type: 'number' }, company_id: { type: 'number' } } },
     run: (a, ctx, env, _b, exec) => a.lugar_id || a.company_id
@@ -111,13 +111,15 @@ export const RECORRIDOS_TOOLS: Tool[] = [
     description: 'Agregar un destino a la libreta, o cambiarlo con `id`: nombre, direccion, localidad, provincia, codigo_postal, sucursal, horario, '
       + 'contacto, telefono, whatsapp, email y observaciones. De un expreso (tipo expreso), `destinos`: a qué provincias y localidades lleva, como lista de '
       + '{provincia, localidad} del listado oficial (Georef); sin localidad es la provincia entera. Reemplaza la lista entera; [] la vacía. Una localidad '
-      + 'que no está en el listado de su provincia da error. Con eso el Cronograma propone el expreso de una entrega al interior.',
+      + 'que no está en el listado de su provincia da error. Con eso el Cronograma propone el expreso de una entrega al interior. '
+      + '`sin_probar` true: un expreso nuevo, que Formas todavía no usó (se propone después de los conocidos, con la marca); false lo da por probado.',
     inputSchema: {
       type: 'object',
       properties: {
         id: { type: 'number' }, nombre: { type: 'string' }, direccion: { type: 'string' }, localidad: { type: 'string' }, provincia: { type: 'string' },
         codigo_postal: { type: 'string' }, sucursal: { type: 'string' }, horario: { type: 'string' }, contacto: { type: 'string' }, telefono: { type: 'string' },
         whatsapp: { type: 'string' }, email: { type: 'string' }, observaciones: { type: 'string' }, company_id: { type: 'number' },
+        sin_probar: { type: 'boolean' },
         destinos: { type: 'array', items: { type: 'object', properties: { provincia: { type: 'string' }, localidad: { type: 'string' } }, required: ['provincia'] } },
       },
     },

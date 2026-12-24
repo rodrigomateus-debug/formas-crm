@@ -25,6 +25,7 @@ const ENTREGADO = '1237498998';
 // Finnegans: A enlazado, B suelto con otro total, C y D faltan (D con un negocio que tiene su número). E es de esta semana.
 const n = { A: BASE, B: BASE + 1, C: BASE + 2, D: BASE + 3, E: BASE + 4, SOBRA: BASE + 5, ST: BASE + 6 };
 const clave = (k) => `PEDVTASTP - ${n[k]}`;
+const CUIT_FIN = `30-7${String(seed).padStart(7, '0')}-1`, CUIT_VIEJO = `309${String(seed).padStart(7, '0')}2`;
 let server, consultas = 0;
 
 before(async () => {
@@ -37,7 +38,7 @@ before(async () => {
     if (p === '/fin/reports/AnalisisdePedidosdeVentaPorProducto') {
       if (u.searchParams.get('PARAMWEBREPORT_Empresa') !== 'EMPRE01') return send([]);
       const d = u.searchParams.get('PARAMWEBREPORT_FechaDesde'), h = u.searchParams.get('PARAMWEBREPORT_FechaHasta');
-      const fila = (k, fecha) => ({ DOCNROINT: `PEDVTASTP - ${String(n[k]).padStart(8, '0')}`, CLIENTE: `Cliente ${k} ${RUN}`, NRODEIDENTIFICACION: '', VENDEDOR: '', FECHA: fecha, ESTADO: 'Activa', IMPORTEMONPRINCIPAL: 500 });
+      const fila = (k, fecha) => ({ DOCNROINT: `PEDVTASTP - ${String(n[k]).padStart(8, '0')}`, CLIENTE: `Cliente ${k} ${RUN}`, NRODEIDENTIFICACION: k === 'A' ? CUIT_FIN : '', VENDEDOR: '', FECHA: fecha, ESTADO: 'Activa', IMPORTEMONPRINCIPAL: 500 });
       return send([['A', VIEJO], ['B', VIEJO], ['C', VIEJO], ['D', VIEJO], ['E', dia(3)]].filter(([, f]) => f >= d && f <= h).flatMap(([k, f]) => [fila(k, f), fila(k, f)])
         // Uno de Soutex (PEDVTAST): no es del Hub de Formas, el control no lo cuenta.
         .concat(VIEJO >= d && VIEJO <= h ? [{ ...fila('A', VIEJO), DOCNROINT: `PEDVTAST - ${n.A + 7}` },
@@ -102,6 +103,30 @@ test('control 1 a 1: muestra, enlaza y trae solo lo elegido', async () => {
   const fin = (await call('GET', `/pedidos/control?desde=${desde}&hasta=${hasta}`)).data;
   assert.equal(fin.enlazados, 4);
   assert.equal(fin.sin_enlace.length + fin.faltan.length + fin.monto_distinto.length, 0);
+});
+
+test('control 1 a 1: el CUIT que no es el de Finnegans se muestra y se corrige solo si se pide', async () => {
+  const cuit = CUIT_FIN.replace(/\D/g, '');
+  const A = (await call('GET', `/pedidos/control?desde=${desde}&hasta=${hasta}`)).data;
+  assert.equal(A.cliente_distinto.length, 0, 'sin CUIT en el Hub no es una diferencia');
+  const id = Number((await call('GET', `/records/order?q=${encodeURIComponent(`Pedido A ${RUN}`)}&limit=5`)).data.results[0].id);
+  const empresa = (await call('POST', '/records/company', { props: { name: `Empresa vieja ${RUN}` } })).data;
+  await call('POST', '/associations', { from_id: id, to_id: Number(empresa.id), primary: true });
+  sql(`UPDATE records SET props = json_set(props, '$.cuit', '${CUIT_VIEJO}', '$.razon_social', 'Razón vieja'), updated_at = '2026-01-05T10:00:00.000Z' WHERE id = ${id}`);
+
+  const r = (await call('GET', `/pedidos/control?desde=${desde}&hasta=${hasta}`)).data;
+  assert.deepEqual(r.cliente_distinto.map((x) => [x.id, x.pedido, x.cuit, x.cuit_hub, x.cliente_hub]), [[id, clave('A'), cuit, CUIT_VIEJO, 'Razón vieja']]);
+  assert.equal((await ficha('order', id)).record.props.cuit, CUIT_VIEJO, 'mirar no cambia nada');
+
+  const a = (await call('POST', '/pedidos/control', { desde, hasta, corregir_cliente: [clave('A'), clave('E')] })).data;
+  assert.deepEqual(a.clientes, [{ id, pedido: clave('A'), antes: 'Razón vieja', cuit_antes: CUIT_VIEJO, ahora: `Cliente A ${RUN}`, cuit }]);
+  assert.equal(a.no.length, 1);
+  const f = (await ficha('order', id));
+  assert.equal(f.record.props.cuit, cuit);
+  assert.equal(f.record.props.razon_social, `Cliente A ${RUN}`);
+  assert.equal(f.record.updated_at, '2026-01-05T10:00:00.000Z', 'queda en su lugar');
+  assert.ok(JSON.stringify(f.associations ?? f).includes(`Empresa vieja ${RUN}`), 'la empresa que tenía queda');
+  assert.equal((await call('GET', `/pedidos/control?desde=${desde}&hasta=${hasta}`)).data.cliente_distinto.length, 0);
 });
 
 test('control 1 a 1: límites y permisos, también en el conector', async () => {

@@ -139,7 +139,8 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   artículos desde el pedido tiene que andar con dos renglones iguales, conservar el vínculo al releer y no pisar un
   nombre puesto a mano (#522). Pruebas: `test/genericos-nombre-finnegans.test.mjs`, `test/atar-renglones.test.mjs`.
   También en una lista para elegir: el Boceteador tomaba siempre el primero de los dos y sumaba sus cantidades (`opcionesDeBoceto`,
-  `test/talles.test.mjs`).
+  `test/talles.test.mjs`). Y en lo que ya está cargado: el boceto de uno figuraba en los dos (`bocetosPorProducto`,
+  `test/cargar-en-producto.test.mjs`).
 - **Los anulados.** Un pedido anulado **no sale** en los informes, ni siquiera con estado «Anulada». Al pedirlo suelto
   vuelve con su número, pero sin renglones ni conceptos. Un 404, un error o que no venga en un informe **no prueban** que se
   haya anulado (#493). Prueba: `test/anulados-finnegans.test.mjs`.
@@ -164,7 +165,11 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   - Al guardar una copia, definí qué pasa cuando el original cambia, se saca o se anula.
   - El estado del pedido desde «Listo para producción» sale de sus artículos: no se escribe por otro lado (#400).
   - Con la réplica apagada, ClickUp no es fuente de nada.
-- **Pruebas.** `test/productos-quitados-finnegans.test.mjs`, `test/cambios-razon-cantidad-finnegans.test.mjs`, `test/productos-entregados.test.mjs`, `test/estado-pedido-perfiles.test.mjs`.
+- **También con un link (24/12/2026).** El primer mail real al impresor llegó sin la foto: la tienda había sacado ese archivo y el
+  Hub guardaba la dirección vieja. En las pruebas no se veía porque nadie abría la imagen. Ahora las fotos de los mails se prueban
+  antes, se busca otra del mismo producto y van adentro del mail (`src/worker/fotosMail.ts`). Un link de afuera puede morir en
+  cualquier momento: lo que sale del Hub no puede depender de él.
+- **Pruebas.** `test/fotos-mail.test.mjs`, `test/mail-impresor.test.mjs`, `test/productos-quitados-finnegans.test.mjs`, `test/cambios-razon-cantidad-finnegans.test.mjs`, `test/productos-entregados.test.mjs`, `test/estado-pedido-perfiles.test.mjs`.
 
 ### 8. Sincronizar pisó lo que se cargó en el Hub
 
@@ -239,6 +244,9 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Por qué.** El flotante tenía menos `z-index` que el modal o quedaba cortado por su scroll. En el celular, un botón con
   texto largo no bajaba de renglón y ensanchaba la página.
 - **Cómo se arregló.** Los `.popover` van en `document.body` con `z-index: 200` (#449); los botones cortan renglón (#462).
+- **Una clase con el mismo nombre en dos pantallas.** Hay una sola hoja de estilos: una clase nueva que ya se usaba en otro lado (la
+  casilla de Producción) le cambia el alto a sus filas. Antes de inventar un nombre, buscarlo en `web/src` (#570). Prueba:
+  `test/pantalla-produccion-acciones.test.mjs`.
 - **Qué cuidar.** Usar `useFloating` para lo que flota. Probar con textos largos y ancho de celular.
 - **Pruebas.** `test/pantalla-lote-fechas.test.mjs`, `test/pantalla-prioridades.test.mjs`.
 

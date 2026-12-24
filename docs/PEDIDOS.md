@@ -44,13 +44,16 @@ de Finnegans. `src/worker/controlFin.ts`, solo administradores, por ahora sin pa
 
 - **Ver** (`GET /api/pedidos/control?desde&hasta`, `pedidos_control_finnegans`): hasta 31 días por vez, 3 consultas a
   Finnegans. Dice cuántos coinciden, cuáles están en el Hub sin su pedido de Finnegans, cuáles faltan, cuáles tienen otro
-  monto, cuáles están anulados solo en el Hub y cuáles sobran. No cambia nada.
+  monto u otro CUIT, cuáles están anulados solo en el Hub y cuáles sobran. No cambia nada.
 - **Enlazar y traer** (`POST /api/pedidos/control`, `pedidos_control_aplicar`): solo los que se eligen, hasta 40 por vez.
   - Enlazar pone el número, el total, la fecha y la razón social de Finnegans. No cambia la etapa ni la fecha de modificación.
     Si el pedido tiene negocio, el monto del negocio sigue al del pedido, como siempre (`montos.ts`).
   - Traer da de alta un pedido viejo que nunca entró, como «Entregado» y con su fecha: no arma PDV en Producción ni crea
     tareas o avisos. Se ata a un negocio solo si el negocio tiene cargado ese número. Los de los últimos 30 días no se
     traen por acá, porque entran solos. Sus productos los lee después la corrida de cada hora.
+  - Corregir el cliente (`corregir_cliente`) le pone a un pedido ya enlazado la razón social y el CUIT de Finnegans. La empresa
+    que tiene queda, y esa razón social pasa a ser una de las suyas (`razones.ts`). Los cambios nuevos entran solos y con aviso
+    (`aplicarRazones`); esto es para los que cambiaron en Finnegans antes de que el Hub los mirara.
 
 Los pedidos que maneja Soutex y factura Formas por un tema administrativo no son del Hub de Formas (Rodrigo, 23/12/2026): los
 PEDVTAST y los del mismo cliente cargados con otro tipo de pedido (`esDeSoutex`, `scripts/pedidos-totales.mjs`). No entran
@@ -385,9 +388,16 @@ Pedido de Rodrigo del 6/11/2026: los bocetos (PDF, o una foto de referencia) que
 Cada boceto es de un producto del pedido. En una primera etapa producción sigue trabajando en ClickUp.
 
 - En **Productos**, el menú **+ Boceto** permite crear uno nuevo o subir archivos. También se pueden soltar
-  sobre el panel. El CRM lee cada PDF y propone el producto a partir del nombre. Cuando hay varios productos,
-  el botón **+ Boceto** de un artículo permite subir un archivo directamente a ese artículo. Con la fila plegada
-  se ve el último boceto. Al desplegarla se ven todas sus versiones y las acciones de logo y notas.
+  sobre el panel. El CRM lee cada PDF y propone el producto a partir del nombre.
+- **«Logo» y «Boceto» de cada producto** (23/12/2026) son dos casilleros iguales, siempre a la vista, también con la fila plegada
+  o con un solo producto (los entregados, al abrirlos; los servicios no llevan). Punteado con «+» si falta; con la miniatura, un
+  check y el estado escrito si ya está («En curvas», «Aprobado»); en ámbar y con un aviso si hay que revisarlo («Para aprobar»,
+  «Sin curvas», «No vectorial»). Todo lo que se puede hacer va en el menú del casillero, no en botones sueltos al lado. El de
+  «Boceto» trae cada versión (el visor deja aprobarla, cambiarla o quitarla), **Modificar boceto** (abre la última en el Boceteador y guarda
+  una versión nueva; solo técnicos en PDF, no fotos ni referencias), descargar la última, **Nuevo boceto**, que abre el
+  Boceteador con ese producto ya elegido, y subir otro. «Solo mira» ve lo que hay, sin agregar. La marca al lado del estado no
+  repite lo que dice el casillero. Las miniaturas de PDF se bajan recién cuando están por verse (`web/src/miniatura.ts`).
+  Si dos productos comparten un SKU genérico, el boceto es del que tiene ese nombre (`bocetosPorProducto`, `bocetoRegla.ts`).
 - **Mientras sube** (aviso de Rodrigo del 13/11/2026: parecía que no hacía nada hasta el «subido»): arriba del recuadro y en
   el renglón del producto se ve qué está haciendo, con una barrita: «Leyendo…» (el PDF, para proponer el producto),
   «Subiendo… 45 %» y «Guardando en Drive…» (lo que más tarda); con varios, «1 de 3». **Al terminar se abre solo el visor**
@@ -428,7 +438,7 @@ Cada boceto es de un producto del pedido. En una primera etapa producción sigue
 - **«Repetir con cambios»** (en «Usados antes» de la conversación, al elegir un boceto en PDF): el logo, la medida y el boceto
   quedan igual. El PDV sale del pedido y se cambian la cantidad y las observaciones del producto y del logo, viendo la ficha al
   lado. Si cambió otra cosa, «abrir el Boceteador» sigue ahí con lo ya escrito.
-- **«Cambiar»**, en el visor de un boceto técnico, lo abre entero en el Boceteador. Queda una versión nueva.
+- **«Modificar»**, en el visor de un boceto técnico y en el menú del casillero «Boceto» de cada producto del pedido, lo abre entero en el Boceteador. Queda una versión nueva.
 - **La nota**: el repetido dice de cuál sale y qué cambió («Repite el de PDV 90210. Cambia: cantidad 100 → 250…»), para quien lo
   mira. Queda aprobado, como todos.
 - **Bocetos de antes**: los que se hicieron acá guardan sus datos en un `.json` al lado del PDF en Drive (`bocetos.datos_drive_id`,

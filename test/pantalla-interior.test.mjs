@@ -5,6 +5,7 @@
 // - que «Lo lleva el chofer» mande PUT /cronograma/interior con directo true;
 // - que «Elegir expreso» ofrezca también los expresos de la libreta;
 // - que una con expreso propuesto (agenda de expresos) diga por qué y «Mandar por …» lo elija con un toque;
+// - que uno «sin probar» vaya después del conocido, con la marca, y se pueda elegir;
 // - que en el celular la caja no se salga a lo ancho.
 //
 // La ruta y la semana se inventan con page.route (no hace falta ClickUp). Necesita `npm run build` y `npm run dev`
@@ -31,7 +32,8 @@ const parada = (clave, nombre, direccion, lat, lng, m, extra = {}) => ({ clave, 
 const CERCA = parada('p:pdvA', 'Panadería La Espiga', 'Av. Maipú 1200, Vicente López', -34.52, -58.48, mov('A', '90011', 'Panadería La Espiga', 'Taza Bruma', 40));
 const LEJOS = parada('p:pdvB', 'Cooperativa del Sur', 'Belgrano 450, Río Cuarto, Córdoba', -33.12, -64.35, mov('B', '90022', 'Cooperativa del Sur', 'Mochila Andes', 25), { interior: { km: 560 } });
 const PROPUESTA = parada('p:pdvC', 'Librería Ombú', 'San Martín 80, Villa María, Córdoba', -32.41, -63.24, mov('C', '90033', 'Librería Ombú', 'Cuaderno A5', 60),
-  { interior: { km: 520 }, expreso_propuesto: { nombre: 'EXPRESO PRUEBA SUR', motivo: 'Según la agenda, lleva a Villa María.', horario: '8 a 15' } });
+  { interior: { km: 520 }, expreso_propuesto: { nombre: 'EXPRESO PRUEBA SUR', motivo: 'Según la agenda, lleva a Villa María.', horario: '8 a 15' },
+    expreso_sin_probar: { nombre: 'EXPRESO NUEVO NORTE', motivo: 'Según la agenda, lleva a Villa María (Córdoba).', horario: '9 a 16', sin_probar: true } });
 const RUTA = {
   fecha: DIA, paradas: [CERCA, LEJOS, PROPUESTA], llegan: [], retiran: [], guardada: false, choferes: ['Chofer Uno'], con_link: [], expresos: [], buscando: 0, puede_editar: true, vehiculos: [],
   rutas: [{ n: 1, chofer: null, base: 'roca', salida: 510, orden: ['p:pdvA'], a_mano: false, fin: 'igual', fin_otro: null }],
@@ -41,7 +43,7 @@ const RUTA = {
 const SEMANA = { hoy: DIA, desde: '2026-11-23', hasta: '2026-11-29', movimientos: [CERCA.movimientos[0], LEJOS.movimientos[0], PROPUESTA.movimientos[0]], notas: [], feriados: {}, dias: {}, sin_fecha: [], puede_editar: true, choferes: [], expresos: [], encargos: [], colgados: [] };
 
 async function abrir(ancho, alto) {
-  const page = await navegador.newPage({ viewport: { width: ancho, height: alto } });
+  const page = await navegador.newPage({ viewport: { width: ancho, height: alto }, deviceScaleFactor: process.env.CAPTURAS ? 2 : 1 });
   const puestos = [];
   await page.route(/router\.project-osrm\.org|tile\.openstreetmap|basemaps|cartocdn/, (r) => r.abort());
   await page.route(/\/api\/cronograma\/ruta(\?|$)/, (r) => (r.request().method() === 'GET' ? r.fulfill({ json: RUTA }) : r.fulfill({ json: { ok: true } })));
@@ -82,7 +84,13 @@ test('pantalla: las entregas al interior van en «Van por expreso», fuera del r
     await propuesta.getByRole('button', { name: /Mandar por/ }).click();
     await page.waitForTimeout(300);
     assert.deepEqual(puestos[1], { a: 'expreso', clave: 'p:pdvC', record_id: PROPUESTA.record_id, expreso: 'EXPRESO PRUEBA SUR' });
-    if (process.env.CAPTURAS) await page.screenshot({ path: `${process.env.CAPTURAS}/compu.png`, fullPage: false });
+    // El que todavía no se usó va después, con la marca; «Usar este» lo elige.
+    assert.match(texto, /También puede ir por\s+Expreso Nuevo Norte\s+Sin probar/i);
+    assert.ok(texto.indexOf('Conviene') < texto.indexOf('También puede ir por'));
+    if (process.env.CAPTURAS) await caja.screenshot({ path: `${process.env.CAPTURAS}/compu.png` });
+    await propuesta.getByRole('button', { name: 'Usar este' }).click();
+    await page.waitForTimeout(300);
+    assert.equal(puestos[2].expreso, 'EXPRESO NUEVO NORTE');
   } finally { await page.close(); }
 });
 

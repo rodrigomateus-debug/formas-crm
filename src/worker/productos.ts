@@ -714,6 +714,18 @@ export async function fotosDeArticulos(db: D1Database, arts: Array<{ task_id: st
   return out;
 }
 
+// Las otras fotos guardadas de cada artículo, por si la que se muestra ya no anda (fotosMail.ts): la de la cotización del pedido, la
+// de la ficha y la del mismo SKU en otras cotizaciones. En un genérico no hay: con ese SKU hay productos distintos.
+export async function otrasFotos(db: D1Database, tareas: string[]) {
+  const { results } = await db.prepare(`SELECT li.clickup_task AS tarea, li.code, so.image_url AS a, p.image_url AS b, sk.image_url AS c
+      FROM json_each(?) j JOIN line_items li ON li.clickup_task = j.value JOIN records r ON r.id = li.record_id
+        LEFT JOIN products p ON p.code = li.code ${FOTO_STP(PEDIDO_DE_R)}`).bind(JSON.stringify(tareas))
+    .all<{ tarea: string; code: string | null; a: string | null; b: string | null; c: string | null }>();
+  const out = new Map<string, string[]>();
+  for (const x of results) if (!esGenerico(x.code)) out.set(x.tarea, [...(out.get(x.tarea) ?? []), x.a, x.b, x.c].filter((u): u is string => !!u));
+  return out;
+}
+
 // Fotos y adjuntos de una tanda de pedidos (las tarjetas que se suman con «Cargar más»).
 export async function extrasDePedidos(db: D1Database, ids: number[]) {
   if (!ids.length) return { fotos: new Map<number, { fotos: string[]; productos: number }>(), adjuntos: new Map<number, Adjuntos>() };

@@ -3,6 +3,9 @@ import { Cargando } from '../lib';
 import { http, useAsync, useToast, fmtDate, Icon, type ObjectType, cabecerasVerComo } from '../lib';
 import { Modal, teclasAlSalir } from '../components';
 import { Select } from '../Select';
+import { MenuMas, type AccionMas } from '../MenuMas';
+import { bajarArchivo, usePrimeraHoja } from '../miniatura';
+import { ultimoBoceto } from '../../../src/worker/bocetoRegla';
 import { LogoProducto, useLogos, type LogosRes } from './Logos';
 import { Boceteador, useBoceteadorDeLink, usePuedeBocetear, type AbrirBoceteador } from './Boceteador';
 
@@ -118,7 +121,7 @@ interface Pendiente { file: File; producto: string; productoNombre: string; tipo
 // Cómo va la subida (aviso de Rodrigo del 13/11/2026: subías un PDF y parecía que no hacía nada hasta el «subido»).
 // Leyendo: pdf.js lee el PDF para proponer el producto. Subiendo: el archivo va al CRM (con el %). Guardando: el CRM lo
 // guarda en Drive (sin %, es lo que más tarda en los PDF grandes).
-export interface Progreso { fase: 'leyendo' | 'subiendo' | 'guardando'; archivo: string; producto: string | null; n: number; de: number; pct: number }
+export interface Progreso { fase: 'leyendo' | 'subiendo' | 'guardando'; archivo: string; producto: string | null; productoNombre?: string; n: number; de: number; pct: number }
 
 export function AvisoSubida({ p }: { p: Progreso }) {
   const pct = Math.round(p.pct * 100);
@@ -176,7 +179,7 @@ export function useSubirBocetos(type: ObjectType, recordId: number, productos: P
     ocupado.current = true;
     const subidos: Boceto[] = [];
     for (const [i, p] of lista.entries()) {
-      const base = { archivo: p.file.name, producto: p.producto || null, n: i + 1, de: lista.length };
+      const base = { archivo: p.file.name, producto: p.producto || null, productoNombre: p.productoNombre, n: i + 1, de: lista.length };
       setProgreso({ ...base, fase: 'subiendo', pct: 0 });
       try { subidos.push(await subir(type, recordId, p, (pct) => setProgreso({ ...base, fase: pct >= 1 ? 'guardando' : 'subiendo', pct }))); }
       catch (e) { toast(`${p.file.name}: ${(e as Error).message}`, true); }
@@ -303,6 +306,62 @@ export function BocetoChips({ lista, onAbrir }: { lista: Boceto[]; onAbrir: (b: 
   );
 }
 
+// Los casilleros «Logo» y «Boceto» de cada producto del pedido (23/12/2026), los dos iguales y siempre a la vista: vacío y punteado si
+// falta; con la miniatura, un check y su estado si ya está. Todo lo que se puede hacer va en el menú del casillero.
+export function Casilla({ titulo, mini, estado, revisar }: { titulo: string; mini?: ReactNode; estado?: string; revisar?: boolean }) {
+  return <>
+    <span className="producto-casillero-mini">{mini ?? <Icon name="plus" size={16} />}
+      {mini && <span className="producto-casillero-marca"><Icon name={revisar ? 'alert' : 'check'} size={10} /></span>}</span>
+    <span className="producto-casillero-texto"><b>{titulo}</b><span>{estado ?? 'Agregar'}</span></span>
+  </>;
+}
+// Sin permiso para cargar: dice que falta, sin invitar a agregarlo.
+export function CasillaVacia({ titulo }: { titulo: string }) {
+  return <span className="producto-casillero nada"><span className="producto-casillero-texto"><b>{titulo}</b><span>Sin cargar</span></span></span>;
+}
+
+function BocetoMini({ b }: { b: Boceto }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const hoja = usePrimeraHoja(esPdf(b) ? urlArchivo(b) : null, ref);
+  const [rota, setRota] = useState<number | null>(null);
+  const src = esPdf(b) ? hoja : rota === b.id ? null : urlArchivo(b);
+  return <span ref={ref} className="logo-mini">{src ? <img src={src} alt="" loading="lazy" onError={() => setRota(b.id)} />
+    : <span className="logo-ext">{esPdf(b) ? 'PDF' : 'IMG'}</span>}</span>;
+}
+
+// El Boceteador abre los técnicos en PDF; una foto o una referencia, no.
+const seModifica = (b: Boceto) => esPdf(b) && b.tipo === 'tecnico';
+
+// El menú trae cada versión (el visor deja aprobar, cambiar o quitar), modificar la última en el Boceteador, bajarla, hacer uno en el Boceteador para ese producto
+// y subir otro.
+export function BotonBocetoProducto({ nombre, lista, talles, puede, motivo, subiendo, onVer, onModificar, onNuevo, onArchivos }: {
+  nombre: string; lista: Boceto[]; talles?: boolean; puede: boolean; motivo?: string; subiendo: boolean;
+  onVer: (b: Boceto) => void; onModificar?: (b: Boceto) => void; onNuevo?: () => void; onArchivos: (f: File[]) => void;
+}) {
+  const ultimo = ultimoBoceto(lista);
+  if (!ultimo && !puede) return motivo ? <button type="button" className="producto-casillero" disabled title={motivo} aria-label={`Boceto de ${nombre}. ${motivo}`}><Casilla titulo="Boceto" /></button>
+    : <CasillaVacia titulo="Boceto" />;
+  const mal = ultimo?.estado === 'para_aprobar';
+  const texto = ultimo ? `Boceto de ${nombre}: v${ultimo.version} · ${TIPO_LABEL[ultimo.tipo]} · ${mal ? 'para aprobar' : 'aprobado'}` : `Agregar boceto a ${nombre}`;
+  const versiones = [...lista].sort((a, b) => b.id - a.id).map((b): AccionMas => ({
+    label: `Ver v${b.version} · ${TIPO_LABEL[b.tipo]}${b.estado === 'aprobado' ? '' : ' · para aprobar'}`, icon: 'eye',
+    title: [b.nombre, b.nota, puede && 'Desde ahí se aprueba, se cambia o se quita'].filter(Boolean).join(' · '), onClick: () => onVer(b),
+  }));
+  const contenido = <Casilla titulo="Boceto" mini={ultimo && <BocetoMini b={ultimo} />} revisar={mal} estado={ultimo ? (mal ? 'Para aprobar' : 'Aprobado') : undefined} />;
+  const clase = `producto-casillero${mal ? ' revisar' : ultimo ? ' esta' : ''}`;
+  const menu = (elegir?: () => void) => (
+    <MenuMas label={texto} ancho={260} items={[...versiones,
+      ...(puede && onModificar && ultimo && seModifica(ultimo) ? [{ label: 'Modificar boceto', icon: 'edit', title: `Abrir la v${ultimo.version} en el Boceteador para cambiarle algo: queda una versión nueva`, onClick: () => onModificar(ultimo) }] : []),
+      ...(ultimo ? [{ label: 'Descargar', icon: 'download', title: ultimo.nombre, onClick: () => bajarArchivo(urlArchivo(ultimo, true), ultimo.nombre) }] : []),
+      ...(puede && onNuevo ? [{ label: 'Nuevo boceto', icon: 'boceto', title: `Hacerlo en el Boceteador, con ${nombre} ya elegido`, onClick: onNuevo }] : []),
+      ...(puede && elegir ? [{ label: ultimo ? 'Subir otro' : 'Subir boceto', icon: 'upload', title: `PDF o foto${talles ? ', vale para todos sus talles' : ''}`, onClick: elegir }] : []),
+    ]} boton={{ className: clase, title: texto, contenido }} />
+  );
+  if (!puede) return menu();
+  return <BotonArchivos className={clase} multiple={false} disabled={subiendo} title="Esperá a que termine de subir el boceto anterior" onArchivos={onArchivos} disparador={menu}>
+    {contenido}</BotonArchivos>;
+}
+
 // El boceto grande, con lo que se puede hacer: aprobar, cambiar tipo o producto, abrir en Drive, descargar, quitar.
 // Recién subidos (`subidos`): se abre solo con el primero para revisarlo y, si fueron varios, se pasa al siguiente con ‹ ›.
 export function BocetoVisor({ b, productos, esPedido, onClose, onCambio, logos, subidos, onIr, onBoceteador }: {
@@ -330,7 +389,7 @@ export function BocetoVisor({ b, productos, esPedido, onClose, onCambio, logos, 
       {editable && <button className="btn ghost danger" onClick={quitar}>Quitar</button>}
       <span className="grow" />
       {x.drive_link && <a className="btn" href={x.drive_link} target="_blank" rel="noreferrer"><Icon name="external" size={14} />Abrir en Drive</a>}
-      {onBoceteador && esPdf(x) && x.tipo === 'tecnico' && <button className="btn" onClick={() => onBoceteador(x)} title="Abrirlo en el Boceteador para cambiarle algo: queda una versión nueva"><Icon name="edit" size={14} />Cambiar</button>}
+      {onBoceteador && seModifica(x) && <button className="btn" onClick={() => onBoceteador(x)} title="Abrirlo en el Boceteador para cambiarle algo: queda una versión nueva"><Icon name="edit" size={14} />Modificar</button>}
       <a className="btn" href={urlArchivo(x, true)}><Icon name="download" size={14} />Descargar</a>
       {editable && (x.estado === 'aprobado'
         ? <button className="btn" disabled={guardando} onClick={() => cambiar({ estado: 'para_aprobar' }, 'Quedó «Para aprobar»')} title="Si está mal y hay que corregirlo">Pasar a «Para aprobar»</button>

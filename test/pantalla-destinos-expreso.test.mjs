@@ -4,6 +4,7 @@
 //   escribió a mano y no está en el listado;
 // - que el buscador encuentre provincias y localidades sin tildes, con la provincia al lado, y que Enter agregue;
 // - que la × saque un chip y que al guardar vaya la lista de {provincia, localidad} sin lo que no está en el listado;
+// - que la marca «Sin probar» se vea y se pueda sacar;
 // - que en el celular los chips no se salgan a lo ancho.
 //
 // La libreta se inventa con page.route. Necesita `npm run build` y `npm run dev` corriendo, como el resto. Sin Chromium
@@ -28,6 +29,7 @@ const EXPRESO = {
   completa: 'Pergamino 3751, Villa Soldati, CABA', place_id: null, lat: -34.66, lng: -58.44, mapa: 'ok', punto_manual: false,
   horario: '8 a 15', contacto: null, telefono: null, whatsapp: null, email: null, observaciones: null,
   destinos: [{ provincia: 'Córdoba', localidad: null }, { provincia: 'Entre Ríos', localidad: 'Gualeguaychú' }, { provincia: null, localidad: 'Zona Núcleo' }],
+  sin_probar: true,
   viajes: { seis: 2, total: 9, ultimo: '2026-12-10', proximo: null }, origen: 'hub', editado: true, faltan: [],
   ia_estado: null, ia_nota: null, ia_antes: null, ia_sugerida: null, puede_editar: true, puede_borrar: true,
 };
@@ -85,12 +87,17 @@ test('pantalla: los destinos de un expreso se eligen por provincia y localidad',
       await page.locator('.modal, [role="dialog"]').first().screenshot({ path: `${process.env.CAPTURAS}/destinos-expreso-buscar.png` });
       await buscar.fill('');
     }
+    // La marca «Sin probar» se saca con la casilla.
+    const marca = page.getByRole('checkbox', { name: /^Sin probar/ });
+    assert.ok(await marca.isChecked());
+    await marca.uncheck();
     // La × saca un chip.
     await page.getByRole('button', { name: 'Sacar Gualeguaychú' }).click();
     assert.equal(await page.getByRole('button', { name: 'Sacar Gualeguaychú' }).count(), 0);
     await page.getByRole('button', { name: /^Guardar/ }).last().click();
     await page.waitForTimeout(400);
     assert.equal(guardados.length, 1, 'se guardó una vez');
+    assert.equal(guardados[0].sin_probar, false, 'sacar la marca «Sin probar» viaja como false');
     assert.deepEqual(guardados[0].destinos, [
       { provincia: 'Córdoba', localidad: null }, { provincia: 'La Pampa', localidad: 'Santa Rosa' }, { provincia: 'Mendoza', localidad: null },
     ], 'sin lo que no está en el listado');

@@ -37,7 +37,7 @@ export interface Destino {
   id: number; nombre: string; sucursal: string | null; tipo: Tipo | null; tipo_origen: string | null; grupo_id: number | null; company_id: number | null; empresa: string | null; dominio?: string | null; empresa_origen?: string | null;
   direccion: string | null; localidad: string | null; provincia: string | null; codigo_postal: string | null; zona: string | null; completa: string; place_id: string | null;
   lat: number | null; lng: number | null; mapa: 'ok' | 'sin_buscar' | 'no_encontrado' | 'sin_direccion'; punto_manual: boolean;
-  horario: string | null; contacto: string | null; telefono: string | null; whatsapp: string | null; email: string | null; observaciones: string | null; destinos?: DestinoExpreso[] | null;
+  horario: string | null; contacto: string | null; telefono: string | null; whatsapp: string | null; email: string | null; observaciones: string | null; destinos?: DestinoExpreso[] | null; sin_probar?: boolean;
   viajes: { seis: number; total: number; ultimo: string | null; proximo: string | null };
   origen: string; editado: boolean; faltan: string[];
   ia_estado: 'corregido' | 'ok' | 'dudoso' | null; ia_nota: string | null; ia_antes: DirIA | null; ia_sugerida: DirIA | null; puede_editar: boolean; puede_borrar: boolean;
@@ -482,6 +482,7 @@ function FilaDestino({ d, enGrupo, ultimo, organiza, sel, foco, onMarcar, onFoco
         <div className="ds-tags">
           {!enGrupo && <TipoTag tipo={d.tipo} origen={d.tipo_origen} />}
           {!enGrupo && empresa && <LinkEmpresa empresa={empresa} />}
+          {d.sin_probar && <span className="cr-tag" title="Es nuevo: Formas todavía no lo usó. El Cronograma lo propone después de los conocidos.">Sin probar</span>}
           {d.ia_estado === 'corregido' && <span className="cr-tag" title={`${d.ia_nota ?? ''}${d.ia_antes ? `\nAntes: ${textoDir(d.ia_antes) || '(vacío)'}` : ''}`}>Completado con IA</span>}
           {d.ia_estado === 'dudoso' && <span className="cr-tag warn" title={`${d.ia_nota ?? ''}${d.ia_sugerida ? `\nSugerencia: ${textoDir(d.ia_sugerida)}` : ''}`}>Para revisar</span>}
           {faltan.length > 0 && <span className="ds-falta" title={`Falta: ${faltan.map((f) => FALTA[f]).join(', ')}`}>Falta {faltan.length === 1 ? FALTA[faltan[0]] : `${faltan.length} datos`}</span>}
@@ -630,6 +631,7 @@ function EditarDestino({ d, grupos, organiza, maps, onClose, onListo, onBorrar }
     contacto: d?.contacto ?? '', telefono: d?.telefono ?? '', whatsapp: d?.whatsapp ?? '', email: d?.email ?? '', horario: d?.horario ?? '', observaciones: d?.observaciones ?? '',
   });
   const [destinos, setDestinos] = useState<DestinoExpreso[]>(d?.destinos ?? []);
+  const [sinProbar, setSinProbar] = useState(!!d?.sin_probar);
   const destinosAntes = JSON.stringify(d?.destinos ?? []);
   const [google, setGoogle] = useState<Sugerencia | null>(null);
   const [empresa, setEmpresa] = useState<EmpresaCRM | null>(d ? empresaDe(d) : null);
@@ -644,6 +646,7 @@ function EditarDestino({ d, grupos, organiza, maps, onClose, onListo, onBorrar }
       // está en el listado, queda como estaba hasta que se cambie). Si deja de ser expreso, se borra.
       if (f.tipo === 'expreso' ? JSON.stringify(destinos) !== destinosAntes : !!d?.destinos?.length)
         body.destinos = f.tipo === 'expreso' ? destinos.filter((x) => x.provincia) : [];
+      if (f.tipo === 'expreso' && sinProbar !== !!d?.sin_probar) body.sin_probar = sinProbar;
       if (organiza) body.grupo_id = grupo_id ? Number(grupo_id) : null;
       // La empresa del CRM solo viaja si se tocó: lo que el Hub relacionó solo sigue marcado como deducido.
       if (organiza && (empresa?.id ?? null) !== (d?.company_id ?? null)) body.company_id = empresa?.id ?? null;
@@ -735,6 +738,10 @@ function EditarDestino({ d, grupos, organiza, maps, onClose, onListo, onBorrar }
               <DestinosPicker valor={destinos} onChange={setDestinos} />
               <span className="small muted">El Cronograma lo propone para las entregas que van ahí. Una localidad elegida gana sobre la provincia entera de otro expreso.</span>
             </div>
+            <label className="row small" style={{ gap: 8, alignItems: 'flex-start' }}>
+              <input type="checkbox" checked={sinProbar} onChange={(e) => setSinProbar(e.target.checked)} />
+              <span>Sin probar<span className="muted"> · Formas todavía no lo usó: el Cronograma lo propone después de los conocidos. Cuando salga bien, sacale la marca.</span></span>
+            </label>
           </fieldset>
         )}
 

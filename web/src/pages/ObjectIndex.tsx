@@ -21,7 +21,7 @@ import { CotizacionesSinNegocio } from './Cotizaciones';
 import { CobroFilter, cobroDe, conCobro, QuickFilterBar, quickFilters, relacionDe } from './QuickFilters';
 import { AnterioresCelda, AnterioresFilter, PROP_ANTERIORES, anterioresDe, conAnteriores, conFiltroAnteriores } from '../propietariosAnteriores';
 import { Select } from '../Select';
-import { BotonColapsar } from '../vistaControles';
+import { BotonColapsar, hayAbiertos } from '../vistaControles';
 import { siFestejaPedido } from '../Chispin';
 import { BarraVista, MenuFija, PestanaNombre, ViewMenu, nombreFija, useDefectoFijas, type CrearVista } from '../vistas';
 import { type AdjuntosPedido, type ProduccionPedido, CeldaOc, CeldaProduccion, CeldaResponsable, FilasProductos, FlechaPedido, PREF_PRODUCTOS, productosCerradosAca, recordarProductosAca, useEsperaCorta, useProduccionPedidos, useProductosAbiertos } from './PedidosProductos';
@@ -529,6 +529,9 @@ function IndexFor({ type }: { type: ObjectType }) {
   const { prod, adjuntos } = mostrada.current;
   const registros = mostrada.current.data?.results;
   const rows = useMemo(() => (registros ?? []).map((r) => (patched[r.id] ? { ...r, ...patched[r.id] } : r)), [registros, patched]);
+  // Los pedidos de la página que tienen productos: de ellos sale si el botón dice «Colapsar» o «Expandir».
+  const conProds = esPedidos ? rows.filter((r) => prod[r.id]?.articulos.length) : [];
+  const prodsAbiertos = hayAbiertos(conProds, productos.abierto, !productos.cerrados);
   const allSel = rows.length > 0 && rows.every((r) => selected.has(r.id));
 
   const resize = useColumnResize(cfg.widths, (widths) => setCfg((c) => ({ ...c, widths })));
@@ -702,8 +705,8 @@ function IndexFor({ type }: { type: ObjectType }) {
         </div>
         {/* Los controles de vista, en su propia fila: no se mezclan con los filtros. */}
         <div className="toolbar vista">
-            {type === 'order' && <BotonColapsar on={productos.cerrados} onChange={(v) => productos.todos(!v)} label="Colapsar productos"
-              title={productos.cerrados ? 'Mostrar los productos de cada pedido' : 'Ver solo los pedidos, sin sus productos'} />}
+            {type === 'order' && <BotonColapsar abierto={prodsAbiertos} onChange={(abrir) => productos.todos(abrir, conProds)} que="productos"
+              title={prodsAbiertos ? 'Ver solo los pedidos, sin sus productos' : 'Mostrar los productos de cada pedido'} />}
             <button type="button" className="btn qf-btn" onClick={() => setShow('columns')} title="Agregar o sacar columnas de la tabla"><Icon name="columns" size={14} />Columnas</button>
             <div className="search a-la-derecha"><Icon name="search" /><input className="input" placeholder="Buscar nombre, mail, teléfono…" aria-label="Buscar" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         </div>

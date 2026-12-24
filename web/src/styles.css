@@ -2894,12 +2894,15 @@ table.grid tr.ped-art.entregado .ped-art-n { color: var(--ui-ink-2); }
 .ped-pendiente.tuyo { background: var(--ui-info-soft); color: var(--ui-info-ink); box-shadow: inset 0 0 0 1px currentColor; }
 .ped-sin-arrancar { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: var(--r-pill); font-size: 12px; font-weight: 500;
   color: var(--ui-ink-2); background: var(--ui-surface-sunken); box-shadow: inset 0 0 0 1px var(--ui-line); white-space: nowrap; }
-/* Tablero: los productos adentro de la tarjeta, como los hijos de la tarjeta del PDV en el tablero de Producción. */
-.ped-card-prods { display: flex; flex-direction: column; margin: 2px -12px 0; }
-.ped-card-toggle { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 2px 6px; border: 0; border-radius: var(--r-control);
+/* Tablero: los productos al final de la tarjeta, separados por una línea; al expandir, el detalle llega hasta el borde de
+   abajo. La flecha queda alineada con el resto de la tarjeta. */
+.ped-card-prods { display: flex; flex-direction: column; gap: 4px; margin: 6px -12px 0; padding: 6px 12px 0; border-top: 1px solid var(--ui-line); }
+.ped-card-prods.abierto { margin-bottom: -10px; }
+.ped-card-prods .ped-hijos { margin: 2px -12px 0; }
+.ped-card-toggle { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; margin-left: -4px; padding: 2px 6px 2px 4px; border: 0; border-radius: var(--r-control);
   background: none; color: var(--ui-ink-2); font-size: 12px; font-weight: 500; cursor: pointer; }
 .ped-card-toggle:hover, .ped-card-toggle:focus-visible { background: var(--ui-surface-sunken); color: var(--ui-ink); }
-.ped-hijos { margin-top: 4px; cursor: pointer; }
+.ped-hijos { cursor: pointer; }
 .ped-hijo-sub { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 1px; }
 .card-prod .ped-prod-in { flex-wrap: wrap; row-gap: 4px; }
 .ped-hijos .prod-hijo-pie { flex-wrap: wrap; row-gap: 4px; }

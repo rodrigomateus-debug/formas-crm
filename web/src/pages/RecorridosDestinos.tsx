@@ -8,6 +8,7 @@ import { Avatar, InfoTip, Modal, RecordPicker } from '../components';
 import { Select } from '../Select';
 import { lindo } from './Cronograma';
 import { ThCol, ordenarFilas, useOrdenServidor } from '../tablas';
+import { verboColapsar } from '../vistaControles';
 import { BuscarDireccion, type Sugerencia } from './Direcciones';
 import { CABA, PROVINCIAS, localidadesDe, normalizarUbicacion } from '../localidades';
 import { DestinosPicker } from '../DestinosPicker';
@@ -410,7 +411,7 @@ function GrupoFilas({ grupo, destinos, organiza, sel, foco, onMarcar, onFoco, on
         <td colSpan={5} className="ds-grupo-celda">
           <div className="ds-nivel">
             <button type="button" className="ds-plegar ds-margen" onClick={() => setAbierto(!abierto)} aria-expanded={abierto}
-              aria-label={`${abierto ? 'Plegar' : 'Ver'} las direcciones de ${grupo.nombre}`} title={abierto ? 'Plegar sus direcciones' : 'Ver sus direcciones'}><Icon name="down" size={14} /></button>
+              aria-label={`${verboColapsar(abierto)} las direcciones de ${grupo.nombre}`} title={`${verboColapsar(abierto)} sus direcciones`}><Icon name="down" size={14} /></button>
             <LogoDestino nombre={grupo.nombre} empresa={empresa} />
             <button type="button" className="ds-grupo-nombre" onClick={organiza ? onGrupo : () => setAbierto(!abierto)}><b>{lindo(grupo.nombre)}</b></button>
             <button type="button" className="ds-cuantas" onClick={() => setAbierto(!abierto)}>{destinos.length} {destinos.length === 1 ? 'dirección' : 'direcciones'}</button>

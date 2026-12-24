@@ -44,6 +44,8 @@ import { TAREA_CLIENTE_TOOLS } from './tareaClienteMcp';
 import { sumarContactoPrincipal } from './tareaVinculos';
 import { saludoDe } from './apodo';
 import { SALUD_TOOLS } from './saludMcp';
+import { senalClaude } from './presencia';
+import { PRESENCIA_TOOLS } from './presenciaMcp';
 import { BETA_TOOLS } from './betaMcp';
 import { anotarFalla, esFalla } from './errores';
 import { TAREAS_AUTO_TOOLS } from './tareasAutoMcp';
@@ -721,6 +723,8 @@ const TODAS: Tool[] = [
   // Salud del Hub (saludMcp.ts, errores.ts): los errores anotados y marcarlos resueltos. Solo administradores.
   ...SALUD_TOOLS,
   ...BETA_TOOLS,
+  // Quién tiene el Hub abierto ahora (presenciaMcp.ts).
+  ...PRESENCIA_TOOLS,
   // Charla semanal con la IA (charlasMcp.ts): agenda, transcripción y aprobar o descartar lo que propone.
   ...CHARLAS_TOOLS,
   // Facturación desde el Hub (facturacion.ts, docs/FACTURACION.md): solo para el agente de facturación (o un administrador).
@@ -1060,6 +1064,7 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
     case 'tools/call': {
       const tool = TOOLS.find((t) => t.name === msg.params?.name);
       if (!tool) return fail(-32602, `Herramienta desconocida: ${msg.params?.name}`);
+      if (exec) senalClaude(env, ctx, exec);   // «con Claude» en las fotos de arriba; no espera ni puede fallar
       try {
         if (!alcanza(tool, ctx.user)) throw new HttpError(403, 'Esta herramienta no está en tu perfil.');
         if (!tool.readOnly && ctx.user.role === 'viewer') throw new HttpError(403, 'El usuario del token es de solo lectura.');

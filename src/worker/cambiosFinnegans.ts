@@ -6,7 +6,7 @@ import { conPerfilSql } from './alcance';
 import { CERRADOS, editarProduccion, lista, pdvVista, produccionConfig, puedeEditarProduccion, refrescarPdv } from './produccion';
 import { sumarArticulos } from './produccionhub';
 import { TIPO_SQL } from './servicios';
-import { ocsDeCodigo, ocsDePedidos } from './ordenescompra';
+import { ocsDeProducto, ocsDePedidos } from './ordenescompra';
 import { npDeArticulos } from './npproveedor';
 import { STAGE } from './clickup';
 import { llavePedido } from './pedidosfin';
@@ -130,7 +130,7 @@ export async function revisarCambiosFinnegans(env: Env, recordId: number, antes:
   // el Hub por el SKU no cuenta: nadie lo trabajó todavía.
   const arranco = (a: (typeof arts)[number]) => {
     const codigo = antesDe.get(a.task_id)?.code ?? a.codigo;
-    return [!SIN_ARRANCAR.includes(a.estado) && a.estado, a.proveedor && a.proveedor !== a.proveedor_auto && 'con proveedor', a.impresor && 'con impresor', ocsDeCodigo(ocs, codigo).length > 0 && 'con OC',
+    return [!SIN_ARRANCAR.includes(a.estado) && a.estado, a.proveedor && a.proveedor !== a.proveedor_auto && 'con proveedor', a.impresor && 'con impresor', ocsDeProducto(ocs, codigo, a.task_id).length > 0 && 'con OC',
       nps.get(a.task_id) && 'con NP'].filter(Boolean).join(', ');
   };
   const ctx = await ctxSistema(db, env);

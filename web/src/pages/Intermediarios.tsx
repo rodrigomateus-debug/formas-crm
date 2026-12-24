@@ -2,6 +2,7 @@ import { Fragment, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { http, useAsync, useMeta, useToast, recordUrl, fmtMoney, fmtDate, type CrmRecord } from '../lib';
 import { RecordPicker, alEsc } from '../components';
+import { Beta } from '../beta';
 
 // Intermediarios de compra (pedido de Rodrigo del 07/12/2026; src/worker/intermediarios.ts, docs/INTERMEDIARIOS.md). Una
 // agencia que compra a nombre de marcas: no es un grupo, su venta es de la marca. En el negocio y en el pedido se elige el
@@ -30,7 +31,7 @@ export function IntermediarioCard({ record }: { record: CrmRecord }) {
     const total = (d.marcas ?? []).reduce((a, m) => a + m.importe, 0);
     return (
       <div className="panel assoc-card">
-        <div className="panel-head"><h3>Marcas que compran por acá <span className="muted small">({d.marcas?.length ?? 0})</span></h3><span className="tag info">Intermediario</span></div>
+        <div className="panel-head"><h3>Marcas que compran por acá<Beta de="intermediarios" /> <span className="muted small">({d.marcas?.length ?? 0})</span></h3><span className="tag info">Intermediario</span></div>
         <div className="panel-body small muted" style={{ paddingBottom: 6 }}>
           Compra a nombre de marcas: su venta se suma a cada cliente final (el de cada negocio y pedido), no a esta empresa.{total ? ` Pedidos con marca: ${fmtMoney(total)}.` : ''}
         </div>
@@ -47,7 +48,7 @@ export function IntermediarioCard({ record }: { record: CrmRecord }) {
   if (!d.via.length) return null;
   return (
     <div className="panel assoc-card">
-      <div className="panel-head"><h3>También compra vía {d.via.map((v, i) => <Fragment key={v.id}>{i ? ', ' : ''}{v.name}</Fragment>)}</h3></div>
+      <div className="panel-head"><h3>También compra vía {d.via.map((v, i) => <Fragment key={v.id}>{i ? ', ' : ''}{v.name}</Fragment>)}<Beta de="intermediarios" /></h3></div>
       {d.via.map((v) => (
         <div key={v.id} className="assoc-item"><div className="grow" style={{ minWidth: 0 }}>
           <Link to={recordUrl('company', v.id)}>{v.name}</Link> <span className="tag info sm">Intermediario</span>
@@ -82,7 +83,7 @@ export function ClienteFinalCard({ record, onChange }: { record: CrmRecord; onCh
   const puede = yo.role !== 'viewer';
   return (
     <div className="panel assoc-card">
-      <div className="panel-head"><h3>Cliente final</h3>{!d.cliente_final && <span className="tag warn">Falta</span>}</div>
+      <div className="panel-head"><h3>Cliente final<Beta de="intermediarios" /></h3>{!d.cliente_final && <span className="tag warn">Falta</span>}</div>
       <div className="assoc-item"><div className="grow" style={{ minWidth: 0 }}>
         {d.cliente_final
           ? <><Link to={recordUrl('company', d.cliente_final.id)}>{d.cliente_final.name}</Link>{d.cliente_final.grupo && <span className="small muted"> · grupo {d.cliente_final.grupo}</span>}</>

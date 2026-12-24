@@ -20,3 +20,7 @@ export function enLaBase(sql) {
     ...x, results: results.rows.map((f) => Object.fromEntries(results.columns.map((c, i) => [c, f[i]]))),
   })));
 }
+
+/** El Hub guarda por un día los estados de la lista de ClickUp. La prueba que simula una lista corta los olvida al empezar y
+ *  al terminar: si no, la que corre después en la misma base se queda sin los estados que faltan. */
+export const olvidarEstadosClickup = () => enLaBase("DELETE FROM settings WHERE key = 'clickup_estados'");

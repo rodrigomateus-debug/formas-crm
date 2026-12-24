@@ -4,7 +4,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { enLaBase } from './enLaBase.mjs';
+import { enLaBase, olvidarEstadosClickup } from './enLaBase.mjs';
 
 const BASE = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -83,7 +83,7 @@ function pdvTask(id, npdv, entrega) {
 }
 const PDVS = () => [pdvTask(`cr${RUN}`, PDV, '2026-11-19'), pdvTask(`cv${RUN}`, PDV_V, '2026-10-20')];
 const ESTADOS = ['ingreso de pedido', 'pdv', 'pedido al proveedor', 'en control de depósito', 'en el impresor', 'en revision', 'listo para entergar', 'anulado', 'entregados'];
-// Los colores de la lista real: los estados quedan guardados un día y los usan las otras pruebas.
+// Los colores de la lista real.
 const COLOR = { 'ingreso de pedido': 'var(--cu-status-red)', pdv: '#a18072', 'en revision': '#0f9d9f', 'en el impresor': '#ffc53d', 'listo para entergar': '#008844', anulado: '#8d8d8d', entregados: '#008844' };
 // La entrega pactada que dice Finnegans para el pedido (la prueba del final la cambia).
 let pactadaFinnegans = null;
@@ -93,6 +93,7 @@ let remitoHecho = false, consultasRemito = 0;
 
 let server;
 before(async () => {
+  olvidarEstadosClickup();
   server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
     const p = decodeURIComponent(url.pathname);
@@ -169,7 +170,7 @@ before(async () => {
   });
   await new Promise((r) => server.listen(8797, r));
 });
-after(() => server?.close());
+after(() => { server?.close(); olvidarEstadosClickup(); });
 
 const sync = () => api('POST', '/integrations/clickup/sync', { full: true });
 const semana = async () => (await api('GET', '/cronograma?desde=2026-11-16&hasta=2026-11-22&rd=2026-10-12&rh=2026-12-20')).data;

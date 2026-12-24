@@ -34,10 +34,14 @@ En la conversación de un pedido o negocio, los logos y bocetos que ya se hicier
 `src/worker/usadosAntes.ts`). Son sugerencias, nada se aplica solo:
 
 - Mientras el pedido no tiene logo ni boceto, los últimos se ven arriba del cuadro de escribir. El botón del reloj los abre siempre.
-- La lista junta los logos de la empresa, los bocetos de sus otros pedidos y negocios, y los archivos con «logo» o «boceto» en
-  el nombre que solo se mandaron por esas conversaciones (nunca los del chat interno). El mismo archivo sale una vez.
+- La lista junta los logos de la empresa, los bocetos de sus pedidos y negocios, y los archivos con «logo», «boceto» o «bto» en
+  el nombre que solo se mandaron por las conversaciones de los otros (nunca los del chat interno). El mismo archivo sale una vez.
 - «Usar en este pedido» lo deja en la conversación y pregunta a qué producto va (`Cargar en un producto`). El boceto queda
-  aprobado, como todo el que se carga.
+  aprobado, como todo el que se carga, salvo que el original no lo esté: usarlo en otro producto no lo aprueba.
+- Desde el 24/12/2026 están también los bocetos de este mismo pedido, con «En uso en este pedido» y en qué producto (`en_uso`).
+  Usar uno en otro producto lo suma ahí: el que ya lo tenía lo conserva.
+- De cada boceto va solo la última versión (`idsUltimaVersion`: mismo pedido y mismo producto), con su estado si no está aprobado.
+  La última manda aunque la anterior esté aprobada. `bocetos_buscar` hace lo mismo; con `todas`, vienen todas.
 - El adjunto apunta al archivo de Drive (`mensaje_adjuntos.drive_id`, `origen`; migración 0203): no se copia. Solo se copia el
   que vivía en otra conversación, que se borra con su mensaje.
 - Permisos: lo de un pedido que el usuario no ve no aparece. Los logos de la empresa sí, sin decir de qué pedido.

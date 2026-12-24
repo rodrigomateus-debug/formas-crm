@@ -9,6 +9,7 @@ import { likeContiene } from './like';
 import { Meta } from './meta';
 import { visiblePipelineIds } from './pipelines';
 import { sinTildes, tocarActividad } from './records';
+import { claveNombre, esGenerico } from './talles';
 
 // Bocetos de producción (pedido de Rodrigo del 6/11/2026): por producto del pedido, PDF o imagen. A veces se hacen antes
 // del pedido (en el negocio) y a veces después; primero puede ir una referencia rápida (una foto) y después el técnico con
@@ -57,9 +58,9 @@ export async function bocetosDeNegocios(db: D1Database, orderId: number) {
 
 // Buscar un boceto sin saber de qué pedido es (23/12/2026): todas las palabras de `q` tienen que estar entre el cliente, el pedido
 // o negocio, el PDV, el producto y el nombre del archivo, sin importar tildes ni mayúsculas. Solo los de registros que la
-// persona ve, del más nuevo al más viejo.
+// persona ve, del más nuevo al más viejo. De cada uno va la última versión, como en «Usados antes» (24/12/2026); con `todas`, todas.
 const CANDIDATOS = 500;
-export async function buscarBocetos(db: D1Database, user: User, o: { q?: string; estado?: string; limite?: number }) {
+export async function buscarBocetos(db: D1Database, user: User, o: { q?: string; estado?: string; limite?: number; todas?: boolean }) {
   const palabras = [...new Set(sinTildes(String(o.q ?? '').slice(0, 200)).split(/[^\p{L}\p{N}]+/u).filter(Boolean))].slice(0, 8);
   if (!palabras.length) throw new HttpError(400, 'Decí qué buscar: cliente, PDV, producto o nombre del archivo.');
   if (o.estado && !ESTADOS.includes(o.estado as (typeof ESTADOS)[number])) throw new HttpError(400, `Estado desconocido: ${o.estado}. Opciones: ${ESTADOS.join(', ')}.`);
@@ -79,11 +80,33 @@ export async function buscarBocetos(db: D1Database, user: User, o: { q?: string;
     WHERE ${where.join(' AND ')} ORDER BY b.id DESC LIMIT ${CANDIDATOS}`).bind(...binds)
     .all<{ id: number; nombre: string; producto: string | null; tipo: string; estado: string; con_cliente: string | null; version: number; mime: string | null; size: number | null; fecha: string;
       de_id: number; de_type: string; de_nombre: string; pdv: string | number | null; cliente: string | null; texto: string }>();
-  const son = results.filter((x) => { const t = sinTildes(x.texto); return palabras.every((p) => t.includes(p)); });
+  let son = results.filter((x) => { const t = sinTildes(x.texto); return palabras.every((p) => t.includes(p)); });
+  // Se compara contra todos los de esos registros, no solo los encontrados: una versión vieja puede coincidir y la última no.
+  let anteriores = 0;
+  if (!o.todas && son.length) {
+    const { results: hermanos } = await db.prepare('SELECT id, record_id, producto, producto_nombre, nombre FROM bocetos WHERE archived = 0 AND record_id IN (SELECT value FROM json_each(?))')
+      .bind(JSON.stringify([...new Set(son.map((x) => x.de_id))])).all<ParaVersion>();
+    const ultimas = idsUltimaVersion(hermanos), antes = son.length;
+    son = son.filter((x) => ultimas.has(x.id));
+    anteriores = antes - son.length;
+  }
   return {
     bocetos: son.slice(0, limite).map(({ texto: _, de_id, de_type, de_nombre, pdv, ...b }) => ({ clave: `boceto:${b.id}`, ...b, pdv: pdv == null ? null : String(pdv), de: { id: de_id, type: de_type, nombre: de_nombre } })),
-    hay_mas: son.length > limite || results.length === CANDIDATOS,
+    hay_mas: son.length > limite || results.length === CANDIDATOS, versiones_anteriores: anteriores,
   };
+}
+
+// Las versiones de un mismo boceto: las del mismo producto del mismo pedido o negocio. Un SKU genérico es de varios productos
+// distintos: ahí decide además el nombre. Sin producto, el nombre del producto y, si tampoco tiene, el del archivo.
+interface ParaVersion { id: number; record_id: number; producto: string | null; producto_nombre: string | null; nombre: string }
+export const sinVersion = (archivo: string) => claveNombre(archivo.replace(/\.[a-z0-9]{1,5}$/i, '')).replace(/ (v|ver|version) ?\d+$/, '');
+const claveVersion = (b: ParaVersion) => JSON.stringify([b.record_id, ...(b.producto ? [b.producto, esGenerico(b.producto) ? claveNombre(b.producto_nombre ?? '') : '']
+  : b.producto_nombre ? ['', claveNombre(b.producto_nombre)] : ['', '', sinVersion(b.nombre)])]);
+// Los ids de la última versión de cada uno (la que vale: la última cargada).
+export function idsUltimaVersion(bocetos: ParaVersion[]) {
+  const ultima = new Map<string, number>();
+  for (const b of bocetos) { const k = claveVersion(b); ultima.set(k, Math.max(b.id, ultima.get(k) ?? 0)); }
+  return new Set(ultima.values());
 }
 
 async function siguienteVersion(db: D1Database, recordId: number, producto: string | null) {
@@ -134,7 +157,8 @@ export async function subirBoceto(env: Env, ctx: Ctx, rec: { id: number; object_
 }
 
 // Un adjunto de la conversación que apunta a Drive (un logo o boceto de antes, usadosAntes.ts) como boceto de un producto: el
-// mismo archivo, sin copiarlo.
+// mismo archivo, sin copiarlo. Si el original no está aprobado (para aprobar, o esperando al cliente), usarlo en otro producto no lo
+// aprueba: va con su estado. Uno del mismo pedido lleva siempre lo del cliente, como en copiarBoceto.
 export async function bocetoDesdeAdjunto(db: D1Database, ctx: Ctx, rec: { id: number; object_type: string },
   datos: { adjunto_id?: unknown; producto?: string | null; producto_nombre?: string | null; tipo?: string }) {
   if (!['order', 'deal'].includes(rec.object_type)) throw new HttpError(400, 'Los bocetos van en pedidos o negocios.');
@@ -147,9 +171,12 @@ export async function bocetoDesdeAdjunto(db: D1Database, ctx: Ctx, rec: { id: nu
   const tipo = TIPOS.includes(datos.tipo as (typeof TIPOS)[number]) ? datos.tipo! : (a.mime === 'application/pdf' ? 'tecnico' : 'referencia');
   const producto = datos.producto?.trim() || null;
   const deBoceto = a.origen?.match(/^boceto:(\d+)$/)?.[1];
-  const row = await db.prepare(`INSERT INTO bocetos (record_id, producto, producto_nombre, tipo, estado, version, nombre, mime, size, drive_id, drive_link, origen_id, user_id, datos_drive_id)
-    VALUES (?1, ?2, ?3, ?4, '${AL_CARGAR}', ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, (SELECT datos_drive_id FROM bocetos WHERE id = ?11)) RETURNING id`).bind(rec.id, producto, datos.producto_nombre?.trim() || producto, tipo, await siguienteVersion(db, rec.id, producto),
-    a.nombre, a.mime, a.size, a.drive_id, `https://drive.google.com/file/d/${a.drive_id}/view`, deBoceto ? Number(deBoceto) : null, ctx.user.id).first<{ id: number }>();
+  const original = deBoceto ? await db.prepare('SELECT record_id, estado, cliente FROM bocetos WHERE id = ?').bind(Number(deBoceto)).first<{ record_id: number; estado: string; cliente: string | null }>() : null;
+  const sinAprobar = !!original && estadoArchivo(original) !== 'aprobado';
+  const row = await db.prepare(`INSERT INTO bocetos (record_id, producto, producto_nombre, tipo, estado, version, nombre, mime, size, drive_id, drive_link, origen_id, user_id, datos_drive_id, cliente)
+    VALUES (?1, ?2, ?3, ?4, ?13, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, (SELECT datos_drive_id FROM bocetos WHERE id = ?11), ?14) RETURNING id`).bind(rec.id, producto, datos.producto_nombre?.trim() || producto, tipo, await siguienteVersion(db, rec.id, producto),
+    a.nombre, a.mime, a.size, a.drive_id, `https://drive.google.com/file/d/${a.drive_id}/view`, deBoceto ? Number(deBoceto) : null, ctx.user.id,
+    sinAprobar ? original!.estado : AL_CARGAR, sinAprobar || original?.record_id === rec.id ? original!.cliente : null).first<{ id: number }>();
   await alCliente(db, rec.id, row!.id);
   await tocarActividad(db, rec.id).run();
   return bocetoPorId(db, row!.id);

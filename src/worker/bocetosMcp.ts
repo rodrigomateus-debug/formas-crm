@@ -21,11 +21,12 @@ export const BOCETOS_TOOLS: Tool[] = [
   {
     name: 'bocetos_buscar',
     description: 'Busca bocetos en todos los pedidos y negocios que ve el usuario. q: cliente, N° de PDV, producto, nombre del pedido o del archivo, juntos y en cualquier orden '
-      + '(«acme taza», «31277»). Del más nuevo al más viejo, con su `clave` («boceto:12») para boceto_archivo, boceto_mandar y usar_de_antes. hay_mas: hay otros, afiná la búsqueda.',
+      + '(«acme taza», «31277»). Del más nuevo al más viejo, con su `clave` («boceto:12») para boceto_archivo, boceto_mandar y usar_de_antes. De cada boceto va la última versión; versiones_anteriores: cuántas '
+      + 'viejas coincidían (con todas: true, vienen). estado y con_cliente (espera, mandar, cambios): si no está aprobado, decilo. hay_mas: hay otros, afiná la búsqueda.',
     readOnly: true,
     ver,
-    inputSchema: { type: 'object', properties: { q: { type: 'string' }, estado: { type: 'string', enum: ['para_aprobar', 'aprobado'] }, limite: { type: 'integer', description: 'hasta 50; por defecto, 20' } }, required: ['q'] },
-    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', '/bocetos/buscar', { query: { q: a.q, estado: a.estado, limite: a.limite } }),
+    inputSchema: { type: 'object', properties: { q: { type: 'string' }, estado: { type: 'string', enum: ['para_aprobar', 'aprobado'] }, limite: { type: 'integer', description: 'hasta 50; por defecto, 20' }, todas: { type: 'boolean' } }, required: ['q'] },
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', '/bocetos/buscar', { query: { q: a.q, estado: a.estado, limite: a.limite, todas: a.todas === true ? '1' : undefined } }),
   },
   {
     name: 'boceto_archivo',

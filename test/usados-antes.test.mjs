@@ -3,6 +3,7 @@
 // permisos de la pantalla, también desde el conector. Drive simulado (test/google-falso.mjs); datos inventados.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { googleFalso } from './google-falso.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
@@ -27,6 +28,17 @@ const herramienta = (tok) => async (name, args = {}) => {
   const r = (await (await fetch(`${CRM}/mcp/${tok}`, { method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })).json()).result;
   return { error: !!r.isError, data: r.isError ? r.content[0].text : JSON.parse(r.content[0].text) };
+};
+
+const sql = (command) => {
+  for (let i = 0; ; i++) {
+    try { return execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' }); }
+    catch (e) {
+      // La base local está ocupada por el servidor (SQLITE_BUSY): se reintenta.
+      if (i >= 5 || !/database is locked|SQLITE_BUSY/.test(String(e.stderr ?? '') + String(e.stdout ?? '') + e.message)) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000 * (i + 1));
+    }
+  }
 };
 
 let g;
@@ -69,7 +81,7 @@ test('usados antes: se sugieren, se elige uno, entra al chat y se carga en un pr
   assert.deepEqual([adj.nombre, adj.origen], ['Marca color.svg', `logo:${logo.id}`]);
   assert.equal((await api('GET', `/mensaje-adjuntos/${adj.id}`)).data.toString(), SVG('M0 0h9v9z'));
   r = await ver();
-  assert.deepEqual([r.sugerir, r.items.find((i) => i.tipo === 'logo' && i.id === logo.id).en_este], [false, true]);
+  assert.deepEqual([r.sugerir, r.items.find((i) => i.clave === `logo:${logo.id}`).en_este], [false, true]);
   await api('PUT', `/records/order/${nuevo.id}/logos/producto`, { producto: 'GORRA-1', logo_id: logo.id });
 
   // El boceto aprobado del otro pedido: queda aprobado en este, con el mismo archivo de Drive.
@@ -128,4 +140,99 @@ test('usados antes: permisos de la pantalla y conector', async (t) => {
   assert.equal(c.error, false, JSON.stringify(c.data));
   assert.deepEqual((await api('GET', `/records/order/${deAna.id}/logos`)).data.elegidos, [{ producto: 'GORRA-1', logo_id: logo.id }]);
   assert.equal((await claude('cargar_usado_antes', { id: deAna.id, adjunto: m.data.adjuntos[0].id, como: 'boceto', producto: 'GORRA-1' })).error, true, 'un SVG no va como boceto');
+});
+
+test('usados antes: los bocetos del mismo pedido, en qué producto están y solo la última versión de cada uno', async (t) => {
+  if (!(await api('GET', '/integrations/bocetos')).data.cuenta_de_servicio) { t.skip('sin GOOGLE_SA_JSON de prueba'); return; }
+  const emp = await crear('company', { name: `Mismo ${RUN}` });
+  const ped = await crear('order', { hs_order_name: `Mismo ${RUN}` }, [emp.id]);
+  const otro = await crear('order', { hs_order_name: `Otro ${RUN}` }, [emp.id]);
+  const subir = async (rec, nombre, producto, producto_nombre) => (await api('POST', `/records/order/${rec.id}/bocetos`, form(nombre, PDF(nombre), { ...(producto ? { producto } : {}), ...(producto_nombre ? { producto_nombre } : {}) }, 'application/pdf'))).data;
+  const estado = (b, e) => api('PATCH', `/bocetos/${b.id}`, { estado: e });
+  const ver = async (rec = ped) => (await api('GET', `/records/order/${rec.id}/usados-antes`)).data;
+
+  const taza1 = await subir(ped, 'taza uno.pdf', 'TAZA-1', 'Taza');
+  const taza2 = await subir(ped, 'taza dos.pdf', 'TAZA-1', 'Taza');
+  // Un SKU genérico en dos productos distintos: son dos bocetos.
+  const bolso = await subir(ped, 'bolso.pdf', 'PICPS_GE_6000', 'Bolso reforzado');
+  const vela = await subir(ped, 'vela.pdf', 'PICPS_GE_6000', 'Vela aromática');
+  // Sin producto: dos archivos distintos son dos bocetos; el «v2» de uno, su versión nueva.
+  await subir(ped, 'Lapicera.pdf');
+  const suelto2 = await subir(ped, 'Lapicera v2.pdf');
+  const suelto3 = await subir(ped, 'Paraguas.pdf');
+  let r = await ver();
+  assert.deepEqual(r.items.map((i) => i.id), [suelto3, suelto2, vela, bolso, taza2].map((b) => b.id), 'una por boceto, la última, y las más nuevas primero');
+  assert.equal(r.sugerir, false);
+  const taza = r.items.find((i) => i.id === taza2.id);
+  assert.deepEqual([taza.en_este, taza.en_uso, taza.de, taza.estado, taza.version], [true, ['Taza'], null, 'aprobado', 2]);
+  assert.deepEqual(r.items.find((i) => i.id === suelto3.id).en_uso, []);
+
+  // Desde otro pedido de la empresa: los mismos, sin las versiones viejas, tampoco si la vieja se había mandado por la conversación.
+  const a = (await api('POST', `/records/order/${ped.id}/conversacion/adjuntos`, form('Boceto viejo.pdf', PDF('x'), {}, 'application/pdf'))).data;
+  await api('POST', `/records/order/${ped.id}/conversacion`, { body: 'va', adjuntos: [a.id] });
+  const b2 = (await api('POST', `/records/order/${ped.id}/conversacion/adjuntos`, form('taza uno.pdf', PDF('taza uno.pdf'), {}, 'application/pdf'))).data;
+  await api('POST', `/records/order/${ped.id}/conversacion`, { body: 'va', adjuntos: [b2.id] });
+  const bto = [];
+  for (const n of ['BTO-MOCHILA V1.pdf', 'BTO-MOCHILA V2.pdf']) {
+    const x = (await api('POST', `/records/order/${ped.id}/conversacion/adjuntos`, form(n, PDF(n), {}, 'application/pdf'))).data;
+    await api('POST', `/records/order/${ped.id}/conversacion`, { body: 'va', adjuntos: [x.id] });
+    bto.push(x.id);
+  }
+  r = await ver(otro);
+  assert.deepEqual(r.items.filter((i) => i.clave.startsWith('boceto:')).map((i) => i.id), [suelto3, suelto2, vela, bolso, taza2].map((b) => b.id));
+  assert.deepEqual(r.items.filter((i) => i.clave.startsWith('adjunto:')).map((i) => i.id).sort(), [a.id, bto[1]].sort());
+  assert.deepEqual(r.items.find((i) => i.id === taza2.id).en_uso, [], 'en este otro pedido no lo usa nadie');
+  // Una versión vieja no se lista, pero pedida por su clave se puede usar.
+  assert.equal((await api('POST', `/records/order/${otro.id}/usados-antes`, { clave: `boceto:${taza1.id}` })).status, 201);
+
+  // Usarlo en otro producto del mismo pedido lo suma: el que lo tenía lo conserva.
+  const usar = async (rec, b, producto, producto_nombre) => {
+    const m = (await api('POST', `/records/order/${rec.id}/usados-antes`, { clave: `boceto:${b.id}` })).data;
+    return (await api('POST', `/records/order/${rec.id}/bocetos/desde-adjunto`, { adjunto_id: m.adjuntos[0].id, producto, producto_nombre })).data;
+  };
+  assert.equal((await usar(ped, taza2, 'VASO-1', 'Vaso')).estado, 'aprobado');
+  r = await ver();
+  const enDos = r.items.filter((i) => i.nombre === 'taza dos');
+  assert.equal(enDos.length, 1, 'el mismo archivo, una sola vez');
+  assert.deepEqual([enDos[0].en_uso.sort(), enDos[0].version], [['Taza', 'Vaso'], 2]);
+  assert.equal((await api('GET', `/records/order/${ped.id}/bocetos`)).data.bocetos.find((b) => b.id === taza2.id).producto, 'TAZA-1');
+
+  // La última manda aunque esté mal y la anterior esté aprobada; usarla en otro producto no la aprueba, tampoco en otro pedido.
+  const gorra1 = await subir(ped, 'gorra uno.pdf', 'GORRA-1', 'Gorra');
+  const gorra2 = await subir(ped, 'gorra dos.pdf', 'GORRA-1', 'Gorra');
+  await estado(gorra2, 'para_aprobar');
+  r = await ver();
+  assert.ok(!r.items.some((i) => i.id === gorra1.id));
+  assert.equal(r.items.find((i) => i.id === gorra2.id).estado, 'para_aprobar');
+  assert.equal((await usar(ped, gorra2, 'BUZO-1', 'Buzo')).estado, 'para_aprobar');
+  assert.equal((await usar(otro, gorra2, 'BUZO-1', 'Buzo')).estado, 'para_aprobar');
+
+  // Los logos del pedido, con el mismo criterio.
+  const logo = (await api('POST', `/records/order/${ped.id}/logos`, form('Marca.svg', SVG('M0 0h6v6z'), { producto: 'TAZA-1' }))).data;
+  assert.deepEqual((await ver()).items.find((i) => i.clave === `logo:${logo.id}`).en_uso, ['Taza']);
+
+  // El conector devuelve lo mismo que la pantalla, y el buscador también va con la última.
+  const yo = (await api('GET', '/users')).data.find((u) => u.email === 'rodrigo.mateus@formaspublicitarias.com');
+  const claude = herramienta(await tokenDe(yo.id));
+  assert.deepEqual((await claude('usados_antes', { id: ped.id })).data.items, (await ver()).items);
+  // (El mismo archivo en otro producto o pedido es otro resultado: dice dónde está cada uno.)
+  const buscar = async (args) => { const x = (await claude('bocetos_buscar', args)).data; return [x.bocetos.map((b) => b.id), x.versiones_anteriores]; };
+  let [ids, viejas] = await buscar({ q: `Mismo ${RUN} gorra` });
+  assert.deepEqual([ids.includes(gorra2.id), ids.includes(gorra1.id), viejas], [true, false, 1]);
+  assert.deepEqual(await buscar({ q: `Mismo ${RUN} gorra uno` }), [[], 1], 'solo coincide la vieja: se avisa');
+  [ids, viejas] = await buscar({ q: `Mismo ${RUN} gorra`, todas: true });
+  assert.deepEqual([ids.includes(gorra1.id), viejas], [true, 0]);
+});
+
+test('usados antes: uno que espera al cliente no queda aprobado al usarlo en otro producto', async (t) => {
+  if (!(await api('GET', '/integrations/bocetos')).data.cuenta_de_servicio) { t.skip('sin GOOGLE_SA_JSON de prueba'); return; }
+  const emp = await crear('company', { name: `Espera ${RUN}` });
+  const ped = await crear('order', { hs_order_name: `Espera ${RUN}` }, [emp.id]);
+  const b = (await api('POST', `/records/order/${ped.id}/bocetos`, form('Remera.pdf', PDF('remera'), { producto: 'REM-1', producto_nombre: 'Remera' }, 'application/pdf'))).data;
+  sql(`UPDATE bocetos SET cliente = 'espera' WHERE id = ${b.id}`);
+  const u = (await api('GET', `/records/order/${ped.id}/usados-antes`)).data.items[0];
+  assert.deepEqual([u.id, u.con_cliente], [b.id, 'espera']);
+  const m = (await api('POST', `/records/order/${ped.id}/usados-antes`, { clave: u.clave })).data;
+  const c = (await api('POST', `/records/order/${ped.id}/bocetos/desde-adjunto`, { adjunto_id: m.adjuntos[0].id, producto: 'BUZ-1', producto_nombre: 'Buzo' })).data;
+  assert.deepEqual([c.estado, c.cliente, c.origen_id], ['aprobado', 'espera', b.id]);
 });

@@ -1,3 +1,4 @@
+import { revisarFotos } from './fotosMail';
 import type { Env, User } from './env';
 import { HttpError, now } from './env';
 import { atiende } from './alcance';
@@ -417,8 +418,9 @@ const claveFotos = (env: Env) => `foto-mail:${env.SESSION_SECRET}`;
 const DIAS_FOTO = 180;
 export async function fotosParaMail(env: Env, fotos: Array<string | null | undefined>): Promise<Map<string, string>> {
   const out = new Map<string, string>();
+  const como = await revisarFotos(fotos);   // una foto que la tienda ya sacó no va: en el correo se vería rota
   for (const f of new Set(fotos)) {
-    if (!f || out.has(f)) continue;
+    if (!f || out.has(f) || como.get(f) === 'no') continue;
     if (/^https?:\/\//i.test(f)) { out.set(f, f.replace(/^http:/i, 'https:')); continue; }
     const m = /^\/api\/produccion\/([^/?]+)\/foto\?v=(.+)$/.exec(f);
     if (!m || !env.SESSION_SECRET || !env.APP_URL) continue;

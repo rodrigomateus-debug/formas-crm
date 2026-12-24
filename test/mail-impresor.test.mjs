@@ -4,6 +4,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import http from 'node:http';
 import { googleFalso } from './google-falso.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
@@ -18,11 +19,18 @@ async function call(method, path, body) {
   return { status: res.status, data: t ? JSON.parse(t) : null };
 }
 const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
-let g, antes = null;
-before(async () => { g = await googleFalso(); });
+let g, antes = null, tienda;
+// La tienda: una foto que anda y otra que ya no está (contesta 404 con una página, como la de verdad).
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+before(async () => {
+  g = await googleFalso();
+  tienda = http.createServer((req, res) => (req.url.startsWith('/viva') ? res.writeHead(200, { 'content-type': 'image/png' }).end(PNG) : res.writeHead(404, { 'content-type': 'text/html' }).end('<p>No está</p>')));
+  await new Promise((ok) => tienda.listen(0, '127.0.0.1', ok));
+});
 after(async () => {
   como = null;
   if (antes) await call('PUT', '/produccion/config', { replica_clickup: antes.replica_clickup, unidades: antes.unidades });
+  tienda.close();
   await g.cerrar();
 });
 const deB64 = (s) => Buffer.from(s.replace(/\s+/g, ''), 'base64');
@@ -101,6 +109,14 @@ test('mail al impresor: el texto pedido, las fechas, los adjuntos y el envío', 
   assert.deepEqual([suyo(m, 0), suyo(m, 1)], [[`boceto:${b1.id}`, null], [`boceto:${b2.id}`, null]]);
   assert.deepEqual([m.avisos, m.productos.map((p) => !!p.boceto.sin_aprobar)], [[], [false, true]], 'sin aprobar: el aviso va en su producto');
 
+  // Las fotos: si la guardada ya no está en la tienda, va otra del mismo producto; si no hay, sin foto y con aviso.
+  const foto = (x) => `http://127.0.0.1:${tienda.address().port}/${x}-${RUN}.png`;
+  sql(`INSERT INTO stp_imagenes (pedido, sku, image_url) VALUES ('PEDVTAFP - ${npdv}', 'GOR${RUN.toUpperCase()}', '${foto('muerta')}'), ('PEDVTAFP - ${npdv}', 'LAP${RUN.toUpperCase()}', '${foto('muerta')}');
+    INSERT OR REPLACE INTO products (code, name, image_url, tipo, checked_at) VALUES ('GOR${RUN}', 'Gorro', '${foto('viva')}', 'producto', '2999-01-01')`);
+  m = await mail();
+  assert.deepEqual(m.productos.map((p) => p.foto), [foto('viva'), null]);
+  assert.deepEqual(m.avisos, ['La foto guardada de Lapicera Nando - Azul ya no anda: va sin foto.']);
+
   // Permisos: Ventas no lo ve ni lo manda.
   como = vende.email;
   assert.equal((await call('GET', `/produccion/${gorro}/borrador-impresor`)).status, 403);
@@ -131,6 +147,10 @@ test('mail al impresor: el texto pedido, las fechas, los adjuntos y el envío', 
   const ps = partes(crudo);
   assert.equal(ps.find((p) => p.tipo === 'text/plain').datos.toString(), `${m.cuerpo.replace('logo y bocetos', 'bocetos')}\n\n- Gorro Mesh Negro - Algodon: 5 unidades\n  Boceto: Boceto Gorro ñandú.pdf · Logo: no lleva\n- Lapicera Nando - Azul: 10 unidades\n  Boceto: no lleva · Logo: no lleva`);
   assert.match(ps.find((p) => p.tipo === 'text/html').datos.toString(), /Comparto bocetos para.*Gorro Mesh Negro/s);
+  // La foto va adentro del mail, no como link a la tienda.
+  const cid = crudo.match(/Content-ID: <([^>]+)>/)[1], html = ps.find((p) => p.tipo === 'text/html').datos.toString();
+  assert.deepEqual([...html.matchAll(/<img src="([^"]+)"/g)].map((x) => x[1]), [`cid:${cid}`]);
+  assert.equal(Buffer.compare(ps.find((p) => p.tipo === 'image/png').datos, PNG), 0, 'la foto llega entera');
   const adj = ps.filter((p) => p.nombre);
   assert.deepEqual(adj.map((p) => p.nombre), ['Boceto Gorro ñandú.pdf']);
   assert.equal(Buffer.compare(adj[0].datos, PDF), 0, 'el adjunto llega entero');

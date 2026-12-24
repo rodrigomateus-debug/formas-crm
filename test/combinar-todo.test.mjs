@@ -34,7 +34,7 @@ const OTRA_COSA = new Set([
   // hijas de una fila que sí pasa, o cosas con su propia tabla
   'pipeline_id', 'stage_id', 'encargo_id', 'idea_id', 'document_id', 'nc_id', 'muestra_id', 'origen_id', 'file_id', 'remito_id', 'token_id',
   'adjunto_id', 'direccion_id', 'lugar_id', 'grupo_id', 'logo_id', 'link_id', 'session_id', 'facturacion_id', 'bloqueo_id', 'segmento_id',
-  'plantilla_id', 'campana_id', 'envio_id', 'charla_id', 'option_id', 'tanda_id', 'cotizacion_id', 'clave_id',
+  'plantilla_id', 'campana_id', 'envio_id', 'charla_id', 'option_id', 'tanda_id', 'cotizacion_id', 'clave_id', 'boceto_id', 'mail_id',
   // de afuera del Hub
   'hs_id', 'external_id', 'client_id', 'task_id', 'drive_id', 'datos_drive_id', 'foto_drive_id', 'place_id', 'transaccion_id', 'conversation_id',
   'oc_id', 'studio_id', 'stp_id', 'mov_id', 'message_id', 'gmail_id',

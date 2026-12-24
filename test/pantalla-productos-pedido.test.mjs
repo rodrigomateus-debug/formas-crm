@@ -205,7 +205,7 @@ test('Logo y Boceto de cada producto: siempre a la vista, con su estado, y «+ B
   // Con boceto: verlo, uno nuevo o subir otro. El último, primero.
   await boton('Lapicera', 'Boceto').click();
   const menu = p.getByRole('menu');
-  assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), ['Ver v2 · Técnico · para aprobar', 'Ver v1 · Técnico', 'Descargar', 'Nuevo boceto', 'Subir otro']);
+  assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), ['Ver v2 · Técnico · para aprobar', 'Ver v1 · Técnico', 'Mandar al cliente', 'Descargar', 'Nuevo boceto', 'Subir otro']);
   if (CAPTURAS) await p.waitForTimeout(500), await p.screenshot({ path: `${CAPTURAS}/menu.png` });
   await menu.getByRole('menuitem', { name: 'Ver v2' }).click();
   await p.getByRole('dialog').getByRole('button', { name: 'Aprobar' }).waitFor();
@@ -220,7 +220,7 @@ test('Logo y Boceto de cada producto: siempre a la vista, con su estado, y «+ B
   }
   // Modificar: abre ese boceto en el Boceteador, con su producto. Uno que es una foto no se puede (arriba, el de la Lapicera).
   await boton('Mochila', 'Boceto').click();
-  assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), ['Ver v1 · Técnico', 'Modificar boceto', 'Descargar', 'Nuevo boceto', 'Subir otro']);
+  assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), ['Ver v1 · Técnico', 'Modificar boceto', 'Mandar al cliente', 'Descargar', 'Nuevo boceto', 'Subir otro']);
   if (CAPTURAS) await p.waitForTimeout(500), await p.screenshot({ path: `${CAPTURAS}/menu-modificar.png` });
   const [pedida] = await Promise.all([p.waitForRequest(/\/boceteador\?repetir=/), menu.getByRole('menuitem', { name: 'Modificar boceto' }).click()]);
   assert.equal(new URL(pedida.url()).searchParams.get('repetir'), 'boceto:4');

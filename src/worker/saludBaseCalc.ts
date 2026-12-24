@@ -62,6 +62,15 @@ export function pisadas(corridas: Corrida[], cronCampanas: string) {
   return res;
 }
 
+// Finnegans se lee cuando hay una factura nueva y, si no, una vez por noche (syncFacturas en finnegans.ts). Que hayan pasado
+// horas sin leer es normal: está trabada si hay facturas en la cola desde hace más de 6 horas o si no corrió ni a la noche.
+export function avisoFinnegans(horasLectura: number, horasEnCola: number): string | null {
+  const h = Math.round(horasLectura);
+  if (horasLectura > 6 && horasEnCola > 6) return `Hay facturas nuevas sin leer: la última lectura fue hace ${h} horas.`;
+  if (horasLectura > 30 && Number.isFinite(horasLectura)) return `La última lectura de facturas fue hace ${h} horas: tampoco corrió la de la noche.`;
+  return null;
+}
+
 // ---------- El semáforo ----------
 
 // ultimaCorrida: cuándo terminó la última corrida de una tarea programada (null: ninguna en 7 días; undefined: no revisar).
@@ -171,10 +180,12 @@ export function evaluarBase(inf: Informe | null, historia: Historia[], corridas:
     if (ex.cfTokenVence && dias(ex.cfTokenVence) < 14) add({ nivel: dias(ex.cfTokenVence) < 3 ? 'rojo' : 'amarillo', clave: 'cf_token', titulo: `El token de Cloudflare del repo vence en ${Math.floor(dias(ex.cfTokenVence))} días`,
       detalle: 'Sin él no se publica ni se respalda.', arreglo: 'Crear uno nuevo con los mismos permisos y cargarlo en los secretos del repo.' });
     for (const w of ex.workflows ?? []) {
-      const horasBien = w.ultimoBien ? (ahoraMs - Date.parse(w.ultimoBien)) / 3600_000 : Infinity;
+      // Contra la hora del informe, no la de ahora: el informe sale antes que el respaldo del día, así que cuando se lee a la
+      // mañana siguiente siempre parecía faltar uno (24/12/2026). Si el informe deja de salir, avisa «informe_viejo».
+      const horasBien = w.ultimoBien ? (Date.parse(inf!.at) - Date.parse(w.ultimoBien)) / 3600_000 : Infinity;
       if (w.nombre === 'Probar y publicar' && w.conclusion && w.conclusion !== 'success') add({ nivel: 'rojo', clave: 'wf_publicar', titulo: 'La última publicación falló',
         detalle: `«Probar y publicar» terminó en «${w.conclusion}» (${(w.at ?? '').slice(0, 16).replace('T', ' ')} UTC): lo último de main no está en el Hub.`, arreglo: 'Ver la corrida en GitHub y relanzar solo la última.' });
-      if (w.nombre === 'Respaldo de la base' && horasBien > 36) add({ nivel: horasBien > 72 ? 'rojo' : 'amarillo', clave: 'wf_respaldo', titulo: w.ultimoBien ? `El último respaldo bueno es de hace ${Math.round(horasBien)} horas` : 'No hay respaldos buenos recientes',
+      if (w.nombre === 'Respaldo de la base' && horasBien > 36) add({ nivel: horasBien > 72 ? 'rojo' : 'amarillo', clave: 'wf_respaldo', titulo: w.ultimoBien ? `El último respaldo bueno tenía ${Math.round(horasBien)} horas al hacer el informe` : 'No hay respaldos buenos recientes',
         detalle: 'Queda el Time Travel de D1 (30 días), pero no la copia aparte.', arreglo: 'Ver «Respaldo de la base» en GitHub Actions (¿está activado?).' });
     }
   }

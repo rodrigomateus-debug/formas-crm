@@ -37,6 +37,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 | Bajar una parte de la pantalla aparte (`lazy`) | Uses `importarConRecarga` | [14](#14-publicar-pantallas-abiertas-y-migraciones) |
 | Sumar una migración | Sea compatible con el código anterior y no repita número con otro PR abierto | [14](#14-publicar-pantallas-abiertas-y-migraciones) |
 | Contar lo que hace la gente desde afuera | Descartes a los programas por cómo actúan, no solo por cómo se presentan | [18](#18-un-robot-que-parece-una-persona) |
+| Agregar un aviso de Salud del Hub | Compares contra la hora en que se midió y sepas cada cuánto tiene que pasar | [20](#20-un-aviso-que-suena-todos-los-días) |
 | Escribir una prueba | Los números de PDV salgan de un rango que no use otra; las fechas «hace N horas» valgan a cualquier hora | [16](#16-pruebas-que-fallan-al-azar) |
 
 ## Base de datos (D1)
@@ -336,6 +337,18 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Qué cuidar.** Un número demasiado bueno se revisa antes de mostrarlo: mirá cuánto tardó cada clic desde que salió el mail.
   El tiempo solo no alcanza: un filtro que vuelve horas después y toca un solo link todavía pasaría.
 - **Prueba.** `test/seguimiento-campanas.test.mjs`.
+
+### 20. Un aviso que suena todos los días
+
+- **Qué pasó.** Salud del Hub avisaba cada mañana que el último respaldo tenía 44 horas y que Finnegans no se leía hacía 9. El
+  respaldo de cada día había salido bien y no había ninguna factura nueva para leer.
+- **Por qué.** El respaldo se medía contra la hora de ahora con datos del informe del día anterior, que sale antes que el
+  respaldo. Y Finnegans se lee cuando hay una factura nueva o a la noche: no leer durante horas es lo normal.
+- **Cómo se arregló.** El respaldo se mide contra la hora del informe. Finnegans avisa si hay facturas en la cola sin leer o si
+  tampoco corrió la lectura de la noche (`avisoFinnegans` en `src/worker/saludBaseCalc.ts`).
+- **Qué cuidar.** Un dato guardado se compara contra la hora en que se midió. Y antes de avisar «hace mucho que no pasa», ver
+  cada cuánto tiene que pasar. Un aviso que suena siempre tapa al que importa.
+- **Prueba.** `test/salud-base-calc.test.mjs`.
 
 ## Para sumar una entrada
 

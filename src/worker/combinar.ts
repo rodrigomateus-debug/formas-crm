@@ -87,6 +87,8 @@ export const PASA: Regla[] = [
   { tabla: 'lugares', col: 'company_id', tipos: EMPRESA, que: 'Destinos de Recorridos' },
   { tabla: 'destino_grupos', col: 'company_id', tipos: EMPRESA, que: 'Grupos de destinos' },
   { tabla: 'razones_sociales', col: 'company_id', tipos: EMPRESA, que: 'Razones sociales' },
+  { tabla: 'pedidos_cliente_final', col: 'cliente_final_id', tipos: EMPRESA, que: 'Cliente final de pedidos (intermediarios)' },
+  { tabla: 'pedidos_cliente_final', col: 'intermediario_id', tipos: EMPRESA, que: 'Pedidos de un intermediario de compra' },
   { tabla: 'produccion_opciones', col: 'company_id', tipos: EMPRESA, que: 'Proveedores e impresores', otroChequeo: true },
   { tabla: 'document_sessions', col: 'company_id', tipos: EMPRESA, que: 'Visitas a documentos (por empresa)' },
   // Del contacto.

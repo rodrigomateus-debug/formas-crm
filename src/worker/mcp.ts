@@ -29,6 +29,7 @@ import { hoyBsAs } from './cronograma';
 import { DEPOSITO_TOOLS } from './depositoMcp';
 import { CONFIGURACION_TOOLS } from './configuracionMcp';
 import { FICHA_TOOLS } from './fichaMcp';
+import { INTERMEDIARIOS_TOOLS } from './intermediariosMcp';
 import { BOCETOS_TOOLS } from './bocetosMcp';
 import { CALENDARIO_TOOLS } from './calendarioMcp';
 import { RECORRIDOS_TOOLS } from './recorridosMcp';
@@ -706,6 +707,7 @@ const TODAS: Tool[] = [
   ...DEPOSITO_TOOLS,
   ...CONFIGURACION_TOOLS,
   ...FICHA_TOOLS,
+  ...INTERMEDIARIOS_TOOLS,
   ...BOCETOS_TOOLS,
   ...CALENDARIO_TOOLS,
   ...RECORRIDOS_TOOLS,

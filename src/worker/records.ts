@@ -15,6 +15,7 @@ import { likeContiene } from './like';
 import { assertCrearPedido } from './pedidosAMano';
 import { FACTURACION_ABIERTA, pasarSql } from './combinar';
 import { grupoAEmpresa } from './grupos';
+import { clienteFinalAEmpresa } from './intermediarios';
 
 // Los registros nuevos arrancan en este id para no chocar con los ids de HubSpot que trae la migración
 // (los migrados conservan su id de HubSpot, así los links y los tableros siguen andando).
@@ -677,6 +678,8 @@ export async function mergeRecords(db: D1Database, ctx: Ctx, type: ObjectType, p
     // de la otra en su grupo (grupos.ts).
     await nombresDeEmpresa(db);
     await grupoAEmpresa(db, ctx, loserId, primaryId);
+    // Y los negocios que la tenían de cliente final (intermediarios.ts).
+    await clienteFinalAEmpresa(db, ctx, loserId, primaryId);
   }
   await refreshActivityDates(db, [primaryId]);
   if (type === 'contact' || type === 'company') await recalcularPropietarios(db, [primaryId]);

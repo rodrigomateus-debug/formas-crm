@@ -15,6 +15,7 @@ import { Adjuntos, Saldo, SinFacturar } from './PropBoard';
 import PropBoard from './PropBoard';
 import ImportModal from './Import';
 import { RecordPreview } from './RecordPage';
+import { esIntermediario } from './Intermediarios';
 import { ColumnWidths, EstadoCliente, EstadoEntrega, EtapaPedido, UnidadBadge, UserChip, WhatsAppLink, useColumnResize } from '../components';
 import { BulkBar } from './Bulk';
 import { CotizacionesSinNegocio } from './Cotizaciones';
@@ -782,7 +783,9 @@ const FilaLista = memo(function FilaLista({ type, r, columns, seleccionada, enVi
       <tr className={`${seleccionada ? 'sel' : ''}${abierto ? ' ped-con-arts' : ''}`}>
         <td className="check"><input type="checkbox" aria-label={`Seleccionar ${r.name}`} checked={seleccionada} onChange={() => toggleSel(r.id)} /></td>
         <td className="name">{type === 'company' || type === 'contact'
-          ? <Link to={recordUrl(type, r.id)} className="with-logo" title={r.name}><Avatar name={r.name} type={type} domain={r.props.domain} email={r.props.email} /><span className="ellipsis">{r.name}</span><MarcasRelacion props={r.props} small sinSoloCliente /></Link>
+          ? <Link to={recordUrl(type, r.id)} className="with-logo" title={r.name}><Avatar name={r.name} type={type} domain={r.props.domain} email={r.props.email} /><span className="ellipsis">{r.name}</span><MarcasRelacion props={r.props} small sinSoloCliente />
+            {/* Intermediario de compra (intermediarios.ts): compra a nombre de marcas, su venta es de ellas. */}
+            {type === 'company' && esIntermediario(r.props.intermediario) && <span className="tag info sm" title="Intermediario de compra: compra a nombre de marcas; su venta se suma a cada cliente final">Intermediario</span>}</Link>
           : esPedidos ? <span className="ped-nombre"><FlechaPedido p={p} abierto={abierto} onToggle={() => alternar(r.id)} nombre={r.name} /><Link to={recordUrl(type, r.id)} title={r.name} className="ellipsis">{r.name}</Link><SinFacturar r={r} /></span>
           : <Link to={recordUrl(type, r.id)} title={r.name}>{r.name}</Link>}
           <button className="btn sm peek" onClick={() => setPreview(r.id)}>Vista previa</button></td>

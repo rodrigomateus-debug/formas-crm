@@ -42,6 +42,18 @@ const MAILS_IMPRESOR = `produccion_mails m JOIN users u ON u.id = m.user_id WHER
 
 export const BETA: FuncionBeta[] = [
   {
+    // Intermediarios de compra (docs/INTERMEDIARIOS.md): sin pantalla propia, la etiqueta va en las tarjetas de la ficha.
+    clave: 'intermediarios', nombre: 'Intermediarios de compra', desde: '2026-12-24',
+    criterios: [
+      { texto: 'Empresas marcadas como intermediario', meta: 2,
+        sql: "SELECT COUNT(*) AS n FROM records WHERE object_type = 'company' AND archived = 0 AND json_extract(props, '$.intermediario') IN (1, 'true')" },
+      { texto: 'Pedidos con cliente final', sql: 'SELECT COUNT(*) AS n FROM pedidos_cliente_final', meta: 20 },
+      { texto: 'Rodrigo revisó las marcas genéricas y dudosas de la propuesta', hecho: false },
+      dias('2026-12-24', 14),
+      sinErrores('intermediario'),
+    ],
+  },
+  {
     clave: 'charla', nombre: 'Charla semanal', ruta: '/charla', desde: '2026-12-23',
     criterios: [
       { texto: 'La charla de los lunes, prendida', sql: "SELECT COUNT(*) AS n FROM settings WHERE key = 'charlas' AND json_extract(value, '$.activa') = 1", meta: 1 },

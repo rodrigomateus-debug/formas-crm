@@ -372,6 +372,8 @@ export async function guardarDestino(env: Env, ctx: Ctx, id: number | null, b: R
     if (!d.ok) throw new HttpError(400, d.error);
     campos.destinos = d.json;
   }
+  // Un expreso que todavía no se usó: el Cronograma lo propone después de los conocidos.
+  if (b.sin_probar !== undefined && typeof b.sin_probar !== 'boolean') throw new HttpError(400, 'sin_probar va como true o false.');
   if (campos.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(campos.email)) throw new HttpError(400, 'El mail no parece válido.');
   // Elegida de Google Maps: el servidor le vuelve a pedir el lugar a Google (calle y altura, localidad, provincia, CP y el punto).
   let google: Awaited<ReturnType<typeof lugarGoogle>> | null = null;
@@ -396,6 +398,7 @@ export async function guardarDestino(env: Env, ctx: Ctx, id: number | null, b: R
     const nuevo = await crearLugar(db, ctx, { nombre, direccion: dirFinal, ...campos, company_id: organiza(ctx.user) ? Number(b.company_id) || null : null });
     const extra: string[] = [], vals: unknown[] = [];
     for (const k of ['codigo_postal', 'sucursal', 'whatsapp', 'email', 'destinos'] as const) if (campos[k]) { extra.push(`${k} = ?`); vals.push(campos[k]); }
+    if (b.sin_probar) extra.push('sin_probar = 1');
     if (tipo) { extra.push("tipo = ?", "tipo_origen = 'manual'"); vals.push(tipo); }
     if (google) { extra.push('place_id = ?'); vals.push(google.place_id); }
     if (organiza(ctx.user) && Number(b.grupo_id)) { extra.push('grupo_id = ?'); vals.push(Number(b.grupo_id)); }
@@ -414,6 +417,7 @@ export async function guardarDestino(env: Env, ctx: Ctx, id: number | null, b: R
   if (google) { sets.push('place_id = ?'); vals.push(google.place_id); }
   else if (b.direccion !== undefined && b.place_id === null) sets.push('place_id = NULL');
   if (tipo !== undefined) { sets.push('tipo = ?', 'tipo_origen = ?'); vals.push(tipo, tipo ? 'manual' : null); }
+  if (b.sin_probar !== undefined) { sets.push('sin_probar = ?'); vals.push(b.sin_probar ? 1 : 0); }
   const empresaAMano = b.company_id !== undefined && organiza(ctx.user);
   if (b.grupo_id !== undefined) {
     if (!organiza(ctx.user)) throw new HttpError(403, 'Agrupar destinos es de Logística.');

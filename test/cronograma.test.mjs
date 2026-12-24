@@ -881,6 +881,25 @@ test('cronograma: una entrega al interior va en «Van por expreso», no en el re
   assert.match(malo.data.error, /Ciudad Inventada/);
   assert.equal((await api('PATCH', `/recorridos/libreta/${cuarto.data.id}`, { destinos: [] })).status, 200);
   assert.equal((await ruta()).paradas.find((p) => p.clave === antes.clave).expreso_propuesto?.nombre, `Expreso Sierras ${RUN}`);
+  // «Sin probar» (24/12/2026): aunque nombre la localidad, va después del conocido que lleva a la provincia entera.
+  const libreta = (id, b) => api('PATCH', `/recorridos/libreta/${id}`, b);
+  const enRuta = async () => (await ruta()).paradas.find((p) => p.clave === antes.clave);
+  assert.equal((await libreta(cuarto.data.id, { sin_probar: 'si' })).status, 400);
+  assert.equal((await libreta(cuarto.data.id, { sin_probar: true, destinos: [{ provincia: 'Córdoba', localidad: 'Río Cuarto' }] })).status, 200);
+  par = await enRuta();
+  assert.deepEqual([par.expreso_propuesto?.nombre, par.expreso_propuesto?.sin_probar], [`Expreso Sierras ${RUN}`, false]);
+  assert.deepEqual([par.expreso_sin_probar?.nombre, par.expreso_sin_probar?.sin_probar], [`Expreso Imperio ${RUN}`, true]);
+  // Sin ninguno conocido que lleve ahí, se propone el nuevo, con la marca.
+  await libreta(lugar.data.id, { activo: false });
+  par = await enRuta();
+  assert.deepEqual([par.expreso_propuesto?.nombre, par.expreso_propuesto?.sin_probar, par.expreso_sin_probar ?? null], [`Expreso Imperio ${RUN}`, true, null]);
+  await libreta(lugar.data.id, { activo: true });
+  // Marcado como probado, vuelve a ganar por nombrar la localidad. Cambiar otro dato no toca la marca.
+  await libreta(cuarto.data.id, { horario: '9 a 12' });
+  assert.equal((await enRuta()).expreso_sin_probar?.nombre, `Expreso Imperio ${RUN}`);
+  await libreta(cuarto.data.id, { sin_probar: false });
+  par = await enRuta();
+  assert.deepEqual([par.expreso_propuesto?.nombre, par.expreso_propuesto?.sin_probar, par.expreso_sin_probar ?? null], [`Expreso Imperio ${RUN}`, false, null]);
   await api('PATCH', `/recorridos/libreta/${cuarto.data.id}`, { activo: false });
   // Sacado de la libreta, ya no se propone.
   assert.equal((await api('PATCH', `/recorridos/libreta/${lugar.data.id}`, { activo: false })).status, 200);

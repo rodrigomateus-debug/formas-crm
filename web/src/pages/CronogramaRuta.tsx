@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { http, qs, useToast, Icon } from '../lib';
@@ -19,6 +19,7 @@ import { SIN_BULTOS, cargaRecorrido, desgloseBultos, fotoVehiculo, sumarBultos, 
 // recorrido más corto»; se reparten en varios recorridos (uno por chofer) y cada uno sale de un depósito. Los tiempos
 // son los de un día de tránsito moderado según la hora (ruta.ts); todavía no usan el tránsito del momento.
 
+interface Propuesto { nombre: string; motivo: string; horario: string | null; sin_probar?: boolean }
 export interface Parada {
   clave: string; nombre: string; direccion: string | null; origen: 'pedido' | 'finnegans' | 'ultima_entrega' | 'empresa' | 'libreta' | 'expreso' | null;
   lat: number | null; lng: number | null; punto_manual: boolean; horario: [number, number] | null; horario_texto: string | null;
@@ -26,7 +27,8 @@ export interface Parada {
   // Entrega al interior (pedido de Rodrigo del 21/12/2026): no está en ningún recorrido hasta que se elige el expreso
   // («Van por expreso»). `lleva_chofer`: es al interior, pero alguien dijo que la lleva el chofer.
   interior?: { km: number } | null; lleva_chofer?: boolean;
-  expreso_propuesto?: { nombre: string; motivo: string; horario: string | null } | null;   // el último con esa empresa o el de la agenda que lleva ahí
+  expreso_propuesto?: Propuesto | null;   // el último con esa empresa o el de la agenda que lleva ahí
+  expreso_sin_probar?: Propuesto | null;   // otro que lleva ahí y todavía no se usó: segunda opción, después del conocido
   company_id: number | null; record_id: number | null; movimientos: Mov[];
   encargos?: Encargo[];   // lo que pidió alguien para ese día en ese lugar (Recorridos)
   lugar?: { nombre: string; horario: string | null; telefono: string | null; contacto: string | null; observaciones: string | null; coordinacion: string | null } | null;
@@ -57,9 +59,9 @@ export interface Datos { fecha: string; paradas: Parada[]; llegan: Mov[]; retira
   choferes: string[]; con_link?: string[]; expresos?: Array<{ id: number; nombre: string; direccion: string | null }>; bases: BaseGeo[]; buscando: number; puede_editar: boolean;
   vehiculos?: Vehiculo[];   // la camioneta de cada chofer (pantalla Choferes): para avisar si la carga no entra
   interior_km?: number;     // desde cuántos km del depósito una entrega es al interior (0: apagado)
-  expresos_libreta?: Array<{ id: number; nombre: string; direccion: string | null; horario?: string | null; destinos?: Array<{ provincia: string | null; localidad: string | null }> }>;   // los expresos de la libreta, para elegir
+  expresos_libreta?: Array<{ id: number; nombre: string; direccion: string | null; horario?: string | null; destinos?: Array<{ provincia: string | null; localidad: string | null }>; sin_probar?: boolean }>;   // los expresos de la libreta, para elegir
 }
-type Expreso = { id: number; nombre: string; direccion: string | null };
+type Expreso = { id: number; nombre: string; direccion: string | null; sin_probar?: boolean };
 // Los expresos para elegir: los de la lista de choferes y expresos y los de la libreta de direcciones, sin repetir.
 const expresosPara = (d: Datos): Expreso[] => [...new Map([...(d.expresos ?? []), ...(d.expresos_libreta ?? [])].map((x) => [lindo(x.nombre).toLowerCase(), x])).values()];
 
@@ -819,11 +821,11 @@ function VanPorExpreso({ datos, puede, onAbrir, onListo }: { datos: Datos; puede
                     ? <button key={m.id} type="button" className="cr-link" onClick={() => onAbrir(m.record_id!)}>PDV {m.npdv}</button>
                     : <span key={m.id}>PDV {m.npdv ?? '—'}</span>))}
                     <span className="muted"> · {lineasMovs(p.movimientos).map((l) => l.texto).filter(Boolean).join(' · ')}</span></span>
-                  {p.expreso_propuesto && (
-                    <span className="cr-interior-propuesto small">
-                      Conviene <b>{lindo(p.expreso_propuesto.nombre)}</b>.{' '}
-                      <span className="muted">{p.expreso_propuesto.motivo}{p.expreso_propuesto.horario ? ` Recibe ${p.expreso_propuesto.horario}.` : ''}</span>
-                    </span>
+                  {p.expreso_propuesto && <PropuestoTexto x={p.expreso_propuesto} antes={p.expreso_propuesto.sin_probar ? 'Puede ir por' : 'Conviene'} />}
+                  {p.expreso_sin_probar && (
+                    <PropuestoTexto x={p.expreso_sin_probar} antes="También puede ir por">
+                      {puede && <>{' '}<button type="button" className="cr-link" disabled={ocupado === p.clave} onClick={() => usar(p, p.expreso_sin_probar!.nombre)}>Usar este</button></>}
+                    </PropuestoTexto>
                   )}
                 </div>
                 {puede && (
@@ -847,7 +849,17 @@ function VanPorExpreso({ datos, puede, onAbrir, onListo }: { datos: Datos; puede
   );
 }
 
-function PorExpreso({ p, expresos, onListo }: { p: Parada; expresos: Array<{ id: number; nombre: string; direccion: string | null }>; onListo: () => void }) {
+// Un expreso propuesto: el nombre, por qué y cuándo recibe. El que todavía no se usó lleva la marca «Sin probar».
+function PropuestoTexto({ x, antes, children }: { x: Propuesto; antes: string; children?: ReactNode }) {
+  return (
+    <span className="cr-interior-propuesto small">
+      {antes} <b>{lindo(x.nombre)}</b>{x.sin_probar ? <> <span className="cr-tag" title="Es nuevo en la libreta: Formas todavía no lo usó. Cuando salga bien, se marca como probado en Recorridos → Destinos.">Sin probar</span> </> : '. '}
+      <span className="muted">{x.motivo}{x.horario ? ` Recibe ${x.horario}.` : ''}</span>{children}
+    </span>
+  );
+}
+
+function PorExpreso({ p, expresos, onListo }: { p: Parada; expresos: Array<{ id: number; nombre: string; direccion: string | null; sin_probar?: boolean }>; onListo: () => void }) {
   const toast = useToast();
   const [expreso, setExpreso] = useState(p.expreso?.nombre ?? p.expreso_propuesto?.nombre ?? '');
   const [guia, setGuia] = useState(p.expreso?.guia ?? '');
@@ -865,7 +877,7 @@ function PorExpreso({ p, expresos, onListo }: { p: Parada; expresos: Array<{ id:
     <form className="cr-editar" onKeyDown={alEsc(onListo)} onSubmit={(e) => { e.preventDefault(); if (expreso) void guardar(expreso); }}>
       <label>Expreso
         <Select className="input sm" value={expreso} placeholder="Elegí un expreso" aria-label="Expreso" onChange={(e) => { if (e.target.value === '+') setNuevo(true); else setExpreso(e.target.value); }}>
-          {[...new Set([...lista.map((x) => x.nombre), ...(expreso ? [expreso] : [])])].map((n) => <option key={n} value={n}>{n}</option>)}
+          {[...new Set([...lista.map((x) => x.nombre), ...(expreso ? [expreso] : [])])].map((n) => <option key={n} value={n}>{n}{lista.some((x) => x.nombre === n && x.sin_probar) ? ' (sin probar)' : ''}</option>)}
           <option value="+"><span className="select-nuevo"><Icon name="plus" size={13} />Agregar expreso…</span></option>
         </Select></label>
       <label>Número de guía (se puede cargar después)<input className="input sm" value={guia} onChange={(e) => setGuia(e.target.value)} maxLength={80} /></label>

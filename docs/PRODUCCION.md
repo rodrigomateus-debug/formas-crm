@@ -238,6 +238,7 @@ La marca (`src/worker/bocetoRegla.ts`, la misma regla en el servidor y en la pan
 | --- | --- |
 | Falta boceto | Está en «boceto pendiente», salió de ahí sin boceto o Producción lo marcó |
 | Boceto para aprobar | El último cargado en el pedido está mal: Producción lo pasó a «para aprobar» |
+| Esperando al cliente | El último se le mandó al cliente para que lo apruebe y todavía no contestó, o hay una versión corregida que falta mandarle |
 | Boceto aprobado | Hay uno cargado (todos arrancan aprobados), o Producción marcó que lo está aunque no esté en el Hub |
 | No lleva boceto | Producción lo marcó, o el impresor es «SIN LOGO» |
 | ¿Boceto? | Está en el impresor y no hay ningún dato: se pregunta, no se afirma que falta |
@@ -245,6 +246,8 @@ La marca (`src/worker/bocetoRegla.ts`, la misma regla en el servidor y en la pan
 
 - **Todo boceto que se carga arranca aprobado** (Ro, 23/12/2026). Si Producción ve que está mal, toca la marca y lo pasa a «Para
   aprobar»; al cargar el corregido, vuelve a aprobado solo.
+- **Si se le mandó al cliente para aprobar** (Ro, 24/12/2026; ver «Mandar los bocetos al cliente» en `docs/PEDIDOS.md`), queda «Esperando al
+  cliente» hasta que la comercial anote qué contestó. Al aprobar la impresión pregunta, sin bloquear. Marcarlo aprobado acá también vale.
 - Con bocetos cargados manda **el último**, no «alguno aprobado»: si no, uno viejo taparía que el nuevo está mal. Solo un «no lleva»
   marcado después le gana a uno para aprobar.
 - **Al salir de «boceto pendiente»** pregunta si ya está. Desde el conector, sin contestar, queda «Falta boceto».
@@ -254,7 +257,7 @@ La marca (`src/worker/bocetoRegla.ts`, la misma regla en el servidor y en la pan
   que ya lo tenían resuelto.
 - Marcar «está aprobado» un producto con un boceto cargado sin aprobar aprueba ese archivo.
 - Volver a «boceto pendiente» borra el «aprobado» o «no lleva» que se había marcado a mano.
-- **Sin boceto (N)**, arriba de la tabla, deja solo los que faltan, están para aprobar o no se sabe. Se guarda con la vista.
+- **Sin boceto (N)**, arriba de la tabla, deja solo los que faltan, están para aprobar, esperan al cliente o no se sabe. Se guarda con la vista.
 - **Aviso de boceto mal** (tipo `pdv_boceto_mal`): cuando Producción o un administrador pasa un boceto de un pedido a «para aprobar»,
   a la comercial y su back office, en el momento. Si lo vuelve a aprobar antes de que salga el mail, el aviso se saca.
 - **Aviso a la comercial** y a su back office (campanita y mail, tipo `pdv_sin_boceto`): cuando un producto marcado «falta»
@@ -649,7 +652,8 @@ lleva fotos ni adjuntos.
 - **La ventana** se ordenó probándola con pedidos inventados de 1, 3 y 9 productos (23/12/2026): productos antes que el texto, lo que falta al
   lado de «Enviar» con «Ir», «Se adjunta» para controlar y, al elegir, primero lo más probable y al final lo del chat interno. Lo
   escrito a mano queda si se cierra sin enviar (en esa pestaña del navegador).
-- **En la tabla**, el artículo que ya salió dice «Enviado» y el día. Si cambia de impresor, se va.
+- **En la tabla**, el artículo que ya salió dice «Enviado» y el día. Si cambia de impresor, se va. Un mail a una casilla de la
+  casa (`dominiosInternos`) es una prueba y no lo marca.
 - **Una sola vez**: cada mail se anota antes de salir (`produccion_mails`, migración 0219) y la ventana avisa si ya se mandó. Si
   Gmail no confirma, no se repite solo: hay que mirar Enviados.
 

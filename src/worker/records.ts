@@ -58,7 +58,7 @@ export interface CrmRecord {
   created_by?: number | null;   // quien lo creó (borrarPropios.ts: puede borrar sus negocios y pedidos)
 }
 
-const FREE_MAIL = new Set([
+export const FREE_MAIL = new Set([
   'gmail.com', 'hotmail.com', 'hotmail.com.ar', 'yahoo.com', 'yahoo.com.ar', 'outlook.com', 'outlook.com.ar', 'live.com',
   'live.com.ar', 'icloud.com', 'me.com', 'aol.com', 'protonmail.com', 'fibertel.com.ar', 'speedy.com.ar', 'arnet.com.ar',
   'msn.com', 'gmx.com', 'mail.com',

@@ -167,7 +167,7 @@ export async function conversacion(db: D1Database, ctx: Ctx, recordId: number, o
       FROM producto_logos pl JOIN logos l ON l.id = pl.logo_id AND l.archived = 0 WHERE pl.record_id = ? AND pl.updated_at > ? LIMIT 100`).bind(recordId, desde),
     // Para marcar los adjuntos ya cargados en un producto (adjuntosAsignados.ts): todos los bocetos vigentes, los logos
     // elegidos y los nombres de los productos. Siempre enteros (no solo lo nuevo): la marca de un mensaje viejo cambia.
-    db.prepare('SELECT nombre, size, producto, producto_nombre, estado FROM bocetos WHERE record_id = ? AND archived = 0 LIMIT 500').bind(recordId),
+    db.prepare('SELECT nombre, size, producto, producto_nombre, estado, cliente FROM bocetos WHERE record_id = ? AND archived = 0 LIMIT 500').bind(recordId),
     db.prepare(`SELECT l.nombre, l.size, pl.producto FROM producto_logos pl JOIN logos l ON l.id = pl.logo_id AND l.archived = 0 WHERE pl.record_id = ? LIMIT 300`).bind(recordId),
     db.prepare('SELECT code, name, grupo_talle FROM line_items WHERE record_id = ? ORDER BY position LIMIT 300').bind(recordId),
   ]);

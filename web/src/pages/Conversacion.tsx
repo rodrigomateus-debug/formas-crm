@@ -39,9 +39,9 @@ interface Respuesta { ahora: string; nombre?: string; items: Item[]; participant
 // Archivos de la conversación ya cargados en un producto (src/worker/adjuntosAsignados.ts, pedido de Rodrigo del 18/12/2026):
 // por id del adjunto, en qué productos está y como qué. Llega entero en cada lectura (también en las de «lo nuevo»), porque
 // la marca de un mensaje viejo cambia cuando alguien lo carga.
-export interface Asignacion { como: 'boceto' | 'logo'; producto: string; producto_nombre: string; estado?: 'aprobado' | 'para_aprobar' }
+export interface Asignacion { como: 'boceto' | 'logo'; producto: string; producto_nombre: string; estado?: 'aprobado' | 'para_aprobar' | 'esperando_cliente' }
 const AsignadosCtx = createContext<Record<string, Asignacion[]>>({});
-const detalleAsignacion = (x: Asignacion) => `${x.como === 'logo' ? 'Logo' : x.estado === 'aprobado' ? 'Boceto aprobado' : 'Boceto para aprobar'} en ${x.producto_nombre}`;
+const detalleAsignacion = (x: Asignacion) => `${x.como === 'logo' ? 'Logo' : x.estado === 'aprobado' ? 'Boceto aprobado' : x.estado === 'esperando_cliente' ? 'Boceto esperando al cliente' : 'Boceto para aprobar'} en ${x.producto_nombre}`;
 // La marquita verde: «En <producto>» o «En N productos»; al pasar el mouse, el detalle (boceto o logo, en cuál).
 export function MarcaAsignado({ id, sobreImagen }: { id: number; sobreImagen?: boolean }) {
   const l = useContext(AsignadosCtx)[String(id)];

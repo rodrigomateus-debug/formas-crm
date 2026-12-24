@@ -22,7 +22,7 @@ export function quePreguntar(arts: ConBoceto[], estado: string): 'imprimir' | 'a
 export const conArchivo = (arts: ConBoceto[]): boolean | 'algunos' => { const n = arts.filter((a) => a.boceto_archivo).length; return n > 0 && (n === arts.length || 'algunos'); };
 
 const AYUDA: Record<Boceto, string> = {
-  falta: 'Todavía falta el boceto', para_aprobar: 'El boceto cargado en el pedido está para aprobar: hay que corregirlo', aprobado: 'El boceto está aprobado',
+  falta: 'Todavía falta el boceto', para_aprobar: 'El boceto cargado en el pedido está para aprobar: hay que corregirlo', esperando_cliente: 'Se le mandó al cliente y todavía no aprobó esta versión', aprobado: 'El boceto está aprobado',
   no_lleva: 'No lleva boceto', sin_dato: 'Está en el impresor y no se sabe si tiene el boceto',
 };
 // En «boceto pendiente» el estado ya dice que falta: ahí no se repite.
@@ -60,12 +60,12 @@ export function VentanaBoceto({ p, onCerrar }: { p: PreguntaDeBoceto; onCerrar: 
     <Modal title={imprimir ? '¿Está aprobado el boceto?' : p.motivo === 'avanza' ? '¿Ya está el boceto?' : 'Boceto'} onClose={onCerrar}
       footer={<>{sacar && <button type="button" className="btn ghost" onClick={() => elegir(null)}>Sacar la marca</button>}
         <button type="button" className="btn" onClick={onCerrar}>Cancelar</button></>}>
-      <p style={{ margin: 0 }}>{marcar ? p.texto : <>{p.texto} pasa a <b>{p.estado?.replace('entergar', 'entregar')}</b>{cargado ? ' y el boceto cargado está para aprobar.' : imprimir ? ' y no figura un boceto aprobado.' : '.'}</>}</p>
+      <p style={{ margin: 0 }}>{marcar ? p.texto : <>{p.texto} pasa a <b>{p.estado?.replace('entergar', 'entregar')}</b>{cargado ? (p.actual === 'esperando_cliente' ? ' y el cliente todavía no aprobó el boceto.' : ' y el boceto cargado está para aprobar.') : imprimir ? ' y no figura un boceto aprobado.' : '.'}</>}</p>
       <div className="boceto-ops">
         {opcion('aprobado', 'Sí, está aprobado', cargado ? 'Vale el último cargado en el pedido' : 'Aunque no esté cargado en el pedido')}
         {marcar && p.archivo && opcion('para_aprobar', 'Está mal, pasarlo a «Para aprobar»', 'Le avisamos a la comercial. Cuando se cargue el corregido, vuelve a aprobado solo')}
         {marcar ? !cargado && opcion('falta', 'Todavía falta', 'Puede avanzar igual. Cuando esté en el impresor le avisamos a la comercial')
-          : cargado ? opcion('falta', 'Pasarlo igual', 'Sigue a la vista que está para aprobar')
+          : cargado ? opcion('falta', 'Pasarlo igual', p.actual === 'esperando_cliente' ? 'Sigue a la vista que espera al cliente' : 'Sigue a la vista que está para aprobar')
           : opcion('falta', imprimir ? 'Pasarlo igual, sin boceto' : 'Todavía falta', imprimir ? 'Queda a la vista que falta el boceto' : 'Puede avanzar igual. Cuando esté en el impresor le avisamos a la comercial')}
         {!(marcar && cargado && p.actual === 'aprobado') && opcion('no_lleva', 'No lleva', 'Este producto no necesita boceto')}
       </div>

@@ -34,7 +34,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
       + '`para_avanzar` (true si el comercial lo pasó a «Listo para producción» y Producción todavía no movió ningún producto: la etiqueta «Para avanzar» de la pantalla; '
       + 'deja de serlo cuando un producto pasa a otro estado, asignarse no alcanza), `listo_desde` (desde cuándo espera) y `mensajes` (el «💬 N» de la pantalla: `total`, `conversacion`, `interno` y `ultimo`, la fecha del último; '
       + 'el chat interno solo se cuenta para Producción, Logística, Depósito y admin; sin mensajes, null). Los listos para avanzar vienen primero. '
-      + 'Cada artículo trae `boceto`, aparte del estado: falta, para_aprobar (el último cargado en el pedido está mal y hay que corregirlo), aprobado (así arranca todo boceto que se carga), no_lleva, sin_dato (ya está en el impresor y nadie dijo nada) '
+      + 'Cada artículo trae `boceto`, aparte del estado: falta, para_aprobar (el último cargado en el pedido está mal y hay que corregirlo), esperando_cliente (se le mandó al cliente y todavía no lo aprobó), aprobado (así arranca todo boceto que se carga), no_lleva, sin_dato (ya está en el impresor y nadie dijo nada) '
       + 'o null (todavía no importa); con `boceto_por` si lo marcó alguien en Producción. Un producto puede avanzar sin boceto; `sin_boceto: true` deja solo los que no lo tienen aprobado. Se marca con produccion_boceto. '
       + '`oc` son las órdenes de compra de cada artículo (con `manual` si la vinculó una persona) y, en el PDV, `ocs_libres` las del pedido que no tiene ningún producto: se vinculan con produccion_oc. '
       + 'Con `agrupar: "estado_producto"` devuelve en cambio `grupos`: los productos por su estado (como el tablero «Agrupar por: Estado del producto»), '
@@ -48,7 +48,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
         creado_desde: { type: 'string', description: 'AAAA-MM-DD: PDV creados desde ese día.' }, creado_hasta: { type: 'string', description: 'AAAA-MM-DD: PDV creados hasta ese día.' }, eventos: { type: 'boolean', description: 'Solo los PDV de pedidos que son evento.' },
         con_mensajes: { type: 'boolean', description: 'Solo los PDV cuyo pedido tiene mensajes (conversación o, para el equipo, chat interno), los de más mensajes primero.' },
         fechas_estado: { type: 'boolean', description: 'Suma desde cuándo está cada artículo en su estado (estado_desde; null si no cambió desde noviembre de 2026) y el «Entregado el» del pedido (entregado_el).' },
-        sin_boceto: { type: 'boolean', description: 'Solo los productos sin un boceto aprobado, en el estado que estén (falta, para_aprobar o sin_dato): el botón «Sin boceto».' },
+        sin_boceto: { type: 'boolean', description: 'Solo los productos sin un boceto aprobado, en el estado que estén (falta, para_aprobar, esperando_cliente o sin_dato): el botón «Sin boceto».' },
         para_avanzar: { type: 'boolean', description: 'Solo los PDV listos para avanzar, que Producción todavía no arrancó (pedido en «Listo para producción» y ningún producto movido de «pdv»).' },
         entrega_desde: { type: 'string', description: 'AAAA-MM-DD: PDV con entrega (real o, si no tiene, pactada) desde ese día.' }, entrega_hasta: { type: 'string', description: 'AAAA-MM-DD: PDV con entrega hasta ese día.' },
         comercial: { type: 'integer', description: 'id de usuario del comercial (dueño del pedido).' }, asignado: { type: 'integer', description: 'id de usuario de quien lo produce (asignado).' }, limite: { type: 'integer' },
@@ -140,7 +140,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
   {
     name: 'produccion_boceto',
     description: 'Dice cómo está el boceto de uno o varios productos de Producción, sin cambiar su estado (como tocar la marca del boceto en la tabla): `tareas` (task_id de artículos; en una prenda vale '
-      + 'para todos sus talles y en un kit para sus piezas) y `boceto`: aprobado (aunque el archivo no esté cargado; si hay uno para aprobar en el pedido, lo aprueba), para_aprobar (el último cargado en el pedido está mal; tiene que haber uno), falta, no_lleva o null (saca lo marcado y '
+      + 'para todos sus talles y en un kit para sus piezas) y `boceto`: aprobado (aunque el archivo no esté cargado; si hay uno para aprobar o esperando al cliente en el pedido, lo aprueba), para_aprobar (el último cargado en el pedido está mal; tiene que haber uno), falta, no_lleva o null (saca lo marcado y '
       + 'queda lo que digan los archivos). Con «falta», cuando el producto está en el impresor le llega un aviso a la comercial. Lo cargado en el pedido manda: con un boceto aprobado ahí no se puede marcar falta: si está mal, para_aprobar. Eso le avisa a la comercial; al cargar el corregido, queda aprobado solo. '
       + 'Devuelve `cambiados`, `fallas` y cómo quedaron los PDV. Solo Producción y administradores.',
     inputSchema: { type: 'object', properties: { tareas: { type: 'array', items: { type: 'string' } }, boceto: { type: ['string', 'null'], enum: ['aprobado', 'para_aprobar', 'falta', 'no_lleva', null] } }, required: ['tareas', 'boceto'] },

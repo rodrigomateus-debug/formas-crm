@@ -1,4 +1,4 @@
-import { bocetosPorProducto, ultimoBoceto } from './bocetoRegla';
+import { bocetosPorProducto, estadoArchivo, ultimoBoceto } from './bocetoRegla';
 import type { Ctx, Env } from './env';
 import { llamarApi, type Exec } from './mcpPuente';
 
@@ -102,6 +102,7 @@ export const FICHA_TOOLS: Tool[] = [
   {
     name: 'bocetos',
     description: 'Los bocetos de un negocio o pedido (y, en un pedido, los de sus negocios), con estado (aprobado, como arrancan todos; para_aprobar si alguien vio que está mal), tipo y producto. '
+      + 'cliente: espera (se le mandó y no contestó), mandar (versión nueva, falta mandársela), cambios (pidió cambios: cliente_dijo) o aprobado; vacío, no se le mandó para aprobar (bocetos_cliente). '
       + 'nota: qué cambió si repite otro. tiene_datos: se hizo con el Boceteador y se puede volver a abrir. Para ver, bajar o mandar uno, boceto_archivo y boceto_mandar con «boceto:<id>». Se suben desde la pantalla; para hacer o repetir uno, boceto_preparar.',
     readOnly: true,
     inputSchema: { type: 'object', properties: { type: TIPO, id: ID }, required: ['type', 'id'] },
@@ -151,7 +152,7 @@ export const FICHA_TOOLS: Tool[] = [
     name: 'productos_logo_boceto',
     description: 'Cada producto de un pedido (sin los servicios; una prenda con talles es un producto) con su foto y si ya tiene logo y boceto, '
       + 'como la lista de «Cargar en un producto» de la conversación: logo elegido, sugerido (no se eligió; la empresa tiene logos y logo_id es el primero que se sugiere) o falta; '
-      + 'boceto aprobado, para_aprobar o falta (vale el último cargado; `bocetos` los trae todos). `producto` es la clave para logo_cambiar y boceto_cambiar.',
+      + 'boceto aprobado, esperando_cliente (se le mandó y no contestó), para_aprobar o falta (vale el último cargado; `bocetos` los trae todos). `producto` es la clave para logo_cambiar y boceto_cambiar.',
     readOnly: true,
     inputSchema: { type: 'object', properties: { id: { type: 'number', description: 'Id del pedido' } }, required: ['id'] },
     run: async (a, ctx, env, _b, exec) => {
@@ -244,7 +245,7 @@ export const FICHA_TOOLS: Tool[] = [
 // es del producto.
 type Renglon = { code: string | null; name: string; tipo?: string | null; grupo?: string | null; image_url?: string | null };
 type LogoRes = { logos: Array<{ id: number; etiqueta: string | null; nombre: string; principal: number; curvas: string }>; elegidos: Array<{ producto: string; logo_id: number }> };
-type BocetoRes = { bocetos: Array<{ id: number; producto: string | null; producto_nombre?: string | null; estado: string; tipo: string; version: number }> };
+type BocetoRes = { bocetos: Array<{ id: number; producto: string | null; producto_nombre?: string | null; estado: string; cliente?: string | null; tipo: string; version: number }> };
 export function logoYBocetoPorProducto(prods: { items?: Renglon[]; grupos?: Record<string, { nombre: string }> | null }, bocetos: BocetoRes, logos: LogoRes) {
   const lista: Array<{ producto: string; nombre: string; foto: string | null; claves: string[] }> = [];
   const deGrupo = new Map<string, (typeof lista)[number]>();
@@ -270,8 +271,8 @@ export function logoYBocetoPorProducto(prods: { items?: Renglon[]; grupos?: Reco
       ...p,
       logo: elegido ? 'elegido' : logo ? 'sugerido' : 'falta',
       logo_id: logo?.id ?? null, logo_nombre: logo ? nombre(logo) : null, logo_curvas: logo?.curvas ?? null,
-      boceto: !bs.length ? 'falta' : ultimoBoceto(bs)!.estado === 'aprobado' ? 'aprobado' : 'para_aprobar',
-      bocetos: bs.map((b) => ({ id: b.id, estado: b.estado, tipo: b.tipo, version: b.version })),
+      boceto: !bs.length ? 'falta' : estadoArchivo(ultimoBoceto(bs)!),
+      bocetos: bs.map((b) => ({ id: b.id, estado: b.estado, cliente: b.cliente ?? null, tipo: b.tipo, version: b.version })),
     };
   });
 }

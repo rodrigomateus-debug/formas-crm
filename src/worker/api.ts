@@ -77,6 +77,7 @@ import { porComercial } from './secuenciasResultados';
 import { cambiarMarketing, cambiarPermisoPorDefecto, darDeBaja, permisoPorDefecto, verPermisoPorDefecto, importarSupresion, listaSupresion, marketingDe, revisarEmails, temasConfig, BASES, TEXTO_CONFIRMACION, type CambioMarketing } from './marketing';
 import { actualizarLogo, elegidosDe, elegirLogo, empresaDe, logoPorId, logosDe, quitarLogo, subirLogo } from './logos';
 import { usarDeAntes, verUsadosAntes } from './usadosAntes';
+import { anotarRespuesta, envioPorId, esperandoCliente, mandarAlCliente, paraElCliente } from './bocetosCliente';
 import { actualizarBoceto, bocetoDesdeAdjunto, bocetoPorId, buscarBocetos, bocetosDe, bocetosDeNegocios, datosDeBoceto, quitarBoceto, subirBoceto, usarEnPedido } from './bocetos';
 import { datosBoceteador } from './boceteador';
 import { bajarArchivo, driveConfig, guardarDriveConfig, probarDrive } from './drive';
@@ -2192,6 +2193,27 @@ api.post('/records/:type/:id/bocetos/desde-adjunto', async (c) => {
 });
 // Buscar entre todos los que ve: ?q= (cliente, PDV, producto o archivo), &estado= y &limite=.
 api.get('/bocetos/buscar', async (c) => c.json(await buscarBocetos(c.env.DB, c.get('ctx').user, { q: c.req.query('q'), estado: c.req.query('estado'), limite: Number(c.req.query('limite')) })));
+// Mandárselos al cliente por mail y anotar qué contestó (bocetosCliente.ts): con qué se arma, mandarlo, la respuesta y lo que espera.
+api.get('/records/:type/:id/bocetos/cliente', async (c) => {
+  const rec = await registroVisible(c, Number(c.req.param('id')));
+  const m = await paraElCliente(c.env, c.get('ctx'), rec);
+  // De otra persona: lo ve, pero no lo manda. La ventana dice por qué.
+  const motivo = m.puede_mandar ? await soloLoSuyoVentas(c, rec).then(() => null, (e: Error) => { if (e instanceof HttpError) return e.message; throw e; }) : 'Los mandan las comerciales, su back office y los administradores.';
+  return c.json({ ...m, puede_mandar: !motivo, ...(motivo ? { motivo } : {}) });
+});
+api.post('/records/:type/:id/bocetos/cliente', async (c) => {
+  canWrite(c.get('ctx'));
+  const rec = await registroVisible(c, Number(c.req.param('id')));
+  await soloLoSuyoVentas(c, rec);
+  return c.json(await mandarAlCliente(c.env, c.get('ctx'), rec, await c.req.json()));
+});
+api.get('/bocetos/esperando', async (c) => c.json(await esperandoCliente(c.env.DB, c.get('ctx').user)));
+api.post('/bocetos/envios/:id/respuesta', async (c) => {
+  canWrite(c.get('ctx'));
+  const e = await envioPorId(c.env.DB, Number(c.req.param('id')));
+  await soloLoSuyoVentas(c, await registroVisible(c, e.record_id));
+  return c.json(await anotarRespuesta(c.env.DB, c.get('ctx'), e.id, await c.req.json()));
+});
 api.patch('/bocetos/:id', async (c) => {
   canWrite(c.get('ctx'));
   const b0 = await bocetoPorId(c.env.DB, Number(c.req.param('id')));

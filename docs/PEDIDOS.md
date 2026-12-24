@@ -423,6 +423,25 @@ Cada boceto es de un producto del pedido. En una primera etapa producción sigue
   se ven aunque no se tenga acceso a la unidad (el CRM los trae de Drive). Quitar un boceto lo saca del CRM; el archivo queda
   en Drive.
 
+### Mandar los bocetos al cliente (Ro, 24/12/2026)
+
+«Pensemos en mandarle los bocetos adjuntos en un mail, también a los clientes». `src/worker/bocetosCliente.ts`,
+`web/src/pages/BocetosCliente.tsx`; en Beta (`bocetos-cliente`).
+
+- **«Mandar al cliente»**, arriba de los productos del pedido y de los bocetos del negocio (y en el menú de cada boceto): abre el mail
+  con todo cargado. Va la última versión de cada producto, adjunta y con su imagen, desde la casilla de quien lo manda. Nada sale solo.
+- **A quién**: se propone el último al que se le mandó o el contacto del pedido o de su negocio. Los demás de la empresa se ofrecen, sin
+  elegir ninguno. Al salir, la persona queda en el pedido; si es nueva, como contacto de la empresa. Avisa si el mail no es del dominio.
+- **Mientras no contesta**, el boceto figura «Esperando al cliente» en el pedido y en Producción, que pregunta antes de imprimir y no
+  bloquea. Lo que no se manda, o se manda sin «Necesito que los apruebe», sigue aprobado.
+- **«Qué contestó»**: el cliente contesta el mail. La ventana muestra lo que escribió (lo trae Gmail, por el hilo) y la comercial marca cada
+  producto: aprobado, pide cambios (con cuáles) o no contestó. Queda qué versión, quién lo anotó y cuándo.
+- **Con cambios**, pasa a «Para aprobar». La versión corregida de algo que ya se mandó no nace aprobada: dice «Falta mandarlo».
+- El mismo mail no sale dos veces. Si Gmail no confirma, lo avisa y no insiste. A una casilla de Formas sale como prueba y no cambia nada.
+- Tablas `boceto_envios` y `boceto_envio_items`, y `bocetos.cliente` (migración 0226). Conector: `bocetos_cliente`,
+  `bocetos_cliente_mandar`, `bocetos_cliente_respuesta` y `bocetos_esperando`. Pruebas: `test/bocetos-cliente.test.mjs` y
+  `test/pantalla-bocetos-cliente.test.mjs`.
+
 ### El Boceteador adentro del Hub (Ro, 21/12/2026)
 
 - **«Nuevo boceto»** (en «Productos» del pedido y en «Bocetos» del negocio) abre el Boceteador con el PDV, el cliente, el
@@ -441,6 +460,9 @@ Cada boceto es de un producto del pedido. En una primera etapa producción sigue
   quedan igual. El PDV sale del pedido y se cambian la cantidad y las observaciones del producto y del logo, viendo la ficha al
   lado. Si cambió otra cosa, «abrir el Boceteador» sigue ahí con lo ya escrito.
 - **«Modificar»**, en el visor de un boceto técnico y en el menú del casillero «Boceto» de cada producto del pedido, lo abre entero en el Boceteador. Queda una versión nueva.
+- **Las fotos al modificar** (Ro, 24/12/2026): al modificar o repetir con el Boceteador entero, el editor vuelve a traer todas las fotos del
+  producto en formas.shop (por su código), con la que tiene el boceto marcada. No cambia nada solo; al tocar otra, el logo sigue con su
+  medida. Si el código no está en el catálogo del Boceteador, el boceto sigue con su foto y lo dice (mensaje `hub-fotos`).
 - **La nota**: el repetido dice de cuál sale y qué cambió («Repite el de PDV 90210. Cambia: cantidad 100 → 250…»), para quien lo
   mira. Queda aprobado, como todos.
 - **Bocetos de antes**: los que se hicieron acá guardan sus datos en un `.json` al lado del PDF en Drive (`bocetos.datos_drive_id`,

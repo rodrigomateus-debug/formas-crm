@@ -81,8 +81,11 @@ export async function googleFalso() {
       }
       if (url.pathname === '/upload/gmail/v1/users/me/messages/send') {
         if (gmail.falla) return send({ error: 'falla' }, gmail.falla);
-        gmail.mails.push({ de: quien(req), crudo: body.toString('latin1') });
-        return send({ id: `mail-${gmail.mails.length}` });
+        // Con `uploadType=multipart` va antes un JSON con el hilo (bocetosCliente.ts): Gmail devuelve ese mismo.
+        const crudo = body.toString('latin1'), tipo = url.searchParams.get('uploadType');
+        const hilo = tipo === 'multipart' ? JSON.parse(/\r\n\r\n(\{.*?\})\r\n/.exec(crudo)[1]).threadId : `hilo-${corrida}-${gmail.mails.length + 1}`;
+        gmail.mails.push({ de: quien(req), crudo, tipo, hilo });
+        return send({ id: `mail-${gmail.mails.length}`, threadId: hilo });
       }
       send({ error: 'no simulado' }, 404);
     });

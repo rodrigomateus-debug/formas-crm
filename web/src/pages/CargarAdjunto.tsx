@@ -3,7 +3,7 @@ import { Cargando } from '../lib';
 import { http, useAsync, useToast, Icon, cabecerasVerComo } from '../lib';
 import { Modal } from '../components';
 import { Select } from '../Select';
-import { bocetosPorProducto, ultimoBoceto } from '../../../src/worker/bocetoRegla';
+import { bocetosPorProducto, estadoArchivo, ultimoBoceto } from '../../../src/worker/bocetoRegla';
 import { subir as subirBoceto, useBocetos, type BocetosRes } from './Bocetos';
 import { subirLogo, useLogos, nombreLogo, type LogosRes } from './Logos';
 import { productosParaElegir, type RenglonPedido } from '../talles';
@@ -40,7 +40,7 @@ interface Producto { key: string; nombre: string; claves: string[]; foto: string
 // Boceto: el estado del último cargado (arranca aprobado; «para aprobar» si Producción vio que está mal).
 export function estadoArchivos(p: Producto, productos: Producto[], bocetos: BocetosRes | null | undefined, logos: LogosRes | null | undefined) {
   const bs = bocetosPorProducto(bocetos?.bocetos ?? [], productos)[productos.indexOf(p)] ?? [];
-  const boceto = !bs.length ? 'falta' as const : ultimoBoceto(bs)!.estado === 'aprobado' ? 'aprobado' as const : 'para_aprobar' as const;
+  const boceto = !bs.length ? 'falta' as const : estadoArchivo(ultimoBoceto(bs)!);
   const idElegido = logos?.elegidos.find((e) => p.claves.includes(e.producto))?.logo_id;
   const elegido = idElegido ? logos?.logos.find((l) => l.id === idElegido) ?? null : null;
   const sugerido = logos ? logos.logos.find((l) => l.principal) ?? logos.logos[0] ?? null : null;
@@ -57,7 +57,7 @@ function Estados({ e, cargando }: { e: ReturnType<typeof estadoArchivos> | null;
           {e.logo === 'elegido' ? <>Logo <Icon name="check" size={12} /></> : 'Falta elegir logo'}</span>}
       {e.boceto === 'falta' ? <span className="falta">Falta boceto</span>
         : e.boceto === 'aprobado' ? <span className="ok" title={`${e.bocetos} ${e.bocetos === 1 ? 'boceto' : 'bocetos'}, el último aprobado`}>Boceto <Icon name="check" size={12} /></span>
-          : <span title={`${e.bocetos} ${e.bocetos === 1 ? 'boceto' : 'bocetos'}: el último está para aprobar`}><span className="boceto-pend" aria-hidden />Boceto para aprobar</span>}
+          : <span title={`${e.bocetos} ${e.bocetos === 1 ? 'boceto' : 'bocetos'}: el último está ${e.boceto === 'esperando_cliente' ? 'esperando que lo apruebe el cliente' : 'para aprobar'}`}><span className="boceto-pend" aria-hidden />{e.boceto === 'esperando_cliente' ? 'Boceto esperando al cliente' : 'Boceto para aprobar'}</span>}
     </span>
   );
 }

@@ -5,7 +5,7 @@
 // Necesita `npm run build` y `npm run dev` corriendo, como el resto. Sin Chromium se saltea; en CI no se saltea nunca.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 
@@ -26,7 +26,6 @@ async function api(method, path, body) {
   return t ? JSON.parse(t) : null;
 }
 
-const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
 const RUN = Date.now().toString(36);
 const normal = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
@@ -161,9 +160,9 @@ test('pantalla tablas, tanda 1: todas las columnas se ordenan y el total va abaj
   await visor('senal', { visita, actual: 1, paginas: { 1: 5000 } });
   const contacto = await api('POST', '/records/contact', { props: { origen_del_contacto: 'Linkedin', firstname: 'Tabla', lastname: RUN } });
   const yo = await api('GET', '/me');
-  sql(`INSERT INTO consultas (contact_id, dia, atendio, tipo, producto, cantidad) VALUES (${contacto.id}, date('now'), 'Maru', 'Botellas', 'Botella ${RUN}', 50);
+  enLaBase(`INSERT INTO consultas (contact_id, dia, atendio, tipo, producto, cantidad) VALUES (${contacto.id}, date('now'), 'Maru', 'Botellas', 'Botella ${RUN}', 50);
     INSERT INTO facturaciones (record_id, estado, solicitada_por, pregunta) VALUES (${pedido.id}, 'con_preguntas', ${yo.id}, '{"texto":"¿Va con la fecha de hoy?"}')`);
-  t.after(() => sql(`UPDATE facturaciones SET estado = 'cancelada' WHERE record_id = ${pedido.id}`));
+  t.after(() => enLaBase(`UPDATE facturaciones SET estado = 'cancelada' WHERE record_id = ${pedido.id}`));
   const sinDatos = await probarTanda(t, TANDA_1);
   assert.deepEqual(sinDatos, [], 'todas tienen que mostrar la tabla');
 });

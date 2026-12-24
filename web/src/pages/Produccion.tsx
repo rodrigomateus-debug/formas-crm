@@ -21,7 +21,7 @@ import { BotonVacias, useColapso } from './Board';
 import { NotasDelProducto, useCambioNotas, type ResumenNotas } from '../notasProducto';
 import { revisarFestejos } from '../Chispin';
 import { FAMILIAS, SUBFAMILIAS, subcategoriaDe } from '../iconosProducto';
-import { BotonColapsar, ElegirColumnas } from '../vistaControles';
+import { BotonColapsar, ElegirColumnas, hayAbiertos, verboColapsar } from '../vistaControles';
 import { ChipInterno } from './Conversacion';
 import { BotonBoceto, ChipBoceto, conArchivo, quePreguntar, VentanaBoceto, type PreguntaDeBoceto } from '../bocetoProduccion';
 import { sinBoceto, type Boceto, type EligeBoceto, type MarcaBoceto } from '../../../src/worker/bocetoRegla';
@@ -563,6 +563,8 @@ export default function ProduccionPage() {
       return [p.npdv, p.cliente, p.vendedor, p.pedido, ...p.articulos.map((a) => a.nombre), ...(p.nps ?? [])].some((x) => String(x ?? '').toLowerCase().includes(t));
     }).sort((a, b) => (conMensajes ? mensajesDe(b) - mensajesDe(a) : 0) || primeroParaAvanzar(a, b) || ORDENES[orden](a, b));
   }, [v, q, persona, vendedor, cliente, pasadas, eventos, avanzar, conMensajes, soloSinBoceto, columnas, ctxFiltros, yo?.clickup_id, meta, orden]);
+  const abiertoPdv = (id: string) => colapsado === excepciones.has(id);
+  const algunoAbierto = hayAbiertos(filtrados, (p) => abiertoPdv(p.task_id), !colapsado);
   // Cuántos listos para avanzar hay entre los PDV que se cargaron (para el botón «Listos para avanzar»).
   const paraAvanzar = useMemo(() => (v ? v.pdvs.filter((p) => p.para_avanzar).length : 0), [v]);
   // Y cuántos productos sin boceto aprobado (para «Sin boceto»); una prenda cuenta una vez.
@@ -729,8 +731,8 @@ export default function ProduccionPage() {
             {AGRUPAR_PROD.filter(([k]) => !(modo === 'tablero' && k === 'etapa')).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </Select>
         </label>
-        {modo === 'lista' && <BotonColapsar on={colapsado} onChange={cambiarColapsado} label="Colapsar productos"
-          title={colapsado ? 'Mostrar los artículos de cada PDV' : 'Ver solo los PDV, sin sus artículos'} />}
+        {modo === 'lista' && <BotonColapsar abierto={algunoAbierto} onChange={(abrir) => cambiarColapsado(!abrir)} que="productos"
+          title={algunoAbierto ? 'Ver solo los PDV, sin sus artículos' : 'Mostrar los artículos de cada PDV'} />}
         {modo === 'tablero' && <BotonVacias value={vacias} onChange={cambiarVacias} />}
         {modo === 'lista' && <ElegirColumnas columnas={COLUMNAS_PROD} ocultas={ocultas} onChange={cambiarOcultas} />}
         {/* El buscador, a la derecha, en la fila de los controles de vista (en la de filtros no entraba) (pedido de Rodrigo del 10/12/2026). */}
@@ -752,7 +754,7 @@ export default function ProduccionPage() {
         <div className="empty plain">{v.pdvs.length ? 'Ningún PDV con esos filtros.' : 'No hay PDV en producción para estas unidades. Si recién se instaló, la primera lectura de ClickUp tarda unas corridas (cada 10 minutos).'}</div>
       )}
       {v && filtrados.length > 0 && (modo === 'lista'
-        ? <Lista lote={conLote ? { elegidos, marcar } : null} pdvs={filtrados} v={v} editar={editar} editarGrupo={editarGrupo} filtros={{ f: columnas, onChange: setColumnas, ctx: ctxFiltros }} orden={orden} onOrden={setOrden} ocultas={ocultas.join(',')} agrupar={agrupar} abierto={(id) => colapsado === excepciones.has(id)} onAbrir={abrir} sel={preview}
+        ? <Lista lote={conLote ? { elegidos, marcar } : null} pdvs={filtrados} v={v} editar={editar} editarGrupo={editarGrupo} filtros={{ f: columnas, onChange: setColumnas, ctx: ctxFiltros }} orden={orden} onOrden={setOrden} ocultas={ocultas.join(',')} agrupar={agrupar} abierto={abiertoPdv} algunoAbierto={algunoAbierto} onAbrir={abrir} sel={preview}
             onToggle={(id) => setExcepciones((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; })}
             onTodos={(abrir) => cambiarColapsado(!abrir)} />
         : <Tablero pdvs={filtrados} v={v} editar={editar} editarGrupo={editarGrupo} onAbrir={abrir} sel={preview} vacias={vacias} agrupar={agrupar} />)}
@@ -1232,14 +1234,13 @@ function agruparPorProducto(pdvs: Pdv[], agrupar: 'familia' | 'subfamilia') {
 
 type EditarGrupo = (p: Pdv, tareas: string[], c: Campo, valor: unknown) => void;
 type Lote = { elegidos: Set<string>; marcar: (ids: string[], on: boolean) => void };
-function Lista({ lote, pdvs, v, editar, editarGrupo, abierto, onToggle, onTodos, onAbrir, sel, filtros, orden, onOrden, ocultas, agrupar }: {
+function Lista({ lote, pdvs, v, editar, editarGrupo, abierto, algunoAbierto, onToggle, onTodos, onAbrir, sel, filtros, orden, onOrden, ocultas, agrupar }: {
   lote: Lote | null;
   filtros: { f: FiltrosCol; onChange: (f: FiltrosCol) => void; ctx: CtxFiltros }; orden: Orden; onOrden: (o: Orden) => void; ocultas: string; agrupar: AgruparProd;
-  pdvs: Pdv[]; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; editarGrupo: EditarGrupo; abierto: (id: string) => boolean; onToggle: (id: string) => void; onTodos: (abrir: boolean) => void; onAbrir: (p: Pdv) => void; sel: number | null;
+  pdvs: Pdv[]; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; editarGrupo: EditarGrupo; abierto: (id: string) => boolean; algunoAbierto: boolean; onToggle: (id: string) => void; onTodos: (abrir: boolean) => void; onAbrir: (p: Pdv) => void; sel: number | null;
 }) {
   const provs = useMemo(() => opcionesDe(v, 'proveedor').map((o) => <option key={o.value} value={o.value}><NombreProveedor>{o.label}</NombreProveedor></option>), [v.opciones]);   // eslint-disable-line react-hooks/exhaustive-deps
   const imps = useMemo(() => opcionesDe(v, 'impresor').map((o) => <option key={o.value} value={o.value}><NombreProveedor>{o.label}</NombreProveedor></option>), [v.opciones]);    // eslint-disable-line react-hooks/exhaustive-deps
-  const todosAbiertos = pdvs.every((p) => abierto(p.task_id));
   const { meta } = useMeta();
   const ver = verCol(ocultas);
   const nCols = 2 + (lote ? 1 : 0) + COLUMNAS_PROD.filter(([k]) => ver(k)).length;   // la casilla, «PDV / artículo», las que se ven y ClickUp
@@ -1265,8 +1266,8 @@ function Lista({ lote, pdvs, v, editar, editarGrupo, abierto, onToggle, onTodos,
             {lote && <th className="nosort prod-check"><Casilla estado={!nElegidas ? 'no' : nElegidas === todas.length ? 'si' : 'algo'} label="Elegir todos los artículos que se ven"
               onChange={(on) => lote.marcar(todas, on)} /></th>}
             <th className="nosort prod-nombre">
-              <button type="button" className="btn ghost xs" onClick={() => onTodos(!todosAbiertos)} aria-label={todosAbiertos ? 'Cerrar todos' : 'Abrir todos'} title={todosAbiertos ? 'Cerrar todos' : 'Abrir todos'}>
-                <Flecha abierto={todosAbiertos} /></button>
+              <button type="button" className="btn ghost xs" onClick={() => onTodos(!algunoAbierto)} aria-expanded={algunoAbierto} aria-label={`${verboColapsar(algunoAbierto)} todos`} title={`${verboColapsar(algunoAbierto)} todos`}>
+                <Flecha abierto={algunoAbierto} /></button>
               PDV / artículo</th>
             {ver('creado') && <th className="prod-creado-th" onClick={() => onOrden(orden === 'creado_desc' ? 'creado_asc' : 'creado_desc')}
               aria-sort={orden === 'creado_desc' ? 'descending' : orden === 'creado_asc' ? 'ascending' : 'none'}
@@ -1298,7 +1299,7 @@ function Lista({ lote, pdvs, v, editar, editarGrupo, abierto, onToggle, onTodos,
                 <tr className="prod-grupo">
                   {lote && <td className="prod-check" />}
                   <td colSpan={nCols - (lote ? 1 : 0)}>
-                    <button type="button" className="btn ghost xs" aria-expanded={abiertoG} aria-label={`${abiertoG ? 'Cerrar' : 'Abrir'} el grupo`}
+                    <button type="button" className="btn ghost xs" aria-expanded={abiertoG} aria-label={`${verboColapsar(abiertoG)} el grupo`} title={`${verboColapsar(abiertoG)} el grupo`}
                       onClick={() => setCerradosG((x) => { const n = new Set(x); if (n.has(g.k)) n.delete(g.k); else n.add(g.k); return n; })}><Flecha abierto={abiertoG} /></button>
                     <span className="prod-grupo-t">{g.label}</span>
                     <span className="small muted">{g.pdvs.length} PDV · {art} artículos</span>
@@ -1347,7 +1348,7 @@ const GrupoPdv = memo(function GrupoPdv({ marcados, marcar, p, v, editar, editar
         {mios && (todosIds.length ? casilla(todosIds, `Elegir los artículos del PDV ${p.npdv}`) : <td className="prod-check" />)}
         <td className="prod-nombre">
           <div className="row" style={{ gap: 6, minWidth: 0 }}>
-            <button type="button" className="btn ghost xs" onClick={() => onToggle(p.task_id)} aria-expanded={abierto} aria-label={`${abierto ? 'Cerrar' : 'Abrir'} PDV ${p.npdv}`}>
+            <button type="button" className="btn ghost xs" onClick={() => onToggle(p.task_id)} aria-expanded={abierto} aria-label={`${verboColapsar(abierto)} PDV ${p.npdv}`} title={`${verboColapsar(abierto)} los artículos`}>
               <Flecha abierto={abierto} /></button>
             <Icon name="order" size={15} />
             <div className="prod-pdv-t">
@@ -1435,7 +1436,7 @@ function FilaArticulo({ casilla, marcada, a, p, v, ed, editar, provs, imps, list
           <AccionesArticulo a={a} p={p} v={v} ed={ed} editar={editar} enGrupo /></div>
         : <div className="prod-art-t">
           {plegado !== undefined && <button type="button" className="btn ghost xs prod-sub-btn" onClick={(e) => { e.stopPropagation(); onPlegar?.(); }} aria-expanded={!plegado}
-            aria-label={`${plegado ? 'Ver' : 'Plegar'} los subartículos de ${a.nombre}`} title={plegado ? 'Ver los subartículos' : 'Plegar los subartículos'}><Flecha abierto={!plegado} /></button>}
+            aria-label={`${verboColapsar(!plegado)} los subartículos de ${a.nombre}`} title={`${verboColapsar(!plegado)} los subartículos`}><Flecha abierto={!plegado} /></button>}
           <FotoProducto url={a.foto} nombre={a.nombre} />
           {/* El nombre con todo el ancho y, abajo, los avisos (logo, costo del logo, notas): antes iban al lado y lo tapaban. */}
           <div className="prod-art-txt"><span className="ellipsis" title={a.nombre}>{a.nombre}</span>
@@ -1600,7 +1601,7 @@ function FilaGrupoTalles({ casilla, marcada, g, p, v, ed, editarGrupo, provs, im
       {casilla}
       <td className="prod-nombre"><div className="prod-art-t">
         <button type="button" className="btn ghost xs prod-talles-btn" onClick={onToggle} aria-expanded={abierto}
-          aria-label={`${abierto ? 'Cerrar' : 'Ver'} los talles de ${g.nombre}`} title={abierto ? 'Cerrar los talles' : 'Ver cada talle'}><Flecha abierto={abierto} /></button>
+          aria-label={`${verboColapsar(abierto)} los talles de ${g.nombre}`} title={`${verboColapsar(abierto)} los talles`}><Flecha abierto={abierto} /></button>
         <FotoProducto url={ts.find((a) => a.foto)?.foto} nombre={g.nombre} />
         <div className="prod-art-txt"><span className="ellipsis" title={g.nombre}>{g.nombre}</span>
           {/* Un solo renglón (Rodrigo 22/12/2026: ninguna fila de más de dos): el logo, los avisos y, al final, los talles que entran. */}
@@ -1849,7 +1850,7 @@ function Tablero({ pdvs, v, editar, editarGrupo, onAbrir, sel, vacias, agrupar }
         const lista = deEtapa(c.value);
         if (colapso.cerrada(c.value, lista.length)) return (
           <div key={c.value} className="col collapsed" onClick={() => colapso.alternar(c.value, lista.length)}
-            title={`${c.label}: ${lista.length}. Clic para mostrar.`} role="button" aria-label={`Mostrar la columna ${c.label}`}>
+            title={`${c.label}: ${lista.length}. Clic para expandir.`} role="button" aria-label={`Expandir la columna ${c.label}`}>
             <Icon name="chevron" size={14} />
             <span className="n num">{lista.length}</span>
             <span className="vlabel">{c.label}</span>
@@ -1859,7 +1860,7 @@ function Tablero({ pdvs, v, editar, editarGrupo, onAbrir, sel, vacias, agrupar }
           <div key={c.value} className="col">
             <div className="col-head">
               <div className="t">{etapaPedidoSlug(c.value) ? <EtapaPedido sobria value={c.value} label={c.label} /> : <span>{c.label}</span>}<span className="n">{lista.length}</span>
-                <button className="col-fold" title="Achicar la columna" aria-label={`Achicar la columna ${c.label}`} onClick={() => colapso.alternar(c.value, lista.length)}><Icon name="chevron" size={14} /></button></div>
+                <button className="col-fold" title="Colapsar la columna" aria-label={`Colapsar la columna ${c.label}`} onClick={() => colapso.alternar(c.value, lista.length)}><Icon name="chevron" size={14} /></button></div>
             </div>
             <div className="col-body">
               {lista.map((p) => <TarjetaPdv key={p.task_id} p={p} v={v} editar={editar} editarGrupo={editarGrupo} onAbrir={onAbrir} elegido={!!p.record_id && p.record_id === sel} />)}
@@ -1883,7 +1884,7 @@ function TableroAgrupado({ pdvs, v, editar, editarGrupo, onAbrir, sel, vacias, a
     <div className="board prod-board">
       {grupos.map((g) => {
         if (colapso.cerrada(g.k, g.pdvs.length)) return (
-          <div key={g.k} className="col collapsed" onClick={() => colapso.alternar(g.k, g.pdvs.length)} role="button" title="Clic para mostrar">
+          <div key={g.k} className="col collapsed" onClick={() => colapso.alternar(g.k, g.pdvs.length)} role="button" title="Clic para expandir">
             <Icon name="chevron" size={14} /><span className="n num">{g.pdvs.length}</span><span className="vlabel">{g.label}</span>
           </div>
         );
@@ -1891,7 +1892,7 @@ function TableroAgrupado({ pdvs, v, editar, editarGrupo, onAbrir, sel, vacias, a
           <div key={g.k} className="col">
             <div className="col-head">
               <div className="t"><span className="prod-grupo-t">{g.label}</span><span className="n">{g.pdvs.length}</span>
-                <button className="col-fold" title="Achicar la columna" aria-label="Achicar la columna" onClick={() => colapso.alternar(g.k, g.pdvs.length)}><Icon name="chevron" size={14} /></button></div>
+                <button className="col-fold" title="Colapsar la columna" aria-label="Colapsar la columna" onClick={() => colapso.alternar(g.k, g.pdvs.length)}><Icon name="chevron" size={14} /></button></div>
             </div>
             <div className="col-body">
               {g.pdvs.map((p) => <TarjetaPdv key={p.task_id} p={p} v={v} editar={editar} editarGrupo={editarGrupo} onAbrir={onAbrir} elegido={!!p.record_id && p.record_id === sel} />)}
@@ -2005,7 +2006,7 @@ function TableroPorEstado({ pdvs, v, editar, editarGrupo, onAbrir, vacias }: {
         };
         if (colapso.cerrada(c.estado, c.n)) return (
           <div key={c.estado} className={`col collapsed${color ? ' etapa-col' : ''}${sobre === c.estado ? ' over' : ''}`} style={color ? ({ '--e': color } as React.CSSProperties) : undefined} onClick={() => colapso.alternar(c.estado, c.n)} {...dnd}
-            title={`${nombreEstado(c.estado)}: ${c.n}. Clic para mostrar.`} role="button" aria-label={`Mostrar la columna ${nombreEstado(c.estado)}`}>
+            title={`${nombreEstado(c.estado)}: ${c.n}. Clic para expandir.`} role="button" aria-label={`Expandir la columna ${nombreEstado(c.estado)}`}>
             <Icon name="chevron" size={14} /><span className="n num">{c.n}</span><span className="vlabel"><EstadoPec estado={c.estado} estados={v.estados} /></span>
           </div>
         );
@@ -2013,7 +2014,7 @@ function TableroPorEstado({ pdvs, v, editar, editarGrupo, onAbrir, vacias }: {
           <div key={c.estado} className={`col${sobre === c.estado ? ' over' : ''}`} {...dnd}>
             <div className={`col-head${color ? ' etapa-col' : ''}`} style={color ? ({ '--e': color } as React.CSSProperties) : undefined}>
               <div className="t"><EstadoPec estado={c.estado} estados={v.estados} /><span className="n">{c.n}</span>
-                <button className="col-fold" title="Achicar la columna" aria-label={`Achicar la columna ${nombreEstado(c.estado)}`} onClick={() => colapso.alternar(c.estado, c.n)}><Icon name="chevron" size={14} /></button></div>
+                <button className="col-fold" title="Colapsar la columna" aria-label={`Colapsar la columna ${nombreEstado(c.estado)}`} onClick={() => colapso.alternar(c.estado, c.n)}><Icon name="chevron" size={14} /></button></div>
             </div>
             <div className="col-body">
               {c.subgrupos.map((g) => (

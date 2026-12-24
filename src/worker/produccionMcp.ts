@@ -36,6 +36,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
       + 'el chat interno solo se cuenta para Producción, Logística, Depósito y admin; sin mensajes, null). Los listos para avanzar vienen primero. '
       + 'Cada artículo trae `boceto`, aparte del estado: falta, para_aprobar (el último cargado en el pedido está mal y hay que corregirlo), esperando_cliente (se le mandó al cliente y todavía no lo aprobó), aprobado (así arranca todo boceto que se carga), no_lleva, sin_dato (ya está en el impresor y nadie dijo nada) '
       + 'o null (todavía no importa); con `boceto_por` si lo marcó alguien en Producción. Un producto puede avanzar sin boceto; `sin_boceto: true` deja solo los que no lo tienen aprobado. Se marca con produccion_boceto. '
+      + '`oc` son las órdenes de compra de cada artículo (con `manual` si la vinculó una persona) y, en el PDV, `ocs_libres` las del pedido que no tiene ningún producto: se vinculan con produccion_oc. '
       + 'Con `agrupar: "estado_producto"` devuelve en cambio `grupos`: los productos por su estado (como el tablero «Agrupar por: Estado del producto»), '
       + 'y dentro de cada estado juntos los del mismo proveedor (pedido al proveedor, ingreso proveedor) o impresor (en control de depósito, en el impresor, '
       + 'impresión aprobada); cada producto dice su PDV, cliente, si es evento y «2 de 3» (cuántos productos tiene el PDV). `limite` cuenta productos (default 200). '
@@ -147,6 +148,15 @@ export const PRODUCCION_TOOLS: Tool[] = [
       if (a.boceto === undefined) throw new HttpError(400, 'Falta `boceto`: aprobado, para_aprobar, falta, no_lleva o null.');
       return llamarApi(env, ctx, exec, 'POST', '/produccion/boceto', { body: { tareas: a.tareas, boceto: a.boceto } });
     },
+  },
+  {
+    name: 'produccion_oc',
+    description: 'Vincula a mano una orden de compra a un producto de Producción, o la saca (como «Elegir OC» en la columna OC de la tabla). Sirve para las que no se atan solas porque el artículo es genérico. '
+      + '`tarea`: el task_id del artículo (en una prenda vale para todos sus talles). `oc`: su `ie` o su número («OC 12» o «12»), de `ocs_libres` del PDV en la herramienta produccion: solo las de ese pedido que no tiene ningún producto. '
+      + '`accion`: vincular (default) o sacar. Un producto puede llevar varias, de a una por llamada. La que ata Finnegans sola no se cambia, y a un producto que ya la tiene no se le suman otras. '
+      + 'No escribe nada en Finnegans ni cambia costos, estado ni proveedor. Queda en la conversación del pedido. Si hay más de una posible, preguntale a la persona cuál es. Solo Producción y administradores.',
+    inputSchema: { type: 'object', properties: { tarea: { type: 'string' }, oc: { type: 'string' }, accion: { type: 'string', enum: ['vincular', 'sacar'] } }, required: ['tarea', 'oc'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/produccion/oc', { body: { tareas: [a.tarea], oc: a.oc, accion: a.accion } }),
   },
   {
     name: 'produccion_avisos_boceto',

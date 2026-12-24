@@ -102,7 +102,9 @@ export interface Meta {
   // Los Hubs de las otras empresas del grupo (src/worker/otrosHubs.ts).
   otros_hubs?: Array<{ clave: string; empresa: string; nombre: string; icono: string; url: string }>;
   // Lo que está en prueba (src/worker/betaLista.ts): lleva la etiqueta «Beta» (beta.tsx).
-  beta?: string[] }
+  beta?: string[];
+  // Quién está usando el Hub (presencia.ts): el pase de la conexión, quién es uno y si ve a los demás. null: no le toca.
+  presencia?: { pase: string; yo: number; ve: boolean } | null }
 // Por qué no hay «Crear pedido» (el mismo texto que devuelve el servidor).
 export const SIN_CREAR_PEDIDOS = 'Los pedidos vienen de Finnegans: no se crean a mano en el Hub. Cargalo en Finnegans y entra solo (en Producción, «Traer pedidos nuevos» lo trae ya). Acá se pueden mover y editar.';
 // unidad: la unidad de negocio de un contacto (la de su empresa), que manda el servidor en las listas.
@@ -795,6 +797,8 @@ const paths: Record<string, string> = {
   star: 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z',
   // Una llave: el código de ingreso del perfil Depósito.
   key: 'M8 15a4 4 0 1 1 3.5-6M11.5 9H21l-2 2.5 2 2.5h-3l-1.5-1.5L15 14h-3.5M8 13.5h.01',
+  // La carita de un agente: quien usa el Hub a través de Claude (PresenciaBoton.tsx).
+  agente: 'M7.5 8h9a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3h-9a3 3 0 0 1-3-3v-5a3 3 0 0 1 3-3zM12 8V4.5M12 4.5h.01M9.3 12.6v1.4M14.7 12.6v1.4',
   // Una caja: los bultos.
   box: 'M3 7.5 12 3l9 4.5v9L12 21l-9-4.5zM3 7.5l9 4.5 9-4.5M12 12v9',
   // Flechas de lo que sale y lo que entra del depósito.

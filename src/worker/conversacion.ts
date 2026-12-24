@@ -81,7 +81,7 @@ async function reaccionesDe(db: D1Database, mensajeId: number) {
 export type Item =
   | ({ key: string; kind: 'mensaje'; at: string } & Mensaje)
   | { key: string; kind: 'cambio'; at: string; prop: string; antes: string | null; despues: string | null; user_id: number | null; actor: string | null; source: string }
-  | { key: string; kind: 'articulo'; at: string; articulo: string; es_pdv: boolean; antes: string | null; despues: string | null; user_id: number | null; actor: string | null; source: string }
+  | { key: string; kind: 'articulo'; at: string; campo: string; articulo: string; es_pdv: boolean; antes: string | null; despues: string | null; user_id: number | null; actor: string | null; source: string }
   | { key: string; kind: 'boceto'; at: string; accion: 'subido' | 'aprobado'; boceto_id: number; nombre: string; producto: string | null; version: number; tipo: string; mime: string | null; user_id: number | null }
   | { key: string; kind: 'remito'; at: string; remito_id: number; numero: string | null; estado: string; origen: string; chofer: string | null; user_id: number | null }
   | { key: string; kind: 'logo'; at: string; accion: 'subido' | 'elegido'; logo_id: number; nombre: string; archivo: string; formato: string; vista: string | null; curvas: string;
@@ -111,7 +111,7 @@ async function registro(db: D1Database, recordId: number) {
 // Los cambios de estado de los talles de una prenda (talles.ts), hechos juntos (el mismo cambio, por la misma persona, en el
 // mismo par de minutos: como el cambio desde el renglón del producto en Producción), van en uno: «pasó «Campera Stone -
 // Negro» (5 talles: XS, S, M, L, XL) de … a …».
-type FilaCambio = { id: number; articulo: string; es_pdv: number; antes: string | null; despues: string | null; user_id: number | null; actor: string | null; source: string; at: string;
+type FilaCambio = { id: number; campo: string; articulo: string; es_pdv: number; antes: string | null; despues: string | null; user_id: number | null; actor: string | null; source: string; at: string;
   talle: string | null; grupo: string | null };
 function juntarTalles(filas: FilaCambio[]) {
   const out: Array<FilaCambio & { talles?: FilaCambio[] }> = [];
@@ -185,7 +185,7 @@ export async function conversacion(db: D1Database, ctx: Ctx, recordId: number, o
     items.push({ key: `c${c.id}`, kind: 'cambio', at: c.changed_at, prop: c.prop, antes: c.old_value, despues: c.new_value, user_id: c.user_id, actor: c.actor, source: c.source });
   }
   for (const a of juntarTalles(arts.results as unknown as FilaCambio[])) {
-    items.push({ key: `p${a.id}`, kind: 'articulo', at: a.at, articulo: a.articulo, es_pdv: !!a.es_pdv, antes: a.antes, despues: a.despues, user_id: a.user_id, actor: a.actor, source: a.source });
+    items.push({ key: `p${a.id}`, kind: 'articulo', at: a.at, campo: a.campo, articulo: a.articulo, es_pdv: !!a.es_pdv, antes: a.antes, despues: a.despues, user_id: a.user_id, actor: a.actor, source: a.source });
   }
   for (const b of bocs.results as Array<{ id: number; nombre: string; producto_nombre: string | null; producto: string | null; version: number; tipo: string; mime: string | null; user_id: number | null; created_at: string; aprobado_at: string | null; aprobado_por: number | null }>) {
     const base = { boceto_id: b.id, nombre: b.nombre, producto: b.producto_nombre ?? b.producto, version: b.version, tipo: b.tipo, mime: b.mime };

@@ -659,14 +659,6 @@ export async function quitarAdjuntoNc(env: Env, ctx: Ctx, adjId: number) {
   return { ok: true };
 }
 
-// Para la ficha del pedido y Producción: cuántas abiertas tiene cada pedido (de las que ve quien mira).
-export async function ncAbiertasDePedidos(db: D1Database, user: User, ids: number[]) {
-  if (!ids.length || sinNc(user)) return new Map<number, number>();
-  const { results } = await db.prepare(`SELECT n.record_id, COUNT(*) AS c FROM no_conformidades n WHERE n.deleted_at IS NULL AND n.estado != '${CERRADA}'
-      AND n.record_id IN (SELECT value FROM json_each(?)) AND ${await ncVisibleSql(db, user)} GROUP BY n.record_id`).bind(JSON.stringify(ids)).all<{ record_id: number; c: number }>();
-  return new Map(results.map((r) => [r.record_id, r.c]));
-}
-
 // ---------- Bitácora (parte 4, P1) ----------
 
 // Una nota fechada, con autor, en la no conformidad. Es un mensaje de la conversación del pedido marcado con la NC: se ve

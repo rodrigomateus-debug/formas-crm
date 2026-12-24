@@ -84,7 +84,7 @@ import { bajarArchivo, driveConfig, guardarDriveConfig, probarDrive } from './dr
 import { proximaSincro, sincronizarPedido } from './sincroPedido';
 import { aplicarControl, controlPedidos } from './controlFin';
 import { dispararPdfPendientes, estadoPdf, pedirPdf } from './facturaPdf';
-import { documentosDestino, fin, finnegansState, finnegansToken, pedidoIds, revisarRemitos, syncFacturas, type Destino } from './finnegans';
+import { documentosDestino, finnegansState, finnegansToken, pedidoIds, revisarRemitos, syncFacturas } from './finnegans';
 import { actualizarFotos, fotosEstado } from './fotos';
 import { agregarFotosNota, borrarFotoNota, borrarNotaProducto, crearNotaProducto, editarNotaProducto, fichaProducto, fotoNotaProducto, primeraFotoNota, productosConNotas, productosVendidos } from './notasproducto';
 import { montosDesdePedidos, tienePedidos } from './montos';

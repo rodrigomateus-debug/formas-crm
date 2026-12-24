@@ -79,7 +79,6 @@ const TRAZOS: Record<string, ReactNode> = {
   </>),
 };
 
-export type NombreIcono = keyof typeof TRAZOS;
 
 /** La marca de la app (la hoja de remito con el tilde verde del ícono), para la barra de arriba. */
 export function Marca({ tamano = 30 }: { tamano?: number }) {

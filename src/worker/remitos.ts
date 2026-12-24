@@ -731,10 +731,6 @@ export async function leerPendientes(env: Env, b: Budget = Budget.of(env), limit
 // ---------- Estado de entrega del pedido ----------
 
 export type EstadoEntrega = 'completa' | 'parcial' | 'diferencias' | 'cerrada_con_faltante' | 'falta_remito' | 'por_revisar';
-export const ETIQUETA_ENTREGA: Record<EstadoEntrega, string> = {
-  completa: 'Completa', parcial: 'Faltan entregas', diferencias: 'Con diferencias', cerrada_con_faltante: 'Finalizada con faltante',
-  falta_remito: 'Falta el remito', por_revisar: 'Remito por revisar',
-};
 // `talle`, `grupo`, `producto`: una prenda en varios talles (talles.ts). Se cuenta talle por talle (cada talle es su
 // renglón en el remito), pero la pantalla los muestra juntos bajo el nombre del producto.
 export interface LineaEntrega { code: string | null; name: string; vendido: number | null; entregado: number; falta: number; excede: number;

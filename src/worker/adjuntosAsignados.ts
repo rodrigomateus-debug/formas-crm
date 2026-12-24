@@ -47,5 +47,3 @@ export function asignacionesDe(adjuntos: AdjuntoBase[], bocetos: BocetoBase[], l
   return out;
 }
 
-// Cuántos productos distintos (un archivo puede ser boceto y logo del mismo).
-export const productosDistintos = (l: Asignacion[]) => new Set(l.map((x) => x.producto)).size;

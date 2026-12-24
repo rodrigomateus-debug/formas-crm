@@ -6,6 +6,7 @@ import { createActivity, timeline, updateActivity } from './activities';
 import { contactoDeTarea, contactosDirectos } from './tareaCliente';
 import { mandarPorGmail } from './avisos';
 import { MODELO_RESUMEN } from './darwin';
+import { escribirSeguimiento, esSeguimientoMio, mandarSeguimiento, verSeguimiento } from './secuenciasSeguir';
 
 // Prioridades: la tarea que es escribirle a un cliente la deja escrita Claude, y sale desde la casilla de quien la manda
 // cuando toca «Mandar» (docs/PRIORIDADES.md). El mail queda en la ficha del contacto y la tarea, hecha.
@@ -63,6 +64,11 @@ async function contexto(db: D1Database, ctx: Ctx, t: Tarea, para: Para) {
 }
 
 export async function borradorMail(env: Env, ctx: Ctx, t: Tarea, para: Para & { sugerido: { asunto: string; texto: string } | null }) {
+  if (await esSeguimientoMio(env.DB, ctx, t)) {
+    const s = await verSeguimiento(env.DB, ctx, t.id);
+    const listo = s.texto ? s : await escribirSeguimiento(env, ctx, t.id, {});
+    return { asunto: listo.asunto, texto: listo.texto! };
+  }
   if (para.sugerido) return { asunto: para.sugerido.asunto, texto: para.sugerido.texto };
   if (!env.ANTHROPIC_API_KEY) throw new HttpError(503, 'Falta la llave de Claude (ANTHROPIC_API_KEY).');
   const res = await new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, baseURL: env.ANTHROPIC_BASE_URL || undefined, maxRetries: 1, timeout: 45_000 }).beta.messages.create({
@@ -99,6 +105,8 @@ export async function mandarDesdeSuCasilla(env: Env, ctx: Ctx, m: { email: strin
 
 // Prioridades: manda el mail de la tarea y la completa.
 export async function mandarMail(env: Env, ctx: Ctx, t: Tarea, para: Para, asunto: unknown, texto: unknown) {
+  // El seguimiento de una secuencia va en su conversación, con su asunto y sus controles.
+  if (await esSeguimientoMio(env.DB, ctx, t)) return mandarSeguimiento(env, ctx, t.id, { texto });
   await mandarDesdeSuCasilla(env, ctx, { email: para.email, asunto, texto, origen: 'prioridades', clave: String(t.id), links: [para.contacto_id, ...(t.links ?? []).map((l) => l.id)] });
   await updateActivity(env.DB, ctx, t.id, { status: 'COMPLETED' });
   return { ok: true, para: { nombre: para.nombre, email: para.email } };

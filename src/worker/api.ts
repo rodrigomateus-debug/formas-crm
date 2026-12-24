@@ -74,6 +74,7 @@ import {
 } from './secuencias';
 import { escribirSecuencia } from './secuenciasIa';
 import { porComercial } from './secuenciasResultados';
+import { escribirSeguimiento, listarSeguimientos, mandarSeguimiento, verSeguimiento as verSeguimientoSecuencia } from './secuenciasSeguir';
 import { cambiarMarketing, cambiarPermisoPorDefecto, darDeBaja, permisoPorDefecto, verPermisoPorDefecto, importarSupresion, listaSupresion, marketingDe, revisarEmails, temasConfig, BASES, TEXTO_CONFIRMACION, type CambioMarketing } from './marketing';
 import { actualizarLogo, elegidosDe, elegirLogo, empresaDe, logoPorId, logosDe, quitarLogo, subirLogo } from './logos';
 import { usarDeAntes, verUsadosAntes } from './usadosAntes';
@@ -2411,6 +2412,11 @@ api.post('/secuencias/correr', async (c) => {
 api.get('/secuencias/por-comercial', async (c) => c.json(await porComercial(c.env.DB, c.get('ctx'), { dias: Number(c.req.query('dias') || 0) })));
 // «Escribir con Claude»: devuelve un borrador, no guarda.
 api.post('/secuencias/ia', async (c) => c.json(await escribirSecuencia(c.env, c.get('ctx'), await cuerpoDe(c))));
+// El seguimiento de los interesados (secuenciasSeguir.ts): por el número de su tarea.
+api.get('/secuencias/seguimientos', async (c) => c.json(await listarSeguimientos(c.env.DB, c.get('ctx'), { cerrados: c.req.query('cerrados') === '1' })));
+api.get('/secuencias/seguimientos/:id', async (c) => c.json(await verSeguimientoSecuencia(c.env.DB, c.get('ctx'), idc(c))));
+api.post('/secuencias/seguimientos/:id/escribir', async (c) => c.json(await escribirSeguimiento(c.env, c.get('ctx'), idc(c), await cuerpoDe(c))));
+api.post('/secuencias/seguimientos/:id/mandar', async (c) => c.json(await mandarSeguimiento(c.env, c.get('ctx'), idc(c), await cuerpoDe(c))));
 api.get('/secuencias/:id', async (c) => c.json(await verSecuencia(c.env.DB, c.get('ctx'), idc(c))));
 api.put('/secuencias/:id', async (c) => c.json(await cambiarSecuencia(c.env.DB, c.get('ctx'), idc(c), await cuerpoDe<CuerpoSecuencia>(c))));
 api.delete('/secuencias/:id', async (c) => c.json(await borrarSecuencia(c.env.DB, c.get('ctx'), idc(c))));

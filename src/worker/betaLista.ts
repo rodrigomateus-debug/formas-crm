@@ -70,7 +70,7 @@ export const BETA: FuncionBeta[] = [
       { texto: 'Mails que rebotaron', pct: true, maximo: true, meta: 3,
         sql: `SELECT CASE WHEN COUNT(*) >= 100 THEN round(100.0 * SUM(e.rebote_at IS NOT NULL) / COUNT(*), 1) END AS n
           FROM ${MAILS_SECUENCIAS}` },
-      { texto: 'La parte de interesados (la tarea para seguir a quien miró el catálogo)', hecho: false },
+      { texto: 'La parte de interesados (la tarea para seguir a quien miró el catálogo)', hecho: true },
       dias('2026-12-23', 14),
       sinErrores('secuencia'),
     ],

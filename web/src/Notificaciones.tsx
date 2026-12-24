@@ -91,6 +91,8 @@ function describir(n: Notificacion, quien: string): { titulo: ReactNode; detalle
     case 'documento_asignar': case 'documento_recordatorio': return {
       titulo: n.kind === 'documento_recordatorio' ? <>Sigue para asignar: {n.name ? reg : <b>alguien que no está en el Hub</b>}</> : <>Para asignar: {n.name ? reg : <b>alguien que no está en el Hub</b>}</>,
       detalle: n.texto, icono: 'alert', destino: n.activity_id ? `/tasks?tarea=${n.activity_id}` : `/documentos?doc=${n.document_id ?? ''}` };
+    // Los interesados de las secuencias (secuenciasSeguir.ts): un aviso por día con los seguimientos nuevos.
+    case 'secuencia_seguir': return { titulo: <>Tenés interesados en tus secuencias</>, detalle: n.texto, icono: 'email', destino: '/tasks' };
     case 'documento_vencido': return { titulo: <>Sin contactar en 48 h: {n.name ? reg : <b>alguien que no está en el Hub</b>}</>, detalle: n.texto, icono: 'alert', destino: n.activity_id ? `/tasks?tarea=${n.activity_id}` : `/documentos?doc=${n.document_id ?? ''}` };
     // «Me gustó esto» en el visor (documentosDerivar.ts, derivarMeGusta): la página que le gustó y que le puede estar mandando.
     case 'documento_megusta': return { titulo: <>❤️ A {n.name ? reg : <b>un cliente</b>} le gustó algo</>, detalle: n.texto, icono: 'clip',

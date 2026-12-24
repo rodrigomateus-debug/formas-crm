@@ -20,8 +20,10 @@ const tokenDe = async (u) => (await call('POST', '/tokens', { name: `MCP ${u.nam
 const mcpDe = (tok) => async (method, params) => (await (await fetch(`${CRM}/mcp/${tok}`, { method: 'POST', headers: { 'content-type': 'application/json' },
   body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) })).json()).result;
 const avisosNc = async (u, id) => (await call('GET', '/notificaciones?limite=100', undefined, como(u))).data.items.filter((n) => n.kind === 'nc' && n.nc_id === id);
+// De a 100: ninguno se repite, ni con los que pone el Hub, que siempre usa el siguiente al más alto.
+let ultimo = 960000 + Math.floor(Math.random() * 30000);
 const nueva = (extra) => {
-  const numero = 960000 + Math.floor(Math.random() * 39000);
+  const numero = (ultimo += 100);
   const cols = { numero, fecha_reclamo: '2026-12-24', canal: 'Cliente', destino: 'Producción', descripcion: `Plazos ${RUN}`, estado: 'Pendiente de aprobación', origen: 'hub',
     created_at: '2026-12-24T15:00:00.000Z', updated_at: '2026-12-24T15:00:00.000Z', ...extra };
   const k = Object.keys(cols);

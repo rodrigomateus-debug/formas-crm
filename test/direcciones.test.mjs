@@ -163,7 +163,7 @@ test('direcciones de entrega: una con todo el pedido, o varias repartiendo sin p
 test('la dirección de Finnegans se ubica en Google Maps si cierra la altura y el código postal', async () => {
   const tok = (await call('POST', '/tokens', { name: `Entregas Google ${RUN}`, source: 'api' })).data.token;
   const hook = async (body) => (await fetch(`${CRM}/hooks/pedidos/totales`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tok}` }, body: JSON.stringify(body) })).json();
-  const n = 70000 + Math.floor(Math.random() * 9999);
+  const n = 1390000 + Math.floor(Math.random() * 9000);
   const bien = (await call('POST', '/records/order', { props: { hs_order_name: `PDV Google ${RUN}` } })).data;
   const mal = (await call('POST', '/records/order', { props: { hs_order_name: `PDV Google 2 ${RUN}` } })).data;
   sql(`UPDATE records SET props = json_set(props, '$.pedido_finnegans', CASE id WHEN ${bien.id} THEN 'PEDVTASTP - ${n}' ELSE 'PEDVTASTP - ${n + 1}' END) WHERE id IN (${bien.id}, ${mal.id})`);

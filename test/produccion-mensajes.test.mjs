@@ -8,7 +8,7 @@ import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
-const NPDV = String(70000 + Math.floor(Math.random() * 9000));
+const NPDV = String(1460000 + Math.floor(Math.random() * 9000));
 const STAGE_CONFIRMADO = '4b27b500-f031-4927-9811-68a0b525cbae';
 async function call(method, path, body, como) {
   const res = await fetch(`${CRM}/api${path}`, { method, headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...(como ? { 'x-dev-user': como } : {}) },

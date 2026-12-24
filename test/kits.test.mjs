@@ -7,7 +7,7 @@ import { olvidarEstadosClickup } from './enLaBase.mjs';
 
 const BASE = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
-const NPDV = String(60000 + Math.floor(Math.random() * 20000));
+const NPDV = String(1330000 + Math.floor(Math.random() * 9000));
 const PDV = `pk${RUN}`;
 const KIT = `${PDV}-kit`;
 const OTRO = `${PDV}-otro`;

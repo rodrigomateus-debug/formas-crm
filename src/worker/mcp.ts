@@ -6,7 +6,7 @@ import { assertType, HttpError, OBJECT_TYPES } from './env';
 import { esSobrecargaD1, Sobrecarga } from './sobrecarga';
 import { contarSobrecarga } from './sobrecargaCuenta';
 import { Meta } from './meta';
-import { getRow, mergeRecords, rowToRecord, searchRecords, sqlFor, type Filter } from './records';
+import { getRow, rowToRecord, searchRecords, sqlFor, type Filter } from './records';
 import { associationsOf, primaryCompanyId } from './associations';
 import { limpiarGrupales } from './calendar';
 import { campanasParaClaude } from './campanasActividad';
@@ -1047,7 +1047,7 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
           + 'Menú lateral de cada uno (orden y secciones ocultas de CRM, Marketing, Operaciones, Recursos y Reportes): menu_lateral y menu_lateral_guardar. Apodo con el que el Hub saluda a cada uno: apodo_guardar (el propio; el de otros, administradores). Mail con el que entra una persona: usuario_mail_cambiar (administradores). '
           + 'Qué está en prueba (beta) y puede cambiar o fallar: funciones_beta. '
           + 'Email marketing (perfil Marketing y administradores): herramientas marketing_*; empezá por marketing_opciones. '
-          + 'Secuencias (un mail con catálogo a muchos contactos propios, desde la casilla de cada comercial): herramientas secuencia*; antes de programar, mostrá siempre el mail y a cuántos sale. '
+          + 'Secuencias (un mail con catálogo a muchos contactos propios, desde la casilla de cada comercial): herramientas secuencia*; antes de programar, mostrá siempre el mail y a cuántos sale. Los interesados que no contestaron: secuencia_seguimientos. '
           + 'Bocetos: bocetos_buscar encuentra uno por cliente, PDV o producto; boceto_archivo lo muestra y da el link para bajarlo; boceto_mandar lo manda por mail con el archivo adjunto (primero el borrador, y sale solo si la persona lo confirma); usar_de_antes lo pone en la conversación. '
           + 'Salud del Hub (administradores): errores anotados del servidor, la pantalla, las tareas y el conector con salud_errores y salud_error_marcar; chequeos de datos con salud_chequeos (arreglar con salud_chequeo_arreglar, solo si el usuario lo pide); la prueba de humo con salud_humo; la solidez de la base (consultas pesadas, índices que faltan, tablas que crecen, tamaño, tareas que se pisan) con salud_base; todo junto y el riesgo de falla en 7 días con salud_resumen (empezar por ahí). '
           + 'Valen los mismos permisos de perfil que en la pantalla: si una herramienta contesta que algo no está en tu perfil, es así también en el Hub.',

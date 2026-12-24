@@ -43,7 +43,7 @@ before(async () => {
   await new Promise((r) => server.listen(8799, r));
   for (const [k, extra] of [['ana', { profile: 'comercial' }], ['bea', { profile: 'comercial' }], ['wanda', { profile: 'comercial' }], ['martin', { profile: 'comercial' }],
     ['ale', { perfiles: ['backoffice'] }], ['pia', { profile: 'produccion' }], ['ceci', { profile: 'produccion' }]]) st[k] = await usuario(`${k}-ncav`, extra);
-  const npdv = String(70000 + Math.floor(Math.random() * 9999));
+  const npdv = String(1430000 + Math.floor(Math.random() * 9000));
   st.pedido = (await call('POST', '/records/order', { props: { hs_order_name: `PDV ${npdv} · Avisos ${RUN}`, pdv_finnegans: npdv, owner_id: st.ana.id, unidad_de_negocio: 'CORPORATE' } })).data;
   st.antes = (await call('GET', '/no-conformidades/avisos')).data;
 });

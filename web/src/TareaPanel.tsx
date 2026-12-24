@@ -5,6 +5,7 @@ import { Avatar, Drawer, Modal, MultiPick, useCierreAlta, RecordPicker, UserAvat
 import { Cuerpo, Escribir, gifDe, textoPlano } from './pages/Conversacion';
 import { Select } from './Select';
 import { ContactarClientePanel, esTareaCliente } from './ContactarCliente';
+import { SeguimientoSecuencia } from './SeguimientoSecuencia';
 import { VinculosTarea } from './VinculosTarea';
 
 // Tareas en equipo, como en ClickUp y Asana (pedido de Rodrigo del 18/11/2026). Una tarea tiene un responsable principal
@@ -284,6 +285,7 @@ export function TareaPanel({ id, onClose, onChange }: { id: number; onClose: () 
               {Object.entries(TIPOS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></dd>
           </dl>
           {esTareaCliente(t) && <ContactarClientePanel key={`${t.id}-${t.links.map((l) => l.id).join(',')}-${t.meta?.escribir_a ?? ''}`} id={t.id} />}
+          {!!t.meta?.secuencia_envio && <SeguimientoSecuencia key={`seg${t.id}`} id={t.id} onCambio={() => { cargar(); onChange?.(); }} />}
           <VinculosTarea id={t.id} onChange={() => { cargar(); onChange?.(); }} />
           <div>
             <h3>Descripción</h3>

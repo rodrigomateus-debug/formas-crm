@@ -8,7 +8,7 @@ import { enLaBase, olvidarEstadosClickup } from './enLaBase.mjs';
 
 const BASE = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
-const NPDV = String(80000 + Math.floor(Math.random() * 9000));
+const NPDV = String(1520000 + Math.floor(Math.random() * 9000));
 const VIEJO = `rv${RUN}`;
 const NUEVO = `rn${RUN}`;
 const F = { cantidad: 'eb9f3a13-3f31-4a2f-b924-3cfaec8d376f', unidad: '8dcf7531-1dad-45f5-aff3-bb9e45895c98', npdv: 'c0ead31a-5a3e-4a89-b666-f2d282a6f921' };

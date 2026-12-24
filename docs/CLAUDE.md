@@ -142,7 +142,7 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   Back office no le llega nada de eso (las mismas rutas lo filtran).
 - **Pedidos y Facturación** (`pedidosMcp.ts`): `pedido_detalle` (productos, razón social, direcciones, archivos y el
   recuadro Facturación), `negocio_datos_para_facturar`, `facturar_pedido` (pedir, responder al agente, pedir cambios,
-  urgente, cancelar; **aprobar sigue solo en la pantalla**), `razon_social_pedido`, `direcciones_pedido`,
+  urgente, aprobar, cancelar), `razon_social_pedido`, `direcciones_pedido`,
   `pedido_producto_tipo` (pasar un renglón a servicio o a producto; solo administradores),
   `pedido_np_proveedor` (el NP del proveedor: uno general y uno por producto, que le gana al general; Marketing y Depósito no lo cargan; se ve con
   `pedido_detalle` partes `np_proveedor` y en `produccion`, `cronograma_semana` y `deposito_dia`) y
@@ -153,6 +153,7 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
 - **Secuencias** (`secuenciasMcp.ts`, 22/12/2026, [SECUENCIAS.md](SECUENCIAS.md)): `secuencias`, `secuencia_envios`, `secuencias_por_comercial`,
   `secuencia_guardar`, `secuencia_copiar`, `secuencia_borrar`, `secuencia_contactos`, `secuencia_vista_previa`, `secuencia_prueba`,
   `secuencia_programar` (mails reales a clientes: pide la versión de la vista previa aprobada), `secuencia_estado`,
+  `secuencia_seguimientos`, `secuencia_seguimiento_escribir`, `secuencia_seguimiento_mandar` (mail real: mostrarlo antes),
   `secuencia_firma`, `secuencias_config` y `secuencias_guardar_config` (administradores). Comercial, Back office y admin desde
   su propia casilla; Marketing solo mira.
 - **Cotizaciones de formas.shop** (`cotizacionesMcp.ts`, 23/12/2026, [STP-API.md](STP-API.md)): `cotizaciones_shop` (las de un
@@ -182,7 +183,7 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
 
 Pedido de Rodrigo: todo lo que se hace en el Hub tiene que poder hacerse también desde Claude, con los mismos permisos de
 perfil y las mismas validaciones que la pantalla. **Cada PR de una función nueva suma sus herramientas al conector, o
-explica en el PR por qué no aplica.** Quedan solo en la pantalla, a propósito: aprobar facturas, importar y exportar
+explica en el PR por qué no aplica.** Quedan solo en la pantalla, a propósito: importar y exportar
 listas, borrar (desde Claude se archiva), y tokens, conexiones y credenciales de integraciones.
 
 Cómo se suma una herramienta (`src/worker/mcpPuente.ts`):

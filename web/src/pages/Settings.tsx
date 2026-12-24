@@ -1,4 +1,4 @@
-import { EMPRESA, tieneOperaciones, tieneSeccion, NOMBRE_INTERNOS } from '../../../src/empresa';
+import { tieneOperaciones, tieneSeccion, NOMBRE_INTERNOS } from '../../../src/empresa';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { Cargando } from '../lib';
 import { Link, useLocation } from 'react-router-dom';

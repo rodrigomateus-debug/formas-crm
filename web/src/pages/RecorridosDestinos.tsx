@@ -240,7 +240,6 @@ export function DestinosTab({ admin, slot }: { admin?: ReactNode; slot?: HTMLEle
   if (!datos) return <Cargando />;
   const enfocado = foco != null ? porId.get(foco) ?? null : null;
   const pct = (n: number) => (datos.total ? Math.round((n / datos.total) * 100) : 0);
-  const filtrando = !!q.trim() || (filtro !== 'todos' && filtro !== 'top') || incompletos || revisar;
   const conteo = (t: Filtro) => datos.destinos.filter((d) => (t === 'todos' || t === 'top' ? true : t === 'sin_tipo' ? !d.tipo : d.tipo === t)).length;
 
   return (

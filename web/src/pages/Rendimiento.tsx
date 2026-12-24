@@ -21,7 +21,6 @@ interface Datos { desde: string; hasta: string; hoy: string; filas: Fila[]; falt
 
 const ZONA = 'America/Argentina/Buenos_Aires';
 const D = (iso: string) => new Date(`${iso}T12:00:00`);
-const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const hoyIso = () => new Date().toLocaleDateString('sv-SE', { timeZone: ZONA });
 const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 const dia = (f: string) => `${DIAS[D(f).getDay()]} ${D(f).getDate()}/${D(f).getMonth() + 1}`;

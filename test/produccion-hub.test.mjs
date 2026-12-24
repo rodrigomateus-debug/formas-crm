@@ -9,7 +9,7 @@ const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
 // Rango propio (500000 a 589999): pedidos.test.mjs sortea entre 70000 y 89999 y ocupa varios números seguidos; si caían en
 // los de acá, el Hub no armaba estos PDV (PDV_EN_OTRO_PEDIDO_SQL) y fallaban las cuatro pruebas (22/12/2026).
-const NPDV = String(500000 + Math.floor(Math.random() * 90000));
+const NPDV = String(1590000 + Math.floor(Math.random() * 9000));
 const STAGE = { confirmado: '4b27b500-f031-4927-9811-68a0b525cbae', listo: '3725360f-519b-4b18-a593-494d60a29c9f', produccion: '1237498994', entregado: '1237498998', anulado: '3c85a297-e9ce-400b-b42e-9f16853d69d6' };
 async function call(method, path, body) {
   // «x-confirmar: anular»: lo que manda la pantalla después de que la persona confirma la anulación.

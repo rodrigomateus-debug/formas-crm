@@ -83,6 +83,8 @@ los ve pero no convierte. Producción y Logística no tienen Documentos. Las vis
   al contacto, y aviso en la campanita y en el mail de avisos con la ficha: empresa y tamaño, mail, teléfono, si es
   cliente y el último contacto. Cierra con «Registralo en el Hub».
 - **Quien creó el enlace** recibe siempre «Catálogo abierto: <mail> · <catálogo>» (salvo que sea a quien le toca).
+- **Enlaces de una secuencia:** no crean «Contactar» ni avisan la primera ni la segunda apertura; los sigue la tarea con el mail
+  escrito ([SECUENCIAS.md](SECUENCIAS.md#los-interesados-el-mail-de-seguimiento)). Si lo abre otra persona, sí. La señal fuerte avisa igual.
 - **Vuelve a abrirlo**: aviso «volvió a abrir», sin tarea nueva mientras la anterior siga abierta.
 - **Señal fuerte** (🔥): más de 3 minutos de lectura, más del 50 % leído o la 3ª visita. Un aviso por visita con el
   resumen (hasta qué página llegó, dónde se detuvo más, si descargó) y la tarea pasa a prioridad alta.

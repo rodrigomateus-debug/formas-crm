@@ -98,6 +98,8 @@ recomendada («Escribirle a Laura»). Al tocarla, Claude escribe el mail con la 
 (solo lo que la persona ve); las de reseña y fotos usan el mensaje de siempre. La persona lo puede cambiar y toca «Mandar»:
 sale desde su casilla (delegación de Gmail) al mail del contacto, queda en la ficha con el mismo Message-ID que trae la
 sincronización, y la tarea queda hecha. «No, gracias» cierra sin mandar nada.
+Las tareas de seguimiento de una secuencia ya traen su mail escrito: se manda ese, en el mismo hilo que el primero, y solo con los
+envíos de Secuencias prendidos ([SECUENCIAS.md](SECUENCIAS.md#los-interesados-el-mail-de-seguimiento)).
 
 **WhatsApp que escribe Claude** (`bandejaWhatsapp.ts`): mientras WhatsApp deja escribir libre (24 horas desde el último mensaje
 del cliente), la acción recomendada es «Contestarle a Ana». Claude escribe la respuesta con el resumen de Darwin, los datos que

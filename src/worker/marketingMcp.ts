@@ -16,7 +16,7 @@ import {
   vistaPrevia, type Plantilla,
 } from './plantillas';
 import {
-  aprobar, apruebanPropias, borrarCampana, cambiarCampana, cancelar, comoPlantilla, correrCampanas, crearCampana, desprogramar, devolver, duplicarCampana, enviosDeCampana, ESTADOS,
+  aprobar, apruebanPropias, borrarCampana, cambiarCampana, cancelar, comoPlantilla, crearCampana, desprogramar, devolver, duplicarCampana, enviosDeCampana, ESTADOS,
   guardarTope, leerTope, listarCampanas, mandarPrueba, pausar, pedirRevision, programar, reanudar, verCampana, vistaPreviaCampana, type CuerpoCampana,
 } from './campanas';
 

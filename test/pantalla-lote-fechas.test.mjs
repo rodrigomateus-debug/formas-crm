@@ -48,9 +48,10 @@ test('Producción: cambiar fechas en lote, con el calendario arriba del modal', 
   assert.equal((await call('PATCH', `/users/${bo.id}`, { ve_usuarios: [vende.id] })).status, 200);
 
   // Dos pedidos de Formas Shop con dos productos cada uno: el Hub les arma el PDV.
+  const base = 1510000 + Math.floor(Math.random() * 9000);
   const pedidos = [];
   for (const [k, prods] of [['A', ['Gorra', 'Taza']], ['B', ['Botella', 'Lapicera']]]) {
-    const npdv = String(80000 + Math.floor(Math.random() * 9000));
+    const npdv = String(base + pedidos.length);
     const p = (await call('POST', '/records/order', { props: { hs_order_name: `PDV ${npdv} · Lote ${k} ${RUN}`, pdv_finnegans: npdv, unidad_de_negocio: 'FORMAS SHOP',
       cliente_clickup: `Cliente Lote ${k} ${RUN}`, hs_pipeline_stage: CONFIRMADO, fecha_de_entrega: enDias(20), owner_id: vende.id } })).data;
     assert.ok(p?.id, JSON.stringify(p));

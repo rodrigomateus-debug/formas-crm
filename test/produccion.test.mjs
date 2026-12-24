@@ -7,7 +7,7 @@ import { olvidarEstadosClickup } from './enLaBase.mjs';
 
 const BASE = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
-const PDV = String(40000 + Math.floor(Math.random() * 20000));
+const PDV = String(1320000 + Math.floor(Math.random() * 9000));
 const PDV_C = String(Number(PDV) + 1);   // de Corporate: se ve, pero se sigue trabajando en ClickUp
 const PDV_Z = String(Number(PDV) + 2);
 const PDV_R = String(Number(PDV) + 3);

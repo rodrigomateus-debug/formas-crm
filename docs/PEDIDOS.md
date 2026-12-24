@@ -325,7 +325,8 @@ los plegados. Cuando el único subtotal coincide con el total, el importe se mue
 
 En «Productos» del pedido, cada producto (no los servicios) muestra su orden de compra de Finnegans como un botón
 («OC 11582 ↗») que abre la OC en Finnegans GO, o «Sin OC» si ninguna OC del pedido tiene ese producto. Se busca por el
-código del producto entre los de las OC del pedido (`ordenes_compra`, `ocsDeCodigo`), así que no depende de que el
+código del producto entre los de las OC del pedido (`ordenes_compra`, `ocsDeProducto`), más las que Producción vinculó a mano
+([PRODUCCION.md](PRODUCCION.md#vincular-una-oc-a-mano-24122026)), así que no depende de que el
 renglón esté atado a su artículo de ClickUp. Pedido de Rodrigo del 17/11/2026. Prueba en `test/produccion.test.mjs`.
 
 ## Miniaturas de los productos en la tarjeta

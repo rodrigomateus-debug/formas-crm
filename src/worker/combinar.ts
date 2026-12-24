@@ -66,6 +66,7 @@ export const PASA: Regla[] = [
   { tabla: 'facturaciones', col: 'record_id', tipos: PEDIDO, que: 'Facturaciones', unica: [], choca: FACTURACION_ABIERTA },
   { tabla: 'facturas_pendientes', col: 'record_id', tipos: PEDIDO, que: 'Facturas con el PDF en camino', unica: ['ie'], borrarResto: true },
   { tabla: 'ordenes_compra', col: 'record_id', tipos: PEDIDO, que: 'Órdenes de compra', unica: ['ie'], borrarResto: true },
+  { tabla: 'produccion_oc', col: 'record_id', tipos: PEDIDO, que: 'Órdenes de compra vinculadas a mano' },
   { tabla: 'pedidos_fin_razon', col: 'record_id', tipos: PEDIDO, que: 'Razón social leída de Finnegans', unica: [] },
   // Muestras, consultas y referidos.
   { tabla: 'muestras', col: 'order_id', tipos: PEDIDO, que: 'Muestras (por pedido)' },

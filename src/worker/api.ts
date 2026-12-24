@@ -39,6 +39,7 @@ import { asignarChofer, esDia, colgarMovimiento, revisarColgados, guardarEnviado
 import { cronogramaVentas, diasVentas, direccionesVentas } from './cronogramaVentas';
 import { resolverCantidad, resolverQuitado } from './cambiosFinnegans';
 import { avisarBocetoMal, avisarFaltaBoceto, marcarBoceto } from './bocetoProduccion';
+import { vincularOc } from './ocManual';
 import { agregarOpcion, combinarOpciones, guardarMailProduccion, buscarEmpresasParaOpcion, listaOpciones, agregarPieza, borrarPieza, fotoPieza, renombrarPieza, servirFotoPieza, editarProduccion, editarProduccionGrupo, editarProduccionLote, guardarProduccionConfig, produccionConfig, produccionDeEmpresa, produccionDePedido, puedeEditarProduccion, recalcularPorServicios, replicaClickup, sumarPersonasProduccion, vistaProduccion } from './produccion';
 import { adjuntosSql, armarAdjuntos, armarFotos, extrasDePedidos, fotosSql, orderProducts, type Adjuntos } from './productos';
 import { cambiarTipo } from './servicios';
@@ -2555,6 +2556,9 @@ api.post('/produccion/lote', async (c) => {
 // Cómo está el boceto de uno o varios artículos: { tareas, boceto: 'aprobado' | 'falta' | 'no_lleva' | null } (null saca lo marcado).
 // Va aparte del estado (bocetoProduccion.ts). Producción y administradores.
 api.post('/produccion/boceto', async (c) => c.json(await marcarBoceto(c.env, c.get('ctx'), await c.req.json())));
+// Vincular a mano una OC suelta del pedido a un producto, o sacarla: { tareas, oc, accion: 'vincular' | 'sacar' } (ocManual.ts).
+// Producción y administradores. No escribe nada en Finnegans.
+api.post('/produccion/oc', async (c) => c.json(await vincularOc(c.env, c.get('ctx'), await c.req.json())));
 // El aviso a las comerciales de lo que ya está en el impresor sin boceto, a mano: para probarlo. Avisa a gente de verdad.
 api.post('/produccion/avisos-boceto', async (c) => { requireRole(c.get('ctx'), 'admin'); return c.json(await avisarFaltaBoceto(c.env, { ya: true })); });
 // Los proveedores e impresores de Producción con su empresa, su uso y los que parecen repetidos. Va antes que «/:task».

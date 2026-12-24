@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { http, useMeta, tienePerfil, soloMira, useToast, useAsync, fmtMoneyExact, Icon, Cargando } from '../lib';
-import { EstadoClickup, PersonaProd, TallesProducto, type PersonaProduccion, type OcRef } from '../components';
+import { EstadoClickup, PersonaProd, TallesProducto, ocElegida, type PersonaProduccion, type OcRef } from '../components';
 import { ChipGenerico, type TipoGenerico } from '../genericos';
 import { ChipBoceto } from '../bocetoProduccion';
 import { bocetosPorProducto, ultimoBoceto, type Boceto as EstadoBoceto } from '../../../src/worker/bocetoRegla';
@@ -15,12 +15,12 @@ import { AvisoSubida, BocetoChips, BocetoVisor, BotonArchivos, BotonBocetoProduc
 import { useCambioArchivos } from './CargarAdjunto';
 import { BotonNp, ChipNpProducto, ModalNp, useNp } from './NpProveedor';
 
-// La orden de compra de Finnegans de cada producto (por su código, ordenescompra.ts): acceso directo a la OC en Finnegans
+// La orden de compra de Finnegans de cada producto (por su código o elegida a mano en Producción, ordenescompra.ts): acceso directo a la OC en Finnegans
 // GO, o «Sin OC» si todavía no tiene ninguna (pedido de Rodrigo del 17/11/2026).
 function OcProducto({ ocs }: { ocs?: OcRef[] }) {
   if (!ocs?.length) return <span className="oc-boton sin" title="Ninguna orden de compra de Finnegans tiene este producto para este pedido">Sin OC</span>;
   return <>{ocs.map((o) => {
-    const title = [o.nombre, o.proveedor].filter(Boolean).join(' · ');
+    const title = [o.nombre, o.proveedor, ocElegida(o)].filter(Boolean).join(' · ');
     return o.url
       ? <a key={o.nombre ?? o.numero} href={o.url} target="_blank" rel="noreferrer" className="btn ghost sm oc-boton" title={`${title} — abrir en Finnegans`}><Icon name="receipt" size={15} />{o.numero}<Icon name="external" size={13} /></a>
       : <span key={o.nombre ?? o.numero} className="oc-boton" title={title}>{o.numero}</span>;

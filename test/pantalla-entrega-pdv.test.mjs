@@ -3,7 +3,7 @@
 // Necesita `npm run build` y `npm run dev` corriendo, como el resto. Sin Chromium se saltea, salvo en CI.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 let chromium = null, motivo = '', navegador = null;
@@ -14,7 +14,7 @@ test.after(() => navegador?.close());
 
 test('Producción: la entrega real del PDV sale de sus artículos', navegador ? {} : { skip: motivo }, async (t) => {
   const RUN = Date.now().toString(36), N = 60000 + Math.floor(Math.random() * 9000);
-  const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+  const sql = (command) => enLaBase(command);
   // Como en producción, con la réplica apagada: si no, solo se edita Formas Shop y ninguna fecha de Corporate es un botón.
   const config = async (method, body) => (await fetch(`${CRM}/api/produccion/config`, { method, ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) })).json();
   const antes = await config('GET');

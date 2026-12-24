@@ -2,8 +2,8 @@
 // Necesita en .dev.vars las variables de .dev.vars.example (CLICKUP_* y FINNEGANS_* apuntando a localhost:8797).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import http from 'node:http';
+import { enLaBase } from './enLaBase.mjs';
 import { googleFalso } from './google-falso.mjs';
 
 const BASE = process.env.CRM_URL ?? 'http://localhost:8787';
@@ -275,7 +275,7 @@ test('pedidos desde ClickUp: alta, regla de la vendedora, estado por artículos,
   assert.ok(pend.some((p) => p.id === fac.id && p.transaccion_id === 555));
   // La que deja el agente de facturación al emitir no trae el id interno: el sincronizador lo completa, así baja el PDF
   // (07/12/2026, una quedó en «PDF en camino»). La migración 0131 pone esas en la cola.
-  const d1 = (q) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', q], { stdio: 'pipe' });
+  const d1 = (q) => enLaBase(q);
   d1(`UPDATE files SET meta = json_remove(meta, '$.transaccion_id') WHERE id = ${fac.id}`);
   assert.ok((await api('GET', '/hooks/facturas/pendientes', undefined, auth)).data.some((p) => p.id === fac.id && !p.transaccion_id));
   d1(`INSERT OR IGNORE INTO facturas_pendientes (record_id, ie) VALUES (${o.id}, 'FC PEDVTASTP-${PDV.padStart(8, '0')} 1')`);

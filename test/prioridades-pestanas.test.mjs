@@ -4,7 +4,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -22,7 +22,7 @@ const mcpDe = (tok) => async (name, args = {}) => (await (await fetch(`${CRM}/mc
   body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })).json()).result;
 
 // Los importes de Finnegans y las fechas viejas no se escriben por la API: van directo a la base local.
-const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+const sql = (command) => enLaBase(command);
 
 const aClaude = [];
 const aDarwin = [];
@@ -383,7 +383,7 @@ test('Plata contra el año pasado: venta por día de Finnegans, en pesos de hoy 
   assert.equal(p.indices.ipc_hasta, previo);
   // El año a hoy de la unidad entera sale de la venta por día de Finnegans, más los pedidos del Hub de los días que la lectura
   // todavía no trajo.
-  const filas = (q) => JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command', q], { stdio: 'pipe' }).toString())[0].results;
+  const filas = (q) => JSON.parse(enLaBase(q).toString())[0].results;
   const hubDespues = Number(filas(`SELECT COALESCE(SUM(amount), 0) AS m FROM records WHERE object_type = 'order' AND archived = 0
     AND UPPER(COALESCE(json_extract(props, '$.unidad_de_negocio'), '')) = 'FORMAS SHOP' AND COALESCE(json_extract(props, '$.hs_pipeline_stage'), '') != '3c85a297-e9ce-400b-b42e-9f16853d69d6'
     AND COALESCE(json_extract(props, '$.fecha_pedido'), CASE WHEN COALESCE(source, '') NOT LIKE 'clickup%' THEN substr(datetime(created_at, '-3 hours'), 1, 10) END) > '${mes}-01'

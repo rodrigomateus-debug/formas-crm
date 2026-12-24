@@ -2,7 +2,7 @@
 // no la hizo aunque no haya entrado nunca, cuántas hizo de las últimas tres y el recordatorio (uno por día). Datos inventados.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 let navegador = null, motivo = '';
@@ -17,7 +17,7 @@ async function call(method, path, body, headers = {}) {
   return { status: res.status, data: t ? JSON.parse(t) : null };
 }
 const ok = async (...a) => { const r = await call(...a); assert.ok(r.status < 300, `${a[0]} ${a[1]}: ${r.status} ${JSON.stringify(r.data)}`); return r.data; };
-const sql = (command) => JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command', command], { stdio: 'pipe' }).toString())[0].results;
+const sql = (command) => JSON.parse(enLaBase(command))[0].results;
 const lunes = (n) => { const h = new Date(Date.now() - 3 * 3600_000); return new Date(h - (((h.getUTCDay() + 6) % 7) + 7 * n) * 86_400_000).toISOString().slice(0, 10); };
 const st = {};
 const avisos = (u) => sql(`SELECT detalle FROM avisos WHERE user_id = ${Number(u.id)} AND kind = 'charla'`).map((x) => x.detalle);

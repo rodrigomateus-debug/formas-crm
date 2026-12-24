@@ -6,7 +6,7 @@
 // Necesita `npm run build` y `npm run dev` corriendo. Sin Chromium se saltea la parte de pantalla, salvo en CI.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36).toUpperCase();
@@ -21,15 +21,7 @@ async function call(method, path, body, headers = {}) {
   const t = await res.text();
   return { status: res.status, data: t ? JSON.parse(t) : null };
 }
-const sql = (command) => {
-  for (let i = 0; ; i++) {
-    try { return JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command', command], { stdio: 'pipe' }))[0].results; }
-    catch (e) {
-      if (i >= 5 || !/database is locked|SQLITE_BUSY/.test(String(e.stderr ?? '') + String(e.stdout ?? '') + e.message)) throw e;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000 * (i + 1));
-    }
-  }
-};
+const sql = (command) => JSON.parse(enLaBase(command))[0].results;
 const usuario = async (perfil) => (await call('POST', '/users', { email: `${perfil}.oc.${RUN}@formas.ar`.toLowerCase(), name: `${perfil} ${RUN}`, role: 'member', perfiles: [perfil] })).data;
 async function mcp(token, name, args) {
   const r = await fetch(`${CRM}/mcp/${token}`, { method: 'POST', headers: { 'content-type': 'application/json' },

@@ -3,8 +3,8 @@
 // desde la casilla de quien lo manda, contra un Google simulado: una sola vez, y con aviso si Gmail no confirma.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import http from 'node:http';
+import { enLaBase } from './enLaBase.mjs';
 import { googleFalso } from './google-falso.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
@@ -18,7 +18,7 @@ async function call(method, path, body) {
   const t = await res.text();
   return { status: res.status, data: t ? JSON.parse(t) : null };
 }
-const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+const sql = (command) => enLaBase(command);
 let g, antes = null, tienda;
 // La tienda: una foto que anda y otra que ya no está (contesta 404 con una página, como la de verdad).
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');

@@ -3,7 +3,7 @@
 // imágenes. Datos inventados; Drive simulado.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 import { chromium } from 'playwright';
 import { googleFalso } from './google-falso.mjs';
 
@@ -25,16 +25,7 @@ const form = (nombre, contenido, campos, type) => {
   for (const [k, v] of Object.entries(campos)) fd.append(k, v);
   return fd;
 };
-const sql = (command) => {
-  for (let i = 0; ; i++) {
-    try { return execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' }); }
-    catch (e) {
-      // La base local está ocupada por el servidor (SQLITE_BUSY): se reintenta.
-      if (i >= 5 || !/database is locked|SQLITE_BUSY/.test(String(e.stderr ?? '') + String(e.stdout ?? '') + e.message)) throw e;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000 * (i + 1));
-    }
-  }
-};
+const sql = (command) => enLaBase(command);
 const marca = (fondo, tinta, texto) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 120"><rect width="240" height="120" rx="12" fill="${fondo}"/><circle cx="60" cy="60" r="32" fill="${tinta}"/>`
   + `<path d="M110 40h100v14H110zM110 66h${texto}v14H110z" fill="${tinta}"/></svg>`;
 

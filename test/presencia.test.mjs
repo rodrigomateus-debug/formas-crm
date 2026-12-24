@@ -2,11 +2,11 @@
 // Rodrigo del 24/12/2026). Lo que más importa: conectarse no toca la base, y si falla el Hub sigue igual.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { enLaBase } from './enLaBase.mjs';
 import { build } from 'esbuild';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
@@ -26,7 +26,7 @@ const como = (u) => ({ 'x-dev-user': u.email });
 const presenciaDe = async (u, extra = {}) => (await ok('GET', '/meta', undefined, { ...como(u), ...extra })).presencia;
 const hasta = async (f, que) => { for (let i = 0; i < 100; i++) { if (await f()) return; await new Promise((r) => setTimeout(r, 100)); } assert.fail(`no pasó: ${que}`); };
 
-const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command', command], { stdio: 'pipe' });
+const sql = (command) => enLaBase(command);
 
 const abiertas = [];
 // Una pantalla: lo último que le llegó y cómo se cerró.

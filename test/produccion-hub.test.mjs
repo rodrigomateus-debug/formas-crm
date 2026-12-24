@@ -3,8 +3,7 @@
 // fallaría) y la etapa del pedido sale de los estados del Hub. Al terminar, la configuración vuelve a como estaba.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -18,9 +17,7 @@ async function call(method, path, body) {
   const t = await res.text();
   return { status: res.status, data: t ? JSON.parse(t) : null };
 }
-// Mientras corre Wrangler, Node tiene que poder procesar el cierre de las conexiones HTTP inactivas.
-const ejecutar = promisify(execFile);
-const sql = async command => (await ejecutar('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command', command])).stdout;
+const sql = async (command) => enLaBase(command);
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 async function hasta(fn, intentos = 20) {
   for (let i = 0; i < intentos; i++) { const v = await fn(); if (v) return v; await esperar(250); }

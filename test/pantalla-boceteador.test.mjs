@@ -5,8 +5,8 @@
 import { BETA } from '../src/worker/betaLista.ts';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { enLaBase } from './enLaBase.mjs';
 import { chromium } from 'playwright';
 import { googleFalso } from './google-falso.mjs';
 
@@ -75,9 +75,8 @@ test('repetir con cambios y nuevo boceto', browser ? {} : { skip: 'sin Chromium'
   await subir('Boceto foto.png', 'x', 'image/png', `LLA${RUN}`, 'Llavero foto');
   const b0 = await subir('Boceto taza.pdf', BOCETO_PDF ? readFileSync(BOCETO_PDF) : '%PDF-1.4 ficha', 'application/pdf', TAZ);
   const nuevo = await crear('90455');
-  execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command',
-    `INSERT INTO line_items (record_id, position, code, name, quantity) VALUES (${nuevo.id}, 0, 'CUA${RUN}', 'Cuaderno A5', 80), (${nuevo.id}, 1, '${TAZ}', 'Taza de cerámica', 250);
-     INSERT INTO line_item_sync (record_id, fetched_at, error, source, talles_v) VALUES (${nuevo.id}, '2999-01-01T00:00:00Z', NULL, 'clickup', 999)`], { stdio: 'pipe' });
+  enLaBase(`INSERT INTO line_items (record_id, position, code, name, quantity) VALUES (${nuevo.id}, 0, 'CUA${RUN}', 'Cuaderno A5', 80), (${nuevo.id}, 1, '${TAZ}', 'Taza de cerámica', 250);
+     INSERT INTO line_item_sync (record_id, fetched_at, error, source, talles_v) VALUES (${nuevo.id}, '2999-01-01T00:00:00Z', NULL, 'clickup', 999)`);
 
   const p = await browser.newPage({ viewport: { width: 1360, height: 900 }, deviceScaleFactor: CAPTURAS ? 2 : 1 });
   p.setDefaultTimeout(12000);
@@ -205,9 +204,8 @@ test('nuevo boceto: viene cargado con el producto y su logo, y el editor usa tod
   const emp = await api('POST', '/records/company', { props: { name: 'Café del Puerto' } });
   const pedido = async (pdv, renglones) => {
     const o = await api('POST', '/records/order', { props: { hs_order_name: `PDV ${pdv} · Café del Puerto`, pdv_finnegans: pdv }, associations: [emp.id] });
-    execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command',
-      `INSERT INTO line_items (record_id, position, code, name, quantity) VALUES ${renglones.map(([c, n, q], i) => `(${o.id}, ${i}, '${c}', '${n}', ${q})`).join(', ')};
-       INSERT INTO line_item_sync (record_id, fetched_at, error, source, talles_v) VALUES (${o.id}, '2999-01-01T00:00:00Z', NULL, 'clickup', 999)`], { stdio: 'pipe' });
+    enLaBase(`INSERT INTO line_items (record_id, position, code, name, quantity) VALUES ${renglones.map(([c, n, q], i) => `(${o.id}, ${i}, '${c}', '${n}', ${q})`).join(', ')};
+       INSERT INTO line_item_sync (record_id, fetched_at, error, source, talles_v) VALUES (${o.id}, '2999-01-01T00:00:00Z', NULL, 'clickup', 999)`);
     return o;
   };
   const varios = await pedido('90501', [['DEMO_100-1', 'Botella 750 azul', 250], [`GE_${RUN}`, 'Bolso reforzado', 10], [`GE_${RUN}`, 'Mochila plegable', 25]]);
@@ -329,9 +327,8 @@ test('modificar un boceto: trae las fotos del producto sin cambiarle nada', brow
   const emp = await api('POST', '/records/company', { props: { name: 'Café del Puerto' } });
   const pedido = async (pdv, renglones) => {
     const o = await api('POST', '/records/order', { props: { hs_order_name: `PDV ${pdv} · Café del Puerto`, pdv_finnegans: pdv }, associations: [emp.id] });
-    execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command',
-      `INSERT INTO line_items (record_id, position, code, name, quantity) VALUES ${renglones.map(([c, n, q], i) => `(${o.id}, ${i}, '${c}', '${n}', ${q})`).join(', ')};
-       INSERT INTO line_item_sync (record_id, fetched_at, error, source, talles_v) VALUES (${o.id}, '2999-01-01T00:00:00Z', NULL, 'clickup', 999)`], { stdio: 'pipe' });
+    enLaBase(`INSERT INTO line_items (record_id, position, code, name, quantity) VALUES ${renglones.map(([c, n, q], i) => `(${o.id}, ${i}, '${c}', '${n}', ${q})`).join(', ')};
+       INSERT INTO line_item_sync (record_id, fetched_at, error, source, talles_v) VALUES (${o.id}, '2999-01-01T00:00:00Z', NULL, 'clickup', 999)`);
     return o;
   };
   // El nombre del pedido no es el del catálogo: manda el código.

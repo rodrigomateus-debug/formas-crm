@@ -7,7 +7,7 @@
 // Necesita `npm run build` y `npm run dev` corriendo, como el resto. Sin Chromium se saltea, salvo en CI.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -31,16 +31,8 @@ async function call(method, path, body) {
   const t = await res.text();
   return { status: res.status, data: t ? JSON.parse(t) : null };
 }
-const sql = (command) => {
-  for (let i = 0; ; i++) {
-    try { return execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' }); }
-    catch (e) {
-      if (i >= 5 || !/database is locked|SQLITE_BUSY/.test(String(e.stderr ?? '') + String(e.stdout ?? '') + e.message)) throw e;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000 * (i + 1));
-    }
-  }
-};
-const guardado = (id) => JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command', `SELECT estado FROM produccion WHERE task_id = '${id}'`], { stdio: 'pipe' }).toString())[0].results[0].estado;
+const sql = (command) => enLaBase(command);
+const guardado = (id) => JSON.parse(enLaBase(`SELECT estado FROM produccion WHERE task_id = '${id}'`).toString())[0].results[0].estado;
 
 test('Producción: lo que no se movió se ve con el estado de ventas', opciones, async (t) => {
   const antes = (await call('GET', '/produccion/config')).data;

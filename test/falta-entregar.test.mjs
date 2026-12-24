@@ -3,7 +3,7 @@
 // artículo ya entregado, un pedido repartido en dos lugares con uno hecho y un pedido sin renglones (queda el total).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -12,7 +12,7 @@ async function call(method, path, body) {
   const t = await res.text();
   return { status: res.status, data: t ? JSON.parse(t) : null };
 }
-const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+const sql = (command) => enLaBase(command);
 const parcial = async () => {
   const r = await call('GET', '/dashboard/pedidos?unidades=corporate');
   assert.equal(r.status, 200, JSON.stringify(r.data));

@@ -3,6 +3,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { olvidarEstadosClickup } from './enLaBase.mjs';
 
 const BASE = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -110,6 +111,7 @@ const PDVS = () => [pdvTask(`pa${RUN}`, PDV, 'FORMAS SHOP', ARTS.shop), pdvTask(
 let server;
 let sinSubtareas = false;
 before(async () => {
+  olvidarEstadosClickup();
   server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
     const p = decodeURIComponent(url.pathname);
@@ -190,7 +192,7 @@ before(async () => {
   });
   await new Promise((r) => server.listen(8797, r));
 });
-after(() => server?.close());
+after(() => { server?.close(); olvidarEstadosClickup(); });
 
 const sync = () => api('POST', '/integrations/clickup/sync', { full: true });
 const vista = async (q = '') => (await api('GET', `/produccion${q}`)).data;

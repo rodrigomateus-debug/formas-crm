@@ -33,10 +33,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+  # La suite entera, repartida en partes que corren a la vez, cada una con su base y su servidor (scripts/pruebas-por-partes.mjs).
+  # `needs.test.result` da «success» solo si terminaron bien todas.
   test:
     needs: ya-probado
     if: ${{ !cancelled() && needs.ya-probado.outputs.probado != 'si' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false # Que cada corrida diga todo lo que falla, no solo lo primero.
+      matrix:
+        parte: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -46,19 +53,40 @@ jobs:
       - run: npm ci
       # Chromium para las pruebas de pantalla (test/pantalla-*.test.mjs): abren el Hub en un navegador de verdad.
       - run: npx playwright install --with-deps chromium
-      - run: npm run typecheck
       - run: npm run build
       # Cuenta de servicio y Google simulados (Gmail, Drive) para las pruebas; ver test/gmail-dev-vars.mjs.
-      - run: cp .dev.vars.example .dev.vars && node test/gmail-dev-vars.mjs && npm run db:local
+      - run: cp .dev.vars.example .dev.vars && node test/gmail-dev-vars.mjs && node scripts/base-de-prueba.mjs
       # --local-upstream: con el dominio propio en wrangler.jsonc, wrangler dev le pondría hub.formas.ar a cada pedido.
       - name: Pruebas de punta a punta contra wrangler dev
         run: |
           npx wrangler dev --port 8787 --local-upstream localhost:8787 > wrangler.log 2>&1 &
           for i in $(seq 1 60); do curl -sf localhost:8787/health && break; sleep 1; done
-          npm test
+          node scripts/pruebas-por-partes.mjs ${{ matrix.parte }} 6
       - if: failure()
         run: tail -100 wrangler.log
-      # Todo en verde: la marca de que este árbol exacto pasó la suite, para que main no la repita.
+
+  tipos:
+    needs: ya-probado
+    if: ${{ !cancelled() && needs.ya-probado.outputs.probado != 'si' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+
+  # Todo en verde: la marca de que este árbol exacto pasó la suite entera, para que main no la repita.
+  suite-verde:
+    needs: [test, tipos]
+    if: ${{ !cancelled() && needs.test.result == 'success' && needs.tipos.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
       - id: arbol
         run: git rev-parse 'HEAD^{tree}' | tee arbol.txt | sed 's/^/arbol=/' >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
@@ -70,10 +98,10 @@ jobs:
           overwrite: true
 
   deploy:
-    needs: [ya-probado, test]
+    needs: [ya-probado, test, tipos]
     if: >-
       ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
-      (needs.test.result == 'success' || (needs.test.result == 'skipped' && needs.ya-probado.result == 'success' && needs.ya-probado.outputs.probado == 'si')) }}
+      ((needs.test.result == 'success' && needs.tipos.result == 'success') || (needs.test.result == 'skipped' && needs.tipos.result == 'skipped' && needs.ya-probado.result == 'success' && needs.ya-probado.outputs.probado == 'si')) }}
     runs-on: ubuntu-latest
     # De a una publicación por vez (15/12/2026: dos merges seguidos chocaron con el error 10013 de Cloudflare). La que llega
     # mientras otra publica espera; no se cancela, así no se pierde ningún cambio.

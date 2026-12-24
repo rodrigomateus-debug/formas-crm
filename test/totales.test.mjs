@@ -2,7 +2,7 @@
 // columna del tablero de pedidos.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 import * as T from '../scripts/pedidos-totales.mjs';
 const { totalesPorPedido, clavePedido, filasDeSaldo, vendedoresPorPedido, direccionDeEntrega, entregasPorPedido, partesDireccion } = T;
 
@@ -217,8 +217,7 @@ test('el hook de totales guarda la dirección de Finnegans y la sugiere en la en
   const n = 80000 + Math.floor(Math.random() * 9999);
   const pedido = (await call('POST', '/records/order', { props: { hs_order_name: `PDV Dir ${RUN}` } })).data;
   // El pedido de Finnegans no se escribe desde la pantalla: lo pone el alta de pedidos.
-  execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command',
-    `UPDATE records SET props = json_set(props, '$.pedido_finnegans', 'PEDVTASTP - ${n}') WHERE id = ${pedido.id}`], { stdio: 'pipe' });
+  enLaBase(`UPDATE records SET props = json_set(props, '$.pedido_finnegans', 'PEDVTASTP - ${n}') WHERE id = ${pedido.id}`);
   const url = `/records/order/${pedido.id}/direcciones`;
   let r = (await call('POST', '/hooks/pedidos/totales', { totales: {}, entregas: { [`PEDVTASTP - ${n}`]: 'Calle Falsa 123, CP: 1428' } }, H)).data;
   assert.ok(r.entregas?.cambiadas >= 1, JSON.stringify(r));

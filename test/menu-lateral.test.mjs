@@ -1,7 +1,7 @@
 // Menú lateral a gusto de cada uno (src/worker/menu.ts, MenuLateral.tsx, menuMcp.ts; pedido de Rodrigo del 15/12/2026).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -95,13 +95,7 @@ test('lo que cada uno guardó antes del grupo Marketing sigue valiendo', async (
   const viejo = JSON.stringify({ crm: { orden: ['marketing', 'orders', 'deals', 'contacts', 'companies'], ocultos: ['marketing', 'companies'] }, recursos: { orden: ['documentos', 'productos'], ocultos: ['documentos'] } });
   const viejoO = JSON.stringify({ recursos: { orden: ['documentos', 'productos'], ocultos: [] } });
   const sql = `INSERT INTO menu_usuario (user_id, config, updated_at) VALUES (${u.id}, '${viejo}', '2026-12-20'), (${o.id}, '${viejoO}', '2026-12-20')`;
-  let r;
-  for (let i = 0; i < 5; i++) {
-    r = spawnSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', sql], { encoding: 'utf8' });
-    if (r.status === 0) break;
-    await new Promise((ok) => setTimeout(ok, 1000));
-  }
-  assert.equal(r.status, 0, r.stderr + r.stdout);
+  enLaBase(sql);
 
   const esperado = { crm: { orden: ['orders', 'deals', 'contacts', 'companies'], ocultos: ['companies'] }, marketing: { orden: [], ocultos: ['marketing', 'documentos'] } };
   assert.deepEqual((await call('GET', '/meta', undefined, como(u))).data.menu, esperado, 'lo que lee la pantalla');

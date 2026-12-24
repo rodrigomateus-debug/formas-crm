@@ -3,7 +3,7 @@
 // (npm run dev): la propiedad, su filtro propio (que no se mezcla con «Propietario»), los permisos y el conector.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 import { MIN_DIAS, tramosPropietarios, valorPropiedad } from '../src/worker/propietariosCalc.ts';
 
 const DIA = 86_400_000;
@@ -45,7 +45,7 @@ async function call(method, path, body, headers = {}) {
   try { data = t ? JSON.parse(t) : null; } catch { data = t; }
   return { status: res.status, data };
 }
-const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+const sql = (command) => enLaBase(command);
 const usuario = async (nombre, extra) => {
   const r = await call('POST', '/users', { email: `${nombre}.${RUN}@formas.ar`, name: `${nombre} ${RUN}`, role: 'member', profile: 'comercial', ...extra });
   assert.equal(r.status, 201, JSON.stringify(r.data));

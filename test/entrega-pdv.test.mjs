@@ -2,8 +2,8 @@
 // Con datos inventados, contra el Hub local con la réplica a ClickUp apagada (como en producción).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -17,7 +17,7 @@ async function call(method, path, body) {
   const t = await res.text();
   return { status: res.status, data: t ? JSON.parse(t) : null };
 }
-const sql = (command) => JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command', command], { stdio: ['pipe', 'pipe', 'pipe'] }).toString());
+const sql = (command) => JSON.parse(enLaBase(command));
 
 let antes = null, vende = null, n = 0;
 before(async () => {

@@ -3,6 +3,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { olvidarEstadosClickup } from './enLaBase.mjs';
 
 const BASE = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -43,6 +44,7 @@ let sueltaPuesta = false;
 
 let server;
 before(async () => {
+  olvidarEstadosClickup();
   server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
     const p = decodeURIComponent(url.pathname);
@@ -72,7 +74,6 @@ before(async () => {
         const p0 = pdv();
         return send({ tasks: [p0, ...p0.subtasks, ...piezas.map(({ top_level_parent: _t, ...x }) => x)], last_page: true });
       }
-      // Los mismos estados que test/produccion.test.mjs (el CRM los guarda por un día).
       if (p === '/clickup/list/901326159292') return send({ statuses: [{ status: 'ingreso de pedido', color: 'var(--cu-status-red)', type: 'open' }, { status: 'pdv', color: '#a18072', type: 'unstarted' }, { status: 'en revision', color: '#0f9d9f', type: 'custom' },
         { status: 'en el impresor', color: '#ffc53d', type: 'custom' }, { status: 'listo para entergar', color: '#008844', type: 'custom' },
         { status: 'anulado', color: '#8d8d8d', type: 'done' }, { status: 'entregados', color: '#008844', type: 'closed' }] });
@@ -87,7 +88,7 @@ before(async () => {
   });
   await new Promise((r) => server.listen(8797, r));
 });
-after(() => server?.close());
+after(() => { server?.close(); olvidarEstadosClickup(); });
 
 const sync = () => api('POST', '/integrations/clickup/sync', { full: true });
 const elPdv = async () => (await api('GET', '/produccion')).data.pdvs.find((x) => x.npdv === NPDV);

@@ -136,6 +136,8 @@ function Cuadro({ type, recordId, repetir, corta, producto: prod0, cantidad: can
     return logos.data?.logos.find((l) => l.id === id && l.vista) ?? null;
   };
   const mandarProducto = (p: (typeof productos)[number], cant: string) => pedir('hub-producto', { claves: p.claves, nombre: p.nombre, foto: p.foto, campos: { f_cantidad: cant } });
+  // Al modificar o repetir, las fotos del producto quedan en el editor para cambiar la suya: el boceto no se toca. En la pantalla corta no hay editor.
+  const mandarFotos = (claves: string[]) => { if (!corta && sabe.current.includes('fotos')) pedir('hub-fotos', { claves }).catch((e) => toast((e as Error).message, true)); };
 
   // Abrir: los datos del pedido y, si repite, el boceto anterior (sus datos si los tiene; si no, leído de su PDF).
   const cargado = useRef(false);
@@ -179,6 +181,7 @@ function Cuadro({ type, recordId, repetir, corta, producto: prod0, cantidad: can
           const l = logoDe(p?.claves ?? (key ? [key] : []));
           if (l) mandarLogo(l, true);
         }
+        if (de) mandarFotos(p?.claves ?? (de.producto && type === 'order' ? [de.producto] : []));
         setAntes(a.resumen); setAvisos(a.avisos ?? []); setObsLogo(obs);
         setCantidad(cant || a.resumen.cantidad);
         if (obs_producto == null) setObsProd(a.resumen.obsprod);
@@ -198,6 +201,7 @@ function Cuadro({ type, recordId, repetir, corta, producto: prod0, cantidad: can
       if (conLogo && autoLogo.current) { const l = logoDe(p.claves); if ((l?.id ?? null) !== logo) mandarLogo(l, true); }
       return;
     }
+    if (r && p) mandarFotos(p.claves);
     const campos: Campos = {};
     if (c) campos.f_cantidad = c;
     if (!r && key) campos.f_producto = p?.nombre ?? key;

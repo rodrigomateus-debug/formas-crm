@@ -6,8 +6,36 @@ on:
   pull_request:
   workflow_dispatch:
 
+# En main, una corrida entera por vez y en el orden de los merges: así una publicación más vieja nunca pisa a una más nueva
+# (la suite tarda distinto según haga falta correrla o no). Si se juntan varias, queda esperando solo la última, que ya trae
+# lo de las anteriores. Los PRs no esperan a nadie.
+concurrency:
+  group: ${{ github.ref == 'refs/heads/main' && 'main-del-hub' || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
+  # Al mergear: ¿este árbol de código exacto ya pasó la suite entera en el PR? Si es así no se corre otra vez y se publica
+  # directo. Ante cualquier duda dice que no y la suite se corre (scripts/arbol-probado.mjs, docs/SALUD.md). Relanzada a
+  # mano (workflow_dispatch) la suite se corre siempre.
+  ya-probado:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      probado: ${{ steps.mirar.outputs.probado }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: mirar
+        run: node scripts/arbol-probado.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   test:
+    needs: ya-probado
+    if: ${{ !cancelled() && needs.ya-probado.outputs.probado != 'si' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -30,10 +58,22 @@ jobs:
           npm test
       - if: failure()
         run: tail -100 wrangler.log
+      # Todo en verde: la marca de que este árbol exacto pasó la suite, para que main no la repita.
+      - id: arbol
+        run: git rev-parse 'HEAD^{tree}' | tee arbol.txt | sed 's/^/arbol=/' >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true # Sin marca no se rompe nada: main corre la suite.
+        with:
+          name: suite-verde-${{ steps.arbol.outputs.arbol }}
+          path: arbol.txt
+          retention-days: 3
+          overwrite: true
 
   deploy:
-    needs: test
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [ya-probado, test]
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      (needs.test.result == 'success' || (needs.test.result == 'skipped' && needs.ya-probado.result == 'success' && needs.ya-probado.outputs.probado == 'si')) }}
     runs-on: ubuntu-latest
     # De a una publicación por vez (15/12/2026: dos merges seguidos chocaron con el error 10013 de Cloudflare). La que llega
     # mientras otra publica espera; no se cancela, así no se pierde ningún cambio.

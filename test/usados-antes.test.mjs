@@ -3,7 +3,7 @@
 // permisos de la pantalla, también desde el conector. Drive simulado (test/google-falso.mjs); datos inventados.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 import { googleFalso } from './google-falso.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
@@ -30,16 +30,7 @@ const herramienta = (tok) => async (name, args = {}) => {
   return { error: !!r.isError, data: r.isError ? r.content[0].text : JSON.parse(r.content[0].text) };
 };
 
-const sql = (command) => {
-  for (let i = 0; ; i++) {
-    try { return execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' }); }
-    catch (e) {
-      // La base local está ocupada por el servidor (SQLITE_BUSY): se reintenta.
-      if (i >= 5 || !/database is locked|SQLITE_BUSY/.test(String(e.stderr ?? '') + String(e.stdout ?? '') + e.message)) throw e;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000 * (i + 1));
-    }
-  }
-};
+const sql = (command) => enLaBase(command);
 
 let g;
 before(async () => { g = await googleFalso(); });

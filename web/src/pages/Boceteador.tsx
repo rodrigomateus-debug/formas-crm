@@ -118,15 +118,18 @@ function Cuadro({ type, recordId, repetir, corta, producto: prod0, cantidad: can
   // El producto y su logo, al Boceteador. No frena la pantalla: las fotos se bajan mientras se mira la ficha.
   const autoLogo = useRef(true);   // hasta que la persona elige uno a mano, sigue al producto
   const pedidoLogo = useRef(0);
-  const mandarLogo = async (l: Logo | null, auto: boolean) => {
+  const logoEnCamino = useRef<Promise<boolean>>(Promise.resolve(true));   // guardar lo espera: si no, el boceto salía sin el logo elegido
+  const mandarLogo = (l: Logo | null, auto: boolean) => { logoEnCamino.current = ponerLogo(l, auto); };
+  const ponerLogo = async (l: Logo | null, auto: boolean): Promise<boolean> => {
     const n = ++pedidoLogo.current;
     setLogo(l?.id ?? null);
     try {
       const archivo = l ? await (await bajar(`/api/logos/${l.id}/archivo`, 'No se pudo bajar el logo.')).arrayBuffer() : null;
-      if (n !== pedidoLogo.current) return;   // ya se eligió otro
+      if (n !== pedidoLogo.current) return true;   // ya se eligió otro
       const x = await pedir<{ puesto?: boolean }>('hub-logo', { archivo, auto, nombre: l?.nombre ?? '', mime: l?.mime ?? '' });
       if (n === pedidoLogo.current && x.puesto === false) setLogo(null);   // ya había uno cargado a mano: queda ese
-    } catch (e) { if (n === pedidoLogo.current) setLogo(null); toast((e as Error).message, true); }
+      return true;
+    } catch (e) { if (n === pedidoLogo.current) setLogo(null); toast((e as Error).message, true); return false; }
   };
   const logoDe = (claves: string[]) => {
     const id = logos.data?.elegidos.find((e) => claves.includes(e.producto))?.logo_id;
@@ -206,6 +209,12 @@ function Cuadro({ type, recordId, repetir, corta, producto: prod0, cantidad: can
     if (type === 'order' && productos.length > 0 && !producto) { toast('Elegí a qué producto del pedido va.', true); return; }
     setGuardando('Armando el PDF…');
     try {
+      if (!(await logoEnCamino.current)) {   // se avisa una vez; el segundo «Guardar» sale sin logo
+        logoEnCamino.current = Promise.resolve(true);
+        setGuardando(null);
+        toast('El logo no se cargó. Elegilo de nuevo, o volvé a guardar para dejarlo sin logo.', true);
+        return;
+      }
       const x = await pedir<{ nombre: string; pdf: ArrayBuffer; datos: string; resumen: Resumen }>('hub-guardar', {}, 180);
       const falta = x.resumen.sin_aplicar ? 'Lo que hiciste en el editor todavía no está en la ficha (falta «Aplicar a la ficha»).'
         : !r && x.resumen.hojas.some((h) => !h.foto) ? 'La ficha todavía no tiene la foto con el logo.' : '';

@@ -236,7 +236,11 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   descartadas y aviso con «Reintentar» (#331), y pregunta antes de descartar lo escrito (#340).
 - **Qué cuidar.** Al fallar un cambio, volver a leer del servidor en vez de restaurar la pantalla entera: eso deshace
   otros cambios. Mientras carga, dejar lo de antes atenuado para que no titile (#98).
-- **Prueba.** No hay una propia: se probó a mano.
+- **Guardar antes de que llegue.** En el Boceteador, guardar enseguida de elegir el logo podía dejar el boceto sin el logo, porque su
+  archivo todavía se estaba bajando. Ahora guardar lo espera y, si no se pudo bajar, avisa una
+  vez y el segundo intento guarda sin logo (que un fallo no trabe el guardado). Lo que se manda en segundo
+  plano se espera antes de guardar. Prueba: `test/pantalla-boceteador.test.mjs`.
+- **Pruebas.** La del Boceteador, arriba. El resto no tiene una propia: se probó a mano.
 
 ### 13. Flotantes tapados y pantallas corridas
 

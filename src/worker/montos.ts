@@ -43,17 +43,18 @@ export async function montosDesdePedidos(db: D1Database, ids: number[], ctx?: Ct
   const filtro = `AND d.id IN (
       SELECT id FROM records WHERE id IN (SELECT value FROM json_each(?1)) AND object_type = 'deal'
       UNION SELECT to_id FROM associations WHERE from_id IN (SELECT value FROM json_each(?1)) AND from_type = 'order' AND to_type = 'deal')`;
+  // CROSS JOIN: arranca por los negocios de la lista. Sin eso, SQLite leía todos los pedidos en cada cambio (docs/BUGS.md, 1).
   const q = db.prepare(`SELECT d.id AS deal_id, d.amount AS monto, json_extract(d.props, '$.deal_currency_code') AS moneda,
       json_extract(d.props, '$.monto_a_mano') AS a_mano, (s.is_closed = 1 AND s.is_won = 0) AS perdido,
       o.id AS order_id, o.amount AS total, json_extract(o.props, '$.hs_pipeline_stage') AS etapa,
       json_extract(o.props, '$.hs_currency_code') AS moneda_pedido,
       (SELECT COUNT(*) FROM associations a2 JOIN records d2 ON d2.id = a2.to_id AND d2.archived = 0
         WHERE a2.from_id = o.id AND a2.to_type = 'deal') AS negocios
-    FROM associations a
-    JOIN records d ON d.id = a.from_id AND d.object_type = 'deal' AND d.archived = 0
-    JOIN records o ON o.id = a.to_id AND o.object_type = 'order' AND o.archived = 0
+    FROM records d
+    CROSS JOIN associations a ON a.from_id = d.id AND a.from_type = 'deal' AND a.to_type = 'order'
+    CROSS JOIN records o ON o.id = a.to_id AND o.object_type = 'order' AND o.archived = 0
     LEFT JOIN stages s ON s.id = d.stage_id
-    WHERE a.from_type = 'deal' AND a.to_type = 'order' ${filtro}
+    WHERE +d.object_type = 'deal' AND +d.archived = 0 ${filtro}
     ORDER BY d.id`);
   const { results } = await q.bind(JSON.stringify(ids)).all<Fila>();
   const porNegocio = new Map<number, Fila[]>();

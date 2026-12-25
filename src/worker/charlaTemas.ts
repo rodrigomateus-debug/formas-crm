@@ -25,7 +25,7 @@ export async function contactosConMail(db: D1Database, user: User, r: { tipo: 'n
 
 // El contacto de una dirección (el elegido, si es el suyo), si la persona lo puede ver.
 export async function contactoPorMail(db: D1Database, user: User, email: string, elegido?: number | null) {
-  const k = await db.prepare("SELECT id, name, owner_id FROM records WHERE object_type = 'contact' AND archived = 0 AND email = ? ORDER BY id = ? DESC LIMIT 1")
+  const k = await db.prepare("SELECT id, name, owner_id FROM records INDEXED BY records_email WHERE object_type = 'contact' AND archived = 0 AND email = ? ORDER BY id = ? DESC LIMIT 1")
     .bind(email, Number(elegido) || 0).first<{ id: number; name: string; owner_id: number | null }>();
   return k && await puedeVer(db, user, { id: k.id, object_type: 'contact', owner_id: k.owner_id }) ? { id: k.id, nombre: k.name } : null;
 }

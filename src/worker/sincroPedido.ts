@@ -4,6 +4,7 @@ import { Budget } from './budget';
 import { API, adjuntarFacturas, buscarRemito, finnegansPedidoVenta, finnegansToken, SACAR_DE_LA_COLA } from './finnegans';
 import { getRow, ORDER_ANULADO } from './records';
 import { anularPedidos, desanuladoPorAdmin, documentoVacio } from './anuladosFin';
+import { anotarFalta, estabaEnFinnegans } from './eliminadosFin';
 import { aplicarSaldos, aplicarTotales } from './totales';
 import { hoyBsAs, pagoDe, sumarDias } from './cronograma';
 import {
@@ -103,7 +104,14 @@ export async function sincronizarPedido(env: Env, ctx: Ctx, id: number): Promise
     const token = await finnegansToken(env, b);
     if (!token) throw new HttpError(503, 'Falta conectar Finnegans (FINNEGANS_CLIENT_ID y FINNEGANS_CLIENT_SECRET).');
     const pv = await finnegansPedidoVenta(env, token, pedido, b) as (Awaited<ReturnType<typeof finnegansPedidoVenta>> & { EmpresaCodigo?: string }) | null;
-    if (!pv) throw new HttpError(404, `Finnegans no devolvió el pedido ${pedido}.`);
+    if (!pv) {
+      // No existe: si antes estaba, puede que lo hayan eliminado. Lo confirma el control de cada hora (eliminadosFin.ts).
+      if (props.hs_pipeline_stage !== ORDER_ANULADO && await estabaEnFinnegans(db, id)) {
+        await anotarFalta(db, id);
+        throw new HttpError(404, `Finnegans ya no encuentra el pedido ${pedido}. Si lo eliminaron, el Hub lo confirma en la próxima actualización y lo anula.`);
+      }
+      throw new HttpError(404, `Finnegans no devolvió el pedido ${pedido}.`);
+    }
     // Anulado en Finnegans (vuelve sin renglones): se anula también acá, con sus productos (anuladosFin.ts).
     if (documentoVacio(pv)) {
       if (props.hs_pipeline_stage === ORDER_ANULADO) throw new HttpError(409, `El pedido ${pedido} está anulado en Finnegans y en el Hub.`);

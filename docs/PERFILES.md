@@ -573,6 +573,15 @@ horas, «Sincronizar ahora» o al abrir la ficha del pedido) y no borra nada:
   con la de antes y al lado dice «En Finnegans: N» con «Usar N» y «Mantener» (Producción y administradores,
   `POST /api/produccion/:task/cantidad-finnegans`, conector `produccion_cantidad_finnegans`). En el celular se ve el aviso.
 
+## Pedidos eliminados en Finnegans (28/12/2026)
+
+Un pedido eliminado en Finnegans se anula solo; si lo cargaron de nuevo con otro número, una persona dice qué hacer
+([PEDIDOS.md](PEDIDOS.md#negocio-pedido-y-finnegans)).
+- **Ven** el cartel en la ficha: todos los que ven el pedido. Aviso (`pdv_recarga_fin`): el comercial, quien lo tiene en Producción
+  y, si tiene entrega, Logística.
+- **Deciden** («Pasar todo al nuevo» o «Son distintos») y ven la lista (`GET /api/pedidos-eliminados`): Producción y administradores.
+  Lo controla `resolverEliminado` (`src/worker/eliminadosFin.ts`). Nadie crea ni borra estas marcas a mano.
+
 ## Razón social cambiada en Finnegans (pedido de Rodrigo del 18/12/2026)
 
 La corrida de cada hora trae cliente y CUIT de los pedidos de los últimos 120 días. Si cambiaron en Finnegans, el pedido

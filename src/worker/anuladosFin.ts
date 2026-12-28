@@ -8,6 +8,7 @@ import { procesarSalidaClickup } from './clickup';
 import { montosDesdePedidos } from './montos';
 import { ocsDePedidos } from './ordenescompra';
 import { clavePedido } from './totales';
+import { anotarFalta, confirmarEliminados, enEspera, estabaEnFinnegans, olvidarFalta, recargasTardias, vistosFaltar } from './eliminadosFin';
 
 // Pedidos que se anulan en Finnegans (pedido de Rodrigo del 21/12/2026: «si se anula un pedido en Finnegans debería anularse en
 // el Hub casi inmediatamente»). El aviso de Finnegans ya anulaba el pedido en el momento, pero solo el pedido: su PDV y sus
@@ -19,6 +20,7 @@ import { clavePedido } from './totales';
 // - Avisa (`pdv_anulado_fin`) al comercial, a quien lo tiene en Producción (si nadie, a todo el perfil) y, si tenía entrega, a
 //   Logística; con la OC, para frenar al proveedor.
 // - Control de respaldo, por si el aviso de Finnegans no llega: revisarAnulados.
+// - Los que se eliminan (Finnegans los borra y contesta 404) los encuentra el mismo control: eliminadosFin.ts.
 
 // Los anulados no están en los informes de Finnegans (no salen con estado «Anulada»: directamente no salen). El documento
 // sigue estando, con su número y sin renglones ni conceptos (verificado el 21/12/2026 con anulados y activos). Que no conteste,
@@ -28,11 +30,13 @@ export function documentoVacio(d: unknown): boolean {
   return !!x && typeof x === 'object' && !!x.IdentificacionExterna && Array.isArray(x.Items) && !x.Items.length && Array.isArray(x.Conceptos) && !x.Conceptos.length;
 }
 
-async function documento(env: Env, token: string, path: string, b: Budget) {
+// `null`: Finnegans dijo que no existe (404). `undefined`: no contestó bien, no se sabe nada.
+async function leerDocumento(env: Env, token: string, path: string, b: Budget) {
   b.take();
   const res = await fetch(`${API(env)}/${path}?ACCESS_TOKEN=${encodeURIComponent(token)}`);
-  if (!res.ok) return null;
-  try { return await res.json() as Record<string, unknown>; } catch { return null; }
+  if (res.status === 404) return null;
+  if (!res.ok) return undefined;
+  try { return await res.json() as Record<string, unknown>; } catch { return undefined; }
 }
 
 // El pedido está anulado como pedido (por Finnegans o por un administrador), no porque Producción anuló todos sus artículos.
@@ -44,10 +48,11 @@ export async function anuladoComoPedido(db: D1Database, recordId: number) {
   return r?.origen === 'finnegans' || r?.accion === 'anular';
 }
 
-export async function anularPedidos(env: Env, ids: number[]) {
+// `por`: si en Finnegans lo anularon o lo eliminaron (eliminadosFin.ts), para el historial y el aviso.
+export async function anularPedidos(env: Env, ids: number[], por: 'anulado' | 'eliminado' = 'anulado') {
   const db = env.DB;
   const sys = await db.prepare("SELECT * FROM users WHERE role = 'admin' AND active = 1 ORDER BY (email = ?) DESC, id LIMIT 1").bind(env.ADMIN_EMAIL ?? '').first<User>();
-  const ctx: Ctx = { user: sys!, source: 'finnegans', sourceDetail: 'Pedido anulado en Finnegans' };
+  const ctx: Ctx = { user: sys!, source: 'finnegans', sourceDetail: `Pedido ${por} en Finnegans` };
   const sinReplica = !(await replicaClickup(db));
   let conPdv = 0;
   for (const id of ids) {
@@ -60,7 +65,7 @@ export async function anularPedidos(env: Env, ids: number[]) {
       conPdv++;
     }
     await updateRecord(db, ctx, 'order', id, { hs_pipeline_stage: ORDER_ANULADO }, { system: true, strict: false });
-    if (aviso) await avisar(db, id, aviso);
+    if (aviso) await avisar(db, id, por === 'eliminado' ? { ...aviso, detalle: `Lo eliminaron en Finnegans · ${aviso.detalle}`.slice(0, 300) } : aviso);
   }
   // El monto de su negocio se vuelve a sumar sin este pedido (montos.ts).
   await montosDesdePedidos(db, ids, ctx);
@@ -70,7 +75,7 @@ export async function anularPedidos(env: Env, ids: number[]) {
 
 const diaCorto = (d: unknown) => { const m = String(d ?? '').match(/^\d{4}-(\d{2})-(\d{2})/); return m ? `${Number(m[2])}/${Number(m[1])}` : null; };
 
-async function prepararAviso(db: D1Database, id: number) {
+export async function prepararAviso(db: D1Database, id: number) {
   const rec = await db.prepare("SELECT props, owner_id FROM records WHERE id = ? AND object_type = 'order'").bind(id).first<{ props: string; owner_id: number | null }>();
   if (!rec) return null;
   const props = JSON.parse(rec.props) as Record<string, unknown>;
@@ -101,9 +106,9 @@ async function prepararAviso(db: D1Database, id: number) {
   return { detalle, para: [...new Set(para)] };
 }
 
-async function avisar(db: D1Database, id: number, a: { detalle: string; para: number[] }) {
+export async function avisar(db: D1Database, id: number, a: { detalle: string; para: number[] }, kind: 'pdv_anulado_fin' | 'pdv_recarga_fin' = 'pdv_anulado_fin') {
   if (!a.para.length) return;
-  await db.batch(a.para.map((u) => db.prepare("INSERT INTO avisos (user_id, kind, record_id, detalle) VALUES (?, 'pdv_anulado_fin', ?, ?)").bind(u, id, a.detalle)));
+  await db.batch(a.para.map((u) => db.prepare("INSERT INTO avisos (user_id, kind, record_id, detalle) VALUES (?, ?, ?, ?)").bind(u, kind, id, a.detalle)));
 }
 
 // ---------- Control de respaldo ----------
@@ -130,12 +135,14 @@ const desanuladoPorAdminSql = () => `EXISTS (SELECT 1 FROM changes c JOIN users 
 export const desanuladoPorAdmin = async (db: D1Database, id: number) => !!(await db.prepare(`SELECT 1 FROM records r WHERE r.id = ? AND ${desanuladoPorAdminSql()}`).bind(id).first());
 
 // `vivos`: los pedidos que trae el informe de Finnegans de ese rango («PEDVTASTP - 31277»). Los del Hub sin entregar, de esas
-// fechas, que no están en el informe se consultan uno por uno, y se anulan solo los que Finnegans devuelve vacíos.
+// fechas, que no están en el informe se consultan uno por uno. Se anulan los que Finnegans devuelve vacíos y, con más controles,
+// los que ya no existen (eliminadosFin.ts).
 export async function revisarAnulados(env: Env, vivos: string[], desde: string, hasta: string, budget?: Budget) {
   const db = env.DB;
-  const out = { faltan: 0, consultados: 0, anulados: 0 };
+  const out = { faltan: 0, consultados: 0, anulados: 0, eliminados: 0, recargas: 0, dudosos: 0 };
   const estan = new Set(vivos.map((v) => clavePedido(v)));
   if (!estan.size || !/^\d{4}-\d{2}-\d{2}$/.test(desde) || !/^\d{4}-\d{2}-\d{2}$/.test(hasta)) return out;
+  out.recargas = await recargasTardias(db);
   const { results } = await db.prepare(`SELECT r.id, json_extract(r.props, '$.pedido_finnegans') AS pedido FROM records r
     WHERE r.object_type = 'order' AND r.archived = 0 AND json_extract(r.props, '$.pedido_finnegans') LIKE 'PEDVTA%'
       AND substr(json_extract(r.props, '$.fecha_pedido'), 1, 10) BETWEEN ?1 AND ?2
@@ -145,23 +152,39 @@ export async function revisarAnulados(env: Env, vivos: string[], desde: string, 
   out.faltan = faltan.length;
   if (!faltan.length || faltan.length > DEMASIADOS) return out;
   const revisados = await leerRevisados(db, 'anulados_fin_revisados');
-  const pendientes = faltan.filter((r) => !revisados[r.id]).slice(0, POR_CORRIDA);
+  const vistos = await vistosFaltar(db, faltan.map((r) => r.id));
+  // Primero los que ya faltaron una vez: su segunda lectura no espera un día.
+  const pendientes = faltan.filter((r) => (vistos.has(r.id) ? !enEspera(vistos.get(r.id)) : !revisados[r.id]))
+    .sort((x, y) => Number(vistos.has(y.id)) - Number(vistos.has(x.id))).slice(0, POR_CORRIDA);
   if (!pendientes.length) return out;
   const b = budget ?? Budget.of(env);
   const anulados: number[] = [];
+  const noExisten: number[] = [];
   try {
     const token = await finnegansToken(env, b);
     if (!token) return out;
     for (const r of pendientes) {
-      const d = await documento(env, token, `pedidoVenta/${encodeURIComponent(pedidoIds(r.pedido)[0])}`, b);
+      let d = await leerDocumento(env, token, `pedidoVenta/${encodeURIComponent(pedidoIds(r.pedido)[0])}`, b);
+      // «No existe» vale solo si lo dice con las dos formas del número (con y sin ceros).
+      for (const ie of pedidoIds(r.pedido).slice(1)) if (d === null) d = await leerDocumento(env, token, `pedidoVenta/${encodeURIComponent(ie)}`, b);
       out.consultados++;
       if (documentoVacio(d) && clavePedido(`${r.pedido.split(' - ')[0]} - ${d!.NumeroInterno}`) === clavePedido(r.pedido)) anulados.push(r.id);
-      else revisados[r.id] = new Date().toISOString();
+      else if (d === null && await estabaEnFinnegans(db, r.id)) {
+        await anotarFalta(db, r.id);
+        if (vistos.has(r.id)) noExisten.push(r.id);
+        continue;
+      } else revisados[r.id] = new Date().toISOString();
+      // Contestó: si alguna vez faltó, fue una falla de Finnegans.
+      if (d && vistos.has(r.id)) await olvidarFalta(db, r.id);
     }
   } catch (e) { if (!(e instanceof OutOfBudget)) console.error('anulados: control', (e as Error).message); }
   await guardarRevisados(db, 'anulados_fin_revisados', revisados);
   if (anulados.length) await anularPedidos(env, anulados);
   out.anulados = anulados.length;
+  if (noExisten.length) {
+    const e = await confirmarEliminados(env, noExisten, estan as Set<string>);
+    out.eliminados = e.eliminados; out.recargas += e.recargas; out.dudosos = e.dudosos;
+  }
   return out;
 }
 
@@ -176,7 +199,7 @@ export async function sacarOcAnuladas(env: Env, token: string, estan: Set<string
   const sacar: string[] = [];
   for (const ie of faltan.filter((x) => !revisadas[x]).slice(0, 4)) {
     if (b.left() < 3) break;
-    const d = await documento(env, token, `ordenCompra/${encodeURIComponent(ie)}`, b);
+    const d = await leerDocumento(env, token, `ordenCompra/${encodeURIComponent(ie)}`, b);
     if (documentoVacio(d)) sacar.push(ie); else revisadas[ie] = new Date().toISOString();
   }
   await guardarRevisados(db, 'oc_anuladas_revisadas', revisadas);

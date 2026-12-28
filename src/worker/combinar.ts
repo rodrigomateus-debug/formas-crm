@@ -118,6 +118,8 @@ export const NO_PASA: Record<string, string> = {
   'changes.record_id': 'El historial de cada registro queda en el suyo; en el que queda se anota la combinación.',
   'finnegans_remitos_revision.record_id': 'Marca de última lectura: sin ella, el que queda se lee antes.',
   'pedido_sincro.record_id': 'Marca de «Sincronizar ahora»: vale la del que queda.',
+  'pedidos_eliminados.record_id': 'Dice que ese pedido se eliminó en Finnegans: es del archivado, no del que queda (eliminadosFin.ts).',
+  'pedidos_eliminados.recarga_id': 'El pedido que lo reemplazó en Finnegans: si ese se combina a mano, ya no hay nada que decidir.',
   'propietarios_cola.record_id': 'Cola de recálculo: mergeRecords recalcula el que queda en el momento.',
 };
 

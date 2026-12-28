@@ -17,6 +17,26 @@ artículo en el PDV (ver «Bocetos de producción»); solo se adjunta, no se cam
 Rodrigo del 20/11/2026): al anular el pedido a mano en el CRM, se anulan en ClickUp el PDV y sus artículos no entregados
 (ver «Anulado a mano en el CRM», más abajo).
 
+## Buscar por producto (28/12/2026)
+
+Idea del Buzón de ideas. El buscador de Pedidos es el mismo de
+siempre: además de PDV, nombre y cliente, trae los pedidos que llevan lo que se escribe. En el tablero, la lista y el celular.
+`src/worker/pedidosProducto.ts`:
+
+- Mira el nombre de cada producto (el de la ficha y el que le puso Producción), el SKU y la descripción del renglón de Finnegans, que en
+  un genérico es el producto real. Sin tildes, mayúsculas ni plural. Con varias palabras, tienen que estar todas en el mismo
+  producto, en cualquier orden. No cuentan los servicios (envío, setup de logo) ni los artículos anulados en Producción.
+- Se ve por qué apareció cada pedido: el nombre resaltado o, si los productos están colapsados o coincidió el SKU o la
+  descripción, un renglón «Lleva Mochila urbana y 1 más» (`web/src/productoBuscado.tsx`).
+- Se suma a los filtros, los totales, «Seleccionar los N» y Exportar. Cada perfil ve solo los pedidos que ya veía.
+- Un número solo, un mail o menos de 3 letras no buscan por producto.
+- La API lo hace con `por_producto=1`. La lupa de arriba y los campos para elegir un pedido no lo mandan: ahí se busca uno
+  puntual y salen 6 u 8. El conector (`search_records` de pedidos) lo hace siempre y dice cuál fue en `productos_que_coinciden`.
+- Carga de la base: los productos se recorren una sola vez por búsqueda y los pedidos encontrados van como una lista a las demás consultas del
+  tablero. Con unos 26.000 renglones y 7.300 pedidos inventados lee unas 52.000 filas, en unos 60 ms en local.
+
+Pruebas: `test/pedidos-producto.test.mjs` y `test/pantalla-pedidos-producto.test.mjs`.
+
 ## Nadie crea pedidos a mano (18/12/2026)
 
 Pedido de Rodrigo del 18/12/2026: «deshabilitemos la opción de crear pedidos a los usuarios, por ahora. Ni por API ni por el

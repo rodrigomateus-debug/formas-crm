@@ -109,7 +109,8 @@ export interface Meta {
 // Por qué no hay «Crear pedido» (el mismo texto que devuelve el servidor).
 export const SIN_CREAR_PEDIDOS = 'Los pedidos vienen de Finnegans: no se crean a mano en el Hub. Cargalo en Finnegans y entra solo (en Producción, «Traer pedidos nuevos» lo trae ya). Acá se pueden mover y editar.';
 // unidad: la unidad de negocio de un contacto (la de su empresa), que manda el servidor en las listas.
-export interface CrmRecord { id: number; type: ObjectType; name: string; props: Record<string, any>; created_at: string; updated_at: string; archived: boolean; created_by?: number | null; tags?: number[]; unidad?: UnidadCalculada }
+export interface CrmRecord { id: number; type: ObjectType; name: string; props: Record<string, any>; created_at: string; updated_at: string; archived: boolean; created_by?: number | null; tags?: number[]; unidad?: UnidadCalculada;
+  coincide?: { palabras: string[]; productos: Array<{ nombre: string; detalle: string | null }> } }   // pedidos: qué producto coincidió con lo buscado (productoBuscado.tsx)
 export interface Activity {
   id: number; type: 'note' | 'email' | 'call' | 'meeting' | 'task' | 'whatsapp'; occurred_at: string; owner_id: number | null; subject: string; body: string;
   direction: string | null; status: string | null; outcome: string | null; due_at: string | null; completed_at: string | null; priority: string | null;

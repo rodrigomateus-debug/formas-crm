@@ -16,7 +16,7 @@ import { motivoNoBorra, asegurarPuedeBorrar, esAdminBorra } from './borrarPropio
 import { requireRole, canWrite, esDeFormas, esSuperadmin, firmaCodigo, mailInterno, newToken, sha256, SOLO_MIRA_AFUERA } from './auth';
 import { Meta, catalogoInicio, type Property } from './meta';
 import {
-  archiveRecords, buildWhere, createRecord, getRow, mergeRecords, ORDER_ANULADO, restoreRecord, rowToRecord, searchRecords, sqlFor, tagsFor, tagSql, updateRecord,
+  archiveRecords, buildWhere, conCoincidencia, createRecord, getRow, mergeRecords, ORDER_ANULADO, restoreRecord, rowToRecord, searchRecords, sqlFor, tagsFor, tagSql, updateRecord,
   type CrmRecord, type Filter, type RecordRow, type SearchParams, UNIDADES, unidadesDeContactos, ORDER_READY } from './records';
 import { associate, associationsOf, dissociate } from './associations';
 import { createActivity, getActivity, listTasks, timeline, unlinkActivity, updateActivity, type ActivityInput } from './activities';
@@ -286,6 +286,7 @@ function parseSearch(q: Record<string, string>): SearchParams {
     limit: num(q.limit),
     offset: num(q.offset),
     includeArchived: q.archived === '1',
+    porProducto: q.por_producto === '1',
   };
 }
 
@@ -1397,7 +1398,7 @@ api.get('/board-prop/:type', async (c) => {
   const filters: Filter[] = [...(extra.filters ?? [])];
   if (q.owner) filters.push({ prop: 'owner_id', op: q.owner === 'none' ? 'unknown' : 'eq', value: q.owner });
   const groups = extra.groups?.length ? extra.groups.map((g) => [...g, ...filters]) : undefined;
-  const { whereSql, binds } = await buildWhere(meta, ctx, type, { q: extra.q, filters, groups });
+  const { whereSql, binds, coincide } = await buildWhere(meta, ctx, type, { q: extra.q, filters, groups, porProducto: extra.porProducto });
   const { expr } = await sqlFor(meta, type, propName);
   const perColumn = Math.min(Number(q.per_column) || 40, 200);
   const order = await boardOrder(meta, type, q);
@@ -1405,7 +1406,7 @@ api.get('/board-prop/:type', async (c) => {
   if (q.value !== undefined) {
     const { results } = await db.prepare(`SELECT r.* FROM records r WHERE ${whereSql} AND COALESCE(CAST(${expr} AS TEXT), '') = ?
       ORDER BY ${order} LIMIT ? OFFSET ?`).bind(...binds, q.value, perColumn, Math.max(0, Number(q.offset) || 0)).all();
-    return c.json({ records: await conFotos(db, type, (results as unknown as RecordRow[]).map(rowToRecord)) });
+    return c.json({ records: await conFotos(db, type, (results as unknown as RecordRow[]).map((r) => conCoincidencia(rowToRecord(r), coincide))) });
   }
   // Pedidos: cuántos siguen activos (ni entregados ni anulados) y cuánto suman sin IVA, agrupe por lo que agrupe el tablero.
   const porEtapa = type === 'order' && propName === 'hs_pipeline_stage';
@@ -1439,7 +1440,7 @@ api.get('/board-prop/:type', async (c) => {
   const known = new Set(options.map((o) => o.value));
   const others = [...counts.keys()].filter((v) => v && !known.has(v)).map((v) => ({ value: v, label: v }));
   const rows = cards.results as unknown as Array<RecordRow & { board_value: string | null }>;
-  const recs = rows.map(rowToRecord).map((r) => (type === 'order' ? sumarExtras(r, fotos, adjuntos) : r));
+  const recs = rows.map(rowToRecord).map((r) => (type === 'order' ? conCoincidencia(sumarExtras(r, fotos, adjuntos), coincide) : r));
   const valueOf = new Map(rows.map((r) => [r.id, r.board_value ?? '']));
   // Pedidos por etapa (pedido de Rodrigo del 17/12/2026): si todos los que se ven son de Corporate, no va la columna del
   // anticipo (salvo que tenga pedidos) y la del boceto se llama «Pendiente de boceto u OC»; si se mezclan, «… / OC».

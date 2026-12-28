@@ -36,7 +36,7 @@ export function BulkBar({ type, sel, total, query, onClear, onSelectAll, onDone 
     if (type === 'deal' && query.pipeline) {
       return (await http<{ ids: number[] }>('GET', `/board${qs({ q: query.q, groups, pipeline: query.pipeline, closed_days: query.closed_days, ids: 1 })}`)).ids;
     }
-    return (await http<{ ids: number[] }>('GET', `/records/${type}/ids${qs({ q: query.q, groups })}`)).ids;
+    return (await http<{ ids: number[] }>('GET', `/records/${type}/ids${qs({ q: query.q, groups, por_producto: type === 'order' && query.q ? 1 : undefined })}`)).ids;
   };
 
   // Se manda de a 200. Si un lote no contesta (la base con mucha carga, se cortó la conexión), se frena: ese lote queda

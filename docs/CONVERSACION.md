@@ -31,6 +31,8 @@ que queda registrado, con @menciones y la actividad del pedido entremezclada.
 - «Todo» muestra los mensajes con la actividad; «Mensajes», solo el chat.
 - La campanita: seguir o dejar de seguir la conversación.
 - «Visto por» abajo del último mensaje y la raya de «Nuevos» desde donde había leído.
+- **Marcar la orden de compra del cliente**: en cualquier archivo de un pedido, salvo en el chat interno. Queda en el pedido
+  y en su vista previa ([PEDIDOS.md](PEDIDOS.md)).
 
 ## Quién se entera
 

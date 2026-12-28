@@ -2968,10 +2968,10 @@ span.oc-link { color: var(--ui-ink-2); }
 .oc-globo-lista { display: grid; grid-template-columns: repeat(3, auto); gap: 6px 14px; }
 .oc-globo-lista .oc-link { line-height: 1.6; }
 
-/* ---------- Cargando: el isotipo de Formas animado (Cargando en lib.tsx) ---------- */
+/* ---------- Cargando: el logo animado de cada empresa (Cargando en lib.tsx, LogoCarga.tsx) ---------- */
 .formas-loader { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 40px 20px; color: var(--ui-ink-2); font-size: 13px; --loader-tinta: #000085; }
 .formas-loader svg { width: 56px; height: 56px; overflow: visible; }
-/* El logo del Hub sin placa (lib.tsx, Cargando), en 4,8 s: los bucles se dibujan uno tras otro (0–22 %), se rellenan,
+/* El logo del Hub sin placa (LogoFormas), en 4,8 s: los bucles se dibujan uno tras otro (0–22 %), se rellenan,
    aparece el verde, el logo gira tres cuartos de vuelta con un pequeño rebote en cada frenada y se apaga para empezar de
    nuevo. Los grupos están dentro de translate(256 256): el centro del giro es 0 0. */
 .formas-loader .bucle { fill: var(--loader-tinta); opacity: 0; animation: fl-relleno 4.8s ease-in-out infinite; }
@@ -3012,6 +3012,33 @@ span.oc-link { color: var(--ui-ink-2); }
   .formas-loader .trazo { opacity: 0; }
 }
 .board > .formas-loader { flex: 1; align-self: center; }
+
+/* El de Soutex Hub (LogoSoutex en LogoCarga.tsx), en 4,8 s: la etiqueta se hamaca del cordón, la espiral se dibuja, aparecen las
+   letras y todo eso se apaga para empezar de nuevo. La etiqueta queda siempre. Mismo lugar y mismos tamaños que el de Formas. */
+.formas-loader.pantalla .carga-soutex { width: auto; height: 84px; aspect-ratio: 1194 / 510; }
+.carga-soutex .tela { fill: #02a9f4; }
+.carga-soutex .espiral, .carga-soutex .letra { fill: #fff; }
+.carga-soutex .linea { fill: none; stroke: #fff; stroke-width: 34; stroke-linecap: round; stroke-dasharray: 1 1.2; stroke-dashoffset: 1.1; animation: cs-linea 4.8s ease-in-out infinite; }
+.carga-soutex .hamaca { transform-box: fill-box; transform-origin: 0 21%; animation: cs-hamaca 2.4s ease-in-out infinite; }
+.carga-soutex .letra { opacity: 0; animation: cs-letra 4.8s ease-out infinite; }
+.carga-soutex .l1 { animation-delay: .08s; }
+.carga-soutex .l2 { animation-delay: .16s; }
+.carga-soutex .l3 { animation-delay: .24s; }
+.carga-soutex .l4 { animation-delay: .32s; }
+.carga-soutex .l5 { animation-delay: .4s; }
+/* Sola (todo menos abrir el Hub), la espiral va en celeste. Arranca ya dibujada: una tabla suele tardar menos que el dibujo. */
+.carga-soutex.solo .espiral { fill: #02a9f4; }
+.carga-soutex.solo .linea { animation-duration: 2.4s; animation-delay: -.65s; }
+.carga-soutex.solo .gira { transform-box: fill-box; transform-origin: 50% 50%; animation: cs-gira 2.4s linear infinite; }
+@keyframes cs-linea { 0% { stroke-dashoffset: 1.1; } 26%, 86% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -1.1; } }
+@keyframes cs-hamaca { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
+@keyframes cs-letra { 0%, 16% { opacity: 0; } 24%, 86% { opacity: 1; } 91%, 100% { opacity: 0; } }
+@keyframes cs-gira { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .carga-soutex .hamaca, .carga-soutex .linea, .carga-soutex .letra, .carga-soutex.solo .gira { animation: none; }
+  .carga-soutex .linea { stroke-dashoffset: 0; }
+  .carga-soutex .letra { opacity: 1; }
+}
 .card .meta .logo-empresa { width: 13px; height: 13px; flex: none; border-radius: 3px; object-fit: contain; }
 /* Resultados del buscador para asociar (RecordPicker): ocupan el ancho del panel, el texto en dos renglones que no se pisan
    y los nombres largos cortados con «…». */

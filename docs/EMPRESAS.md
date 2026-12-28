@@ -47,7 +47,7 @@ Los colores salen de `web/src/styles.css`; otra empresa los pisa con `web/temas/
 instalada están en `web/public/soutex/`.
 
 El logo que se anima mientras algo carga está en `web/src/LogoCarga.tsx`, uno por empresa: una empresa nueva no compila hasta tener el
-suyo. Tiene dos versiones: entero, y solo el símbolo para un renglón o un ícono.
+suyo. Tiene dos versiones: entero al abrir el Hub, y solo el símbolo en tablas, paneles, renglones e íconos.
 
 ## Pasar de un Hub al otro
 

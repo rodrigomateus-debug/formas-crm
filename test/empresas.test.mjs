@@ -101,8 +101,9 @@ test('la carga de cada Hub usa el logo de su empresa', async () => {
   assert.equal(f.solo, f.entero, 'el de Formas es el mismo en todos los tamaños');
   assert.ok(s.entero.includes('carga-soutex') && !s.entero.includes('class="giro"'));
   assert.equal(s.entero.match(/class="letra /g).length, 6);
-  // En un renglón va solo la espiral: la etiqueta con el nombre no se lee a 18 px.
+  // En las tablas y los renglones va solo la espiral; la etiqueta entera, al abrir el Hub.
   assert.ok(s.solo.includes('espiral') && !s.solo.includes('letra') && !s.solo.includes('tela'));
+  assert.match(fs.readFileSync(path.join(pagina, 'lib.tsx'), 'utf8'), /<LogoCarga solo=\{!pantalla\} \/>/);
 });
 
 test('ninguna página del Worker lleva fijo el ícono o el logo de Formas', () => {

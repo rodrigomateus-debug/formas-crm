@@ -828,7 +828,7 @@ export function Cargando({ texto = 'Cargando…', chico, pantalla, icono }: { te
   if (icono) return <span className="formas-loader icono" role="status" aria-label={texto}><LogoCarga solo /></span>;
   return (
     <div className={`formas-loader${chico ? ' chico' : ''}${pantalla ? ' pantalla' : ''}`} role="status" aria-live="polite">
-      <LogoCarga solo={!!chico} />
+      <LogoCarga solo={!pantalla} />
       {texto && <span className="t">{texto}</span>}
     </div>
   );

@@ -1,8 +1,8 @@
 import { useId, type ReactNode } from 'react';
 import { EMPRESA, type ClaveEmpresa } from '../../src/empresa';
 
-// El logo que se anima en cada espera (Cargando, lib.tsx), uno por empresa. Los movimientos están en styles.css. `solo` es el tamaño
-// de un renglón o de un ícono (16 a 18 px): ahí el logo tiene que leerse sin palabras.
+// El logo que se anima en cada espera (Cargando, lib.tsx), uno por empresa. Los movimientos están en styles.css. `solo` es todo
+// menos la primera carga del Hub: tablas, paneles, renglones e íconos. Se ve un instante, y a veces a 16 px: va el símbolo, sin palabras.
 // Es un Record a propósito: una empresa nueva no compila hasta tener el suyo.
 const LOGOS: Record<ClaveEmpresa, (p: { solo: boolean }) => ReactNode> = { formas: LogoFormas, soutex: LogoSoutex };
 export const LogoCarga = LOGOS[EMPRESA.clave];
@@ -37,7 +37,8 @@ function LogoFormas() {
 
 // ---------- Soutex: la etiqueta colgada de su cordón ----------
 // Pedido de Rodrigo del 28/12/2026. La etiqueta se hamaca desde el cordón mientras la espiral se dibuja de adentro hacia afuera y
-// aparecen las letras. En un renglón o un ícono va solo la espiral, que se dibuja y gira. Trazado del logo original.
+// aparecen las letras. Eso va al abrir el Hub; en tablas, paneles, renglones e íconos va solo
+// la espiral, que gira y se vuelve a dibujar (Rodrigo, 28/12/2026). Trazado del logo original.
 const ETIQUETA = 'M1159,514C1153,513 1121,509 1088,504C1067,501 1009,493 958,485C908,478 845,469 819,465C793,461 722,451 662,442C602,433 531,423 505,419C341,395 351,397 343,388C329,374 242,281 240,278C237,272 236,267 240,246L242,226L269,226C284,225 301,225 308,224L319,224L325,230C349,251 382,238 382,206C383,183 364,168 343,174C326,178 252,182 250,179C250,176 257,128 259,122C261,116 265,113 286,100C296,94 323,78 345,64C367,51 387,39 390,38C398,34 408,35 451,41C509,50 672,74 873,103C938,112 1010,123 1034,126C1059,130 1108,137 1144,142C1180,147 1212,152 1216,152C1230,155 1240,163 1246,175C1251,186 1251,194 1243,248C1238,282 1223,391 1212,469C1209,494 1201,506 1183,512C1178,514 1164,515 1159,514Z';
 const CORDON = 'M238,214C236,214 227,214 220,213C154,208 103,185 88,156C80,138 82,123 95,111C109,98 126,94 156,96C184,98 198,102 227,116L245,125L245,131C243,145 242,153 240,153C240,153 235,151 230,148C197,128 164,118 139,119C87,122 103,159 163,178C197,189 250,193 301,190C324,188 327,188 331,194C335,200 333,207 327,210C322,213 256,216 238,214Z';
 const ESPIRAL = 'M501,306C435,299 406,217 454,170C485,141 544,150 566,188C594,236 552,294 501,278C470,268 458,230 479,208C496,190 527,198 528,220C528,231 524,237 515,238C508,238 503,235 503,229C504,225 508,222 510,224C512,225 512,225 511,227C508,230 512,231 514,228C519,224 513,216 506,216C490,216 486,239 501,250C524,266 556,241 550,212C542,173 493,160 463,190C429,223 446,279 494,296C507,301 528,301 541,296C552,293 554,294 544,298C532,305 516,307 501,306Z';

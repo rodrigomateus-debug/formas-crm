@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Icon, useToast } from '../../src/lib';
 import { Select } from '../../src/Select';
 import { avisosVigentes, faltaRotulo, htmlEntregas, MAX_ROTULOS, MEDIDAS_ROTULO, medidaRotulo, type DatosRotulo, type MedidaRotulo } from '../../src/rotulo';
+import { CampoDireccion, CampoExpreso } from '../../src/rotuloCampos';
 import { guardarPapel, imprimir, papelGuardado } from '../../src/rotuloImprimir';
 import { dia } from './App';
 import { aNumero, bultosDe, delHub, dividir, enBlanco, firma, guardarBorrador, leerBorrador, nuevoId, type Campos, type DatosPdv, type Entrega } from './entregas';
@@ -81,7 +82,6 @@ export function Pdv({ datos, inicial, onVolver }: { datos: DatosPdv; inicial?: E
             onVer={() => { if (ver.id !== e.id) setVer({ id: e.id, n: 1 }); }} onQuitar={() => quitar(e)}
             onDividir={(pasa) => { const [a, b] = dividir(e, pasa); cambiar(entregas.flatMap((x) => (x.id === e.id ? [a, b] : [x]))); setVer({ id: b.id, n: 1 }); }} />)}
           <button type="button" className="btn rtl-sumar" onClick={() => { const e = { ...enBlanco(), destinatario: datos.cliente }; cambiar([...entregas, e]); setVer({ id: e.id, n: 1 }); }}><Icon name="plus" size={16} />Agregar otra entrega</button>
-          <datalist id="rtl-expresos">{datos.expresos.map((x) => <option key={x} value={x} />)}</datalist>
         </div>
         <aside className="rtl-lado">
           <div className="rtl-vista" style={{ aspectRatio: `${papel.ancho} / ${papel.alto}` }}>
@@ -140,8 +140,9 @@ function Tarjeta({ e, n, sola, viendo, poner, onVer, onQuitar, onDividir }: { e:
           <button type="button" className="btn primary" disabled={!pasan.length || deMas || pasaTodo} onClick={() => { onDividir(Object.fromEntries(pasan.map((p) => [p.id, cuanto(p.id)]))); setPasa(null); }}>Dividir</button></div>
       </div> : <>
         <div className="rtl-campos">
-          {CAMPOS.map((c) => <label key={c.k} className="field">{c.nombre}
-            <input className="input" value={e[c.k]} maxLength={200} list={c.k === 'expreso' ? 'rtl-expresos' : undefined} onChange={(x) => poner({ [c.k]: x.target.value })} /></label>)}
+          {CAMPOS.map((c) => (c.k === 'calle' ? <CampoDireccion key={c.k} etiqueta={c.nombre} valor={e.calle} onTexto={(calle) => poner({ calle })} onElegir={(d) => poner({ calle: d.calle, localidad: d.localidad })} />
+            : c.k === 'expreso' ? <CampoExpreso key={c.k} etiqueta={c.nombre} valor={e.expreso} onCambia={(expreso) => poner({ expreso })} />
+              : <label key={c.k} className="field">{c.nombre}<input className="input" value={e[c.k]} maxLength={200} onChange={(x) => poner({ [c.k]: x.target.value })} /></label>))}
           <div className="rtl-bultos"><label className="field">Bultos<input className="input" inputMode="numeric" value={e.bultos} onChange={(x) => poner({ bultos: x.target.value.replace(/\D/g, '').slice(0, 3) })} /></label>
             <label className="rot-fragil"><input type="checkbox" checked={e.fragil} onChange={(x) => poner({ fragil: x.target.checked })} />Frágil</label></div>
         </div>

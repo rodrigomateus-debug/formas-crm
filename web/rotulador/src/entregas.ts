@@ -1,10 +1,11 @@
+import { nombreParaImpresor } from '../../../src/worker/articuloCorto';
 import { armarBultos, type DatosRotulo, type ProductoRotulo, type RenglonRotulo } from '../../src/rotulo';
 
 // Las entregas del Rotulador: lo que llega del Hub (src/worker/rotulador.ts) y lo que la persona cambia encima. Los cambios se
 // recuerdan solo en este navegador, por PDV; no tocan el pedido ni el Cronograma.
 export type Campos = Pick<DatosRotulo, 'destinatario' | 'contacto' | 'calle' | 'localidad' | 'expreso'>;
 export interface EntregaHub extends Campos { nombre: string; fecha: string | null; hecha: boolean; bultos: number | null; renglones: RenglonRotulo[]; productos: ProductoRotulo[]; avisos: string[] }
-export interface DatosPdv { pdv: string; cliente: string; unidad: string; hoy: string; entregas: EntregaHub[]; expresos: string[] }
+export interface DatosPdv { pdv: string; cliente: string; unidad: string; hoy: string; entregas: EntregaHub[] }
 export interface Producto { id: string; nombre: string; cantidad: string }
 export interface Entrega extends Campos {
   id: string; fecha: string | null; hecha: boolean; imprime: boolean; fragil: boolean; bultos: string; productos: Producto[]; renglones: RenglonRotulo[]; avisos: string[];
@@ -43,10 +44,13 @@ const CLAVE = 'rotulador:pdv:';
 const DIAS = 30;
 export interface Borrador { at: number; base: string; entregas: Entrega[] }
 export const firma = (d: DatosPdv) => JSON.stringify(d.entregas);
+// Lo guardado antes del 28/12/2026 a la tarde tenía el importador en el nombre de los productos («… - Zecat»): se saca al leerlo.
+const sinImportador = <T extends { productos: Array<{ nombre: string }> }>(es: T[]): T[] => es.map((e) => ({ ...e, productos: e.productos.map((p) => ({ ...p, nombre: nombreParaImpresor(p.nombre) })) }));
 export function leerBorrador(pdv: string): Borrador | null {
   try {
     const b = JSON.parse(localStorage.getItem(CLAVE + pdv) ?? 'null') as Borrador | null;
-    return b && Array.isArray(b.entregas) && b.at > Date.now() - DIAS * 86_400_000 ? b : null;
+    if (!b || !Array.isArray(b.entregas) || b.at <= Date.now() - DIAS * 86_400_000) return null;
+    return { ...b, base: JSON.stringify(sinImportador(JSON.parse(b.base) as EntregaHub[])), entregas: sinImportador(b.entregas) };
   } catch { return null; }
 }
 export function guardarBorrador(pdv: string, b: Borrador | null) {

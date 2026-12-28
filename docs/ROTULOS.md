@@ -25,6 +25,13 @@ depósito» hay un enlace arriba. Los perfiles son los mismos que ven los rótul
 - **Dividir entrega** pide cuánto de cada producto va a la otra. Las dos quedan sin bultos, porque las cajas ya no son las mismas.
 - Se puede cambiar todo, sacar o agregar productos y entregas, imprimir solo algunas o un solo bulto, y hacer un rótulo en blanco
   para un PDV que no está en el Hub. Cada entrega numera sus propias cajas.
+- **La dirección se completa con Google** al elegirla de la lista: calle y altura, localidad, código postal y provincia. El piso o
+  depto escrito después de la coma no se pierde. Si Google no trae la altura o el código postal, lo dice.
+- **El expreso se elige de la libreta** (los destinos de tipo expreso), por nombre o localidad. Si no está, **Cargar como expreso
+  nuevo** pide nombre y dirección y lo guarda ahí, «sin probar» (el Cronograma lo propone después de los conocidos). Si ya hay uno
+  igual usa ese, y si hay uno parecido pregunta. Lo puede cargar cualquiera que ve los rótulos, también el Depósito; corregirlo o
+  borrarlo sigue siendo de Logística. También se puede escribir uno a mano, solo para ese rótulo.
+- La dirección y el expreso funcionan igual en la ventana «Rótulos» del Depósito y del Cronograma (`web/src/rotuloCampos.tsx`).
 - **Nada de eso toca el pedido, el Cronograma ni los bultos anotados.** Los cambios se recuerdan 30 días en ese navegador, y
   «Volver a lo del Hub» los descarta. Si el pedido cambió después, lo avisa.
 
@@ -36,7 +43,7 @@ depósito» hay un enlace arriba. Los perfiles son los mismos que ven los rótul
 | Dirección | la misma que resuelve la ruta del día (`rutaDelDia`): la del pedido y, si no hay, la de Finnegans, la última entrega, la ficha de la empresa o la libreta. Si no es la del pedido, la ventana avisa que no está confirmada |
 | Recibe | el contacto cargado en la entrega; si no, el de la libreta |
 | Expreso | si va por expreso, su nombre en una franja negra; el destinatario y la dirección siguen siendo los del cliente |
-| Contenido | los productos de esa entrega (en una dividida, los de esa parte) |
+| Contenido | los productos de esa entrega (en una dividida, los de esa parte), **sin el importador**: en Finnegans el nombre del artículo termina con él, y la caja la ve el cliente (`nombreParaImpresor`, `articuloCorto.ts`) |
 | Bulto 1 de 3 | los bultos anotados. Los de un solo producto dicen ese producto; los combinados, el contenido de toda la entrega |
 | PDV | el número de Finnegans, sin los ceros de adelante |
 
@@ -65,9 +72,11 @@ se elige uno y se dice cuántos bultos van ahí.
 ## Por dentro
 
 - `src/worker/rotulos.ts`: `GET /api/deposito/rotulos?tarjeta=` (los datos y los avisos) y `/api/deposito/rotulos/hoja` (la hoja
-  para imprimir). `tarjeta` es la `clave` de la tarjeta. No guarda nada: no tiene tablas.
+  para imprimir). `tarjeta` es la `clave` de la tarjeta. No guarda nada: no tiene tablas (un expreso nuevo va a `lugares`).
 - Conector: `deposito_rotulos`, con los mismos perfiles; devuelve los datos, los avisos y el enlace a la hoja.
 - El Rotulador: `web/rotulador` (app aparte, `vite.rotulador.config.ts`, en `dist/rotulador`) y `src/worker/rotulador.ts`:
   `GET /api/deposito/rotulador?q=` (los PDV), `/pdv?pdv=` (sus entregas) y `/hoja` (la hoja de una o varias). Las direcciones salen de
   `rutaDelDia` con las entregas del PDV (`entregasDePdv`) en vez de las de un día. Conector: `deposito_rotulador`.
+- `/api/deposito/rotulador/direcciones`, `/direccion` y `/expresos` (GET y POST): Google y la libreta para los dos lugares, porque el
+  Depósito no tiene `/maps` ni `/recorridos`. Conector: `deposito_direccion` y `deposito_expresos`.
 - Pruebas: `test/rotulos.test.mjs` y `test/rotulador.test.mjs`.

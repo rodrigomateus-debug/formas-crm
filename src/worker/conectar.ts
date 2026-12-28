@@ -220,7 +220,7 @@ function pagina(d: { titulo: string; texto?: string; usuario?: User; cliente?: s
   const html = `<!doctype html>
 <html lang="es"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>${esc(d.titulo)} · ${EMPRESA.hub}</title><meta name="robots" content="noindex" /><meta name="color-scheme" content="light dark" />
-<link rel="icon" href="/formas-favicon.svg" type="image/svg+xml" />
+<link rel="icon" href="${EMPRESA.faviconHub.ruta}" type="${EMPRESA.faviconHub.tipo}" />
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet" />
 <style>
   :root { color-scheme: light; --navy: #000085; --canvas: #f4f5f9; --surface: #fff; --ink: #12143a; --ink-2: #4b4f6b; --line: #e3e6ee; --ok: #2b7a39; --ok-soft: #e6f5e9; }

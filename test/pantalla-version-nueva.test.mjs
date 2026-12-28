@@ -259,7 +259,7 @@ test('todo lo que se manda al Hub se cuenta, así no se recarga en el medio (con
   const raiz = fileURLToPath(new URL('../web/', import.meta.url));
   const archivos = (d) => readdirSync(d).flatMap((f) => (statSync(join(d, f)).isDirectory() ? archivos(join(d, f)) : [join(d, f)]));
   const malos = [];
-  for (const f of ['src', 'prioridades/src'].flatMap((d) => archivos(join(raiz, d))).filter((x) => /\.tsx?$/.test(x) && !x.endsWith('errores.ts'))) {
+  for (const f of ['src', 'prioridades/src', 'rotulador/src'].flatMap((d) => archivos(join(raiz, d))).filter((x) => /\.tsx?$/.test(x) && !x.endsWith('errores.ts'))) {
     readFileSync(f, 'utf8').split('\n').forEach((l, i) => {
       if (/\bfetch\(.*method: '(POST|PUT|PATCH|DELETE)'/.test(l) && !/contarEnvio\(fetch\(/.test(l)) malos.push(`${f.slice(raiz.length)}:${i + 1}`);
     });

@@ -63,6 +63,33 @@ export const DEPOSITO_TOOLS: Tool[] = [
     },
   },
   {
+    name: 'deposito_rotulador',
+    description: 'Los rótulos de las cajas de un PDV entero, tenga o no fecha de entrega (lo mismo que la página Rotulador). Con `pdv` devuelve sus entregas '
+      + 'con la dirección, quién recibe, el expreso, los productos, los bultos y en `avisos` lo que falta. Con `entregas` se elige cuáles van y qué cambia en '
+      + 'cada una (`de`: cuál de las del Hub, desde 0); para dividir una entrega, ponerla dos veces con los productos y los bultos de cada parte. En '
+      + '`imprimir`, el enlace a la hoja (se abre con la sesión del Hub). Con `buscar` en vez de `pdv`, busca PDV por número o cliente; sin nada, los que salen '
+      + 'en estos días. Lo que se cambia vale solo para esos rótulos: no toca el pedido ni el Cronograma.',
+    readOnly: true,
+    ver: veDeposito,
+    inputSchema: { type: 'object', properties: {
+      pdv: { type: 'string' }, buscar: { type: 'string', description: 'número de PDV o cliente' }, medida: { type: 'string', enum: ['100x100', '100x150'] },
+      entregas: { type: 'array', items: { type: 'object', properties: {
+        de: { type: 'number', description: 'de cuál de las entregas del Hub sale (desde 0); sin esto, es una armada a mano' }, bultos: { type: 'number' }, fragil: { type: 'boolean' },
+        destinatario: { type: 'string' }, calle: { type: 'string' }, localidad: { type: 'string', description: 'localidad, CP y provincia' }, contacto: { type: 'string', description: 'quién recibe y su teléfono' },
+        expreso: { type: 'string', description: 'vacío: no va por expreso' },
+        productos: { type: 'array', description: 'si no va, los del Hub', items: { type: 'object', properties: { nombre: { type: 'string' }, cantidad: { type: 'number' } }, required: ['nombre'] } },
+      } } },
+    } },
+    run: async (a, ctx, env, base, exec) => {
+      if (!a.pdv) return llamarApi(env, ctx, exec, 'GET', '/deposito/rotulador', { query: { q: String(a.buscar ?? '') } });
+      const r = await llamarApi(env, ctx, exec, 'GET', '/deposito/rotulador/pdv', { query: { pdv: String(a.pdv) } }) as { entregas: unknown[] };
+      const q = new URLSearchParams({ pdv: String(a.pdv) });
+      if (Array.isArray(a.entregas)) q.set('entregas', JSON.stringify(a.entregas));
+      if (a.medida) q.set('medida', String(a.medida));
+      return { ...r, expresos: undefined, imprimir: `${base}/api/deposito/rotulador/hoja?${q}` };
+    },
+  },
+  {
     name: 'deposito_boceto',
     description: 'El archivo de un boceto de un pedido de «Hoy en el depósito» (`id` del boceto en deposito_dia; con `conversacion: true` si ahí dice origen «conversacion»): lo muestra y da un `link` para bajarlo, que '
       + 'vence a las 2 horas y abre solo ese archivo.',

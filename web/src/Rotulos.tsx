@@ -3,7 +3,8 @@ import { Cargando, http, Icon, useToast } from './lib';
 import { Beta } from './beta';
 import { Modal } from './components';
 import { Select } from './Select';
-import { armarBultos, faltaRotulo, htmlRotulos, MAX_ROTULOS, MEDIDAS_ROTULO, medidaRotulo, type DatosRotulo, type MedidaRotulo, type ProductoRotulo, type RenglonRotulo } from './rotulo';
+import { armarBultos, avisosVigentes, faltaRotulo, htmlRotulos, MAX_ROTULOS, MEDIDAS_ROTULO, medidaRotulo, type DatosRotulo, type MedidaRotulo, type ProductoRotulo, type RenglonRotulo } from './rotulo';
+import { guardarPapel, imprimir, papelGuardado } from './rotuloImprimir';
 import './rotulos.css';
 
 // La ventana «Rótulos» (23/12/2026; docs/ROTULOS.md): los rótulos de las cajas de una entrega, uno por bulto, para la Zebra.
@@ -17,28 +18,6 @@ const CAMPOS: Array<{ k: keyof Campos; nombre: string }> = [
   { k: 'destinatario', nombre: 'Destinatario' }, { k: 'calle', nombre: 'Dirección, piso o depto' }, { k: 'localidad', nombre: 'Localidad, código postal y provincia' },
   { k: 'contacto', nombre: 'Quién recibe y teléfono' }, { k: 'expreso', nombre: 'Expreso (si va por uno)' },
 ];
-const PAPEL = 'crm:rotulos-papel';
-const papelGuardado = () => { try { return medidaRotulo(localStorage.getItem(PAPEL)).id; } catch { return medidaRotulo(null).id; } };
-
-// Imprime la hoja desde un marco oculto, así sale con el tamaño del rótulo y no con el de la página del Hub.
-function imprimir(html: string) {
-  return new Promise<void>((listo, mal) => {
-    const f = document.createElement('iframe');
-    f.className = 'rot-hoja'; f.setAttribute('aria-hidden', 'true'); f.tabIndex = -1;
-    const sacar = () => window.setTimeout(() => f.remove(), 500);
-    f.onload = async () => {
-      const w = f.contentWindow!;
-      for (let i = 0; i < 100 && !w.document.documentElement.dataset.listo; i++) await new Promise((r) => setTimeout(r, 50));
-      const estado = w.document.documentElement.dataset.listo;
-      if (estado !== 'si') { sacar(); mal(new Error(estado ? 'No entra todo en el rótulo: acortá la dirección o el destinatario.' : 'No se pudo preparar la impresión. Probá de nuevo.')); return; }
-      w.onafterprint = sacar;
-      w.focus(); w.print(); listo();
-    };
-    f.srcdoc = html;
-    document.body.appendChild(f);
-  });
-}
-
 export function Rotulos({ tarjeta, onCerrar }: { tarjeta: string; onCerrar: () => void }) {
   const toast = useToast();
   const [datos, setDatos] = useState<Datos | null>(null);
@@ -76,15 +55,14 @@ export function Rotulos({ tarjeta, onCerrar }: { tarjeta: string; onCerrar: () =
 
   const elegirDestino = (i: number) => { setDestino(i); setCampos(camposDe(datos!.destinos[i])); setBultos(''); setCual(0); };
   const cambiarBultos = (v: string) => { setBultos(v.replace(/\D/g, '').slice(0, 3)); setCual(0); setVer(1); };
-  const cambiarPapel = (m: MedidaRotulo) => { setMedida(m); try { localStorage.setItem(PAPEL, m); } catch { /* solo se recuerda */ } };
+  const cambiarPapel = (m: MedidaRotulo) => { setMedida(m); guardarPapel(m); };
   const mandar = async () => {
     if (!rotulo || falta) return;
     setImprimiendo(true);
     try { await imprimir(htmlRotulos(rotulo, elegidas, medida)); } catch (e) { toast((e as Error).message, true); }
     setImprimiendo(false);
   };
-  const avisos = datos && d ? [...(n ? [] : datos.avisos), ...d.avisos.filter((a) => !(a.startsWith('Falta la dirección') && campos?.calle) && !(a.startsWith('Falta la localidad') && campos?.localidad)
-    && !(a.startsWith('Falta el código') && /\d{4}/.test(campos?.localidad ?? '')) && !(a.startsWith('No está cargado quién') && campos?.contacto))] : [];
+  const avisos = datos && d ? [...(n ? [] : datos.avisos), ...(campos ? avisosVigentes(d.avisos, campos) : [])] : [];
   const papel = medidaRotulo(medida);
 
   return (

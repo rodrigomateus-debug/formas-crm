@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <title>Rotulador · {{empresa.hub}}</title>
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      // Tema antes de dibujar (web/src/theme.ts): el elegido en este navegador o, en «Automático», el del sistema.
+      (function () {
+        var t = 'auto';
+        try { t = localStorage.getItem('crm-tema') || 'auto'; } catch (e) {}
+        var m = function (q) { return window.matchMedia && window.matchMedia(q).matches; };
+        if (t === 'auto') t = m('(prefers-contrast: more)') ? 'contrast' : m('(prefers-color-scheme: dark)') ? 'dark' : 'light';
+        document.documentElement.setAttribute('data-theme', t);
+      })();
+    </script>
+    <link rel="icon" href="{{empresa.faviconHub}}" type="{{empresa.faviconHubTipo}}" />
+    <link rel="icon" href="{{empresa.iconos}}hub-192.png" type="image/png" sizes="192x192" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="{{empresa.iconos}}hub-apple-touch.png" />
+    <meta name="theme-color" content="{{empresa.color}}" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Rotulador" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

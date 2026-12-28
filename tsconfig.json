@@ -13,5 +13,5 @@
     "resolveJsonModule": true,
     "isolatedModules": true
   },
-  "include": ["src", "web/src", "web/chofer/src", "web/visor/src", "web/prioridades/src"]
+  "include": ["src", "web/src", "web/chofer/src", "web/visor/src", "web/prioridades/src", "web/rotulador/src"]
 }

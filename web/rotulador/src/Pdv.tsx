@@ -1,0 +1,160 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Icon, useToast } from '../../src/lib';
+import { Select } from '../../src/Select';
+import { avisosVigentes, faltaRotulo, htmlEntregas, MAX_ROTULOS, MEDIDAS_ROTULO, medidaRotulo, type DatosRotulo, type MedidaRotulo } from '../../src/rotulo';
+import { guardarPapel, imprimir, papelGuardado } from '../../src/rotuloImprimir';
+import { dia } from './App';
+import { aNumero, bultosDe, delHub, dividir, enBlanco, firma, guardarBorrador, leerBorrador, nuevoId, type Campos, type DatosPdv, type Entrega } from './entregas';
+
+const CAMPOS: Array<{ k: keyof Campos; nombre: string }> = [
+  { k: 'destinatario', nombre: 'Destinatario' }, { k: 'contacto', nombre: 'Quién recibe y teléfono' },
+  { k: 'calle', nombre: 'Dirección, piso o depto' }, { k: 'localidad', nombre: 'Localidad, código postal y provincia' },
+  { k: 'expreso', nombre: 'Expreso (si va por uno)' },
+];
+const cuantos = (n: number) => (n === 1 ? '1 rótulo' : `${n} rótulos`);
+
+// Un PDV: a la izquierda sus entregas, para corregir y dividir; a la derecha, el rótulo que va a salir.
+export function Pdv({ datos, inicial, onVolver }: { datos: DatosPdv; inicial?: Entrega[]; onVolver: () => void }) {
+  const toast = useToast();
+  const aMano = !!inicial;
+  const original = useMemo(() => inicial ?? (datos.entregas.length ? delHub(datos) : [{ ...enBlanco(), destinatario: datos.cliente }]), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const [borrador, setBorrador] = useState(() => (aMano ? null : leerBorrador(datos.pdv)));
+  const [entregas, setEntregas] = useState<Entrega[]>(borrador?.entregas ?? original);
+  const [pdv, setPdv] = useState(datos.pdv);
+  const [medida, setMedida] = useState<MedidaRotulo>(papelGuardado);
+  const [ver, setVer] = useState({ id: entregas.find((e) => e.imprime)?.id ?? entregas[0]?.id ?? '', n: 1 });
+  const [imprimiendo, setImprimiendo] = useState(false);
+
+  // Cada cambio queda recordado en este navegador.
+  const cambiar = (nuevas: Entrega[]) => {
+    setEntregas(nuevas);
+    if (!aMano) guardarBorrador(datos.pdv, { at: Date.now(), base: borrador?.base ?? firma(datos), entregas: nuevas });
+  };
+  const poner = (id: string, c: Partial<Entrega>) => cambiar(entregas.map((e) => (e.id === id ? { ...e, ...c } : e)));
+  const alHub = () => { guardarBorrador(datos.pdv, null); setBorrador(null); setEntregas(original); setVer({ id: original[0]?.id ?? '', n: 1 }); };
+  const cambiadas = entregas !== original;
+
+  const datosDe = (e: Entrega): DatosRotulo => ({ destinatario: e.destinatario, contacto: e.contacto, calle: e.calle, localidad: e.localidad, expreso: e.expreso.trim(), pdv, unidad: datos.unidad, fragil: e.fragil });
+  const van = entregas.filter((e) => e.imprime);
+  const total = van.reduce((n, e) => n + (Number(e.bultos) || 0), 0);
+  const faltantes = van.map((e) => ({ e, falta: faltaRotulo(datosDe(e), Number(e.bultos) || 0) })).filter((x) => x.falta);
+  const traba = !van.length ? 'Marcá al menos una entrega para imprimir.' : faltantes.length ? `${entregas.length > 1 ? `Entrega ${entregas.indexOf(faltantes[0].e) + 1}: ` : ''}${faltantes[0].falta}`
+    : total > MAX_ROTULOS ? `Son hasta ${MAX_ROTULOS} rótulos por vez.` : '';
+
+  const vista = entregas.find((e) => e.id === ver.id) ?? entregas[0];
+  const cajas = vista ? bultosDe(vista) : [];
+  const n = Math.min(ver.n, Math.max(1, cajas.length));
+  const muestra = vista ? cajas[n - 1] ?? bultosDe({ ...vista, bultos: '1' })[0] : null;
+  const html = vista && muestra ? htmlEntregas([{ d: datosDe(vista), bultos: [muestra] }], medida, { vista: true }) : '';
+  // Escribiendo, la vista previa espera un momento para no parpadear con cada letra.
+  const [htmlVista, setHtmlVista] = useState(html);
+  useEffect(() => { const t = window.setTimeout(() => setHtmlVista(html), 250); return () => window.clearTimeout(t); }, [html]);
+
+  const mandar = async (solo?: boolean) => {
+    const hojas = solo ? [{ d: datosDe(vista!), bultos: [cajas[n - 1]] }] : van.map((e) => ({ d: datosDe(e), bultos: bultosDe(e) }));
+    setImprimiendo(true);
+    try { await imprimir(htmlEntregas(hojas, medida)); } catch (e) { toast((e as Error).message, true); }
+    setImprimiendo(false);
+  };
+  const quitar = (e: Entrega) => {
+    const antes = entregas;
+    cambiar(entregas.filter((x) => x.id !== e.id));
+    toast('Entrega quitada de los rótulos.', false, { label: 'Deshacer', onClick: () => cambiar(antes) });
+  };
+  const papel = medidaRotulo(medida);
+
+  return (
+    <div className="rtl-pdv">
+      <div className="rtl-cab">
+        <button type="button" className="btn sm" onClick={onVolver}>Otro PDV</button>
+        {aMano ? <label className="rtl-pdv-n">PDV<input className="input" value={pdv} maxLength={12} onChange={(e) => setPdv(e.target.value)} /></label>
+          : <h1>PDV {datos.pdv}<span>{datos.cliente}</span></h1>}
+      </div>
+      {cambiadas && !aMano && <div className="rtl-borrador" role="status">
+        <span>{borrador && borrador.base !== firma(datos) ? 'El pedido cambió en el Hub después de estos cambios: revisalos o volvé a cargarlo.' : 'Cambios guardados solo en este navegador. El pedido no cambia.'}</span>
+        <button type="button" className="btn sm" onClick={alHub}><Icon name="undo" size={15} />Volver a lo del Hub</button>
+      </div>}
+      {!aMano && !datos.entregas.length && <p className="rtl-nota">El PDV no tiene productos en Producción: completá el rótulo a mano.</p>}
+      <div className="rtl-dos">
+        <div className="rtl-entregas">
+          {entregas.map((e, i) => <Tarjeta key={e.id} e={e} n={i + 1} sola={entregas.length === 1} viendo={vista?.id === e.id} poner={(c) => { setVer((v) => (v.id === e.id ? v : { id: e.id, n: 1 })); poner(e.id, c); }}
+            onVer={() => { if (ver.id !== e.id) setVer({ id: e.id, n: 1 }); }} onQuitar={() => quitar(e)}
+            onDividir={(pasa) => { const [a, b] = dividir(e, pasa); cambiar(entregas.flatMap((x) => (x.id === e.id ? [a, b] : [x]))); setVer({ id: b.id, n: 1 }); }} />)}
+          <button type="button" className="btn rtl-sumar" onClick={() => { const e = { ...enBlanco(), destinatario: datos.cliente }; cambiar([...entregas, e]); setVer({ id: e.id, n: 1 }); }}><Icon name="plus" size={16} />Agregar otra entrega</button>
+          <datalist id="rtl-expresos">{datos.expresos.map((x) => <option key={x} value={x} />)}</datalist>
+        </div>
+        <aside className="rtl-lado">
+          <div className="rtl-vista" style={{ aspectRatio: `${papel.ancho} / ${papel.alto}` }}>
+            <iframe title="Vista previa del rótulo" srcDoc={htmlVista} style={{ width: `${papel.ancho}mm`, height: `${papel.alto}mm` }} tabIndex={-1} />
+          </div>
+          <div className="rtl-pasar">
+            <button type="button" className="btn icon" aria-label="Bulto anterior" disabled={n <= 1} onClick={() => setVer({ id: vista!.id, n: n - 1 })}><Icon name="chevron" size={16} /></button>
+            <span>{entregas.length > 1 && vista ? `Entrega ${entregas.indexOf(vista) + 1}, ` : ''}{cajas.length ? `bulto ${n} de ${cajas.length}` : 'sin bultos'}</span>
+            <button type="button" className="btn icon" aria-label="Bulto siguiente" disabled={n >= cajas.length} onClick={() => setVer({ id: vista!.id, n: n + 1 })}><Icon name="chevron" size={16} /></button>
+          </div>
+          <label className="field">Papel
+            <Select className="input" value={medida} onChange={(e) => { const m = e.target.value as MedidaRotulo; setMedida(m); guardarPapel(m); }}>
+              {MEDIDAS_ROTULO.map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}
+            </Select></label>
+          <div className="rtl-imprimir">
+            <button type="button" className="btn primary" disabled={!!traba || imprimiendo} onClick={() => void mandar()}><Icon name="printer" size={18} />{total ? `Imprimir ${cuantos(total)}` : 'Imprimir'}</button>
+            {traba && <p className="rtl-falta">{traba}</p>}
+          </div>
+          {vista && cajas.length > 1 && !faltaRotulo(datosDe(vista), cajas.length) && <button type="button" className="btn" disabled={imprimiendo} onClick={() => void mandar(true)}>Imprimir solo el bulto {n}</button>}
+          <p className="rtl-nota">En la impresora: escala 100 % y sin márgenes.</p>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function Tarjeta({ e, n, sola, viendo, poner, onVer, onQuitar, onDividir }: { e: Entrega; n: number; sola: boolean; viendo: boolean; poner: (c: Partial<Entrega>) => void; onVer: () => void; onQuitar: () => void; onDividir: (pasa: Record<string, number | true>) => void }) {
+  const [pasa, setPasa] = useState<Record<string, string | true> | null>(null);
+  const avisos = avisosVigentes(e.avisos, e).filter((a) => !(a.startsWith('La dirección no está confirmada') && e.calle !== e.calleHub));
+  const productos = e.productos.filter((p) => p.nombre.trim());
+  const cuanto = (id: string): number | true => { const v = pasa?.[id]; return v === true ? true : Math.max(0, aNumero(v ?? '') ?? 0); };
+  const deMas = productos.some((p) => { const q = cuanto(p.id), hay = aNumero(p.cantidad); return q !== true && hay != null && q > hay; });
+  const pasan = productos.filter((p) => cuanto(p.id) !== 0);
+  const pasaTodo = productos.length > 0 && productos.every((p) => { const q = cuanto(p.id), hay = aNumero(p.cantidad); return q === true || (hay != null && q >= hay); });
+  const ponerProducto = (id: string, c: { nombre?: string; cantidad?: string }) => poner({ productos: e.productos.map((p) => (p.id === id ? { ...p, ...c } : p)) });
+  return (
+    <section className={`rtl-tarjeta${viendo ? ' viendo' : ''}${e.imprime ? '' : ' no-va'}`} aria-label={`Entrega ${n}`} onFocus={onVer}>
+      <header>
+        <label className="rtl-va"><input type="checkbox" checked={e.imprime} onChange={(x) => poner({ imprime: x.target.checked })} aria-label={`Imprimir la entrega ${n}`} />
+          <b>{sola ? 'Entrega' : `Entrega ${n}`}</b></label>
+        <span className="rtl-nota">{e.hecha ? `Ya entregada${e.fecha ? `, ${dia(e.fecha)}` : ''}` : e.fecha ? dia(e.fecha) : 'Sin fecha'}</span>
+        <div className="rtl-acciones">
+          {productos.length > 0 && !pasa && <button type="button" className="btn sm" onClick={() => setPasa({})}><Icon name="tijera" size={15} />Dividir entrega</button>}
+          {!sola && <button type="button" className="btn sm icon" aria-label={`Quitar la entrega ${n}`} title="Quitar de los rótulos" onClick={onQuitar}><Icon name="trash" size={15} /></button>}
+        </div>
+      </header>
+      {avisos.length > 0 && <ul className="rtl-avisos">{avisos.map((a) => <li key={a}><Icon name="alert" size={15} />{a}</li>)}</ul>}
+      {pasa ? <div className="rtl-dividir">
+        <p><b>¿Cuánto va a la otra entrega?</b> Lo demás queda en esta. Después cambiá la dirección de la nueva, si va a otro lado.</p>
+        <ul>{productos.map((p) => { const hay = aNumero(p.cantidad); return <li key={p.id}><span>{p.nombre}</span>
+          {hay == null ? <label><input type="checkbox" checked={pasa[p.id] === true} onChange={(x) => { const s = { ...pasa }; if (x.target.checked) s[p.id] = true; else delete s[p.id]; setPasa(s); }} />Va todo</label>
+            : <label><input className="input" inputMode="decimal" value={pasa[p.id] === true ? '' : (pasa[p.id] as string) ?? ''} placeholder="0" aria-label={`Cuánto de ${p.nombre} va a la otra entrega`}
+              onChange={(x) => setPasa({ ...pasa, [p.id]: x.target.value.replace(/[^\d,]/g, '') })} /><span>de {hay.toLocaleString('es-AR')}</span></label>}</li>; })}</ul>
+        {(deMas || pasaTodo) && <p className="rtl-falta">{deMas ? 'No puede ir más de lo que hay.' : 'Algo tiene que quedar en esta entrega.'}</p>}
+        <div className="rtl-botones"><button type="button" className="btn" onClick={() => setPasa(null)}>Cancelar</button>
+          <button type="button" className="btn primary" disabled={!pasan.length || deMas || pasaTodo} onClick={() => { onDividir(Object.fromEntries(pasan.map((p) => [p.id, cuanto(p.id)]))); setPasa(null); }}>Dividir</button></div>
+      </div> : <>
+        <div className="rtl-campos">
+          {CAMPOS.map((c) => <label key={c.k} className="field">{c.nombre}
+            <input className="input" value={e[c.k]} maxLength={200} list={c.k === 'expreso' ? 'rtl-expresos' : undefined} onChange={(x) => poner({ [c.k]: x.target.value })} /></label>)}
+          <div className="rtl-bultos"><label className="field">Bultos<input className="input" inputMode="numeric" value={e.bultos} onChange={(x) => poner({ bultos: x.target.value.replace(/\D/g, '').slice(0, 3) })} /></label>
+            <label className="rot-fragil"><input type="checkbox" checked={e.fragil} onChange={(x) => poner({ fragil: x.target.checked })} />Frágil</label></div>
+        </div>
+        <div className="rtl-productos" role="group" aria-label="Productos">
+          <div className="rtl-prod-cab"><span>Cantidad</span><span>Producto</span></div>
+          {e.productos.map((p) => <div key={p.id} className="rtl-prod">
+            <input className="input" inputMode="decimal" value={p.cantidad} aria-label={`Cantidad de ${p.nombre || 'producto nuevo'}`} onChange={(x) => ponerProducto(p.id, { cantidad: x.target.value.replace(/[^\d,]/g, '').slice(0, 9) })} />
+            <input className="input" value={p.nombre} maxLength={200} aria-label="Nombre del producto" onChange={(x) => ponerProducto(p.id, { nombre: x.target.value })} />
+            <button type="button" className="btn icon ghost" aria-label={`Sacar ${p.nombre || 'el producto'}`} title="Sacar de este rótulo" onClick={() => poner({ productos: e.productos.filter((y) => y.id !== p.id) })}><Icon name="x" size={16} /></button>
+          </div>)}
+          <button type="button" className="btn sm ghost" onClick={() => poner({ productos: [...e.productos, { id: nuevoId(), nombre: '', cantidad: '' }] })}><Icon name="plus" size={15} />Agregar producto</button>
+        </div>
+      </>}
+    </section>
+  );
+}

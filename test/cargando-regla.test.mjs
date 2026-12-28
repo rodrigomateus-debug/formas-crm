@@ -16,6 +16,7 @@ const RAIZ = new URL('../web/', import.meta.url).pathname;
 const archivos = [];
 const recorrer = (d) => { for (const f of readdirSync(d)) { const p = join(d, f); if (statSync(p).isDirectory()) { if (f !== 'node_modules' && f !== 'public') recorrer(p); } else if (/\.tsx$/.test(f)) archivos.push(p); } };
 recorrer(join(RAIZ, 'src'));
+recorrer(join(RAIZ, 'rotulador/src'));
 
 // Texto de espera: «Cargando…», «Buscando las ideas…», «Calculando…»…
 const ESPERA = /(Cargando|Buscando|Calculando|Leyendo|Trayendo)[^'"`<>{}]*…/;

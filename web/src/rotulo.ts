@@ -99,9 +99,13 @@ function ajustar() {
 (document.fonts && document.fonts.load ? Promise.all([document.fonts.load('500 10px Poppins'), document.fonts.load('700 10px Poppins')]).then(function () { return document.fonts.ready; }) : Promise.resolve()).then(ajustar, ajustar);`;
 
 export function htmlRotulos(d: DatosRotulo, bultos: BultoRotulo[], medida: MedidaRotulo, opts: { barra?: boolean; vista?: boolean } = {}) {
+  return htmlEntregas([{ d, bultos }], medida, opts);
+}
+// Los rótulos de varias entregas en una sola impresión (el Rotulador: un PDV dividido); cada una cuenta sus propios bultos.
+export function htmlEntregas(entregas: Array<{ d: DatosRotulo; bultos: BultoRotulo[] }>, medida: MedidaRotulo, opts: { barra?: boolean; vista?: boolean } = {}) {
   const m = medidaRotulo(medida);
   const alto = m.alto > 120;
-  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Rótulos ${esc(d.pdv ? `PDV ${d.pdv}` : '')}</title>
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Rótulos ${esc(entregas[0]?.d.pdv ? `PDV ${entregas[0].d.pdv}` : '')}</title>
 <style>
   @font-face { font-family: Poppins; font-weight: 500; src: url(/fuentes/poppins-500.woff2) format('woff2'); }
   @font-face { font-family: Poppins; font-weight: 700; src: url(/fuentes/poppins-700.woff2) format('woff2'); }
@@ -144,7 +148,7 @@ export function htmlRotulos(d: DatosRotulo, bultos: BultoRotulo[], medida: Medid
   ${opts.vista ? '@media screen { body { background: #fff; } .rotulo { margin: 0; } }' : ''}
   @media print { body { background: #fff; } .barra { display: none; } }
 </style></head><body>
-${opts.barra ? `<div class="barra"><button type="button" onclick="window.print()">Imprimir</button><span>Papel de ${m.ancho} × ${m.alto} mm, escala 100 % y sin márgenes.</span></div>` : ''}${bultos.map((b) => hoja(d, b)).join('\n')}
+${opts.barra ? `<div class="barra"><button type="button" onclick="window.print()">Imprimir</button><span>Papel de ${m.ancho} × ${m.alto} mm, escala 100 % y sin márgenes.</span></div>` : ''}${entregas.flatMap(({ d, bultos }) => bultos.map((b) => hoja(d, b))).join('\n')}
 <script>${AJUSTE}</script>
 </body></html>`;
 }
@@ -156,6 +160,11 @@ export function partirDireccion(direccion: string | null | undefined, detalle?: 
   const extra = String(detalle ?? '').replace(/\s+/g, ' ').trim();
   return { calle: partes.length ? [partes[0], extra].filter(Boolean).join(', ') : '', localidad: partes.slice(1).join(', ') };
 }
+
+// Los avisos que siguen valiendo después de lo que se completó a mano.
+export const avisosVigentes = (avisos: string[], c: Pick<DatosRotulo, 'calle' | 'localidad' | 'contacto' | 'expreso'>) => avisos.filter((a) => !(a.startsWith('Falta la dirección') && c.calle)
+  && !(a.startsWith('Falta la localidad') && c.localidad) && !(a.startsWith('Falta el código') && (/\d{4}/.test(c.localidad) || !c.expreso)) && !(a.startsWith('No está cargado quién') && c.contacto)
+  && !(a.startsWith('Va al interior') && c.expreso) && !(a.startsWith('Va por expreso') && !c.expreso));
 
 // Lo que impide imprimir (una caja sin destinatario, sin dirección o sin su número no sirve), o ''.
 export function faltaRotulo(d: DatosRotulo, bultos: number) {

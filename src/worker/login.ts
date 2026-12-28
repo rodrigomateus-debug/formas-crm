@@ -112,9 +112,11 @@ login.get('/auth/google/callback', async (c) => {
 // Para frenar a quien prueba números: 10 fallidos por IP en 15 minutos, y 300 entre todos, cortan hasta que pasen.
 const MAX_FALLIDOS_IP = 10, MAX_FALLIDOS_TODOS = 300, VENTANA_MS = 15 * 60_000;
 login.post('/auth/codigo', async (c) => {
-  const fallo = (e: string) => c.redirect(`/login?error=${e}`, 303);
-  if (!c.env.SESSION_SECRET) return fallo('config');
   const form = await c.req.parseBody().catch(() => ({} as Record<string, unknown>));
+  // Adónde iba (el Rotulador, por ejemplo); sin eso, al Hub.
+  const volver = volverSeguro(typeof form.volver === 'string' ? form.volver : null);
+  const fallo = (e: string) => c.redirect(`/login?error=${e}${volver !== '/' ? `&volver=${encodeURIComponent(volver)}` : ''}`, 303);
+  if (!c.env.SESSION_SECRET) return fallo('config');
   const codigo = String(form.codigo ?? '').replace(/\D/g, '');
   // En desarrollo (DEV_USER_EMAIL, nunca en producción) las pruebas eligen la IP, así el freno no se arrastra entre corridas.
   const ip = (c.env.DEV_USER_EMAIL && c.req.header('x-prueba-ip')) || c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
@@ -133,7 +135,7 @@ login.post('/auth/codigo', async (c) => {
     ]);
     if (!ok) return fallo('codigo');
     c.header('set-cookie', cookie(c.req.raw, COOKIE_SESION, await nuevaSesion(c.env, u!.email), DIAS_SESION * 86400));
-    return c.redirect('/', 303);
+    return c.redirect(volver, 303);
   } catch (e) {
     if (e instanceof Sobrecarga || esSobrecargaD1(e)) return fallo('carga');
     throw e;
@@ -283,7 +285,7 @@ ${ES_FORMAS ? '    <img class="foto" src="/login/hero.webp" alt="" />\n' : ''}  
       ${conCodigo ? `<details class="codigo"${abrirCodigo ? ' open' : ''}>
         <summary>¿Sos del depósito? Entrá con tu código</summary>
         <form method="post" action="/auth/codigo">
-          <label for="codigo">Tu código de 8 números</label>
+${volver !== '/' ? `          <input type="hidden" name="volver" value="${esc(volver)}" />\n` : ''}          <label for="codigo">Tu código de 8 números</label>
           <input id="codigo" name="codigo" inputmode="numeric" pattern="[0-9 ]*" autocomplete="one-time-code" maxlength="9" required${abrirCodigo ? ' autofocus' : ''} />
           <button type="submit">Entrar</button>
         </form>

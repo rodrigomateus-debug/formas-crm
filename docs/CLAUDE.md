@@ -31,7 +31,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   campañas) para Marketing y los administradores, con los mismos permisos y validaciones que la pantalla
   ([EMAIL-MARKETING.md](EMAIL-MARKETING.md#desde-claude-srcworkermarketingmcpts)). Las herramientas que no le
   corresponden a alguien no le aparecen en Claude.
-- **Notificaciones** (`notificacionesMcp.ts`): la campanita propia; verla y marcarla leída.
+- **Notificaciones** (`notificacionesMcp.ts`): la campanita propia; verla y marcarla leída. `sonido_mensajes`: si el Hub le suena cuando le
+  llega un mensaje.
 - **Tableros** (`analiticasMcp.ts`): `tablero` (Inicio, Inicio de la vendedora, Dirección, Inicio de Producción y
   Rendimiento), con los mismos números que cada uno ve en su pantalla: Ventas lo suyo, Dirección solo con esa marca,
   Rendimiento Logística y admin.

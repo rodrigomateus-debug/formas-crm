@@ -120,6 +120,7 @@ export interface User {
   active: number;
   photo_url?: string | null;   // foto de su cuenta de Google (fotos.ts)
   apodo?: string | null;       // con el que lo saluda el Hub (apodo.ts); sin apodo, el primer nombre
+  sonido_mensajes?: number;    // 1: el Hub suena cuando le llega un mensaje (web/src/AvisoMensajes.ts); prendido por defecto
   avisos_mail?: number;        // 1: recibe los avisos por mail (avisos.ts); apagado por defecto
   superadmin?: number;         // 1: puede «Ver como» otro usuario (auth.ts); el de ADMIN_EMAIL lo es siempre
   aprueba_facturas?: number;   // 1: aprueba la emisión de facturas pedidas desde el Hub (facturacion.ts); el de ADMIN_EMAIL siempre
@@ -133,6 +134,9 @@ export interface User {
   codigo_at?: string | null;   // Depósito: cuándo se le dio su código de ingreso de 8 números (login.ts; el código no se guarda, solo su firma)
   deleted_at?: string | null;  // eliminado en Configuración → Usuarios (no entra, no aparece; el historial conserva su nombre)
 }
+
+// Un mensaje de una conversación o el comentario de una tarea: solo qué es y dónde, nunca qué dice ni de quién.
+export interface MensajeNuevo { tipo: 'mensaje' | 'tarea'; id: number; en: number }
 
 export interface Ctx {
   user: User;
@@ -149,6 +153,8 @@ export interface Ctx {
   actor?: { name: string; userId: number | null; via?: 'chofer' };
   // «Ver como» (auth.ts): un superadmin mirando el CRM como `user`. Es solo para mirar: no se puede cambiar nada.
   realUser?: User;
+  // Avisarle en el momento a quien tiene el Hub abierto que le llegó un mensaje (presencia.ts, avisarMensaje). Lo pone api.ts.
+  mensajeNuevo?: (m: MensajeNuevo, para: () => Promise<number[]>) => void;
 }
 
 export type ObjectType = 'contact' | 'company' | 'deal' | 'order';

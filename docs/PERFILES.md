@@ -458,6 +458,13 @@ grupo como siempre (`MenuLateral.tsx`, `src/worker/menu.ts`, tabla `menu_usuario
 - Hasta 30 letras, sin `< > { }`. Los apodos son datos de cada persona: se cargan desde el Hub o el conector, nunca en una migración.
 - **Claude**: `apodo_guardar` (sin `user_id`, el propio) y `list_users` trae `apodo`.
 
+### Sonido con cada mensaje (28/12/2026)
+
+- Todos los perfiles con campanita, en la compu y en el celular; prendido de entrada ([CONVERSACION.md](CONVERSACION.md)). El Depósito no: su
+  pantalla no tiene campanita y la usan varios.
+- **Cada uno el suyo**, también «Solo mira» (`PUT /api/me/sonido`). Nadie cambia el de otro. Mirando «Ver como» no suena ni se puede cambiar.
+- **Claude**: `sonido_mensajes`, con esa misma regla (con «Solo mira», desde la pantalla).
+
 ### Cambiar de empresa (23/12/2026)
 
 - Pasar de Formas Hub a Soutex Hub y volver, desde el menú del usuario ([EMPRESAS.md](EMPRESAS.md)). Lo ven solo quienes tienen la

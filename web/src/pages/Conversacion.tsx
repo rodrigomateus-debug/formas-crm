@@ -2,6 +2,7 @@ import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { equipoInterno, http, leerDeFondo, qs, useMeta, useToast, Icon, OBJECTS, achicarImagen, formatValue, propOf, fmtDate, fmtRelative, userOf, type Meta, type ObjectType, type User, cabecerasVerComo, Cargando, AvisoError } from '../lib';
+import { useConversacionAbierta } from '../sonidoMensajes';
 import { Avatar, EstadoClickup, UserAvatar } from '../components';
 import { RecordPreview } from './RecordPage';
 import { VistaPdf } from './Bocetos';
@@ -73,6 +74,8 @@ export function refrescarNoLeidas() {
     .finally(() => { pidiendo = null; });
   return pidiendo;
 }
+// Cada lectura, para quien no la dibuja (AvisoMensajes.ts): no pide nada por su cuenta.
+export const alLeerNoLeidas = (f: (n: NoLeidas) => void) => { oyentes.add(f); return () => { oyentes.delete(f); }; };
 let reloj: ReturnType<typeof setInterval> | null = null;
 export function useNoLeidas() {
   const [v, setV] = useState(noLeidas);
@@ -915,6 +918,7 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
   const [respondiendo, setRespondiendo] = useState<Mensaje | null>(null);
   const [abajoNuevos, setAbajoNuevos] = useState(0);
   const cursor = useRef<string | null>(null);
+  useConversacionAbierta('mensaje', recordId);
   const lista = useRef<HTMLDivElement>(null);
   const pegado = useRef(true);
   const marcado = useRef(0);

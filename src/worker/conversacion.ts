@@ -1,9 +1,9 @@
-import type { Ctx, Env } from './env';
+import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { bajarArchivo } from './drive';
 import { estadosPec } from './produccion';
 import { colorVisible, LISTO_PRODUCCION } from './estadoVentas';
-import { equipoInterno, equipoInternoSql, mailVisibleSql, visibleSql } from './alcance';
+import { equipoInterno, equipoInternoSql, mailVisibleSql, puedeVer, visibleSql } from './alcance';
 import { asignacionesDe, type Asignacion, type BocetoBase, type LogoElegidoBase, type RenglonBase } from './adjuntosAsignados';
 import { compararTalles, nombreSinTalle, talleCanonico } from './talles';
 
@@ -319,8 +319,19 @@ export async function escribir(db: D1Database, ctx: Ctx, recordId: number, input
     ...(interno ? [] : [db.prepare('UPDATE records SET last_activity_at = ? WHERE id = ?').bind(ts, recordId)]),
   ];
   await db.batch(stmts);
+  ctx.mensajeNuevo?.({ tipo: 'mensaje', id, en: recordId }, () => aQuienLeLlega(db, rec, ctx.user.id, autorRespondido, interno));
   const adjuntos = sueltos.length ? (await db.prepare(`SELECT ${COLS_ADJUNTO} FROM mensaje_adjuntos WHERE mensaje_id = ? ORDER BY id`).bind(id).all<Adjunto>()).results : [];
   return mensaje(row!, adjuntos);
+}
+
+// A quiénes les llega un mensaje: los que siguen la conversación y a quien le responden (aunque la haya dejado), menos quien lo
+// escribe. Con las reglas de la bandeja: lo interno, solo al equipo; y nadie se entera de un registro que ya no ve.
+async function aQuienLeLlega(db: D1Database, rec: { id: number; object_type: string; owner_id: number | null }, autor: number, respondido: number | null, interno: boolean) {
+  const { results } = await db.prepare(`SELECT u.* FROM conversacion_participantes p JOIN users u ON u.id = p.user_id AND u.active = 1 AND u.deleted_at IS NULL
+    WHERE p.record_id = ? AND p.user_id != ? AND (p.siguiendo = 1 OR p.user_id = ?)`).bind(rec.id, autor, respondido ?? 0).all<User>();
+  const ids: number[] = [];
+  for (const u of results) if ((!interno || equipoInterno(u)) && await puedeVer(db, u, rec as Parameters<typeof puedeVer>[2])) ids.push(u.id);
+  return ids;
 }
 
 // De los usuarios dados, los que son del equipo del chat interno.

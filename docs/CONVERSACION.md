@@ -88,6 +88,19 @@ del registro (`activities`).
   y la marca leída. Leer la conversación marca leídas sus menciones y respuestas. «Marcar todas como leídas», y el puntito
   de cada una para marcarla leída o no leída. Se actualiza cada 45 segundos. No se muestran las de registros que ya no ves,
   de mensajes borrados ni de tareas borradas. Lo de antes de 3 días arranca leído.
+- **Sonido cuando llega un mensaje** (idea del Buzón del 28/12/2026; `web/src/AvisoMensajes.ts`, `web/src/sonidoMensajes.ts`):
+  - **Suena** lo que escribe otra persona en una conversación que seguís (también el chat interno, si te toca), una mención, una respuesta o
+    un comentario en una tarea tuya. **No suenan** lo propio, los avisos automáticos, las tareas o registros que te asignan, ni la
+    conversación que tenés abierta y a la vista.
+  - Una sola vez por mensaje aunque haya varias pestañas, y una sola vez si llegan muchos en 5 segundos.
+  - **Cuánto tarda**: es inmediato, también con la pestaña en segundo plano (el nombre de la pestaña dice «(1)»). Avisa la conexión de
+    [PRESENCIA.md](PRESENCIA.md), que no usa la base: lleva solo el número del mensaje y dónde está. Si esa conexión no está (un invitado de
+    afuera, un corte), suena con la lectura que el Hub ya hace cada 45 segundos, con la pestaña a la vista.
+  - **Costo en la base**: una consulta por índice por cada mensaje que se escribe (quiénes lo reciben) y la lectura del globito en las
+    pantallas a la vista de quienes lo reciben. Nada periódico.
+  - **Límite del navegador**: una página no puede sonar hasta que la persona la toca una vez después de abrirla.
+  - **Apagarlo**: campanita → «Sonido con cada mensaje». Es de cada uno (`users.sonido_mensajes`, migración 0230) y vale en todas sus
+    pantallas. Desde Claude, `sonido_mensajes`. El sonido es propio (`scripts/sonido-mensaje.mjs`).
 - Las menciones avisan siempre (también si el mensaje entró por la API con el token de alguien), y las respuestas avisan a
   quien escribió el mensaje respondido (si no lo mencionan en la respuesta).
 

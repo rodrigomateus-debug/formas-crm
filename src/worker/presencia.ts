@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { esDeFormas, firmar, leerFirmado, mailInterno } from './auth';
-import type { Ctx, Env, User } from './env';
+import type { Ctx, Env, MensajeNuevo, User } from './env';
 import { HttpError } from './env';
 
 // Quién está usando el Hub ahora (pedido de Rodrigo del 24/12/2026; docs/PRESENCIA.md).
@@ -72,6 +72,17 @@ export function senalClaude(env: Env, ctx: Ctx, exec: { waitUntil(p: Promise<unk
   } catch { /* la presencia nunca rompe una llamada */ }
 }
 
+// Le llegó un mensaje (conversacion.ts, tareas.ts): se les avisa a las pantallas abiertas de esas personas, que suenan (web/src/
+// AvisoMensajes.ts, docs/CONVERSACION.md). Por la misma conexión, así ninguna pantalla consulta la base más seguido. Va aparte: quien
+// escribe no espera y, si esto falla, el mensaje igual queda y se ve en la próxima lectura.
+export function avisarMensaje(env: Env, exec: { waitUntil(p: Promise<unknown>): void }, m: MensajeNuevo, para: () => Promise<number[]>) {
+  if (!env.PRESENCIA) return;
+  exec.waitUntil((async () => {
+    const ids = await para();
+    if (ids.length) await objeto(env).fetch('https://presencia/mensaje', { method: 'POST', body: JSON.stringify({ para: ids, mensaje: { tipo: m.tipo, id: m.id, en: m.en } }) });
+  })().catch(() => undefined));
+}
+
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 export const presenciaApi = new Hono<App>();
 
@@ -120,6 +131,14 @@ export class Presencia implements DurableObject {
       await this.ctx.storage.put('claude', this.claude);
       this.publicar();
       await this.revisarDespues();
+      return new Response(null, { status: 204 });
+    }
+    if (url.pathname === '/mensaje') {
+      const { para, mensaje } = await req.json<{ para: number[]; mensaje: MensajeNuevo }>();
+      const m = JSON.stringify({ mensaje });
+      for (const ws of this.abiertos()) {
+        if (para.includes((ws.deserializeAttachment() as Ficha).id)) { try { ws.send(m); } catch { /* se está cerrando */ } }
+      }
       return new Response(null, { status: 204 });
     }
     const { 0: cliente, 1: ws } = new WebSocketPair();

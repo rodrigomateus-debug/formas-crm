@@ -344,6 +344,21 @@ export async function movimientosSinExtras(db: D1Database, desde: string, hasta:
   return { movs: vistos, feriados: fer };
 }
 
+// Las entregas de un PDV entero, también las que todavía no tienen fecha (van con SIN_FECHA) y las ya hechas: para armar los
+// rótulos sin depender del día (rotulos.ts). Con lo que va a cada lugar y los bultos anotados.
+export const SIN_FECHA = '9999-12-30';
+export async function entregasDePdv(db: D1Database, pdvTask: string) {
+  const filas = (await db.prepare(`${SELECT_MOV} AND a.pdv_task = ?`).bind(pdvTask).all<FilaMov>()).results
+    .map((f) => (f.entrega_real || f.pdv_entrega ? f : { ...f, entrega_real: SIN_FECHA }));
+  const hechos = (await db.prepare(`SELECT h.task_id, h.tipo, h.user_id FROM cronograma_hechos h JOIN produccion a ON a.task_id = h.task_id WHERE a.pdv_task = ?`)
+    .bind(pdvTask).all<{ task_id: string; tipo: string; user_id: number | null }>()).results;
+  const movs = (await repartirEntregas(db, armar(filas, new Map(), new Map(hechos.map((h) => [`${h.task_id}:${h.tipo}`, h])), new Map(), '0000-00-00', '9999-12-31')
+    .filter((m) => m.tipo === 'entrega'), new Map()));
+  const bultos = await bultosDe(db, movs.map((m) => m.id));
+  for (const m of movs) { const b = bultos.get(m.id); if (b) m.bultos = b; }
+  return movs;
+}
+
 // Lo colgado: el movimiento entero («tarea:tipo») o, en un pedido que va a varios lugares, la entrega en uno («tarea:tipo@dir»).
 const claveColgado = (c: { task_id: string; tipo: string; dir?: number | null }) => `${c.task_id}:${c.tipo}${c.dir ? `@${c.dir}` : ''}`;
 const estaColgado = (colg: Set<string>, m: Movimiento) => colg.has(m.id) || (m.dir != null && colg.has(`${m.task_id}:${m.tipo}`));
@@ -1689,13 +1704,14 @@ export const lugarFin = (r: RutaGuardada, bases: BaseGeo[]): LugarRuta | null =>
   r.fin === 'ultima' ? null : r.fin === 'otro' && r.fin_otro ? r.fin_otro : bases.find((b) => b.id === r.fin) ?? lugarSalida(r, bases);
 const destinoDe = (r: RutaGuardada, bases: BaseGeo[]): Destino => { const l = lugarFin(r, bases); return l ? puntoDe(l) : 'ultima'; };
 
-export async function rutaDelDia(env: Env, user: User, fecha: string, opts: { buscar?: boolean } = {}) {
+// `movs`: en vez de lo de ese día, las paradas de esos movimientos (los rótulos de un PDV, rotulos.ts), sin los encargos.
+export async function rutaDelDia(env: Env, user: User, fecha: string, opts: { buscar?: boolean; movs?: Movimiento[] } = {}) {
   const buscar = !!opts.buscar;
   if (!esDia(fecha)) throw new HttpError(400, 'Falta el día (AAAA-MM-DD).');
   const db = env.DB;
   const b = Budget.of(env);
   const cfg = await cronogramaConfig(db);
-  const { movs } = await movimientos(db, fecha, fecha);
+  const movs = opts.movs ?? (await movimientos(db, fecha, fecha)).movs;
   const llegan = movs.filter((m) => llega(m.tipo));
   const viajes = movs.filter((m) => !llega(m.tipo));
 
@@ -1819,7 +1835,7 @@ export async function rutaDelDia(env: Env, user: User, fecha: string, opts: { bu
   }
   // Los encargos del día (Recorridos): van en la parada del mismo lugar si ese día ya se va ahí (un retiro de ClickUp en el
   // mismo impresor, la entrega a ese cliente, otro encargo); si no, son una parada propia. Los cancelados no.
-  const encs = await encargosEntre(db, fecha, fecha);
+  const encs = opts.movs ? [] : await encargosEntre(db, fecha, fecha);
   const lugaresEnc = await lugaresPorId(db, encs.map((e) => e.lugar_id));
   for (const e of encs) {
     const clave = anfitrion(e, lista_);
@@ -2494,7 +2510,7 @@ async function marcarInterior(db: D1Database, paradas: Parada[], cfg: Cronograma
 // expreso» aunque no estén en la lista de choferes y expresos. Al elegirlo, la parada va a esa dirección (rutaDelDia la
 // busca en la libreta por el nombre). Van todos: con un tope de 80, los últimos por orden alfabético no se podían elegir
 // ni proponer (visto el 22/12/2026 con la libreta real). El 1000 es solo una red.
-async function expresosDeLibreta(db: D1Database): Promise<ExpresoLibreta[]> {
+export async function expresosDeLibreta(db: D1Database): Promise<ExpresoLibreta[]> {
   const { results } = await db.prepare("SELECT id, nombre, direccion, localidad, zona, provincia, horario, destinos, sin_probar FROM lugares WHERE activo = 1 AND tipo = 'expreso' ORDER BY nombre LIMIT 1000")
     .all<{ id: number; nombre: string; direccion: string | null; localidad: string | null; zona: string | null; provincia: string | null; horario: string | null; destinos: string | null; sin_probar: number }>();
   return results.map((l) => ({ id: l.id, nombre: l.nombre, sin_probar: !!l.sin_probar, direccion: l.direccion ? direccionLugar(l) : null, horario: l.horario, destinos: leerDestinos(l.destinos) }));

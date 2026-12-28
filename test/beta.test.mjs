@@ -25,7 +25,7 @@ const usuario = (n, extra = {}) => ok('POST', '/users', { email: `${n}.${RUN}@fo
 const como = (u) => ({ 'x-dev-user': u.email });
 
 test('la lista: cada función tiene etiqueta en alguna pantalla, fecha y algo que cumplir', () => {
-  const fuentes = readdirSync('web/src', { recursive: true }).filter((f) => f.endsWith('.tsx')).map((f) => readFileSync(`web/src/${f}`, 'utf8')).join('\n');
+  const fuentes = ['web/src', 'web/rotulador/src'].flatMap((d) => readdirSync(d, { recursive: true }).filter((f) => f.endsWith('.tsx')).map((f) => readFileSync(`${d}/${f}`, 'utf8'))).join('\n');
   assert.equal(new Set(BETA.map((f) => f.clave)).size, BETA.length, 'claves repetidas');
   for (const f of BETA) {
     assert.match(f.desde, /^\d{4}-\d{2}-\d{2}$/, f.clave);

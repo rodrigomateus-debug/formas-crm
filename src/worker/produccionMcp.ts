@@ -1,6 +1,6 @@
 import type { Ctx, Env } from './env';
 import { HttpError } from './env';
-import { iconoBoceto, sinBoceto, type Boceto, type BocetosSueltos } from './bocetoRegla';
+import { iconoBoceto, iconoBocetoPdv, sinBoceto, type Boceto, type BocetosSueltos } from './bocetoRegla';
 import { llamarApi, type Exec } from './mcpPuente';
 
 // Producción desde Claude (produccion.ts). Pasa por las mismas rutas que la pantalla (mcpPuente.ts), así que valen los
@@ -37,7 +37,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
       + 'Cada artículo trae `boceto`, aparte del estado: falta, para_aprobar (el último cargado en el pedido está mal y hay que corregirlo), esperando_cliente (se le mandó al cliente y todavía no lo aprobó), aprobado (así arranca todo boceto que se carga), no_lleva, sin_dato (ya está en el impresor y nadie dijo nada) '
       + 'o null (todavía no importa); con `boceto_por` si lo marcó alguien en Producción. Un producto puede avanzar sin boceto; `sin_boceto: true` deja solo los que no lo tienen aprobado. Se marca con produccion_boceto. '
       + '`boceto_id` es el último boceto cargado de ese producto (el iconito verde de la pantalla). `bocetos_sin_asignar` del PDV (null si no hay) son los que nadie asignó a un producto: `bocetos` (ids, los del pedido) y '
-      + '`conversacion` (adjuntos mandados por la conversación con «boceto» en el nombre); un producto sin `boceto_id` en un PDV que los tiene lleva el iconito naranja. Se ven con boceto_archivo («boceto:<id>» o «adjunto:<id>») y se asignan con '
+      + '`conversacion` (adjuntos mandados por la conversación con «boceto» en el nombre); un producto sin `boceto_id` en un PDV que los tiene lleva el iconito naranja. `bocetos_pdv` es el iconito de la fila del PDV: `icono` asignado (verde: todos sus productos tienen boceto) o sin_asignar (naranja: a alguno le falta, o ninguno tiene y hay sin asignar), `con` de `de` productos con boceto, sin contar anulados ni los que no llevan; null si no hay ninguno. Se ven con boceto_archivo («boceto:<id>» o «adjunto:<id>») y se asignan con '
       + 'boceto_cambiar (`producto`, la clave de productos_logo_boceto); los de la conversación, con cargar_usado_antes. '
       + '`oc` son las órdenes de compra de cada artículo (con `manual` si la vinculó una persona) y, en el PDV, `ocs_libres` las del pedido que no tiene ningún producto: se vinculan con produccion_oc. '
       + 'Con `agrupar: "estado_producto"` devuelve en cambio `grupos`: los productos por su estado (como el tablero «Agrupar por: Estado del producto»), '
@@ -64,7 +64,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
       const v = await llamarApi(env, ctx, exec, 'GET', '/produccion', { query: { unidades: Array.isArray(a.unidades) ? a.unidades.join(',') : undefined, cerrados: a.cerrados ? 1 : undefined,
         creado_desde: desde, creado_hasta: hasta, fechas_estado: a.fechas_estado ? 1 : undefined } });
       const texto = String(a.buscar ?? '').toLowerCase();
-      let pdvs: Array<Record<string, unknown>> = v.pdvs ?? [];
+      let pdvs: Array<Record<string, unknown>> = ((v.pdvs ?? []) as PdvMcp[]).map((p) => ({ ...p, bocetos_pdv: iconoBocetoPdv(p.articulos, p.bocetos_sin_asignar) }));
       if (a.pedido != null) pdvs = pdvs.filter((p) => Number(p.record_id) === Number(a.pedido));
       if (texto) pdvs = pdvs.filter((p) => JSON.stringify(p).toLowerCase().includes(texto));
       if (a.eventos) pdvs = pdvs.filter((p) => p.evento === true);

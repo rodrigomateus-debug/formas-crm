@@ -11,7 +11,7 @@ import { BotonConversacion } from './VentasMovil';
 import { Fallo, useCarga, usePuedeEscribir } from './base';
 import { revisarFestejos } from '../Chispin';
 import { juntarTalles, textoTalles } from '../talles';
-import { ChipBoceto, conArchivo, IconoBoceto, quePreguntar, VentanaBoceto, type PreguntaDeBoceto } from '../bocetoProduccion';
+import { ChipBoceto, conArchivo, IconoBoceto, IconoBocetoPdv, quePreguntar, VentanaBoceto, type PreguntaDeBoceto } from '../bocetoProduccion';
 import { NOMBRE_BOCETO, type Boceto, type BocetosSueltos, type EligeBoceto, type MarcaBoceto } from '../../../src/worker/bocetoRegla';
 import { DatosEmpresa, buscarEmpresasElegibles, type EmpresaElegible } from '../proveedores';
 
@@ -176,7 +176,7 @@ function TarjetaPdv({ p, v, hoy }: { p: Pdv; v: Vista; hoy: string }) {
         <span className="m-pdv-pie">
           {etapa ? <EtapaPedido sobria value={p.etapa} label={etapa} /> : <span className="small muted">Sin arrancar</span>}
           <span className="small muted">{p.listos}/{p.total} listos</span>
-          <IconoBoceto fijo delPdv arts={p.articulos} p={p} />
+          <IconoBocetoPdv fijo p={p} />
         </span>
         <span className="m-barra" aria-hidden="true"><i style={{ width: `${p.total ? (p.listos / p.total) * 100 : 0}%` }} /></span>
       </div>

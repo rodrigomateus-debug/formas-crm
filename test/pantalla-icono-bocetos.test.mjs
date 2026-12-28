@@ -3,7 +3,9 @@
 // - verde: el producto con un boceto asignado, también si ya está listo; naranja: el que no tiene, si el PDV tiene alguno sin
 //   asignar (cargado sin producto o mandado por la conversación con «boceto» en el nombre); nada si no lleva o ya se produjo;
 // - no cuentan los de mensajes borrados ni los que ya se cargaron; los del chat interno sí (quien ve Producción es del equipo);
-// - la fila del PDV avisa en naranja también plegada, y ninguna fila pasa de dos renglones;
+// - la fila del PDV: verde si todos sus productos tienen boceto, naranja con la cuenta si a alguno le falta, naranja sin cuenta si
+//   ninguno tiene y hay sin asignar, nada si no hay; cuenta los de todo el PDV aunque un filtro muestre algunos; ninguna fila pasa
+//   de dos renglones;
 // - desde el naranja se ve y se asigna, y pasa a verde; el conector (produccion, cargar_usado_antes) da lo mismo;
 // - sin nada cargado no hay iconito.
 // Necesita `npm run build` y `npm run dev` corriendo, como el resto. Sin Chromium se saltea, salvo en CI.
@@ -54,7 +56,7 @@ test('Producción: el iconito de bocetos', opciones, async (t) => {
   assert.equal((await call('PUT', '/produccion/config', { replica_clickup: false })).status, 200);
   const usuario = async (n, perfil) => (await call('POST', '/users', { email: `${n}.ib.${RUN}@formas.ar`, name: `${n} ${RUN}`, role: 'member', profile: perfil })).data;
   const ceci = await usuario('ceci', 'produccion'), vende = await usuario('vende', 'comercial');
-  const uno = await pedido(vende.id, 'Lumbre', ['Gorra', 'Taza', 'Botella', 'Libreta']);
+  const uno = await pedido(vende.id, 'Lumbre', ['Gorra', 'Taza', 'Botella', 'Libreta', 'Vaso']);
   const dos = await pedido(vende.id, 'Nada', ['Mochila']);
   await call('POST', '/integrations/clickup/sync', {});
   const pdv = async (n = uno.npdv) => (await call('GET', '/produccion?unidades=CORPORATE')).data.pdvs.find((x) => x.npdv === n);
@@ -64,6 +66,8 @@ test('Producción: el iconito de bocetos', opciones, async (t) => {
   const editar = async (n, valor) => assert.equal((await call('PATCH', `/produccion/${art(p, n).task_id}`, { campo: 'estado', valor, boceto: 'aprobado' })).status, 200);
   assert.equal((await call('POST', '/produccion/boceto', { tareas: [art(p, 'Libreta').task_id], boceto: 'no_lleva' })).status, 200);
   await editar('Botella', 'listo para entergar');
+  await editar('Vaso', 'anulado');   // no cuenta
+  assert.equal((await call('PATCH', `/produccion/${art(p, 'Taza').task_id}`, { campo: 'estado', valor: 'boceto pendiente' })).status, 200);
 
   const gorra = boceto(uno.id, 'gorra.png', 'Gorra'), suelto = boceto(uno.id, 'frente.png');
   const charla = adjunto(uno.id, 'BOCÉTO taza.png');
@@ -90,8 +94,25 @@ test('Producción: el iconito de bocetos', opciones, async (t) => {
   assert.deepEqual([await icono('Gorra'), await icono('Taza'), await icono('Botella'), await icono('Libreta'), await icono('Mochila')], ['asignado', 'sin_asignar', null, null, null]);
   for (const n of ['Gorra', 'Taza']) assert.ok(await tr(n).evaluate((x) => x.offsetHeight) <= 44, 'la fila sigue en dos renglones');
   const cab = (n) => q.locator('tr.prod-pdv', { hasText: n });
-  await cab(uno.npdv).getByRole('button', { name: 'Este PDV tiene 3 bocetos sin asignar' }).waitFor();
+  const delPdv = cab(uno.npdv).locator('.icono-boceto');
+  assert.equal(await delPdv.getAttribute('aria-label'), '1 de 2 productos tiene boceto. Además hay 3 bocetos sin asignar');
+  assert.deepEqual([await delPdv.innerText(), await delPdv.getAttribute('class')], ['1/2', 'icono-boceto sin_asignar con-cuenta']);
+  assert.ok(await cab(uno.npdv).evaluate((x) => x.offsetHeight) <= 48, 'la fila del PDV sigue en dos renglones');
+  await delPdv.click();
+  const todo = q.getByRole('dialog', { name: 'Bocetos del PDV' });
+  await todo.getByText('Le falta a un producto').waitFor();
+  await todo.getByText(`Taza ${RUN}.`).waitFor();
+  await todo.getByRole('button', { name: `Ver el boceto de Gorra ${RUN}` }).waitFor();
+  assert.equal(await todo.getByRole('button', { name: /^Asignar/ }).count(), 3);
+  await todo.getByRole('button', { name: 'Cerrar' }).last().click();
   assert.equal(await cab(dos.npdv).locator('.icono-boceto').count(), 0);
+
+  const filtro = q.getByRole('button', { name: /^Sin boceto/ });
+  await filtro.click();
+  await tr('Gorra').waitFor({ state: 'detached' });
+  assert.equal(await delPdv.innerText(), '1/2', 'con el filtro cuenta igual los de todo el PDV');
+  await filtro.click();
+  await tr('Gorra').waitFor();
 
   await tr('Taza').getByRole('button', { name: /^No tiene un boceto asignado/ }).click();
   const lista = q.getByRole('dialog', { name: 'Bocetos sin asignar' });
@@ -103,7 +124,11 @@ test('Producción: el iconito de bocetos', opciones, async (t) => {
   await q.getByText('Producto cambiado').waitFor();
   await q.keyboard.press('Escape');
   await tr('Taza').locator('.icono-boceto.asignado').waitFor();
-  assert.equal(await cab(uno.npdv).locator('.icono-boceto').count(), 0, 'ya no hay ningún producto que lo espere');
+  await cab(uno.npdv).getByRole('button', { name: 'Todos los productos tienen boceto' }).click();
+  await todo.getByRole('button', { name: `Ver el boceto de Taza ${RUN}` }).waitFor();
+  assert.equal(await todo.getByText(/^Les? falta/).count(), 0);
+  await todo.getByRole('button', { name: 'Cerrar' }).last().click();
+  assert.equal(await delPdv.innerText(), '', 'en verde va sin cuenta');
   assert.equal(art(await pdv(), 'Taza').boceto_id, suelto);
   await tr('Gorra').getByRole('button', { name: 'Tiene un boceto asignado' }).click();
   await q.getByRole('dialog', { name: `Gorra ${RUN} · v1` }).waitFor();
@@ -114,5 +139,10 @@ test('Producción: el iconito de bocetos', opciones, async (t) => {
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })).json()).result;
   adjunto(dos.id, 'Boceto mochila.png');
   const r = (await mcp('produccion', { unidades: ['CORPORATE'], buscar: RUN, bocetos_sin_asignar: true })).structuredContent;
-  assert.deepEqual(r.pdvs.map((x) => [x.npdv, x.articulos.length]), [[dos.npdv, 1]]);
+  assert.deepEqual(r.pdvs.map((x) => [x.npdv, x.articulos.length, x.bocetos_pdv]), [[dos.npdv, 1, { icono: 'sin_asignar', con: 0, de: 1 }]]);
+  const todos = (await mcp('produccion', { unidades: ['CORPORATE'], buscar: RUN })).structuredContent;
+  assert.deepEqual(todos.pdvs.find((x) => x.npdv === uno.npdv).bocetos_pdv, { icono: 'asignado', con: 2, de: 2 });
+  await q.reload();
+  await q.getByLabel('Buscar', { exact: true }).fill(RUN);
+  await cab(dos.npdv).getByRole('button', { name: 'Este PDV tiene un boceto sin asignar' }).waitFor();
 });

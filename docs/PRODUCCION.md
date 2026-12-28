@@ -271,15 +271,26 @@ Un redondel chico delante de la marca. Dice si hay un **archivo**; si está apro
 | Iconito | Cuándo |
 | --- | --- |
 | Verde | El producto tiene un boceto asignado (en una prenda, vale para sus talles; las piezas toman el del kit). Queda aunque ya esté listo |
-| Naranja | El producto no tiene, y el PDV tiene alguno **sin asignar**. También en la fila del PDV, así se ve plegado |
+| Naranja | El producto no tiene, y el PDV tiene alguno **sin asignar** |
 | (nada) | No hay ninguno; o es naranja lo que tocaría, pero no lleva boceto o ya se produjo |
+
+En la **fila del PDV** (tabla, tablero y celular; Ro, 28/12/2026), con la cuenta de todo el PDV aunque un filtro muestre algunos productos:
+
+| Iconito | Cuándo |
+| --- | --- |
+| Verde | Todos sus productos tienen boceto. Queda verde aunque sobre alguno sin asignar: ya no lo espera ningún producto |
+| Naranja con «2/3» | Solo algunos tienen. Lo mismo si además hay sin asignar: lo dice el texto al pasar el mouse |
+| Naranja sin cuenta | Ninguno tiene, y hay sin asignar |
+| (nada) | No hay ningún boceto |
+
+No cuentan los anulados, los que no llevan boceto ni los que ya se produjeron sin uno. Los talles de una prenda son un solo producto.
 
 - **Sin asignar:** los cargados en el pedido sin producto (o de un producto que ya no está), y los mandados por la conversación o el chat
   interno con «boceto» en el nombre, como en Depósito. No cuentan los de mensajes borrados ni los que ya se cargaron (mismo nombre).
 - Una marca «Boceto aprobado» puesta a mano, sin archivo, no lo pone en verde.
 - **Al tocarlo:** el verde abre el boceto; el naranja, la lista de los que falta asignar, para verlos y asignarlos
-  (`web/src/pages/BocetosSinAsignar.tsx`). En el celular solo se ve.
-- La regla está en `iconoBoceto` (`src/worker/bocetoRegla.ts`). Lo ve quien ve Producción; asigna quien ya puede cambiar bocetos.
+  (`web/src/pages/BocetosSinAsignar.tsx`). El del PDV muestra a qué productos les falta, los sin asignar y los asignados. En el celular solo se ve.
+- La regla está en `iconoBoceto` e `iconoBocetoPdv` (`src/worker/bocetoRegla.ts`). Lo ve quien ve Producción; asigna quien ya puede cambiar bocetos.
   Prueba: `test/pantalla-icono-bocetos.test.mjs`.
 
 Marca Producción y los administradores. La comercial lo ve en los productos de su pedido, cuando falta o está para aprobar.

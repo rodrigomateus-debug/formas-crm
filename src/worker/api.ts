@@ -2209,7 +2209,12 @@ api.get('/records/:type/:id/boceteador', async (c) => {
 api.post('/records/:type/:id/bocetos/desde-adjunto', async (c) => {
   canWrite(c.get('ctx'));
   const rec = await registroVisible(c, Number(c.req.param('id')));
-  const b = await bocetoDesdeAdjunto(c.env.DB, c.get('ctx'), rec, await c.req.json());
+  const datos = await c.req.json<{ adjunto_id?: unknown; producto?: string | null; producto_nombre?: string | null; tipo?: string }>();
+  // Uno que se mandó como archivo no está en Drive: se sube, como desde la pantalla (28/12/2026, para asignarlo desde el conector).
+  const suelto = await c.env.DB.prepare('SELECT id FROM mensaje_adjuntos WHERE id = ? AND record_id = ? AND mensaje_id IS NOT NULL AND drive_id IS NULL').bind(Number(datos.adjunto_id) || 0, rec.id).first<{ id: number }>();
+  const a = suelto && await adjunto(c.env, c.get('ctx'), suelto.id);
+  const b = a ? await subirBoceto(c.env, c.get('ctx'), rec, new File([a.bytes as Uint8Array<ArrayBuffer>], a.nombre, { type: a.mime }), { producto: datos.producto, producto_nombre: datos.producto_nombre, tipo: datos.tipo })
+    : await bocetoDesdeAdjunto(c.env.DB, c.get('ctx'), rec, datos);
   bocetoAClickup(c, rec, b);
   return c.json(b, 201);
 });

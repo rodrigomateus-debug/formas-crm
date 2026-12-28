@@ -107,7 +107,7 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   `produccion_editar_lote` (editar en lote: el mismo cambio en varios artículos o PDV, como la barra de selección de la
   tabla; asignados con sumar o sacar; devuelve cuáles no y por qué),
   `produccion_boceto` (cómo está el boceto de uno o varios artículos, aparte del estado: falta, aprobado o no lleva; al aprobar la
-  impresión, `produccion_editar` y `produccion_editar_lote` lo piden en `boceto`; `produccion` filtra con `sin_boceto`),
+  impresión, `produccion_editar` y `produccion_editar_lote` lo piden en `boceto`; `produccion` filtra con `sin_boceto` y, los que tienen bocetos del PDV sin asignar, con `bocetos_sin_asignar`; uno de la conversación se asigna con `cargar_usado_antes`),
   `produccion_oc` (vincular a mano una OC suelta del pedido a un producto, o sacarla),
   `produccion_avisos_boceto` (administradores: manda ya los avisos de «falta el boceto» a las comerciales),
   `produccion_avisos_nuevos` (administradores: manda ya el aviso a Producción de los pedidos listos para avanzar y el recordatorio),

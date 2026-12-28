@@ -133,6 +133,22 @@ test('usados antes: permisos de la pantalla y conector', async (t) => {
   assert.equal((await claude('cargar_usado_antes', { id: deAna.id, adjunto: m.data.adjuntos[0].id, como: 'boceto', producto: 'GORRA-1' })).error, true, 'un SVG no va como boceto');
 });
 
+// 28/12/2026: un boceto mandado como archivo por la conversación (no está en Drive) se asigna también desde el conector.
+test('cargar_usado_antes: un archivo cualquiera de la conversación, como boceto de un producto', async (t) => {
+  if (!(await api('GET', '/integrations/bocetos')).data.cuenta_de_servicio) { t.skip('sin GOOGLE_SA_JSON de prueba'); return; }
+  const claude = herramienta(await tokenDe(1));
+  const ped = await crear('order', { hs_order_name: `Suelto ${RUN}` }), otro = await crear('order', { hs_order_name: `Suelto 2 ${RUN}` });
+  const a = (await api('POST', `/records/order/${ped.id}/conversacion/adjuntos`, form('Boceto taza.pdf', PDF('suelto'), {}, 'application/pdf'))).data;
+  const cargar = (id) => claude('cargar_usado_antes', { id, adjunto: a.id, como: 'boceto', producto: 'TAZA-9', producto_nombre: 'Taza' });
+  assert.equal((await cargar(ped.id)).error, true, 'todavía no se mandó');
+  assert.equal((await api('POST', `/records/order/${ped.id}/conversacion`, { body: 'va', adjuntos: [a.id] })).status, 201);
+  assert.equal((await cargar(otro.id)).error, true, 'es de otro pedido');
+  const r = await cargar(ped.id);
+  assert.equal(r.error, false, JSON.stringify(r.data));
+  assert.deepEqual([r.data.producto, r.data.estado, r.data.nombre], ['TAZA-9', 'aprobado', 'Boceto taza.pdf']);
+  assert.equal((await api('GET', `/bocetos/${r.data.id}/archivo`)).data.toString(), PDF('suelto'));
+});
+
 test('usados antes: los bocetos del mismo pedido, en qué producto están y solo la última versión de cada uno', async (t) => {
   if (!(await api('GET', '/integrations/bocetos')).data.cuenta_de_servicio) { t.skip('sin GOOGLE_SA_JSON de prueba'); return; }
   const emp = await crear('company', { name: `Mismo ${RUN}` });

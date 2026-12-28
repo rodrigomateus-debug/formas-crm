@@ -264,6 +264,24 @@ La marca (`src/worker/bocetoRegla.ts`, la misma regla en el servidor y en la pan
   está en el impresor, unos 10 minutos después de marcarlo, una vez por producto y juntos por pedido. Los que ya estaban en
   el impresor cuando se publicó esto no avisan: nadie dijo que les falte.
 
+### El iconito de bocetos (28/12/2026)
+
+Un redondel chico delante de la marca. Dice si hay un **archivo**; si está aprobado lo sigue diciendo la marca.
+
+| Iconito | Cuándo |
+| --- | --- |
+| Verde | El producto tiene un boceto asignado (en una prenda, vale para sus talles; las piezas toman el del kit). Queda aunque ya esté listo |
+| Naranja | El producto no tiene, y el PDV tiene alguno **sin asignar**. También en la fila del PDV, así se ve plegado |
+| (nada) | No hay ninguno; o es naranja lo que tocaría, pero no lleva boceto o ya se produjo |
+
+- **Sin asignar:** los cargados en el pedido sin producto (o de un producto que ya no está), y los mandados por la conversación o el chat
+  interno con «boceto» en el nombre, como en Depósito. No cuentan los de mensajes borrados ni los que ya se cargaron (mismo nombre).
+- Una marca «Boceto aprobado» puesta a mano, sin archivo, no lo pone en verde.
+- **Al tocarlo:** el verde abre el boceto; el naranja, la lista de los que falta asignar, para verlos y asignarlos
+  (`web/src/pages/BocetosSinAsignar.tsx`). En el celular solo se ve.
+- La regla está en `iconoBoceto` (`src/worker/bocetoRegla.ts`). Lo ve quien ve Producción; asigna quien ya puede cambiar bocetos.
+  Prueba: `test/pantalla-icono-bocetos.test.mjs`.
+
 Marca Producción y los administradores. La comercial lo ve en los productos de su pedido, cuando falta o está para aprobar.
 Lo guardado va en `produccion_boceto` (migración 0220), por artículo y con quién y cuándo. Pruebas:
 `test/boceto-produccion.test.mjs` y `test/pantalla-boceto-produccion.test.mjs`.

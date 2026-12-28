@@ -149,6 +149,19 @@ export const BETA: FuncionBeta[] = [
       sinErrores('presencia'),
     ],
   },
+  {
+    // LinkedIn con Inbound Tools (inbound.ts, docs/LINKEDIN.md): primero la conexión y el permiso de cada persona.
+    // Sin `ruta`: es una pestaña de Analíticas, que no está en beta.
+    clave: 'linkedin', nombre: 'LinkedIn', desde: '2026-12-28',
+    criterios: [
+      { texto: 'Inbound Tools, conectado', sql: 'SELECT COUNT(*) AS n FROM inbound_conexion WHERE error IS NULL', meta: 1 },
+      { texto: 'Comerciales que permitieron leer su LinkedIn', sql: "SELECT COUNT(*) AS n FROM users WHERE linkedin_permiso = 1 AND active = 1 AND role <> 'admin'", meta: 3 },
+      { texto: 'La actividad de cada comercial', hecho: false },
+      { texto: 'El resumen del día en el contacto y la empresa', hecho: false },
+      dias('2026-12-28', 14),
+      sinErrores('linkedin'),
+    ],
+  },
 ];
 
 export interface CriterioMedido { texto: string; ok: boolean; valor: string }

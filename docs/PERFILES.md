@@ -184,6 +184,16 @@ que ya tenía Claude para todos. Prueba: `test/ventas-lo-suyo.test.mjs`.
 El PDF lo abre quien ve el negocio; sin negocio, su comercial y los administradores. En la tienda, cada comercial elige entre
 sus propios negocios: ni la gerencia ni el back office ven ahí los de otros (en el Hub, sí).
 
+## LinkedIn (28/12/2026, [LINKEDIN.md](LINKEDIN.md))
+
+| Quién | Qué ve | Qué puede hacer |
+|---|---|---|
+| Admin | Qué contestó cada comercial y la conexión con Inbound Tools | Conectar, probar y desconectar; permitir lo propio |
+| Comercial y Back office | Su propio permiso | Permitir o no que el Hub lea lo suyo |
+| Los demás perfiles | No | No |
+
+El permiso lo da cada persona. Ni un administrador lo cambia por otra.
+
 ## Mails según permisos (pedido de Rodrigo del 09/12/2026)
 
 «Cada uno debería ver los mails según su permiso: si Martín le manda un mail a un cliente de Andrea, Andrea no debería poder

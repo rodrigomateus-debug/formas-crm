@@ -47,6 +47,7 @@ import { SALUD_TOOLS } from './saludMcp';
 import { senalClaude } from './presencia';
 import { PRESENCIA_TOOLS } from './presenciaMcp';
 import { BETA_TOOLS } from './betaMcp';
+import { LINKEDIN_TOOLS } from './inboundMcp';
 import { anotarFalla, esFalla } from './errores';
 import { TAREAS_AUTO_TOOLS } from './tareasAutoMcp';
 import { BANDEJA_TOOLS } from './bandejaMcp';
@@ -725,6 +726,8 @@ const TODAS: Tool[] = [
   // Salud del Hub (saludMcp.ts, errores.ts): los errores anotados y marcarlos resueltos. Solo administradores.
   ...SALUD_TOOLS,
   ...BETA_TOOLS,
+  // LinkedIn (inboundMcp.ts): el permiso de cada persona y cómo está la conexión con Inbound Tools.
+  ...LINKEDIN_TOOLS,
   // Quién tiene el Hub abierto ahora (presenciaMcp.ts).
   ...PRESENCIA_TOOLS,
   // Charla semanal con la IA (charlasMcp.ts): agenda, transcripción y aprobar o descartar lo que propone.
@@ -1011,7 +1014,7 @@ async function soloLoSuyo(tool: string, a: Record<string, any>, ctx: Ctx, env: E
 const nombres = (...grupos: Tool[][]) => grupos.flat().map((t) => t.name);
 const APAGADAS = new Set([
   ...(tieneOperaciones ? [] : [
-    ...nombres(NC_TOOLS, PRODUCCION_TOOLS, CRONOGRAMA_TOOLS, DEPOSITO_TOOLS, RECORRIDOS_TOOLS, MUESTRAS_TOOLS, PEDIDOS_TOOLS, ANALITICAS_TOOLS, BANDEJA_TOOLS, TAREAS_AUTO_TOOLS, COTIZACIONES_TOOLS),
+    ...nombres(NC_TOOLS, PRODUCCION_TOOLS, CRONOGRAMA_TOOLS, DEPOSITO_TOOLS, RECORRIDOS_TOOLS, MUESTRAS_TOOLS, PEDIDOS_TOOLS, ANALITICAS_TOOLS, BANDEJA_TOOLS, TAREAS_AUTO_TOOLS, COTIZACIONES_TOOLS, LINKEDIN_TOOLS),
     ...nombres(TODAS.filter((t) => /^(facturacion_|bocetos?(_|$)|logos?(_|$)|productos_|notas?_de_producto|darwin_|hubspot_|tareas_viejas_|usados_|usar_de_|cargar_usado|cargar_conversacion_darwin|chat_interno_pedidos|mensajes_cliente|tarea_contactar_cliente)/.test(t.name))),
   ]),
   ...(tieneSeccion('deals') ? [] : ['list_pipelines', 'pipeline_tarea_etapa', 'buscar_consultas', 'pendientes_de_respuesta', 'cargar_referido']),

@@ -45,6 +45,7 @@ import { leerPendientes } from './remitos';
 import { cerrarPendientes } from './rendimiento';
 import { login } from './login';
 import { resumirPendientes } from './darwin';
+import { inboundVuelta } from './inbound';
 import { crearCharlasDeLaSemana, procesarPendientes as procesarCharlas } from './charlas';
 import { cerrarVisitas, documentosApi, visor } from './documentos';
 import { destinoDeClic, PIXEL, registrarApertura, registrarClic, type Visita } from './seguimiento';
@@ -145,6 +146,7 @@ app.route('/hooks', hooks);
 // porque algunos clientes (conectores personalizados de claude.ai) solo dejan cargar una URL.
 // «Conectar con Claude» (conectar.ts): OAuth para que cada uno conecte su Claude sin copiar tokens. Sin token (o vencido),
 // /mcp contesta 401 diciendo dónde pedir permiso, y Claude hace el resto.
+app.route('/', inboundVuelta);   // la vuelta de conectar Inbound Tools (inbound.ts)
 app.route('/', conectar);
 app.all('/mcp', async (c) => {
   const conToken = /^Bearer\s+\S/.test(c.req.header('authorization') ?? '');

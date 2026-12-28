@@ -135,9 +135,9 @@ test('aviso de las 16 con dirección, contacto y horario; después, solo lo que 
     assert.equal(await ver(link.slice(0, -3) + 'abc'), 404);
     sql(`UPDATE produccion_foto SET at = '2027-01-02T00:00:00.000Z' WHERE task_id = '${taza}'`);
     assert.equal(await ver(link), 404);
-    // Con muchos productos se ven seis y se cuenta el resto; sin ninguna foto, va la lista sola.
+    // Con muchos productos se ven cinco y se cuenta el resto; sin ninguna foto, va la lista sola.
     const [muchos] = sent.filter((x) => x.includes(`<${otra.email}>`)).map(decode);   // salió en la misma corrida
-    assert.match(muchos, /y 3 productos más/);
+    assert.match(muchos, /y 4 productos más/);
     assert.doesNotMatch(muchos, /<img/);
   } else t.diagnostic('sin GOOGLE_SA_JSON de prueba: no se miran los mails');
 

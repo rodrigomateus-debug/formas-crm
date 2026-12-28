@@ -89,7 +89,8 @@ del registro (`activities`).
   Un clic lleva al mensaje (`?conversacion=1&mensaje=…`: la ficha abre la conversación y lo resalta), a Tareas o al pedido,
   y la marca leída. Leer la conversación marca leídas sus menciones y respuestas. «Marcar todas como leídas», y el puntito
   de cada una para marcarla leída o no leída. Se actualiza cada 45 segundos. No se muestran las de registros que ya no ves,
-  de mensajes borrados ni de tareas borradas. Lo de antes de 3 días arranca leído.
+  de mensajes borrados ni de tareas borradas. Lo de antes de 3 días arranca leído. La campanita no lista los productos del
+  PDV (sí el mail): un clic abre el pedido. `GET /api/notificaciones?productos=1` los trae, y así los pide el conector.
 - **Sonido cuando llega un mensaje** (idea del Buzón del 28/12/2026; `web/src/AvisoMensajes.ts`, `web/src/sonidoMensajes.ts`):
   - **Suena** lo que escribe otra persona en una conversación que seguís (también el chat interno, si te toca), una mención, una respuesta o
     un comentario en una tarea tuya. **No suenan** lo propio, los avisos automáticos, las tareas o registros que te asignan, ni la

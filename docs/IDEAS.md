@@ -82,6 +82,9 @@ Podés cortar el festejo con **Saltear**, con **Escape** o tocando el personaje.
 movimiento del sistema, siguen apareciendo los mensajes y se omiten las animaciones.
 
 Con la ✕ junto al personaje o la luna del panel se esconde en el borde. Tocá a Chispín para que vuelva.
+
+En una notebook (menos de 1440 px de ancho o 820 px de alto o menos) está siempre asomado al borde, salvo en Inicio, para no tapar
+datos. No cambia lo que eligió cada uno: en un monitor grande aparece como siempre.
 En Conversaciones se corre solo para dejar libre el botón de mandar. En celular se mantiene sobre la barra
 inferior y el panel se abre desde abajo.
 

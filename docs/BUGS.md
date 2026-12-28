@@ -263,10 +263,13 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Una clase con el mismo nombre en dos pantallas.** Hay una sola hoja de estilos: una clase nueva que ya se usaba en otro lado (la
   casilla de Producción) le cambia el alto a sus filas. Antes de inventar un nombre, buscarlo en `web/src` (#570). Prueba:
   `test/pantalla-produccion-acciones.test.mjs`.
+- **El pie de las columnas no se alcanzaba.** En una notebook Full HD con Windows al 150 % (1280 × 600) los filtros ocupaban el alto, el
+  tablero tiene un mínimo y la página no se desplazaba (`overflow: hidden`): el total de cada etapa y la barra para correrlo quedaban
+  afuera. Los filtros ocupan menos y, si igual no entra, la página se desplaza (`web/src/pantallaChica.css`).
 - **Achicar una foto le ponía fondo negro (28/12/2026).** Un PNG transparente pasado a JPEG quedaba en negro: `achicarImagen` pinta
   primero de blanco (#608). Todavía no tiene prueba.
-- **Qué cuidar.** Usar `useFloating` para lo que flota. Probar con textos largos y ancho de celular.
-- **Pruebas.** `test/pantalla-lote-fechas.test.mjs`, `test/pantalla-prioridades.test.mjs`.
+- **Qué cuidar.** Usar `useFloating` para lo que flota. Probar con textos largos, ancho de celular y poco alto (1280 × 600).
+- **Pruebas.** `test/pantalla-lote-fechas.test.mjs`, `test/pantalla-prioridades.test.mjs`, `test/pantalla-chica.test.mjs`.
 
 ### 19. Una vista guardada antes de un cambio pierde un filtro
 
@@ -337,6 +340,10 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   si la respuesta tardaba más, leía el orden de antes. Ahora espera a ver el orden (#608). Esperar lo que se busca, no un tiempo.
 - **Pruebas.** `test/pruebas-por-partes.test.mjs` no deja volver a abrir la base con otro proceso ni compartir rango. Falta una
   que corra las pruebas a distintas horas.
+
+- **También por el reloj simulado y las esperas fijas (28/12/2026).** `test/pantalla-version-nueva.test.mjs` adelantaba de a 30 segundos: si la
+  página decidía recargarse al principio del salto, en el mismo salto pasaban los 15 que se da para reintentar y recargaba dos veces.
+  Ahora avanza de a 5 y para al recargar. `test/pantalla-fecha-creacion.test.mjs` esperaba 800 ms a que se ordenara la tabla: espera el orden.
 
 ### 17. Apagar una integración apagó otra cosa
 

@@ -294,7 +294,7 @@ export async function bajaDesdeMail(env: Env, id: number, como: 'link' | 'un_cli
 }
 
 async function contactosDe(db: D1Database, v: FilaEnvio) {
-  const { results } = await db.prepare(`SELECT e.contact_id, e.temas FROM mk_estado e JOIN records r ON r.id = e.contact_id
+  const { results } = await db.prepare(`SELECT e.contact_id, e.temas FROM records r INDEXED BY records_contacto_mail_limpio CROSS JOIN mk_estado e ON e.contact_id = r.id
     WHERE r.object_type = 'contact' AND r.archived = 0 AND lower(trim(r.email)) = ?`).bind(v.email)
     .all<{ contact_id: number; temas: string }>();
   return results;

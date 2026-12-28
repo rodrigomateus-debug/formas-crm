@@ -58,10 +58,13 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   Con `email = ?` y tipo de ficha en el mismo filtro, SQLite elige el índice por tipo y lee todos los contactos: hay que
   nombrar el bueno (`INDEXED BY records_email`). Y una fecha dentro de `COALESCE(CASE …)` no usa el índice de esa fecha:
   si el tipo ya se sabe, va la columna sola (`src/worker/actividadColumnas.ts`).
+  Tampoco usa el índice del mail una comparación con `lower(trim(email))`: necesita uno sobre esa misma expresión (0229).
 - **Qué cuidar.**
   - Mirá el plan de cada consulta nueva sobre tablas que crecen. Que ande rápido en local no dice nada: la base local está vacía.
   - La pantalla que da el error puede ser la víctima. Buscá qué corría antes o a la par
     ([SALUD.md](SALUD.md#cómo-investigar-un-aviso-que-aparece-en-varias-pantallas)).
+  - Un índice nuevo puede empeorar otras consultas: uno por tipo, archivado y fecha le ganaba al del comercial y al del mail. Compará el
+    plan de las demás consultas antes y después; que sea parcial (`WHERE archived = 0`) suele alcanzar.
   - `indices-regla` no ve las consultas armadas con `${}` ni un índice mal elegido: esas necesitan su propia prueba.
 - **Pruebas.** `test/indices-regla.test.mjs`, `test/proveedores-mail-consulta.test.mjs`, `test/segmento-negocio-abierto.test.mjs` (que el
   resultado no cambie), `test/tareas-auto-consulta.test.mjs`, `test/opciones-indice.test.mjs`, `test/produccion-indice-pdv.test.mjs`, `test/produccion-indice-pedido.test.mjs`,

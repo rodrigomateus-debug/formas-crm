@@ -32,7 +32,7 @@ test('buscar un producto en Pedidos: tablero, lista y celular', opciones, async 
   const post = async (ruta, body) => { const res = await fetch(`${CRM}/api${ruta}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); assert.equal(res.status, 201, ruta); return res.json(); };
   const vera = await post('/users', { email: `vera-busca.${RUN}@formas.ar`, name: 'Vera Busca', role: 'member', profile: 'comercial' });
   t.after(() => Promise.all(PEDIDOS.filter((x) => x.id).map((x) => fetch(`${CRM}/api/records/order/${x.id}`, { method: 'DELETE' }))));
-  const base = 1400000 + Math.floor(Math.random() * 90000);
+  const base = 1650000 + Math.floor(Math.random() * 9000);
   for (const [i, x] of PEDIDOS.entries()) {
     x.nombre = `PDV ${base + i} · ${x.cliente}`;
     x.id = (await post('/records/order', { props: { hs_order_name: x.nombre, pdv_finnegans: String(base + i), owner_id: vera.id, unidad_de_negocio: 'FORMAS SHOP',

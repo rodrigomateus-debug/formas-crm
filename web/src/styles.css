@@ -1801,19 +1801,23 @@ a.prod-foto:hover { border-color: var(--accent-ink); }
 .tema-pop .opt .check { margin-left: auto; color: var(--accent-ink); }
 
 /* Quién está usando el Hub ahora, al lado del tema (PresenciaBoton.tsx). */
-.presencia { position: relative; flex: none; }
+.presencia { position: relative; flex: none; --aro: var(--ui-surface); }
 .presencia-btn { display: flex; align-items: center; height: 38px; padding: 0 6px; border: 0; border-radius: var(--r-control); background: none; font: inherit; cursor: pointer; }
 .presencia-btn:hover, .presencia-btn[aria-expanded="true"] { background: var(--ui-surface-sunken); }
-.presencia-btn { gap: 5px; }
+.presencia-btn { gap: 10px; }
+.presencia-btn:hover, .presencia-btn[aria-expanded="true"] { --aro: var(--ui-surface-sunken); }
 .presencia-foto { position: relative; display: block; flex: none; width: 26px; height: 26px; }
 .presencia .avatar { display: grid; width: 26px; height: 26px; font-size: 10px; }
 .presencia .presencia-mas { background: var(--ui-surface-sunken); color: var(--ui-ink-2); }
 .presencia-btn:hover .presencia-mas { background: var(--ui-line); }
-/* Con Claude: la carita del agente, y la foto (o al revés, si además lo usa a mano) chiquita abajo. */
+/* Con Claude: la carita del agente, y la foto (o al revés, si además lo usa a mano) chiquita abajo a la izquierda. A la derecha va el
+   puntito de estado, como en los chats: verde lleno o, ausente, un aro ámbar. */
 .presencia .presencia-agente { background: var(--accent-soft); color: var(--accent-ink); }
 .presencia-agente svg { width: 18px; height: 18px; }
-.presencia-foto .chiquita { position: absolute; right: -4px; bottom: -4px; }
-.presencia .chiquita .avatar { width: 15px; height: 15px; font-size: 6.5px; box-shadow: 0 0 0 1.5px var(--ui-surface); }
+.presencia-foto .chiquita { position: absolute; left: -4px; bottom: -4px; }
+.presencia-punto { position: absolute; right: -2px; bottom: -2px; width: 9px; height: 9px; border-radius: 50%; background: var(--ui-positive); box-shadow: 0 0 0 2px var(--aro); }
+.presencia-punto.ausente { border: 2.5px solid var(--ui-warning); background: var(--aro); }
+.presencia .chiquita .avatar { width: 15px; height: 15px; font-size: 6.5px; box-shadow: 0 0 0 1.5px var(--aro); }
 .chiquita .presencia-agente svg { width: 12px; height: 12px; stroke-width: 2.4; }
 .presencia .quieto .avatar { background: var(--ui-surface-sunken); color: var(--ui-ink-3); }
 .presencia .quieto .avatar img { filter: grayscale(1); opacity: .45; }

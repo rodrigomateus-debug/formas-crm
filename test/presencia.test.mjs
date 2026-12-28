@@ -204,8 +204,12 @@ test('pantalla: las fotos, el detalle al pasar el mouse, el «+N» y quien se va
   suyas[0].ws.send('inactivo');
   await pag.locator('.presencia-btn').hover();
   const fila = (u) => pag.locator('.presencia-fila', { hasText: u.name });
-  await fila(otros[0]).getByText('Hace unos minutos que no toca nada').waitFor();
+  await fila(otros[0]).getByText('Ausente', { exact: true }).waitFor();
+  // El puntito: aro para el ausente, lleno para quien lo usa; también en las fotos de la barra.
+  assert.equal(await fila(otros[0]).locator('.presencia-punto.ausente').count(), 1);
   await fila(otros[1]).getByText('Usándolo ahora').waitFor();
+  assert.equal(await fila(otros[1]).locator('.presencia-punto:not(.ausente)').count(), 1);
+  assert.equal(await pag.locator('.presencia-btn .presencia-punto').count(), await pag.locator('.presencia-btn .presencia-foto:not(.claude)').count());
   assert.match(await pag.locator('.presencia-fila').last().innerText(), new RegExp(`${eva.name} \\(vos\\)`));
   assert.equal(await pag.locator('.presencia-titulo .beta').count(), 1);
   // Los tres casos: a mano, solo con Claude y las dos cosas.
@@ -213,11 +217,15 @@ test('pantalla: las fotos, el detalle al pasar el mouse, el «+N» y quien se va
   const { token } = await ok('POST', '/tokens', { name: 'Claude', source: 'mcp', user_id: otros[0].id });
   sql(`UPDATE api_tokens SET client_id = 'prueba' WHERE user_id = ${otros[0].id}`);
   await fetch(`${CRM}/mcp/${token}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'funciones_beta', arguments: {} } }) });
-  await fila(otros[0]).getByText('Con Claude, recién', { exact: true }).waitFor();
+  await fila(otros[0]).getByText('Ausente · Con Claude, recién', { exact: true }).waitFor();
   assert.equal(await fila(otros[0]).locator('.presencia-foto.claude > .presencia-agente').count(), 1, 'la carita, y su foto chiquita');
   suyas[0].ws.send('activo');
   await fila(otros[0]).getByText('Usándolo ahora · Con Claude, recién').waitFor();
   assert.equal(await fila(otros[0]).locator('.presencia-foto.ambos .chiquita .presencia-agente').count(), 1, 'su foto, y la carita chiquita');
+  // Cierra el Hub y sigue solo con Claude: sin puntito, porque puede no estar ahí.
+  suyas[0].ws.close();
+  await fila(otros[0]).getByText('Con Claude, recién', { exact: true }).waitFor();
+  assert.equal(await fila(otros[0]).locator('.presencia-punto').count(), 0);
   suyas[1].ws.close();
   await fila(otros[1]).waitFor({ state: 'detached', timeout: 15000 });
   await pag.mouse.move(400, 500);

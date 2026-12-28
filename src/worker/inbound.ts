@@ -227,10 +227,15 @@ inboundApi.put('/linkedin/permiso', async (c) => {
   if (typeof b.permite !== 'boolean') throw new HttpError(400, '`permite` va en true o false.');
   const at = now();
   const yo = c.get('ctx').user.id;
-  // Si deja de permitir, sus números se borran.
+  // Si deja de permitir, sus números y sus conversaciones se borran. Los resúmenes ya escritos quedan en cada contacto.
   await c.env.DB.batch([
     c.env.DB.prepare('UPDATE users SET linkedin_permiso = ?, linkedin_permiso_at = ? WHERE id = ?').bind(b.permite ? 1 : 0, at, yo),
-    ...(b.permite ? [] : [c.env.DB.prepare('DELETE FROM linkedin_dias WHERE user_id = ?').bind(yo)]),
+    ...(b.permite ? [] : [
+      c.env.DB.prepare('DELETE FROM linkedin_dias WHERE user_id = ?').bind(yo),
+      c.env.DB.prepare('DELETE FROM linkedin_resumenes WHERE chat_id IN (SELECT chat_id FROM linkedin_chats WHERE user_id = ?)').bind(yo),
+      c.env.DB.prepare('DELETE FROM linkedin_chats WHERE user_id = ?').bind(yo),
+      c.env.DB.prepare('DELETE FROM linkedin_bandejas WHERE user_id = ?').bind(yo),
+    ]),
   ]);
   return c.json({ permite: b.permite, desde: at });
 });

@@ -20,9 +20,13 @@ const usuario = (n, extra = {}) => ok('POST', '/users', { email: `${n}.${RUN}@fo
 const como = (u) => ({ 'x-dev-user': u.email });
 
 // Inbound Tools simulado: registra, da tokens que se renuevan (el de renovar cambia cada vez) y contesta por SSE.
-const it = { equipo: [], llamadas: [], registros: [], tokens: [], metodos: [], revocados: [], vale: null, renovar: null, n: 0, renovarFalla: false, herramientas: ['get_logged_in_user', 'get_team_activity_by_user', 'list_inbox_chats', 'get_chat_messages', 'send_message'] };
+const claude = { pedidos: [], responder: null };
+let anthropic;
+const it = { accede: [], chats: [], mensajes: {}, equipo: [], llamadas: [], registros: [], tokens: [], metodos: [], revocados: [], vale: null, renovar: null, n: 0, renovarFalla: false, herramientas: ['get_logged_in_user', 'get_team_activity_by_user', 'list_inbox_chats', 'get_chat_messages', 'send_message'] };
 let server;
-const contestar = ({ name, arguments: a }) => (name === 'get_logged_in_user' ? { id: 'yo', organizationId: 'org-1' }
+const contestar = ({ name, arguments: a }) => (name === 'get_logged_in_user' ? { id: 'yo', organizationId: 'org-1', accessibleUsers: it.accede.map((userId) => ({ userId })) }
+  : name === 'list_inbox_chats' ? { items: it.chats, pagination: { page: 1, hasMore: false } }
+  : name === 'get_chat_messages' ? it.mensajes[a.chatId]
   : { success: true, data: it.equipo.filter((p) => !a.userId || p.userId === a.userId).map((p) => ({ ...p, messagesSent: 10, responses: 4, responseRate: 0, invitesSent: 20, connections: 5, acceptanceRate: 0, comments: 1, reactions: 2, profileVisits: 3 })) });
 before(async () => {
   server = http.createServer(async (req, res) => {
@@ -48,9 +52,16 @@ before(async () => {
     json(404, {});
   });
   await new Promise((r) => server.listen(8788, r));
+  anthropic = http.createServer(async (req, res) => {
+    let b = ''; for await (const c of req) b += c;
+    const datos = JSON.parse(b).messages[0].content; claude.pedidos.push(datos);
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ id: 'm', type: 'message', role: 'assistant', model: 'x', stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: 'text', text: JSON.stringify(claude.responder(datos)) }] }));
+  });
+  await new Promise((r) => anthropic.listen(8797, r));
   await call('DELETE', '/linkedin/conexion');
 });
-after(async () => { await call('DELETE', '/linkedin/conexion'); await new Promise((r) => server.close(r)); });
+after(async () => { await call('DELETE', '/linkedin/conexion'); await new Promise((r) => server.close(r)); await new Promise((r) => anthropic.close(r)); });
 
 const volver = async (q, headers = {}) => (await fetch(`${CRM}/conectar/inbound/vuelta?${new URLSearchParams(q)}`, { redirect: 'manual', headers })).headers.get('location');
 const conectar = async () => {
@@ -188,7 +199,7 @@ test('la actividad: solo de quien lo permite, vincula por nombre o a mano, no re
   await leer();
   assert.deepEqual([...new Set(it.llamadas.map((l) => l.arguments.userId).filter(Boolean))], ['ib-eva']);
   it.llamadas.length = 0;
-  assert.deepEqual(await ok('POST', '/linkedin/actualizar', {}), { leidos: 0, quedan: 0, conectada: true });
+  assert.deepEqual(await ok('POST', '/linkedin/actualizar', {}), { leidos: 0, quedan: 0, conectada: true, resumidas: 0, resumenes_quedan: 0 });
   assert.equal(it.llamadas.length, 0, 'al día: no llama a nadie');
 
   // Un día leído antes de que se completara se lee otra vez.
@@ -199,4 +210,76 @@ test('la actividad: solo de quien lo permite, vincula por nombre o a mano, no re
   await ok('PUT', '/linkedin/permiso', { permite: false }, como(ana));
   assert.equal(sql(`SELECT * FROM linkedin_dias WHERE user_id = ${ana.id}`).length, 0);
   assert.equal((await de(ana)).numeros, null);
+});
+
+test('el resumen del día: solo de contactos, solo si hubo algo, sin guardar mensajes, y la sugerencia la confirma una persona', async () => {
+  const bea = await usuario('bea-chat');
+  sql('UPDATE users SET linkedin_permiso = NULL'); for (const t of ['inbound_personas', 'linkedin_dias', 'linkedin_chats', 'linkedin_resumenes', 'linkedin_bandejas']) sql(`DELETE FROM ${t}`);
+  assert.match((await conectar()).fin, /inbound=ok/);
+  const contacto = async (n, props = {}) => (await ok('POST', '/records/contact', { props: { firstname: n, lastname: RUN, owner_id: bea.id, origen_del_contacto: 'Ejecutiva de cuentas', ...props } }));
+  const empresa = await ok('POST', '/records/company', { props: { name: `Empresa ${RUN}`, owner_id: bea.id } });
+  const laura = await contacto('Laura', { linkedin_url: `https://www.linkedin.com/in/laura-${RUN}/` });
+  await ok('POST', '/associations', { from_id: laura.id, to_id: empresa.id });
+  const saludo = await contacto('Saludo', { linkedin_url: `https://linkedin.com/in/saludo-${RUN}` });
+  const hugo = await contacto('Hugo');
+  const base = Date.now() % 1e9;
+  const chat = (i, nombre, slug, extra = {}) => ({ id: base + i, isGroup: false, recipientName: nombre, recipientHeadline: 'Compras', recipientProfileUrl: `https://www.linkedin.com/in/${slug}-${RUN}`, lastMessage: 'SECRETO', lastMessageSentByUs: false, ...extra });
+  it.chats = [chat(1, `Laura ${RUN}`, 'laura'), chat(2, `Saludo ${RUN}`, 'saludo', { lastMessageSentByUs: true }), chat(3, `hugo ${RUN}`, 'hugo'), chat(4, `Nadie ${RUN}`, 'nadie'), chat(5, 'Grupo', 'x', { isGroup: true })];
+  const ayer = Date.now() - 3 * 3600_000 - 86_400_000, dia = new Date(ayer).toISOString().slice(0, 10);
+  const m = (hora, sentByUs, text, d = dia) => ({ sentAt: `${d}T${hora}:00-03:00`, sentByUs, text });
+  it.mensajes = {
+    [base + 1]: { items: [m('10:00', true, 'Hola SECRETO'), m('11:00', false, 'Necesito 80 copas'), m('09:00', true, 'VIEJO', '2026-01-02')] },
+    [base + 2]: { items: [m('10:00', true, 'Gracias por conectar')] },
+    [base + 3]: { items: [{ raro: 'CONTENIDO', otro: 1 }] },
+  };
+  claude.responder = (d) => (d.includes('80 copas') ? { hubo_novedad: true, resumen: 'Pidió 80 copas.', proximo_paso: 'Mandar opciones.' } : { hubo_novedad: false, resumen: '', proximo_paso: '' });
+  it.equipo = [{ userId: 'ib-bea', name: bea.name }];
+  await ok('PUT', '/linkedin/permiso', { permite: true }, como(bea));
+
+  // Sin el permiso de Inbound Tools no se lee ninguna bandeja.
+  it.accede = ['yo']; it.llamadas.length = 0;
+  const leer = async () => { for (let i = 0; i < 8; i++) { const r = await ok('POST', '/linkedin/actualizar', {}); if (!r.quedan && !r.resumenes_quedan) return; } assert.fail('no termina'); };
+  await leer();
+  assert.equal(it.llamadas.filter((l) => l.name === 'list_inbox_chats').length, 0);
+  const fila = async () => (await ok('GET', '/linkedin/actividad', undefined, como(bea))).filas[0];
+  assert.equal((await fila()).conversaciones, false);
+
+  sql('DELETE FROM linkedin_bandejas'); it.accede = ['ib-bea']; it.llamadas.length = 0;
+  await leer();
+  assert.equal((await fila()).conversaciones, true);
+  assert.deepEqual(it.llamadas.filter((l) => l.name === 'get_chat_messages').map((l) => l.arguments.chatId).sort(), [base + 1, base + 2], 'de quien no es contacto no se leen los mensajes');
+  assert.ok(it.llamadas.filter((l) => l.name === 'list_inbox_chats').every((l) => l.arguments.senderUserId === 'ib-bea'));
+  assert.match(claude.pedidos.find((d) => d.includes('80 copas')), /Antes:\n.*VIEJO[\s\S]*Mensajes del día:\n10:00 bea-chat.*\n11:00 Laura/);
+
+  const linea = async (tipo, id, q = '') => ok('GET', `/records/${tipo}/${id}/timeline${q}`, undefined, como(bea));
+  for (const [t, id] of [['contact', laura.id], ['company', empresa.id]]) {
+    const tl = await linea(t, id, '?types=linkedin');
+    assert.equal(tl.activities.length, 1, t);
+    assert.equal(tl.activities[0].body, 'Pidió 80 copas.\nPróximo paso: Mandar opciones.');
+    assert.equal(tl.activities[0].meta.link, `https://www.linkedin.com/in/laura-${RUN}`);
+    assert.equal(tl.counts.linkedin, 1);
+    assert.equal(tl.counts.note, undefined);
+    assert.equal((await linea(t, id, '?types=note')).activities.length, 0);
+  }
+  assert.equal((await linea('contact', saludo.id)).counts.linkedin, undefined, 'solo un saludo: nada');
+  assert.ok(!JSON.stringify([sql('SELECT * FROM linkedin_chats'), sql('SELECT * FROM linkedin_resumenes')]).match(/SECRETO|copas/));
+  assert.deepEqual((await ok('GET', `/linkedin/contacto/${laura.id}`, undefined, como(bea))).conversaciones.map((c) => [c.comercial, c.respondio, c.ultimo_nuestro]), [[bea.name, true, false]]);
+
+  // La sugerencia: solo la suya, y al confirmarla queda el perfil y se intenta el resumen. Un formato desconocido no filtra contenido.
+  const s = await ok('GET', '/linkedin/sugeridas', undefined, como(bea));
+  assert.equal(s.sin_contacto, 2);
+  assert.deepEqual(s.sugeridas.map((x) => [x.chat_id, x.contact_id]), [[base + 3, hugo.id]]);
+  const otra = await usuario('otra-chat');
+  assert.equal((await call('PUT', `/linkedin/sugeridas/${base + 3}`, { contact_id: hugo.id }, como(otra))).status, 404);
+  assert.equal((await call('PUT', `/linkedin/sugeridas/${base + 3}`, { contact_id: laura.id }, como(bea))).status, 409, 'tiene otro perfil');
+  await ok('PUT', `/linkedin/sugeridas/${base + 3}`, { contact_id: hugo.id }, como(bea));
+  assert.equal((await ok('GET', `/records/contact/${hugo.id}`)).record.props.linkedin_url, `https://www.linkedin.com/in/hugo-${RUN}`);
+  await leer();
+  const err = sql(`SELECT estado, intentos, detalle FROM linkedin_resumenes WHERE chat_id = ${base + 3}`)[0];
+  assert.deepEqual([err.estado, err.intentos], ['error', 3]);
+  assert.match(err.detalle, /Campos: raro, otro/); assert.doesNotMatch(err.detalle, /CONTENIDO/);
+
+  await ok('PUT', '/linkedin/permiso', { permite: false }, como(bea));
+  assert.equal(sql(`SELECT * FROM linkedin_chats WHERE user_id = ${bea.id}`).length, 0);
+  assert.equal((await linea('contact', laura.id)).counts.linkedin, 1, 'lo escrito queda');
 });

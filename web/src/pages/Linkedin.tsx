@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { AvisoError, Cargando, Icon, fmtDate, http, qs, soloMira, useAsync, useMeta, useToast } from '../lib';
 import { FiltroPeriodo, isoDia, limitesPeriodo, type Periodo } from '../Fecha';
 import { Select } from '../Select';
@@ -13,7 +13,7 @@ import { BarraPie } from '../vistas';
 
 interface Permiso { permite: boolean | null; desde: string | null }
 interface Numeros { invitaciones: number; aceptadas: number; contactadas: number; respuestas: number; comentarios: number; reacciones: number; visitas: number }
-interface Fila { id: number; nombre: string; equipo: string | null; permite: boolean | null; contesto: string | null; vinculada: boolean; numeros: Numeros | null }
+interface Fila { id: number; nombre: string; equipo: string | null; permite: boolean | null; contesto: string | null; vinculada: boolean; conversaciones: boolean | null; numeros: Numeros | null }
 const respuesta = (p: boolean | null) => (p == null ? 'Sin contestar' : p ? 'Sí' : 'No');
 
 export function LinkedinPanel() {
@@ -22,6 +22,7 @@ export function LinkedinPanel() {
     <>
       <MiPermiso onCambio={() => setVez((v) => v + 1)} />
       <Actividad vez={vez} />
+      <Sugeridas vez={vez} />
     </>
   );
 }
@@ -54,9 +55,9 @@ function MiPermiso({ onCambio }: { onCambio: () => void }) {
         <p style={{ margin: 0 }}>¿Permitís que el Hub lea tu actividad y tus conversaciones de LinkedIn en Inbound Tools? Las usa para dos cosas:</p>
         <ul style={{ margin: 0, paddingLeft: 20 }}>
           <li>Tus números: invitaciones, mensajes y respuestas, desde 30 días antes de permitirlo. Los ven vos y los administradores.</li>
-          <li>Más adelante, un resumen del día, hecho con IA, en el contacto con el que hablaste. Lo va a ver quien ya ve ese contacto.</li>
+          <li>Un resumen del día, hecho con IA, en los contactos del Hub con los que hablaste, solo si hubo algo relevante. Lo ve quien ya ve ese contacto.</li>
         </ul>
-        <p className="muted" style={{ margin: 0 }}>El texto de los mensajes no se guarda. Podés cambiarlo cuando quieras; si dejás de permitirlo, tus números se borran.</p>
+        <p className="muted" style={{ margin: 0 }}>El texto de los mensajes no se guarda. Podés cambiarlo cuando quieras; si dejás de permitirlo, tus números se borran y no se hacen más resúmenes. Los ya escritos quedan.</p>
         {d.permite && <p style={{ margin: 0 }}>Falta un paso en Inbound Tools: en Inbox, tocá el engranaje y activá «Permitir que los admins accedan a mis conversaciones». Mientras esté
           activado, los administradores de Inbound Tools pueden leer ahí tus conversaciones completas.</p>}
         {!mira && <div className="row wrap">
@@ -96,8 +97,9 @@ function Actividad({ vez }: { vez: number }) {
   const actualizar = async () => {
     setBusy(true);
     try {
-      const r = await http<{ leidos: number; quedan: number }>('POST', '/linkedin/actualizar', {});
-      toast(r.quedan ? `Leídos ${n(r.leidos)} días. Quedan ${n(r.quedan)}: siguen esta madrugada, o tocá de nuevo.` : 'Está al día');
+      const r = await http<{ leidos: number; quedan: number; resumidas: number; resumenes_quedan: number }>('POST', '/linkedin/actualizar', {});
+      const falta = [r.quedan ? `${n(r.quedan)} días` : '', r.resumenes_quedan ? `${n(r.resumenes_quedan)} resúmenes` : ''].filter(Boolean).join(' y ');
+      toast(falta ? `Quedan ${falta}: siguen esta madrugada, o tocá de nuevo.` : 'Está al día');
       res.reload();
     } catch (e) { toast((e as Error).message, true); } finally { setBusy(false); }
   };
@@ -127,7 +129,7 @@ function Actividad({ vez }: { vez: number }) {
           {!filas.length && <tr><td colSpan={9} className="vacio-tabla muted">{q.trim() ? `Nadie con «${q.trim()}».` : 'Todavía no hay comerciales.'}</td></tr>}
           {filas.map((f) => <tr key={f.id}>
             <td><b>{f.nombre}</b></td>
-            {admin && <><td>{f.equipo ?? '—'}</td><td><span className={`tag${f.permite ? ' ok' : ''}`} title={f.contesto ? `Contestó el ${fmtDate(f.contesto)}` : undefined}>{respuesta(f.permite)}</span></td></>}
+            {admin && <><td>{f.equipo ?? '—'}</td><td><span className={`tag${f.permite ? ' ok' : ''}`} title={f.contesto ? `Contestó el ${fmtDate(f.contesto)}` : undefined}>{respuesta(f.permite)}</span>{f.permite && f.conversaciones === false && <span className="muted small" title="Le falta activar «Permitir que los admins accedan a mis conversaciones» en Inbound Tools, en Inbox, engranaje"> sin conversaciones</span>}</td></>}
             {f.numeros ? <>
               <td className="der">{n(f.numeros.invitaciones)}</td>
               <td className="der">{n(f.numeros.aceptadas)}<span className="muted small">{pct(f.numeros.aceptadas, f.numeros.invitaciones)}</span></td>
@@ -164,6 +166,53 @@ function Vincular({ vez, filas, onCambio }: { vez: number; filas: Fila[]; onCamb
           {sin.map((x) => <option key={x.inbound_id} value={x.inbound_id}>{x.nombre}</option>)}
         </Select></div>)}
     </div></div>
+  );
+}
+
+interface Sugerida { chat_id: number; comercial: string; nombre: string; titular: string | null; perfil: string | null; contact_id: number; contacto: string; empresa: string | null }
+// Conversaciones con alguien que se llama igual que un contacto: una persona confirma si es, y ahí empiezan sus resúmenes.
+function Sugeridas({ vez }: { vez: number }) {
+  const toast = useToast();
+  const { meta } = useMeta();
+  const res = useAsync(() => http<{ sin_contacto: number; sugeridas: Sugerida[] }>('GET', '/linkedin/sugeridas'), [vez]);
+  const [busy, setBusy] = useState(0);
+  const d = res.data;
+  if (!d?.sin_contacto) return null;
+  const elegir = async (s: Sugerida, contact_id: number | null) => {
+    setBusy(s.chat_id);
+    try { await http('PUT', `/linkedin/sugeridas/${s.chat_id}`, { contact_id }); toast(contact_id ? 'Listo: su LinkedIn quedó en el contacto' : 'Listo: no se sugiere más'); res.reload(); }
+    catch (e) { toast((e as Error).message, true); } finally { setBusy(0); }
+  };
+  return (
+    <div className="panel" style={{ maxWidth: 780, marginBottom: 20 }}><div className="panel-head"><h2>¿Son estos contactos?</h2></div><div className="panel-body stack">
+      <p className="muted" style={{ margin: 0 }}>{n(d.sin_contacto)} {d.sin_contacto === 1 ? 'conversación reciente no está vinculada' : 'conversaciones recientes no están vinculadas'} con un contacto del Hub, y sin eso no hay resumen.
+        {d.sugeridas.length ? ' Estas personas se llaman igual que un contacto:' : ' Ninguna se llama igual que un contacto. Se vinculan solas al cargar el LinkedIn en la ficha.'}</p>
+      {d.sugeridas.map((s) => <div key={s.chat_id} className="row wrap">
+        <div className="grow" style={{ minWidth: 220 }}>
+          <div>{s.perfil ? <a href={s.perfil} target="_blank" rel="noopener noreferrer"><b>{s.nombre}</b></a> : <b>{s.nombre}</b>}{s.titular && <span className="muted"> · {s.titular}</span>}</div>
+          <div className="small muted">En el Hub: <Link to={`/contacts/${s.contact_id}`}>{s.contacto}</Link>{s.empresa ? `, de ${s.empresa}` : ''}{meta.me.role === 'admin' ? ` · habla con ${s.comercial}` : ''}</div>
+        </div>
+        {!soloMira(meta) && <><button className="btn sm" disabled={!!busy} onClick={() => elegir(s, s.contact_id)}>Es esta persona</button>
+          <button className="btn ghost sm" disabled={!!busy} onClick={() => elegir(s, null)}>No es</button></>}
+      </div>)}
+    </div></div>
+  );
+}
+
+// La ficha del contacto: con quién habla en LinkedIn y cómo está.
+export function LinkedinCard({ id }: { id: number }) {
+  const { data: d } = useAsync(() => http<{ conversaciones: Array<{ comercial: string; respondio: boolean; ultimo_nuestro: boolean | null; ultimo_dia: string; perfil: string | null }> }>('GET', `/linkedin/contacto/${id}`), [id]);
+  if (!d?.conversaciones.length) return null;
+  return (
+    <div className="panel assoc-card">
+      <div className="panel-head"><h3 style={{ display: 'flex', alignItems: 'center', gap: 8 }}><LinkedinLogo size={16} />LinkedIn</h3><Beta de="linkedin" /></div>
+      <div className="panel-body stack" style={{ gap: 14 }}>
+        {d.conversaciones.map((c, i) => <div key={i} className="stack small" style={{ gap: 6 }}>
+          {([['Habla con', c.comercial], ['Respondió', c.respondio ? 'Sí' : 'Todavía no'], ['Último mensaje', `${fmtDate(`${c.ultimo_dia}T12:00:00-03:00`)}${c.ultimo_nuestro == null ? '' : c.ultimo_nuestro ? ', nuestro' : ', del contacto'}`]] as const)
+            .map(([k, v]) => <div key={k} style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}><span className="muted" style={{ flex: 'none' }}>{k}</span><span style={{ textAlign: 'right' }}>{v}</span></div>)}
+        </div>)}
+      </div>
+    </div>
   );
 }
 

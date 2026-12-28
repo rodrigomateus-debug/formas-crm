@@ -24,9 +24,10 @@ export const STP_POR_MINUTO = 120;
 const MAX_CUERPO = 200_000;
 const MAX_PDF = 15_000_000;
 const POR_PAGINA = 20;
+const PRUEBAS = 100, PRUEBA_DIAS = 7, PRUEBA_LARGO = 20_000;
 
 type Clave = { id: number; nombre: string; prueba: number };
-type App = { Bindings: Env; Variables: { clave: Clave } };
+type App = { Bindings: Env; Variables: { clave: Clave; llego?: { cuerpo: string | null; largo: number } } };
 export const stpHook = new Hono<App>();
 
 const error = (c: Context<App>, status: 400 | 401 | 404 | 409 | 413 | 429 | 500, codigo: string, mensaje: string, extra: Record<string, unknown> = {}) =>
@@ -60,6 +61,24 @@ stpHook.use('*', async (c, next) => {
   c.set('clave', clave);
   await next();
 });
+
+// Lo que llega con la clave de prueba, con lo que se le contestó (también los errores): es para revisar con quien integra la tienda
+// que venga bien. Lo ven solo los administradores (/stp/pruebas). Con la clave de verdad no se guarda el cuerpo.
+stpHook.use('/cotizaciones/*', async (c, next) => {
+  await next();
+  const clave = c.get('clave');
+  if (!clave.prueba || c.req.method !== 'POST') return;
+  const llego = c.get('llego'), estado = c.res.status, ruta = c.req.path.replace('/hooks/stp', '').slice(0, 200);
+  const respuesta = (await c.res.clone().text()).slice(0, PRUEBA_LARGO), db = c.env.DB;
+  c.executionCtx.waitUntil(db.batch([
+    db.prepare('INSERT INTO stp_pruebas (clave_id, at, ruta, estado, cuerpo, largo, respuesta) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .bind(clave.id, now(), ruta, estado, llego?.cuerpo?.slice(0, PRUEBA_LARGO) ?? null, llego?.largo ?? null, respuesta),
+    db.prepare('DELETE FROM stp_pruebas WHERE id <= (SELECT id FROM stp_pruebas ORDER BY id DESC LIMIT 1 OFFSET ?)').bind(PRUEBAS),
+  ]).catch(() => undefined));
+});
+
+const pruebasDesde = () => new Date(Date.now() - PRUEBA_DIAS * 86400_000).toISOString();
+export const limpiarPruebasStp = (db: D1Database) => db.prepare('DELETE FROM stp_pruebas WHERE at < ?').bind(pruebasDesde()).run();
 
 const urlNegocio = (env: Env, id: number | null) => (id == null ? null : `${(env.APP_URL ?? 'https://hub.formas.ar').replace(/\/$/, '')}/deals/${id}`);
 
@@ -124,6 +143,7 @@ stpHook.post('/cotizaciones', async (c) => {
   try {
     if (Number(c.req.header('content-length') ?? 0) > MAX_CUERPO) return error(c, 413, 'muy_grande', 'La cotización es demasiado grande.');
     const crudo = await c.req.text();
+    c.set('llego', { cuerpo: crudo, largo: crudo.length });
     if (crudo.length > MAX_CUERPO) return error(c, 413, 'muy_grande', 'La cotización es demasiado grande.');
     let cuerpo: unknown;
     try { cuerpo = JSON.parse(crudo); } catch { throw new DatoMalo('cuerpo', 'El cuerpo no es un JSON válido.'); }
@@ -184,6 +204,7 @@ stpHook.post('/cotizaciones/:id/pdf', async (c) => {
   try {
     const bytes = Number(c.req.header('content-length') ?? 0) > MAX_PDF ? null : await leerHasta(c.req.raw, MAX_PDF);
     if (!bytes) { anotar('rechazos', { error: 'muy_grande' }); return error(c, 413, 'muy_grande', 'El PDF pasa de 15 MB.'); }
+    c.set('llego', { cuerpo: null, largo: bytes.length });
     // Por lo que es, no por lo que dice ser: después lo abre una persona desde el Hub.
     if (!new TextDecoder('latin1').decode(bytes.subarray(0, 5)).startsWith('%PDF-')) throw new DatoMalo('cuerpo', 'El cuerpo tiene que ser el archivo PDF, sin nada alrededor.');
     if (clave.prueba) { anotar('pdfs', null); return c.json({ ok: true, prueba: true, resultado: 'guardado', version: 1, negocio: 900000001, negocio_url: urlNegocio(env, 900000001) }); }
@@ -223,6 +244,14 @@ stpConfigApi.get('/stp/config', async (c) => {
     claves: (claves.results as Array<Record<string, unknown>>).map((k) => ({ ...k, prueba: !!k.prueba, activa: !!k.activa })),
     mails: mails.results, sin_persona: sinPersona.results,
   });
+});
+
+// Los últimos envíos de prueba, del más nuevo al más viejo.
+stpConfigApi.get('/stp/pruebas', async (c) => {
+  requireRole(c.get('ctx'), 'admin');
+  const { results } = await c.env.DB.prepare('SELECT id, at, ruta, estado, cuerpo, largo, respuesta FROM stp_pruebas WHERE at >= ? ORDER BY id DESC LIMIT 30').bind(pruebasDesde())
+    .all<{ id: number; at: string; ruta: string; estado: number; cuerpo: string | null; largo: number | null; respuesta: string }>();
+  return c.json({ dias: PRUEBA_DIAS, envios: results.map((r) => ({ ...r, cortado: r.cuerpo != null && (r.largo ?? 0) > r.cuerpo.length })) });
 });
 
 // La clave se muestra una sola vez: se guarda solo su hash.

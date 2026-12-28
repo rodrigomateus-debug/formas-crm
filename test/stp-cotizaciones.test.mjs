@@ -354,7 +354,7 @@ test('datos malos: 400 con el campo; el registro no guarda datos del cliente', a
   assert.ok(!/Café del Puerto|Botella|@/.test(JSON.stringify(reg)));
 });
 
-test('clave de prueba: negocios inventados y no guarda nada; apagada, no entra', async () => {
+test('clave de prueba: negocios inventados, no toca nada y se ve lo que llegó; apagada, no entra', async () => {
   const k = (await api('POST', '/stp/claves', { prueba: true })).data;
   assert.match(k.clave, /^fstp_prueba_/);
   const g = await stp('GET', `/negocios?comercial=${st.ana.email}&buscar=mochilas`, undefined, k.clave);
@@ -367,6 +367,24 @@ test('clave de prueba: negocios inventados y no guarda nada; apagada, no entra',
   assert.equal((await pdf(c.id, '%PDF-1.4 x', k.clave)).data.prueba, true);
   assert.equal((await pdf(c.id, 'x', k.clave)).status, 400);
   assert.equal((await stp('GET', `/cotizaciones/${c.id}`, undefined, k.clave)).data.prueba, true);
+  // Lo que llegó y lo que se contestó, también los errores. Solo administradores.
+  let env = [];
+  for (let i = 0; i < 20 && env.length < 5; i++) {
+    env = (await api('GET', '/stp/pruebas')).data.envios.filter((e) => e.ruta.includes(c.id) || (e.cuerpo ?? '').includes(c.id) || e.cuerpo === `{${RUN}`);
+    if (env.length === 4) await stp('POST', '/cotizaciones', `{${RUN}`, k.clave);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  const de = (ruta, estado) => env.filter((e) => e.ruta === ruta && e.estado === estado);
+  assert.deepEqual(JSON.parse(de('/cotizaciones', 200)[0].cuerpo), JSON.parse(JSON.stringify(c)));
+  assert.equal(JSON.parse(de('/cotizaciones', 200)[0].respuesta).vinculada, true);
+  assert.deepEqual(de('/cotizaciones', 400).map((e) => JSON.parse(e.respuesta).campo).sort(), ['cuerpo', 'link']);
+  assert.deepEqual([de(`/cotizaciones/${c.id}/pdf`, 200)[0].largo, de(`/cotizaciones/${c.id}/pdf`, 200)[0].cuerpo], [10, null]);
+  assert.equal(de(`/cotizaciones/${c.id}/pdf`, 400).length, 1);
+  assert.ok(!JSON.stringify(env).includes(k.clave), 'la clave no queda');
+  assert.equal((await api('GET', '/stp/pruebas', undefined, st.ana.email)).status, 403);
+  const real = cot({ numero: `REAL${RUN}`, comercial: st.bea.email });
+  assert.equal((await stp('POST', '/cotizaciones', real)).status, 200);
+  assert.ok(!JSON.stringify((await api('GET', '/stp/pruebas')).data).includes(real.id), 'con la clave de verdad no se guarda el cuerpo');
   await api('PATCH', `/stp/claves/${k.id}`, { activa: false });
   assert.equal((await stp('GET', '/negocios?comercial=a@formas.ar', undefined, k.clave)).status, 401);
 });
@@ -385,6 +403,9 @@ test('conector: ver, vincular y la configuración, con los mismos permisos', asy
   const m = JSON.parse((await mcp(st.ana.id, 'cotizacion_shop_monto', { id: l.cotizaciones[0].id, elegido: [{ producto: 0, cantidad: 30 }] })).result.content[0].text);
   assert.equal(m.monto_elegido, 30000);
   assert.equal((await ver(st.uno.id)).props.amount, 30000);
+  const sinPermiso = await mcp(st.ana.id, 'stp_pruebas', {});
+  assert.ok(sinPermiso.error || sinPermiso.result.isError, 'solo administradores');
+  assert.ok(Array.isArray(JSON.parse((await mcp(yo, 'stp_pruebas', {})).result.content[0].text).envios));
   const no = await mcp(st.ana.id, 'stp_config', {});
   assert.ok(no.error || no.result.isError);
   assert.ok((await mcp(yo, 'stp_config', {})).result.content[0].text.includes(`Prueba ${RUN}`));

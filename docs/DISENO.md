@@ -37,7 +37,7 @@ propio documento no se repite acá: [botones](BOTONES.md), [tablas](TABLAS.md), 
 
 - Evitar abrir una ventana adentro de otra. Si algo necesita lugar, usa todo el espacio de la ventana que ya está abierta.
 - Calendarios, listas y menús se abren por encima de la ventana, nunca detrás (`useFloating`).
-- Una sola animación de carga: `Cargando`, de `web/src/lib.tsx`. `test/cargando-regla.test.mjs` falla si aparece otra.
+- Una sola animación de carga: `Cargando`, de `web/src/lib.tsx`, con el logo de cada empresa (`web/src/LogoCarga.tsx`). `test/cargando-regla.test.mjs` falla si aparece otra.
 - Si algo no cargó, se dice y se ofrece reintentar (`AvisoError`).
 
 ## Cómo se arma

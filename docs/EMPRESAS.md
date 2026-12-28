@@ -46,6 +46,9 @@ Una base nueva de Soutex arranca sin equipos, con un pipeline genérico y sin la
 Los colores salen de `web/src/styles.css`; otra empresa los pisa con `web/temas/<empresa>.css`. Logo, ícono y manifiesto de la app
 instalada están en `web/public/soutex/`.
 
+El logo que se anima mientras algo carga está en `web/src/LogoCarga.tsx`, uno por empresa: una empresa nueva no compila hasta tener el
+suyo. Tiene dos versiones: entero, y solo el símbolo para un renglón o un ícono.
+
 ## Pasar de un Hub al otro
 
 En el menú del usuario (abajo a la izquierda), arriba de todo: las empresas con su ícono. Son dos sitios: cada uno pide su ingreso y

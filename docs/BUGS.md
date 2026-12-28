@@ -38,6 +38,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 | Sumar una migración | Sea compatible con el código anterior y no repita número con otro PR abierto | [14](#14-publicar-pantallas-abiertas-y-migraciones) |
 | Contar lo que hace la gente desde afuera | Descartes a los programas por cómo actúan, no solo por cómo se presentan | [18](#18-un-robot-que-parece-una-persona) |
 | Agregar un aviso de Salud del Hub | Compares contra la hora en que se midió y sepas cada cuánto tiene que pasar | [20](#20-un-aviso-que-suena-todos-los-días) |
+| Dibujar una marca, un ícono o un color | Salga de la empresa (`src/empresa.ts`, `web/temas/`, `LogoCarga.tsx`), no fijo en la pantalla | [21](#21-un-hub-con-la-marca-del-otro) |
 | Escribir una prueba | Los números de PDV salgan de un rango que no use otra; las fechas «hace N horas» valgan a cualquier hora; el SQL vaya por `test/enLaBase.mjs` | [16](#16-pruebas-que-fallan-al-azar) |
 
 ## Base de datos (D1)
@@ -275,6 +276,16 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Qué cuidar.** Los filtros de una vista guardada salen de `gruposDeVista`, no de leer `config` a mano. Probar con una vista
   que tenga el formato de antes: un filtro que se pierde no da error, muestra de más.
 - **Prueba.** `test/pantalla-secuencias.test.mjs`.
+
+### 21. Un Hub con la marca del otro
+
+- **Qué pasó.** Soutex Hub mostraba el logo animado de Formas en todas las esperas, y su ícono en la página para conectar Claude.
+- **Por qué.** Son dibujos escritos dentro del código, sin la palabra «Formas». Al separar la marca por empresa se buscaron los
+  textos y los archivos de imagen, y esos dos no aparecieron.
+- **Cómo se arregló.** Cada empresa tiene el suyo en `web/src/LogoCarga.tsx` y la página usa el ícono de `src/empresa.ts`.
+- **Qué cuidar.** Lo nuevo con marca sale de la ficha de la empresa. Antes de publicar, mirar la pantalla en los dos Hubs, también
+  mientras carga: buscar un texto no encuentra un dibujo.
+- **Prueba.** `test/empresas.test.mjs`.
 
 ## Publicar
 

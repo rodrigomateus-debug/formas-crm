@@ -11,8 +11,8 @@ import { BotonConversacion } from './VentasMovil';
 import { Fallo, useCarga, usePuedeEscribir } from './base';
 import { revisarFestejos } from '../Chispin';
 import { juntarTalles, textoTalles } from '../talles';
-import { ChipBoceto, conArchivo, quePreguntar, VentanaBoceto, type PreguntaDeBoceto } from '../bocetoProduccion';
-import { NOMBRE_BOCETO, type Boceto, type EligeBoceto, type MarcaBoceto } from '../../../src/worker/bocetoRegla';
+import { ChipBoceto, conArchivo, IconoBoceto, quePreguntar, VentanaBoceto, type PreguntaDeBoceto } from '../bocetoProduccion';
+import { NOMBRE_BOCETO, type Boceto, type BocetosSueltos, type EligeBoceto, type MarcaBoceto } from '../../../src/worker/bocetoRegla';
 import { DatosEmpresa, buscarEmpresasElegibles, type EmpresaElegible } from '../proveedores';
 
 // Producción en el celular (versión celular, docs/MOVIL.md): lo que hacen Ceci y Sole con el producto en la mano, en el
@@ -26,7 +26,7 @@ interface Articulo {
   ingreso_proveedor: string | null; retiro_proveedor: string | null; egreso_impresor: string | null; retiro_impresor: string | null; ingreso_impresor: string | null; asignados: number[];
   url: string | null; foto?: string | null; logo?: string | null;
   talle?: string | null; grupo?: string | null;   // una prenda en varios talles es un producto (talles.ts)
-  piezas?: number; boceto?: Boceto | null; boceto_archivo?: boolean; boceto_por?: { quien: string | null; at: string };   // cómo está el boceto, aparte del estado (bocetoProduccion.tsx)
+  piezas?: number; boceto?: Boceto | null; boceto_id?: number; boceto_archivo?: boolean; boceto_por?: { quien: string | null; at: string };   // cómo está el boceto, aparte del estado (bocetoProduccion.tsx)
   quitado_fin?: string | null;   // se sacó del pedido en Finnegans (cambiosFinnegans.ts): en el celular se anula eligiendo «Anulado»
   cantidad_fin?: number | null;  // cambió la cantidad en Finnegans con el artículo ya arrancado: se usa o se mantiene en la computadora
 }
@@ -34,6 +34,7 @@ interface Pdv extends Articulo {
   entrega_editable?: boolean;   // false: varios artículos, la entrega real sale de ellos y no se cambia en el PDV (entregaPdv.ts)
   npdv: string | null; unidad: string | null; vendedor: string | null; record_id: number | null; pedido: string | null; owner_id: number | null;
   entrega_prometida: string | null; etapa: string | null; listos: number; total: number; editable: boolean; asignados_todos: number[]; articulos: Articulo[]; cliente: string | null;
+  bocetos_sin_asignar?: BocetosSueltos | null;   // el iconito naranja (IconoBoceto)
   grupos?: Record<string, { nombre: string }>;   // el nombre sin el talle de cada producto con talles
 }
 interface Persona { clickup_id: number; nombre: string; user_id: number | null; foto: string | null; produccion?: number }
@@ -175,6 +176,7 @@ function TarjetaPdv({ p, v, hoy }: { p: Pdv; v: Vista; hoy: string }) {
         <span className="m-pdv-pie">
           {etapa ? <EtapaPedido sobria value={p.etapa} label={etapa} /> : <span className="small muted">Sin arrancar</span>}
           <span className="small muted">{p.listos}/{p.total} listos</span>
+          <IconoBoceto fijo delPdv arts={p.articulos} p={p} />
         </span>
         <span className="m-barra" aria-hidden="true"><i style={{ width: `${p.total ? (p.listos / p.total) * 100 : 0}%` }} /></span>
       </div>
@@ -406,7 +408,7 @@ export function FichaPdv() {
                   <small className="m-art-talles">{textoTalles(ts)}</small>
                   <span className="m-art-pie">
                     {est ? <EstadoClickup estado={a.estado} color={est.color} /> : <span className="small muted">Varios estados</span>}
-                    <ChipBoceto a={ts.find((x) => x.boceto) ?? a} />
+                    <span className="icono-y-marca"><IconoBoceto fijo arts={ts} p={p} /><ChipBoceto a={ts.find((x) => x.boceto) ?? a} /></span>
                     {real && <span className="small muted">Real {dia(real)}</span>}
                   </span>
                 </span>
@@ -425,7 +427,7 @@ export function FichaPdv() {
                 <small className="muted">{[a.cantidad != null ? `${a.cantidad.toLocaleString('es-AR')} u.` : null, nombreOpcion(v, 'proveedor', a.proveedor), nombreOpcion(v, 'impresor', a.impresor) && `imp. ${nombreOpcion(v, 'impresor', a.impresor)}`].filter(Boolean).join(' · ')}</small>
                 <span className="m-art-pie">
                   <EstadoClickup estado={a.estado} color={estado?.color} />
-                  <ChipBoceto a={a} />
+                  <span className="icono-y-marca"><IconoBoceto fijo arts={[a]} p={p} /><ChipBoceto a={a} /></span>
                   {a.entrega_real && <span className={`small${atr ? ' overdue' : ' muted'}`}>Real {dia(a.entrega_real)}</span>}
                 </span>
                 {fechas.length > 0 && <small className="muted m-art-fechas">{fechas.map(([l, f]) => `${l} ${dia(f)}`).join(' · ')}</small>}

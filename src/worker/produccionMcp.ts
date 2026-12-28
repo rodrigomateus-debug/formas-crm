@@ -1,6 +1,6 @@
 import type { Ctx, Env } from './env';
 import { HttpError } from './env';
-import { sinBoceto, type Boceto } from './bocetoRegla';
+import { iconoBoceto, sinBoceto, type Boceto, type BocetosSueltos } from './bocetoRegla';
 import { llamarApi, type Exec } from './mcpPuente';
 
 // Producción desde Claude (produccion.ts). Pasa por las mismas rutas que la pantalla (mcpPuente.ts), así que valen los
@@ -36,6 +36,9 @@ export const PRODUCCION_TOOLS: Tool[] = [
       + 'el chat interno solo se cuenta para Producción, Logística, Depósito y admin; sin mensajes, null). Los listos para avanzar vienen primero. '
       + 'Cada artículo trae `boceto`, aparte del estado: falta, para_aprobar (el último cargado en el pedido está mal y hay que corregirlo), esperando_cliente (se le mandó al cliente y todavía no lo aprobó), aprobado (así arranca todo boceto que se carga), no_lleva, sin_dato (ya está en el impresor y nadie dijo nada) '
       + 'o null (todavía no importa); con `boceto_por` si lo marcó alguien en Producción. Un producto puede avanzar sin boceto; `sin_boceto: true` deja solo los que no lo tienen aprobado. Se marca con produccion_boceto. '
+      + '`boceto_id` es el último boceto cargado de ese producto (el iconito verde de la pantalla). `bocetos_sin_asignar` del PDV (null si no hay) son los que nadie asignó a un producto: `bocetos` (ids, los del pedido) y '
+      + '`conversacion` (adjuntos mandados por la conversación con «boceto» en el nombre); un producto sin `boceto_id` en un PDV que los tiene lleva el iconito naranja. Se ven con boceto_archivo («boceto:<id>» o «adjunto:<id>») y se asignan con '
+      + 'boceto_cambiar (`producto`, la clave de productos_logo_boceto); los de la conversación, con cargar_usado_antes. '
       + '`oc` son las órdenes de compra de cada artículo (con `manual` si la vinculó una persona) y, en el PDV, `ocs_libres` las del pedido que no tiene ningún producto: se vinculan con produccion_oc. '
       + 'Con `agrupar: "estado_producto"` devuelve en cambio `grupos`: los productos por su estado (como el tablero «Agrupar por: Estado del producto»), '
       + 'y dentro de cada estado juntos los del mismo proveedor (pedido al proveedor, ingreso proveedor) o impresor (en control de depósito, en el impresor, '
@@ -49,6 +52,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
         con_mensajes: { type: 'boolean', description: 'Solo los PDV cuyo pedido tiene mensajes (conversación o, para el equipo, chat interno), los de más mensajes primero.' },
         fechas_estado: { type: 'boolean', description: 'Suma desde cuándo está cada artículo en su estado (estado_desde; null si no cambió desde noviembre de 2026) y el «Entregado el» del pedido (entregado_el).' },
         sin_boceto: { type: 'boolean', description: 'Solo los productos sin un boceto aprobado, en el estado que estén (falta, para_aprobar, esperando_cliente o sin_dato): el botón «Sin boceto».' },
+        bocetos_sin_asignar: { type: 'boolean', description: 'Solo los productos sin boceto cuyo PDV tiene bocetos cargados sin asignar (el iconito naranja).' },
         para_avanzar: { type: 'boolean', description: 'Solo los PDV listos para avanzar, que Producción todavía no arrancó (pedido en «Listo para producción» y ningún producto movido de «pdv»).' },
         entrega_desde: { type: 'string', description: 'AAAA-MM-DD: PDV con entrega (real o, si no tiene, pactada) desde ese día.' }, entrega_hasta: { type: 'string', description: 'AAAA-MM-DD: PDV con entrega hasta ese día.' },
         comercial: { type: 'integer', description: 'id de usuario del comercial (dueño del pedido).' }, asignado: { type: 'integer', description: 'id de usuario de quien lo produce (asignado).' }, limite: { type: 'integer' },
@@ -66,6 +70,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
       if (a.eventos) pdvs = pdvs.filter((p) => p.evento === true);
       if (a.para_avanzar) pdvs = pdvs.filter((p) => p.para_avanzar === true);
       if (a.sin_boceto) pdvs = pdvs.map((p) => ({ ...p, articulos: ((p.articulos ?? []) as Array<{ boceto?: Boceto | null }>).filter((x) => sinBoceto(x.boceto)) })).filter((p) => p.articulos.length);
+      if (a.bocetos_sin_asignar) pdvs = pdvs.map((p) => ({ ...p, articulos: ((p.articulos ?? []) as ArtMcp[]).filter((x) => iconoBoceto(x, p.bocetos_sin_asignar as BocetosSueltos | null) === 'sin_asignar') })).filter((p) => p.articulos.length);
       const charla = (p: Record<string, unknown>) => Number((p.mensajes as { total?: number } | null)?.total ?? 0);
       if (a.con_mensajes) pdvs = pdvs.filter((p) => charla(p) > 0);
       if (a.comercial != null) pdvs = pdvs.filter((p) => Number(p.owner_id) === Number(a.comercial));
@@ -374,8 +379,8 @@ export const juntarPor = (estado: string): 'proveedor' | 'impresor' | null => {
   const e = sinTilde(estado);
   return POR_PROVEEDOR.includes(e) ? 'proveedor' : POR_IMPRESOR.includes(e) ? 'impresor' : null;
 };
-interface ArtMcp { task_id: string; boceto?: Boceto | null; nombre: string; estado: string; cantidad: number | null; proveedor: string | null; impresor: string | null; entrega_real: string | null; asignados: number[]; grupo?: string | null; talle?: string | null }
-interface PdvMcp { task_id: string; npdv: string | null; cliente: string | null; record_id: number | null; evento?: boolean; articulos: ArtMcp[] }
+interface ArtMcp { task_id: string; boceto?: Boceto | null; boceto_id?: number; piezas?: number; nombre: string; estado: string; cantidad: number | null; proveedor: string | null; impresor: string | null; entrega_real: string | null; asignados: number[]; grupo?: string | null; talle?: string | null }
+interface PdvMcp { task_id: string; bocetos_sin_asignar?: BocetosSueltos | null; npdv: string | null; cliente: string | null; record_id: number | null; evento?: boolean; articulos: ArtMcp[] }
 interface OpMcp { campo: string; option_id: string; nombre: string; empresa: string | null; company_id: number | null }
 export function porEstadoDeProducto(pdvs: PdvMcp[], opciones: OpMcp[], estados: Array<{ status: string }>, limite: number) {
   const grupos = new Map<string, { estado: string; por: 'proveedor' | 'impresor' | null; empresa: string | null; company_id: number | null; productos: unknown[] }>();
@@ -392,7 +397,7 @@ export function porEstadoDeProducto(pdvs: PdvMcp[], opciones: OpMcp[], estados: 
       grupos.set(k, g);
       total++;
       if (total > limite) continue;
-      g.productos.push({ task_id: x.task_id, nombre: x.nombre, talle: x.talle ?? null, cantidad: x.cantidad, entrega_real: x.entrega_real, asignados: x.asignados, boceto: x.boceto ?? null,
+      g.productos.push({ task_id: x.task_id, nombre: x.nombre, talle: x.talle ?? null, cantidad: x.cantidad, entrega_real: x.entrega_real, asignados: x.asignados, boceto: x.boceto ?? null, boceto_id: x.boceto_id ?? null, bocetos_sin_asignar: iconoBoceto(x, p.bocetos_sin_asignar) === 'sin_asignar' ? p.bocetos_sin_asignar : null,
         pdv: p.npdv, pdv_task: p.task_id, pedido: p.record_id, cliente: p.cliente, evento: !!p.evento, del_pdv: `${claves.indexOf(x.grupo || x.task_id) + 1} de ${claves.length}` });
     }
   }

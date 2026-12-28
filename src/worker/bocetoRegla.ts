@@ -46,6 +46,20 @@ export function bocetosPorProducto<B extends { producto: string | null; producto
 // El que vale: el último cargado.
 export const ultimoBoceto = <B extends { id: number }>(bs: B[]): B | null => bs.reduce<B | null>((u, b) => (u && u.id > b.id ? u : b), null);
 
+// ---------- El iconito de bocetos de Producción (28/12/2026) ----------
+// Dice si hay un archivo, no si está aprobado (eso es la marca de arriba). Verde, «asignado»: el producto tiene un boceto cargado.
+// Naranja, «sin_asignar»: el producto no tiene, pero el PDV tiene bocetos que nadie asignó: los del pedido sin producto y los
+// que se mandaron por la conversación con «boceto» en el nombre, como en Depósito. Sin nada, no hay iconito.
+export interface BocetosSueltos { total: number; bocetos: number[]; conversacion: Array<{ id: number; nombre: string; mime: string; quien: string | null; at: string }> }
+export type IconoBoceto = 'asignado' | 'sin_asignar';
+const YA_PRODUCIDO = ['listo para entergar', 'listo para entregar', 'entregados', 'anulado', 'anulada', 'cancelado'];
+// `piezas`: un kit que se desglosa; el boceto es de cada pieza. Lo que no lleva boceto o ya se produjo no espera ninguno.
+export function iconoBoceto(a: { estado: string; boceto?: Boceto | null; boceto_id?: number | null; piezas?: number }, sueltos: BocetosSueltos | null | undefined): IconoBoceto | null {
+  if (a.boceto_id) return 'asignado';
+  return sueltos?.total && !a.piezas && a.boceto !== 'no_lleva' && !YA_PRODUCIDO.includes(a.estado) ? 'sin_asignar' : null;
+}
+export const esNombreDeBoceto = (nombre: string | null | undefined) => /\bboceto/.test(llano(nombre));
+
 // Cómo está un archivo cargado. `cliente` (la columna de bocetos): con espera o mandar, el cliente todavía no aprobó esa versión.
 export type EstadoArchivo = 'aprobado' | 'para_aprobar' | 'esperando_cliente';
 export const estadoArchivo = (b: { estado: string; cliente?: string | null }): EstadoArchivo =>

@@ -5,10 +5,13 @@ distinguir a quien lo usa a través de Claude. Está en beta ([BETA.md](BETA.md)
 
 | Cómo lo usa | Qué se ve | Al pasar el mouse |
 |---|---|---|
-| A mano | Su foto | «Usándolo ahora» |
-| Abierto, sin tocar hace 5 minutos o más | Su foto apagada | «Hace unos minutos que no toca nada» |
-| Con Claude | La carita de un agente, con su foto chiquita abajo | «Con Claude, hace 2 min» |
-| Las dos cosas | Su foto, con la carita chiquita abajo | «Usándolo ahora · Con Claude, hace 2 min» |
+| A mano | Su foto, con un puntito verde | «Usándolo ahora» |
+| Abierto, sin tocar hace 5 minutos o más | Su foto apagada, con un aro ámbar | «Ausente» |
+| Con Claude | La carita de un agente, con su foto chiquita abajo y sin puntito | «Con Claude, hace 2 min» |
+| Las dos cosas | Su foto con el puntito, y la carita chiquita abajo a la izquierda | «Usándolo ahora · Con Claude, hace 2 min» |
+
+El puntito (pedido de Rodrigo del 28/12/2026) dice si la persona está en la pantalla, como en los chats de trabajo: lleno, la está usando;
+aro, ausente. Cambia la forma además del color, y en la lista va escrito. Quien solo usa Claude no lo lleva, porque puede no estar ahí.
 
 Una persona sale una sola vez, aunque tenga varias pestañas o la compu y el celular. Si son muchas, tres fotos y «+N». Desde el celular
 y la pantalla del Depósito se cuenta a la persona, pero no se muestran las fotos.
@@ -47,5 +50,5 @@ descansara nunca, serían unos 330.000 GB-s por mes.
 - **Apagarlo:** un PR que saque `durable_objects` de los dos `wrangler*.jsonc` y deje `exports` y la clase. Sin ese enlace no se ve nada
   y lo demás sigue igual.
 - **Ojo con «Volver a la versión anterior»** ([SALUD.md](SALUD.md)): Cloudflare no deja volver a una versión de antes de que exista un
-  Durable Object. La publicación que lo estrena va sola, sin otros cambios: si algo falla, se arregla con otra publicación. Desde
+  Durable Object. Se estrenó el 24/12/2026 (#588, versión 2702c88a), junto con otros dos cambios: no se puede volver a antes de esa. Desde
   la siguiente, volver atrás anda como siempre.

@@ -9,20 +9,23 @@ import { usePersonas, type Persona } from './presencia';
 // - A mano: su foto. Apagada, si hace unos minutos que no lo toca.
 // - Con Claude: la carita de un agente con su foto chiquita abajo.
 // - Las dos cosas: su foto con el agente chiquito abajo.
+// Y el puntito de estado de siempre, abajo a la derecha (28/12/2026): verde lleno, lo está usando; aro ámbar, ausente (cambia también la
+// forma, para no depender del color). Lo lleva quien tiene el Hub abierto; quien solo usa Claude no, porque puede no estar ahí.
 const FOTOS = 4;
 
 function Foto({ p }: { p: Persona }) {
+  const punto = p.abierto && <span className={`presencia-punto${p.activo ? '' : ' ausente'}`} aria-hidden="true" />;
   const agente = <span className="avatar presencia-agente"><Icon name="agente" /></span>;
   const foto = <UserAvatar id={p.id} />;
-  if (!p.claude) return <span className={`presencia-foto${p.activo ? '' : ' quieto'}`}>{foto}</span>;
-  return <span className={`presencia-foto ${p.activo ? 'ambos' : 'claude'}`}>{p.activo ? foto : agente}<span className="chiquita">{p.activo ? agente : foto}</span></span>;
+  if (!p.claude) return <span className={`presencia-foto${p.activo ? '' : ' quieto'}`}>{foto}{punto}</span>;
+  return <span className={`presencia-foto ${p.activo ? 'ambos' : 'claude'}`}>{p.activo ? foto : agente}<span className="chiquita">{p.activo ? agente : foto}</span>{punto}</span>;
 }
 
 function comoLoUsa(p: Persona) {
   const min = p.claude ? Math.max(0, Math.floor((Date.now() - p.claude) / 60_000)) : 0;
   const claude = p.claude ? `Con Claude, ${min ? `hace ${min} min` : 'recién'}` : '';
-  if (p.activo) return claude ? `Usándolo ahora · ${claude}` : 'Usándolo ahora';
-  return claude || 'Hace unos minutos que no toca nada';
+  const enPantalla = p.activo ? 'Usándolo ahora' : p.abierto ? 'Ausente' : '';
+  return [enPantalla, claude].filter(Boolean).join(' · ');
 }
 
 export function PresenciaBoton() {

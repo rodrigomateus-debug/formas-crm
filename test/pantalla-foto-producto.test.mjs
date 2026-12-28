@@ -31,8 +31,9 @@ async function call(method, path, body, como) {
 }
 const fila = (sql) => JSON.parse(enLaBase(sql)).at(-1).results[0];
 
+let siguiente = 1670000 + Math.floor(Math.random() * 9000);
 async function pedido(owner, nombre, productos) {
-  const npdv = String(1670000 + Math.floor(Math.random() * 9000));
+  const npdv = String(siguiente++);
   const ped = (await call('POST', '/records/order', { props: { hs_order_name: `PDV ${npdv} · ${nombre} ${RUN}`, pdv_finnegans: npdv, owner_id: owner, unidad_de_negocio: 'CORPORATE', cliente_clickup: `${nombre} ${RUN}`, hs_pipeline_stage: CONFIRMADO, fecha_de_entrega: '2027-01-15' } })).data;
   enLaBase(`DELETE FROM settings WHERE key = 'clickup_estados';
     UPDATE records SET props = json_set(props, '$.pedido_finnegans', 'PEDVTAFP - ${npdv}') WHERE id = ${ped.id};

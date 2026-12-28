@@ -263,6 +263,8 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Una clase con el mismo nombre en dos pantallas.** Hay una sola hoja de estilos: una clase nueva que ya se usaba en otro lado (la
   casilla de Producción) le cambia el alto a sus filas. Antes de inventar un nombre, buscarlo en `web/src` (#570). Prueba:
   `test/pantalla-produccion-acciones.test.mjs`.
+- **Achicar una foto le ponía fondo negro (28/12/2026).** Un PNG transparente pasado a JPEG quedaba en negro: `achicarImagen` pinta
+  primero de blanco (#608). Todavía no tiene prueba.
 - **Qué cuidar.** Usar `useFloating` para lo que flota. Probar con textos largos y ancho de celular.
 - **Pruebas.** `test/pantalla-lote-fechas.test.mjs`, `test/pantalla-prioridades.test.mjs`.
 
@@ -331,6 +333,8 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   publicación. Para preparar datos, 88 archivos abrían la base con otro proceso (`wrangler d1 execute`) mientras el servidor de
   prueba la estaba usando: si los dos escribían a la vez, uno fallaba. Reintentar lo tapaba, y el choque también podía hacer
   fallar al servidor. Ahora todo ese SQL va por `test/enLaBase.mjs`, que se lo pide al mismo servidor: un solo dueño de la base.
+- **También por esperar un tiempo fijo (28/12/2026).** `test/pantalla-ultima-compra.test.mjs` ordenaba la lista y la leía 800 ms después:
+  si la respuesta tardaba más, leía el orden de antes. Ahora espera a ver el orden (#608). Esperar lo que se busca, no un tiempo.
 - **Pruebas.** `test/pruebas-por-partes.test.mjs` no deja volver a abrir la base con otro proceso ni compartir rango. Falta una
   que corra las pruebas a distintas horas.
 

@@ -253,7 +253,7 @@ function LeftPanel({ type, record, associations, onChange, produccion, soloVer }
           <div className="grow"><NombreEditable type={type} record={record} onSaved={onChange} edit={editNombre} onEdit={setEditNombre} />
             {type === 'deal'
               ? <div className="muted small rec-valor"><ValorEditable record={record} onSaved={onChange} />{stageOf(meta, record.props.dealstage) ? <span className="rec-etapa">{` · ${stageOf(meta, record.props.dealstage)!.stage.label}`}</span> : ''}</div>
-              : <div className="muted small">{subtitle(meta, type, record)}</div>}
+              : <div className={`muted small${type === 'order' && record.name.includes(subtitle(meta, type, record)) ? ' rec-sub-pdv' : ''}`}>{subtitle(meta, type, record)}</div>}
             {/* Pedidos: la etapa y quién lo tiene en producción, igual que en la vista previa y en la tarjeta del tablero. */}
             {type === 'order' && (record.props.hs_pipeline_stage || produccion) && (
               <div className="rec-prod">
@@ -523,6 +523,7 @@ function Timeline({ type, record, associations, onChange }: { type: ObjectType; 
           <button key={k} className={`tab ${filter === k ? 'on' : ''}`} onClick={() => setFilter(k)}>{l}{k && tl.data?.counts[k] ? <span className="count">{tl.data.counts[k]}</span> : null}</button>
         ))}
       </div>
+      <div className="tl-barra">
       <div className="row wrap" style={{ marginBottom: 8 }}>
         <div className="search grow" style={{ minWidth: 180 }}><Icon name="search" /><input className="input sm" placeholder="Buscar en la actividad…" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
         <Select className="input sm" style={{ width: 200 }} value={owner} onChange={(e) => setOwner(e.target.value)} aria-label="Responsable">
@@ -536,9 +537,10 @@ function Timeline({ type, record, associations, onChange }: { type: ObjectType; 
           Incluir la actividad de {type === 'company' ? 'sus contactos y negocios' : 'sus contactos'}
         </label>
       )}
+      </div>
       {compose && <Composer type={compose} record={record} associations={associations} onClose={() => setCompose(null)} onSaved={() => { setCompose(null); reload(); }} />}
       {!compose && (
-        <div className="row wrap" style={{ marginBottom: 8 }}>
+        <div className="row wrap tl-acciones" style={{ marginBottom: 8 }}>
           {(['note', 'email', 'call', 'task', 'meeting', 'whatsapp'] as const).map((t) => <button key={t} className="btn sm" onClick={() => setCompose(t)}><Icon name={t} size={14} />{ACTIVITY_LABEL[t]}</button>)}
         </div>
       )}

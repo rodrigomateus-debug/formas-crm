@@ -2,6 +2,7 @@
 // - tablero de Pedidos: el pie de cada columna y la barra para correrlo se alcanzan siempre (con Full HD al 150 % quedaban
 //   cortados) y entra más de cada tarjeta;
 // - menú: angosto, con todos los nombres a la vista y enteros; el botón de arriba lo agranda y queda así al recargar;
+// - detalle de un pedido: las tres columnas a la vez, con el centro más ancho que los costados, y cada dato una sola vez;
 // - nada se sale a lo ancho, y en un monitor grande y en el celular no cambia nada.
 // Necesita `npm run build` y `npm run dev` corriendo, como el resto. Sin Chromium se saltea, salvo en CI.
 import { test } from 'node:test';
@@ -98,6 +99,22 @@ test('Menú angosto: nombres a la vista, y el botón lo agranda y lo recuerda', 
   await p.setViewportSize({ width: GRANDE[0], height: GRANDE[1] });
   assert.equal(await ancho(), 248);
   assert.ok(!(await p.locator('.menu-btn').isVisible()));
+});
+
+test('Detalle de un pedido: tres columnas y el centro es el más ancho', opciones, async (t) => {
+  for (const [donde, medida] of Object.entries(CHICAS)) {
+    const p = await abrir(t, medida, `/orders/${pedido.id}`);
+    await p.locator('.record .right .panel').first().waitFor();
+    await noSeSale(p, donde);
+    const c = await p.evaluate(() => Object.fromEntries(['left', 'center', 'right'].map((k) => {
+      const e = document.querySelector(`.record .${k}`), r = e.getBoundingClientRect();
+      return [k, { x: r.left, y: r.top, ancho: r.width, sobra: e.scrollWidth - e.clientWidth }];
+    })));
+    assert.ok(c.left.x < c.center.x && c.center.x < c.right.x && Math.abs(c.left.y - c.right.y) < 2, `${donde}: Pago y Productos quedan abajo`);
+    assert.ok(c.center.ancho > c.left.ancho && c.center.ancho > c.right.ancho, `${donde}: el centro es más angosto que un costado: ${JSON.stringify(c)}`);
+    for (const k of ['left', 'right']) assert.ok(c[k].sobra <= 0, `${donde}: la columna ${k} se sale ${c[k].sobra} px`);
+    assert.ok(!(await p.locator('.rec-sub-pdv').isVisible()), `${donde}: el PDV se repite`);
+  }
 });
 
 test('Pedidos en un monitor grande y en el celular: sin cambios', opciones, async (t) => {

@@ -40,7 +40,7 @@ import { cronogramaVentas, diasVentas, direccionesVentas } from './cronogramaVen
 import { resolverCantidad, resolverQuitado } from './cambiosFinnegans';
 import { avisarBocetoMal, avisarFaltaBoceto, marcarBoceto } from './bocetoProduccion';
 import { vincularOc } from './ocManual';
-import { agregarOpcion, combinarOpciones, guardarMailProduccion, buscarEmpresasParaOpcion, listaOpciones, agregarPieza, borrarPieza, fotoPieza, renombrarPieza, servirFotoPieza, editarProduccion, editarProduccionGrupo, editarProduccionLote, guardarProduccionConfig, produccionConfig, produccionDeEmpresa, produccionDePedido, puedeEditarProduccion, recalcularPorServicios, replicaClickup, sumarPersonasProduccion, vistaProduccion } from './produccion';
+import { agregarOpcion, combinarOpciones, guardarMailProduccion, buscarEmpresasParaOpcion, listaOpciones, agregarPieza, borrarPieza, fotoDeProducto, fotoPieza, renombrarPieza, servirFotoPieza, editarProduccion, editarProduccionGrupo, editarProduccionLote, guardarProduccionConfig, produccionConfig, produccionDeEmpresa, produccionDePedido, puedeEditarProduccion, recalcularPorServicios, replicaClickup, sumarPersonasProduccion, vistaProduccion } from './produccion';
 import { adjuntosSql, armarAdjuntos, armarFotos, extrasDePedidos, fotosSql, orderProducts, type Adjuntos } from './productos';
 import { cambiarTipo } from './servicios';
 import { numeroPdv, vincularNegocio } from './vinculos';
@@ -180,6 +180,8 @@ const DEPOSITO_PUEDE: Array<[string, RegExp]> = [
   // Ver los bocetos de los pedidos de la mesa (Rodrigo 17/12/2026), sin entrar a Drive.
   ['GET', /^(?:\/api)?\/deposito\/bocetos\/\d+$/],
   ['DELETE', /^(?:\/api)?\/mensaje-adjuntos\/\d+$/],
+  // La foto cargada en el Hub para un producto, con la dirección que le da «Hoy en el depósito».
+  ['GET', /^(?:\/api)?\/produccion\/[^/]+\/foto$/],
   // Avisar un error de su pantalla (Salud del Hub, errores.ts).
   ['POST', /^(?:\/api)?\/errores$/],
 ];
@@ -217,11 +219,13 @@ const SIN_MARKETING: Array<[RegExp, string]> = [
 // atar el patrón al final exacto del segmento, para que el control se aplique igual ante cualquier variación de la ruta que
 // conserve el mismo id. El id controlado son esos dígitos (el mismo que resuelve la ruta real).
 const RUTA_REGISTRO = /\/records\/(?:contact|company|deal|order)\/(\d+)/;
+// La foto cargada en el Hub para un producto (produccion.ts, servirFotoPieza): sale en sus pedidos.
+const FOTO_PRODUCTO = /\/produccion\/[^/]+\/foto$/;
 const REMITOS_VENTAS = [/\/records\/order\/\d+\/remitos$/, /\/remitos\/\d+\/archivo$/];
 api.use('*', async (c, next) => {
   const ctx = c.get('ctx');
   if (esVentas(ctx.user)) {
-    const verRemitos = c.req.method === 'GET' && [...REMITOS_VENTAS, ...CRONOGRAMA_VENTAS].some((re) => re.test(c.req.path));
+    const verRemitos = c.req.method === 'GET' && [...REMITOS_VENTAS, ...CRONOGRAMA_VENTAS, FOTO_PRODUCTO].some((re) => re.test(c.req.path));
     const sin = verRemitos ? undefined : SIN_VENTAS.find(([re]) => re.test(c.req.path));
     if (sin) sinVentas(ctx, sin[1]);
   }
@@ -1775,6 +1779,15 @@ api.get('/records/order/:id/products', async (c) => {
   return c.json(await orderProducts(c.env, rec.id, JSON.parse(rec.props), { refresh: c.req.query('refresh') === '1' }));
 });
 
+// Cambiar la foto de un producto solo en este pedido (fotoSubida) y volver a la original (DELETE). `task`: el artículo de Producción
+// (`clickup_task` del producto). Los mismos permisos que cargarle el logo o el boceto.
+api.on(['POST', 'DELETE'], '/records/order/:id/productos/:task/foto', async (c) => {
+  const ctx = c.get('ctx');
+  canWrite(ctx);
+  const rec = await registroVisible(c, Number(c.req.param('id')), 'order');
+  return c.json(await fotoDeProducto(c.env, ctx, rec.id, c.req.param('task'), c.req.method === 'POST' ? await fotoSubida(c) : null));
+});
+
 // La lista de Pedidos con sus productos abajo (pedidosprod.ts, pedido de Rodrigo del 17/11/2026): de cada pedido de la
 // página, sus productos con foto, estado simplificado, quién los tiene en Producción y la fecha real. También para el
 // perfil Ventas (de sus pedidos): no va por /produccion. Solo los pedidos que quien pide puede ver.
@@ -2639,22 +2652,27 @@ api.post('/produccion/:task/piezas', async (c) => {
   const b = await c.req.json<{ nombre?: unknown }>();
   return c.json(await agregarPieza(c.env, c.get('ctx'), c.req.param('task'), b.nombre));
 });
-// Subartículos que creó Producción (piezas de un kit): renombrar { nombre }, borrar y la foto (multipart «foto», o desde
-// Claude JSON { base64, tipo } o { url }; DELETE la saca). Permisos en produccion.ts (subarticulo).
+// Una foto que llega de la pantalla (multipart «foto») o de Claude (JSON { base64, tipo } o { url }).
+async function fotoSubida(c: Context<App>) {
+  const file = (c.req.header('content-type') ?? '').includes('multipart/form-data')
+    ? await c.req.formData().then((f) => f.get('foto')).then((x) => (x instanceof File ? x : null))
+    : await imagenDeJson(await c.req.json<Record<string, unknown>>());
+  if (!file) throw new HttpError(400, 'Elegí una foto.');
+  return file;
+}
+// Subartículos que creó Producción (piezas de un kit): renombrar { nombre } y borrar. La foto (fotoSubida; DELETE la saca), también
+// de los artículos del pedido. Permisos en produccion.ts (subarticulo).
 api.patch('/produccion/:task/pieza', async (c) => {
   const b = await c.req.json<{ nombre?: unknown }>();
   return c.json(await renombrarPieza(c.env, c.get('ctx'), c.req.param('task'), b.nombre));
 });
 api.delete('/produccion/:task/pieza', async (c) => c.json(await borrarPieza(c.env, c.get('ctx'), c.req.param('task'))));
-api.get('/produccion/:task/foto', async (c) => servirFotoPieza(c.env, c.req.param('task')));
-api.post('/produccion/:task/foto', async (c) => {
-  const tipo = c.req.header('content-type') ?? '';
-  const file = tipo.includes('multipart/form-data')
-    ? await c.req.formData().then((f) => f.get('foto')).then((x) => (x instanceof File ? x : null))
-    : await imagenDeJson(await c.req.json<Record<string, unknown>>());
-  if (!file) throw new HttpError(400, 'Elegí una foto.');
-  return c.json(await fotoPieza(c.env, c.get('ctx'), c.req.param('task'), file));
+api.get('/produccion/:task/foto', async (c) => {
+  // Quien no ve Producción la abre solo con la dirección que le dio el Hub (`v`).
+  const u = c.get('ctx').user;
+  return servirFotoPieza(c.env, c.req.param('task'), c.req.query('v') ?? (esVentas(u) || esDeposito(u) ? '' : undefined));
 });
+api.post('/produccion/:task/foto', async (c) => c.json(await fotoPieza(c.env, c.get('ctx'), c.req.param('task'), await fotoSubida(c))));
 api.delete('/produccion/:task/foto', async (c) => c.json(await fotoPieza(c.env, c.get('ctx'), c.req.param('task'), null)));
 // Un artículo marcado «Quitado en Finnegans» (cambiosFinnegans.ts): { accion: 'anular' | 'mantener' }. Producción y administradores.
 api.post('/produccion/:task/quitado-finnegans', async (c) => {

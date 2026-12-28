@@ -59,13 +59,21 @@ test('pantalla Pedidos: columna «Fecha de creación» con la fecha de Finnegans
     assert.match(await fila(nombres[1]).innerText(), /20 (de )?nov\.? (de )?2026/);
 
     // Se ordena por ella: el clic en el encabezado pone primero la más vieja o la más nueva.
-    await p.locator('table thead th', { hasText: 'Fecha de creación' }).first().click();
-    await p.waitForTimeout(800);
-    const orden1 = (await p.locator('table tbody tr').allInnerTexts()).filter((t) => t.includes(RUN)).map((t) => (t.includes(nombres[0]) ? 'A' : 'B')).join('');
-    await p.locator('table thead th', { hasText: 'Fecha de creación' }).first().click();
-    await p.waitForTimeout(800);
-    const orden2 = (await p.locator('table tbody tr').allInnerTexts()).filter((t) => t.includes(RUN)).map((t) => (t.includes(nombres[0]) ? 'A' : 'B')).join('');
-    assert.deepEqual([orden1, orden2].sort(), ['AB', 'BA']);
+    const th = p.locator('table thead th', { hasText: 'Fecha de creación' }).first();
+    const orden = async () => (await p.locator('table tbody tr').allInnerTexts()).filter((x) => x.includes(RUN)).map((x) => (x.includes(nombres[0]) ? 'A' : 'B')).join('');
+    // Se espera el orden, no un tiempo fijo (docs/BUGS.md, 16).
+    const espera = async (buenos) => {
+      for (const hasta = Date.now() + 15000; Date.now() < hasta; await p.waitForTimeout(100)) { const o = await orden(); if (buenos.includes(o)) return o; }
+      return assert.fail(`no quedó ordenada: ${await orden()}, se esperaba ${buenos.join(' o ')}`);
+    };
+    // Sin ordenar por fecha ya está de una de las dos formas: el primer clic termina cuando el servidor contesta con ese orden.
+    const contesta = p.waitForResponse((r) => /\/api\/records\/order\?.*sort=fecha_pedido/.test(r.url()));
+    await th.click();
+    await contesta;
+    await p.waitForTimeout(300);
+    const primero = await espera(['AB', 'BA']);
+    await th.click();
+    await espera([primero === 'AB' ? 'BA' : 'AB']);
 
     // Columnas guardadas de antes (con el alta y sin la fecha de creación): se ve la fecha de creación en su lugar.
     await p.evaluate(() => {

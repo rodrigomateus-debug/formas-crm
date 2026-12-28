@@ -96,7 +96,7 @@ export async function produccionDePedidos(db: D1Database, ids: number[]): Promis
         WHERE li.record_id IN (SELECT value FROM json_each(?))`).bind(lista2),
     ]);
     type FilaFoto = { k: 'li' | 'it' | 'so'; record_id: number; pos: number; code: string | null; description: string | null; quantity: number | null;
-      li_name: string | null; name: string | null; foto_cot: string | null; foto_fin: string | null; foto_sku: string | null; cantidades: string | null };
+      li_name: string | null; name: string | null; foto_cot: string | null; foto_fin: string | null; foto_sku: string | null; cantidades: string | null; clickup_task: string | null; foto_propia: string | null };
     const filasTipo = tipos.results as Array<{ record_id: number; pos: number; tipo: string; talle: string | null; grupo_talle: string | null }>;
     const servicio = new Set(filasTipo.filter((t) => t.tipo === 'servicio').map((t) => `${t.record_id}:${t.pos}`));
     const talleDe = new Map(filasTipo.map((t) => [`${t.record_id}:${t.pos}`, t]));

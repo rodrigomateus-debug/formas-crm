@@ -19,6 +19,7 @@ import { alDia, creadoDe, cumple, cumpleCreado, cumpleEntrega, DE_LISTA, FiltroC
 import { NombreProveedor, sugerirEmpresas } from '../proveedores';
 import { RecordPreview } from './RecordPage';
 import { BotonVacias, useColapso } from './Board';
+import { AmpliarFoto, FotoProducto } from '../FotoProducto';
 import { NotasDelProducto, useCambioNotas, type ResumenNotas } from '../notasProducto';
 import { revisarFestejos } from '../Chispin';
 import { FAMILIAS, SUBFAMILIAS, subcategoriaDe } from '../iconosProducto';
@@ -117,7 +118,7 @@ interface Vista { pdvs: Pdv[]; personas: Persona[]; opciones: Opcion[]; estados:
 // `replica_clickup` apagada: el Hub es la fuente de Producción y no se escribe ni se lee ClickUp (produccionhub.ts).
 interface ConfigProduccion { unidades: string[]; replica_clickup?: boolean; hub_desde?: string | null }
 // 'pieza': no es un campo, es «Agregar pieza» en el artículo de un kit (valor: el nombre; POST /produccion/:task/piezas).
-// 'pieza_nombre', 'pieza_foto' (FormData o null) y 'pieza_borrar': el «Editar» de un subartículo (PATCH/DELETE /produccion/:task/pieza y /foto).
+// 'pieza_nombre', 'pieza_foto' (FormData o null; la foto, de cualquier artículo) y 'pieza_borrar': el «Editar» de un subartículo (PATCH/DELETE /produccion/:task/pieza y /foto).
 // 'quitado': un artículo «Quitado en Finnegans» (valor: 'anular' o 'mantener'; POST /produccion/:task/quitado-finnegans).
 // 'cantidad_fin': la cantidad que cambió en Finnegans (valor: 'usar' o 'mantener'; POST /produccion/:task/cantidad-finnegans).
 // 'boceto': abre la ventana para decir cómo está el boceto (POST /produccion/boceto).
@@ -198,8 +199,8 @@ function ChipFotosReales({ fotos }: { fotos?: FotoRealPdv[] }) {
       <button type="button" className="chip-bultos chip-fotos" title={titulo} aria-label={titulo} aria-expanded={abierto} onClick={() => setAbierto((v) => !v)}>
         <Icon name="camera" size={12} />{fotos.length}</button>
       {abierto && <div className="chip-fotos-pop" role="dialog" aria-label={titulo}>
-        {fotos.map((f) => <a key={f.adjunto_id} href={`/api/deposito/adjuntos/${f.adjunto_id}`} target="_blank" rel="noreferrer" title={`${f.producto}, ${f.sentido === 'sale' ? 'al salir' : 'al entrar'}`}>
-          <img src={`/api/deposito/adjuntos/${f.adjunto_id}`} alt="" loading="lazy" /><span>{f.producto}</span><small>{f.sentido === 'sale' ? 'Al salir' : 'Al entrar'}</small></a>)}
+        {fotos.map((f) => <AmpliarFoto key={f.adjunto_id} url={`/api/deposito/adjuntos/${f.adjunto_id}`} nombre={`${f.producto}, ${f.sentido === 'sale' ? 'al salir' : 'al entrar'}`}>
+          <img src={`/api/deposito/adjuntos/${f.adjunto_id}`} alt="" loading="lazy" /><span>{f.producto}</span><small>{f.sentido === 'sale' ? 'Al salir' : 'Al entrar'}</small></AmpliarFoto>)}
       </div>}
     </span>
   );
@@ -468,7 +469,7 @@ export default function ProduccionPage() {
       try {
         const { resultado: r, ultimo } = await guardarPdv(pdv.task_id, () => http<{ pdv: Pdv | null }>(metodo, ruta, campo === 'pieza_nombre' ? { nombre: valor } : campo === 'pieza_foto' ? valor ?? undefined : undefined));
         ponerPdv(r, ultimo, consulta);
-        toast(campo === 'pieza_borrar' ? 'Listo: se borró el subartículo' : campo === 'pieza_nombre' ? 'Listo: nombre cambiado' : valor == null ? 'Listo: se sacó la foto' : 'Listo: foto cargada');
+        toast(campo === 'pieza_borrar' ? 'Listo: se borró el subartículo' : campo === 'pieza_nombre' ? 'Listo: nombre cambiado' : valor == null ? 'Listo: se sacó la foto cargada' : 'Listo: foto cargada');
       } catch (e) { toast((e as Error).message, true); throw e; }
       return;
     }
@@ -487,6 +488,7 @@ export default function ProduccionPage() {
   // otros quedan y se avisa; la pantalla muestra cómo quedó.
   const editarGrupo = async (pdv: Pdv, tareas: string[], campo: Campo, valor: unknown, boceto?: MarcaBoceto): Promise<void> => {
     if (campo === 'oc') return vincularOc(pdv, tareas, valor as CambioOc);
+    if (campo === 'pieza_foto') return editar(pdv, tareas[0], campo, valor);   // el servidor la pone en todos los talles
     if (!boceto && preguntar(pdv, tareas, campo, valor, (b) => { editarGrupo(pdv, tareas, campo, valor, b); })) return;
     const consulta = numeroCarga.current;
     setV((cur) => cur && { ...cur, pdvs: cur.pdvs.map((p) => (p.task_id !== pdv.task_id ? p : tareas.reduce((x, t) => aplicar(x, t, campo, valor), p))) });
@@ -1255,7 +1257,7 @@ type Lote = { elegidos: Set<string>; marcar: (ids: string[], on: boolean) => voi
 function Lista({ lote, pdvs, v, editar, editarGrupo, abierto, algunoAbierto, onToggle, onTodos, onAbrir, sel, filtros, orden, onOrden, ocultas, agrupar }: {
   lote: Lote | null;
   filtros: { f: FiltrosCol; onChange: (f: FiltrosCol) => void; ctx: CtxFiltros }; orden: Orden; onOrden: (o: Orden) => void; ocultas: string; agrupar: AgruparProd;
-  pdvs: Pdv[]; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; editarGrupo: EditarGrupo; abierto: (id: string) => boolean; algunoAbierto: boolean; onToggle: (id: string) => void; onTodos: (abrir: boolean) => void; onAbrir: (p: Pdv) => void; sel: number | null;
+  pdvs: Pdv[]; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => Promise<void> | void; editarGrupo: EditarGrupo; abierto: (id: string) => boolean; algunoAbierto: boolean; onToggle: (id: string) => void; onTodos: (abrir: boolean) => void; onAbrir: (p: Pdv) => void; sel: number | null;
 }) {
   const provs = useMemo(() => opcionesDe(v, 'proveedor').map((o) => <option key={o.value} value={o.value}><NombreProveedor>{o.label}</NombreProveedor></option>), [v.opciones]);   // eslint-disable-line react-hooks/exhaustive-deps
   const imps = useMemo(() => opcionesDe(v, 'impresor').map((o) => <option key={o.value} value={o.value}><NombreProveedor>{o.label}</NombreProveedor></option>), [v.opciones]);    // eslint-disable-line react-hooks/exhaustive-deps
@@ -1334,7 +1336,7 @@ function Lista({ lote, pdvs, v, editar, editarGrupo, abierto, algunoAbierto, onT
 }
 
 const GrupoPdv = memo(function GrupoPdv({ marcados, marcar, p, v, editar, editarGrupo, abierto, onToggle, provs, imps, onAbrir, elegido, ocultas }: {
-  marcados: string | null; marcar?: Lote['marcar']; p: Pdv; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; editarGrupo: EditarGrupo; abierto: boolean; onToggle: (id: string) => void; provs: ReactNode; imps: ReactNode;
+  marcados: string | null; marcar?: Lote['marcar']; p: Pdv; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => Promise<void> | void; editarGrupo: EditarGrupo; abierto: boolean; onToggle: (id: string) => void; provs: ReactNode; imps: ReactNode;
   onAbrir: (p: Pdv) => void; elegido: boolean; ocultas: string;
 }) {
   const ver = verCol(ocultas);
@@ -1455,7 +1457,7 @@ function FilaArticulo({ casilla, marcada, a, p, v, ed, editar, provs, imps, list
         : <div className="prod-art-t">
           {plegado !== undefined && <button type="button" className="btn ghost xs prod-sub-btn" onClick={(e) => { e.stopPropagation(); onPlegar?.(); }} aria-expanded={!plegado}
             aria-label={`${verboColapsar(!plegado)} los subartículos de ${a.nombre}`} title={`${verboColapsar(!plegado)} los subartículos`}><Flecha abierto={!plegado} /></button>}
-          <FotoProducto url={a.foto} nombre={a.nombre} />
+          <FotoProducto url={a.foto} nombre={a.nombre} original={!a.kit} cambiar={ed ? (f) => editar(p, a.task_id, 'pieza_foto', f) : undefined} />
           {/* El nombre con todo el ancho y, abajo, los avisos (logo, costo del logo, notas): antes iban al lado y lo tapaban. */}
           <div className="prod-art-txt"><span className="ellipsis" title={a.nombre}>{a.nombre}</span>
             {/* Abajo, solo lo que informa. Lo que se acciona va a la derecha del nombre y aparece al pasar el mouse. */}
@@ -1621,7 +1623,7 @@ function FilaGrupoTalles({ casilla, marcada, g, p, v, ed, editarGrupo, provs, im
       <td className="prod-nombre"><div className="prod-art-t">
         <button type="button" className="btn ghost xs prod-talles-btn" onClick={onToggle} aria-expanded={abierto}
           aria-label={`${verboColapsar(abierto)} los talles de ${g.nombre}`} title={`${verboColapsar(abierto)} los talles`}><Flecha abierto={abierto} /></button>
-        <FotoProducto url={ts.find((a) => a.foto)?.foto} nombre={g.nombre} />
+        <FotoProducto url={ts.find((a) => a.foto)?.foto} nombre={g.nombre} cambiar={ed ? (f) => editarGrupo(p, ts.map((a) => a.task_id), 'pieza_foto', f) : undefined} />
         <div className="prod-art-txt"><span className="ellipsis" title={g.nombre}>{g.nombre}</span>
           {/* Un solo renglón (Rodrigo 22/12/2026: ninguna fila de más de dos): el logo, los avisos y, al final, los talles que entran. */}
           <div className="prod-art-linea2">
@@ -1817,21 +1819,6 @@ function Notas({ a, p, v, icono }: { a: Articulo; p: Pdv; v: Vista; icono?: bool
     puedeAgregar={v.puede_editar} className="prod-nota" soloIcono={icono} />;
 }
 
-// La foto del producto a la izquierda del nombre, como en los productos del pedido (la misma foto). Un clic la abre
-// grande; sin foto, el ícono de producto.
-const fotosRotas = new Set<string>();
-export function FotoProducto({ url, nombre, grande }: { url?: string | null; nombre: string; grande?: boolean }) {
-  const [rota, setRota] = useState(() => !url || fotosRotas.has(url));
-  useEffect(() => { setRota(!url || fotosRotas.has(url)); }, [url]);
-  const cls = `prod-foto${grande ? ' grande' : ''}`;
-  if (rota || !url) return <span className={`${cls} vacia`} aria-hidden><Icon name="order" size={grande ? 18 : 14} /></span>;
-  return (
-    <a href={url} target="_blank" rel="noreferrer" className={cls} title={`Ver la foto de ${nombre}`} onClick={(e) => e.stopPropagation()} draggable={false}>
-      <img src={url} alt="" loading="lazy" draggable={false} onError={() => { fotosRotas.add(url); setRota(true); }} />
-    </a>
-  );
-}
-
 // ---------- Tablero: una columna por etapa del pedido, una tarjeta por PDV con sus artículos adentro ----------
 
 // Pedido de Rodrigo del 12/11/2026: el PDV es la tarjeta y sus productos van como hijos, cada uno con su estado. Las
@@ -1844,7 +1831,7 @@ const SOLO_CON_PDV = ['1237498998', '3c85a297-e9ce-400b-b42e-9f16853d69d6'];
 const MAX_ARTICULOS = 4;
 
 function Tablero({ pdvs, v, editar, editarGrupo, onAbrir, sel, vacias, agrupar }: {
-  pdvs: Pdv[]; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; editarGrupo: EditarGrupo; onAbrir: (p: Pdv) => void; sel: number | null; vacias: boolean; agrupar: AgruparProd;
+  pdvs: Pdv[]; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => Promise<void> | void; editarGrupo: EditarGrupo; onAbrir: (p: Pdv) => void; sel: number | null; vacias: boolean; agrupar: AgruparProd;
 }) {
   const { meta } = useMeta();
   if (agrupar === 'estado_producto') return <TableroPorEstado pdvs={pdvs} v={v} editar={editar} editarGrupo={editarGrupo} onAbrir={onAbrir} vacias={vacias} />;
@@ -1891,7 +1878,7 @@ function Tablero({ pdvs, v, editar, editarGrupo, onAbrir, sel, vacias, agrupar }
 
 // El tablero con columnas por unidad, vendedor o cliente (por estado del PDV es el de arriba).
 function TableroAgrupado({ pdvs, v, editar, editarGrupo, onAbrir, sel, vacias, agrupar }: {
-  pdvs: Pdv[]; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; editarGrupo: EditarGrupo; onAbrir: (p: Pdv) => void; sel: number | null; vacias: boolean; agrupar: AgruparProd;
+  pdvs: Pdv[]; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => Promise<void> | void; editarGrupo: EditarGrupo; onAbrir: (p: Pdv) => void; sel: number | null; vacias: boolean; agrupar: AgruparProd;
 }) {
   const { meta } = useMeta();
   const colapso = useColapso(`crm.board.collapsed.produccion.${agrupar}`, vacias);
@@ -1970,7 +1957,7 @@ function gruposPorEstado(v: Vista, pdvs: Pdv[]): GrupoProd[] {
 }
 
 function TableroPorEstado({ pdvs, v, editar, editarGrupo, onAbrir, vacias }: {
-  pdvs: Pdv[]; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; editarGrupo: EditarGrupo; onAbrir: (p: Pdv) => void; vacias: boolean;
+  pdvs: Pdv[]; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => Promise<void> | void; editarGrupo: EditarGrupo; onAbrir: (p: Pdv) => void; vacias: boolean;
 }) {
   const colapso = useColapso('crm.board.collapsed.produccion.estado_producto', vacias);
   const cols = useMemo(() => agruparPorEstado(v, pdvs), [v, pdvs]);
@@ -2080,7 +2067,7 @@ function ResumenPdvFijo({ p, v, onAbrir, onCerrar }: { p: Pdv; v: Vista; onAbrir
 }
 
 const TarjetaProducto = memo(function TarjetaProducto({ x, p, v, editar, editarGrupo, onAbrir, onElegir, onDrag, pos, total }: {
-  x: Producto; p: Pdv; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; editarGrupo: EditarGrupo; onAbrir: (p: Pdv) => void; onElegir: (id: string) => void;
+  x: Producto; p: Pdv; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => Promise<void> | void; editarGrupo: EditarGrupo; onAbrir: (p: Pdv) => void; onElegir: (id: string) => void;
   onDrag: (d: { p: Pdv; tareas: string[] } | null) => void; pos: number; total: number;
 }) {
   const ed = v.puede_editar && p.editable;
@@ -2109,7 +2096,7 @@ const TarjetaProducto = memo(function TarjetaProducto({ x, p, v, editar, editarG
 });
 
 const TarjetaPdv = memo(function TarjetaPdv({ p, v, editar, editarGrupo, onAbrir, elegido }: {
-  p: Pdv; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; editarGrupo: EditarGrupo; onAbrir: (p: Pdv) => void; elegido: boolean;
+  p: Pdv; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => Promise<void> | void; editarGrupo: EditarGrupo; onAbrir: (p: Pdv) => void; elegido: boolean;
 }) {
   const [todos, setTodos] = useState(false);
   const ed = v.puede_editar && p.editable;
@@ -2156,14 +2143,14 @@ const TarjetaPdv = memo(function TarjetaPdv({ p, v, editar, editarGrupo, onAbrir
   );
 });
 
-function HijoArticulo({ a, p, v, ed, editar }: { a: Articulo; p: Pdv; v: Vista; ed: boolean; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void }) {
+function HijoArticulo({ a, p, v, ed, editar }: { a: Articulo; p: Pdv; v: Vista; ed: boolean; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => Promise<void> | void }) {
   const prov = etiquetaOpcion(v, 'proveedor', a.proveedor);
   const imp = etiquetaOpcion(v, 'impresor', a.impresor);
   const eligeOc = ed && !a.kit && !ANULADOS.includes(a.estado) && (!!p.ocs_libres?.length || !!a.oc?.length);
   return (
     <div className={`prod-hijo${a.de ? ' prod-hijo-sub' : ''}${CERRADOS.includes(a.estado) ? ' cerrado' : ''}`}>
       <div className="row" style={{ gap: 8, minWidth: 0, alignItems: 'flex-start' }}>
-        <FotoProducto url={a.foto} nombre={a.nombre} />
+        <FotoProducto url={a.foto} nombre={a.nombre} original={!a.kit} cambiar={ed ? (f) => editar(p, a.task_id, 'pieza_foto', f) : undefined} />
         <div style={{ minWidth: 0, flex: 1 }}>
           <div className="prod-hijo-t" title={a.nombre}>{a.nombre}</div>
           <ChipsArticulo a={a} p={p} v={v} onBoceto={ed ? () => editar(p, a.task_id, 'boceto', null) : undefined} />
@@ -2199,7 +2186,7 @@ function HijoTalles({ g, p, v, ed, editarGrupo }: { g: Extract<Producto, { k: 'g
   return (
     <div className={`prod-hijo${ts.every((a) => CERRADOS.includes(a.estado)) ? ' cerrado' : ''}`}>
       <div className="row" style={{ gap: 8, minWidth: 0, alignItems: 'flex-start' }}>
-        <FotoProducto url={ts.find((a) => a.foto)?.foto} nombre={g.nombre} />
+        <FotoProducto url={ts.find((a) => a.foto)?.foto} nombre={g.nombre} cambiar={ed ? (f) => editarGrupo(p, ts.map((a) => a.task_id), 'pieza_foto', f) : undefined} />
         <div style={{ minWidth: 0, flex: 1 }}>
           <div className="prod-hijo-t" title={g.nombre}>{g.nombre}</div>
           <div className="prod-art-chips"><IconoBoceto arts={ts} p={p} /><ChipBoceto a={ts.find((a) => a.boceto) ?? ts[0]} onClick={ed ? () => editarGrupo(p, ts.map((a) => a.task_id), 'boceto', null) : undefined} /><ChipNp np={ts.map((a) => a.np).find(Boolean)} /><AvisoLogo estado={ts.map((a) => a.logo).find(Boolean)} /><CostoLogoChip c={g.costo} cantidad={cant} talles={ts.length} />

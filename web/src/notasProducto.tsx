@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { http, cabecerasVerComo, useToast, Icon, recordUrl, fmtDate, fmtRelative, Cargando } from './lib';
 import { contarEnvio } from './sinGuardar';
 import { MostrarOcultar } from './botones';
+import { AmpliarFoto, FotoProducto } from './FotoProducto';
 import { Modal, UserAvatar, alEsc } from './components';
 import { Select } from './Select';
 
@@ -144,8 +145,7 @@ export function FichaProducto({ sku, nombre, foto, recordId, taskId, nueva, onCl
     <Modal title="Notas del producto" onClose={onClose} wide>
       <div className="nota-ficha">
         <div className="nota-ficha-head">
-          {img ? <a href={img} target="_blank" rel="noreferrer" className="product-img" title="Ver la foto"><img src={img} alt="" /></a>
-            : <span className="product-img none" aria-hidden><Icon name="order" size={18} /></span>}
+          <FotoProducto url={img} nombre={titulo} clase="product-img" vacia="none" icono={18} />
           <div style={{ minWidth: 0 }}>
             <div className="nota-ficha-nombre">{titulo}</div>
             <div className="small muted">
@@ -361,9 +361,9 @@ function Nota({ n, f, puede, onCambio }: { n: NotaProducto; f: Ficha; puede: boo
         <div className="nota-fotos">
           {n.fotos.map((id, i) => (
             <span key={id} className="nota-foto">
-              <a href={urlFoto(id)} target="_blank" rel="noreferrer" title="Ver la foto">
-                <img src={urlFoto(id)} alt={`Foto ${i + 1} de ${n.fotos.length} de la nota sobre ${n.sku}`} loading="lazy" />
-              </a>
+              <AmpliarFoto url={urlFoto(id)} nombre={`Foto ${i + 1} de ${n.fotos.length} de la nota sobre ${n.sku}`} etiqueta={`Ver la foto ${i + 1} de ${n.fotos.length} de la nota sobre ${n.sku}`}>
+                <img src={urlFoto(id)} alt="" loading="lazy" />
+              </AmpliarFoto>
               {editando && n.puede_editar && <button type="button" className="nota-foto-x" onClick={() => sacarFoto(id)} aria-label="Sacar la foto"><Icon name="x" size={12} /></button>}
             </span>
           ))}

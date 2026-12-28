@@ -613,7 +613,7 @@ function IndexFor({ type }: { type: ObjectType }) {
   const pager = (
     <div className="pager">
       <span>Por página</span>
-      <Select className="input sm" style={{ width: 84 }} value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(0); }}>
+      <Select className="input sm" style={{ width: 84 }} aria-label="Por página" title="Por página" value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(0); }}>
         {[25, 50, 100, 200].map((n) => <option key={n}>{n}</option>)}
       </Select>
       <span className="num">{list.data ? `${Math.min(page * pageSize + 1, list.data.total)}–${Math.min((page + 1) * pageSize, list.data.total)} de ${list.data.total}` : ''}</span>

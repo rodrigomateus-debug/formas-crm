@@ -25,7 +25,7 @@ import { revisarFestejos } from '../Chispin';
 import { FAMILIAS, SUBFAMILIAS, subcategoriaDe } from '../iconosProducto';
 import { BotonColapsar, ElegirColumnas, hayAbiertos, verboColapsar } from '../vistaControles';
 import { ChipInterno } from './Conversacion';
-import { BotonBoceto, ChipBoceto, conArchivo, IconoBoceto, quePreguntar, VentanaBoceto, type PreguntaDeBoceto } from '../bocetoProduccion';
+import { BotonBoceto, ChipBoceto, conArchivo, IconoBoceto, IconoBocetoPdv, quePreguntar, VentanaBoceto, type PreguntaDeBoceto } from '../bocetoProduccion';
 import { EVENTO_ARCHIVOS } from './CargarAdjunto';
 import { sinBoceto, type Boceto, type BocetosSueltos, type EligeBoceto, type MarcaBoceto } from '../../../src/worker/bocetoRegla';
 import { BotonMailImpresor, ChipMail, EVENTO_MAIL_IMPRESOR } from '../mailImpresor';
@@ -81,6 +81,7 @@ interface Pdv extends Articulo {
 fotos_reales?: FotoRealPdv[];   // las «Foto real» que sacó el depósito a sus productos al salir o al entrar (Rodrigo 16/12/2026)
 bultos?: TotalBultosPdv | null;   // el total de bultos del PDV, de todas sus tarjetas del Cronograma (Rodrigo 16/12/2026)
   bocetos_sin_asignar?: BocetosSueltos | null;   // los que no son de ningún producto: el iconito naranja (IconoBoceto)
+  articulos_pdv?: Articulo[];                    // todos, cuando `articulos` trae solo los de un filtro o un grupo: los cuenta IconoBocetoPdv
   // Cuántos mensajes tiene el pedido (produccion.ts, mensajesDePedidos): conversación y, para el equipo, el chat interno.
   mensajes?: { total: number; conversacion: number; interno: number; ultimo: string } | null;
     evento?: boolean;   // el pedido es un evento (tipo_de_pedido EVENTO): «★ Evento» en la fila, la tarjeta y el filtro «Solo eventos»
@@ -565,7 +566,7 @@ export default function ProduccionPage() {
     const { creado: _creado, ...deProductos } = columnas;
     const porColumna = hayFiltros(deProductos);
     const queda = (a: Articulo) => (!porColumna || cumple(a, deProductos, ctxFiltros)) && (!soloSinBoceto || sinBoceto(a.boceto));
-    const pdvs = porColumna || soloSinBoceto ? v.pdvs.map((p) => ({ ...p, articulos: p.articulos.filter(queda) })).filter((p) => p.articulos.length) : v.pdvs;
+    const pdvs = porColumna || soloSinBoceto ? v.pdvs.map((p) => ({ ...p, articulos: p.articulos.filter(queda), articulos_pdv: p.articulos })).filter((p) => p.articulos.length) : v.pdvs;
     return pdvs.filter((p) => {
       if (!cumpleCreado(p.creado, columnas) || !cumpleEntrega(p, columnas)) return false;
       if (persona === 'nadie' && p.asignados_todos.length) return false;
@@ -1245,7 +1246,7 @@ function agruparPorProducto(pdvs: Pdv[], agrupar: 'familia' | 'subfamilia') {
     for (const [k, arts] of por) {
       const g = m.get(k) ?? grupo(k);
       // Si todos sus productos son de este grupo, el mismo PDV (las filas y tarjetas no se vuelven a dibujar).
-      g.pdvs.push(arts.length === p.articulos.length ? p : { ...p, articulos: arts });
+      g.pdvs.push(arts.length === p.articulos.length ? p : { ...p, articulos: arts, articulos_pdv: p.articulos_pdv ?? p.articulos });
       m.set(k, g);
     }
   }
@@ -1391,7 +1392,7 @@ const GrupoPdv = memo(function GrupoPdv({ marcados, marcar, p, v, editar, editar
                   {p.unidad && !unidadDeTexto(p.unidad) && `${p.owner_id || p.vendedor ? ' · ' : ''}${UNIDADES.find((u) => u.value === p.unidad)?.label ?? p.unidad}`}
                   {p.etiquetas.map((t) => <span key={t} className="tag" style={{ marginLeft: 6, height: 18 }}>{t}</span>)}
                 </span>
-                {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><IconoBoceto arts={p.articulos} p={p} delPdv /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
+                {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><IconoBocetoPdv p={p} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
               </div>
             </div>
           </div>
@@ -1942,7 +1943,7 @@ function agruparPorEstado(v: Vista, pdvs: Pdv[]): ColEstado[] {
   return [...cols.entries()].sort(([a], [b]) => (orden.indexOf(a) < 0 ? 999 : orden.indexOf(a)) - (orden.indexOf(b) < 0 ? 999 : orden.indexOf(b))).map(([estado, subs]) => {
     const subgrupos = [...subs.entries()].sort(([a, x], [b, y]) => (a === '￿' ? 1 : 0) - (b === '￿' ? 1 : 0) || (x.label ?? '').localeCompare(y.label ?? '', 'es'))
       .map(([k, x]) => {
-        const partes = [...x.arts.entries()].map(([p, arts]) => (arts.length === p.articulos.length ? p : { ...p, articulos: arts }));
+        const partes = [...x.arts.entries()].map(([p, arts]) => (arts.length === p.articulos.length ? p : { ...p, articulos: arts, articulos_pdv: p.articulos_pdv ?? p.articulos }));
         return { k, label: x.label, campo: x.campo, pdvs: partes, n: partes.reduce((n, p) => n + productosDe(p).length, 0) };
       });
     return { estado, subgrupos, n: subgrupos.reduce((n, g) => n + g.n, 0) };
@@ -2052,7 +2053,7 @@ function ResumenPdvFijo({ p, v, onAbrir, onCerrar }: { p: Pdv; v: Vista; onAbrir
     <div className="prod-fijo" role="status">
       {unidadDeTexto(p.unidad) && <UnidadBadge k={unidadDeTexto(p.unidad)!} compact />}
       <b className="prod-npdv" title={`PDV ${p.npdv ?? ''}`}>{p.npdv ?? '—'}</b>
-      {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><IconoBoceto arts={p.articulos} p={p} delPdv /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
+      {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><IconoBocetoPdv p={p} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
       <span className="ellipsis prod-fijo-cliente">{p.cliente ?? 'Sin cliente'}</span>
       <span className="muted small">{productos.length === 1 ? '1 producto' : `${productos.length} productos`}{estados.length > 1 ? ` en ${estados.length} estados` : ''}:</span>
       {/* Clic en un estado: lleva a la tarjeta (la columna puede estar lejos o más abajo). */}
@@ -2085,7 +2086,7 @@ const TarjetaProducto = memo(function TarjetaProducto({ x, p, v, editar, editarG
           onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onAbrir(p); } }}>{p.npdv}</Link>
           : <span className="prod-npdv" title={`PDV ${p.npdv ?? ''}`}>{p.npdv ?? '—'}</span>}
         <span className="prod-cliente ellipsis" title={p.cliente ?? undefined}>{p.cliente ?? 'Sin cliente'}</span>
-        {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><IconoBoceto arts={p.articulos} p={p} delPdv /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
+        {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><IconoBocetoPdv p={p} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
         {total > 1 && <span className="small muted prod-de" title={`Producto ${pos} de ${total} del PDV ${p.npdv ?? ''}`}>{pos} de {total}</span>}
       </div>
       <div className="prod-hijos">
@@ -2121,7 +2122,7 @@ const TarjetaPdv = memo(function TarjetaPdv({ p, v, editar, editarGrupo, onAbrir
           <Vendedor p={p} />{[p.creado && `Creado ${fechaCreado(p.creado)}`, p.entrega_prometida && `Pactada ${dia(p.entrega_prometida.slice(0, 10))}`].filter(Boolean).map((x, i) => `${i > 0 || p.owner_id || p.vendedor ? ' · ' : ''}${x}`).join('')}
         </div>
         {/* Las marcas en su renglón, como etiquetas de tarjeta: solo si hay alguna (si no, el renglón no existe) (17/12/2026). */}
-        <div className="prod-card-marcas">{p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><IconoBoceto arts={p.articulos} p={p} delPdv /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} /></div>
+        <div className="prod-card-marcas">{p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><IconoBocetoPdv p={p} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} /></div>
         <div className="row" style={{ gap: 8, justifyContent: 'space-between', minWidth: 0 }}>
           {/* En la tarjeta, todos los que tienen algo del PDV; elegir reasigna el PDV y sus artículos abiertos. */}
           <Asignados ids={p.asignados_todos} personas={v.personas} editable={v.puede_editar} label={`PDV ${p.npdv}`} nota={NOTA_PDV}

@@ -132,6 +132,15 @@ export const BETA: FuncionBeta[] = [
     ],
   },
   {
+    // El Rotulador (web/rotulador, docs/ROTULOS.md). No se guarda nada al imprimir, así que el uso no se mide.
+    clave: 'rotulador', nombre: 'Rotulador', desde: '2026-12-28',
+    criterios: [
+      { texto: 'Usado una semana por la mesa con entregas de verdad, también divididas', hecho: false },
+      dias('2026-12-28', 14),
+      sinErrores('rotulador'),
+    ],
+  },
+  {
     // Quién está usando el Hub ahora (docs/PRESENCIA.md). No se guarda nada, así que el uso no se mide.
     clave: 'presencia', nombre: 'Quién está en el Hub', desde: '2026-12-24',
     criterios: [

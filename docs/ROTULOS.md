@@ -13,6 +13,21 @@ Hub en la Zebra, a un color. Sale **un rótulo por bulto**, de 100 × 100 mm (ta
 - Los ven Depósito, Logística, Producción y los administradores. Ventas, Marketing y «Solo mira», no.
 - El Depósito no ve la dirección en su pantalla; en los rótulos sí, porque va impresa en la caja.
 
+## El Rotulador
+
+Pedido de Rodrigo del 28/12/2026: una página aparte, solo para rótulos, para empezar a usarlos ya. Está en **`/rotulador/`** (y con
+el PDV en el enlace, `/rotulador/?pdv=123`), con el mismo ingreso que el Hub: Google o el código del Depósito. En «Hoy en el
+depósito» hay un enlace arriba. Los perfiles son los mismos que ven los rótulos.
+
+- Se elige el PDV: por número, por cliente o de la lista de los que salen en estos días. **No hace falta que tenga fecha.**
+- Viene todo cargado: una entrega por día y por lugar, con su dirección, quién recibe, el expreso, los productos y los bultos
+  anotados. Las ya entregadas aparecen sin marcar, por si hay que volver a imprimir.
+- **Dividir entrega** pide cuánto de cada producto va a la otra. Las dos quedan sin bultos, porque las cajas ya no son las mismas.
+- Se puede cambiar todo, sacar o agregar productos y entregas, imprimir solo algunas o un solo bulto, y hacer un rótulo en blanco
+  para un PDV que no está en el Hub. Cada entrega numera sus propias cajas.
+- **Nada de eso toca el pedido, el Cronograma ni los bultos anotados.** Los cambios se recuerdan 30 días en ese navegador, y
+  «Volver a lo del Hub» los descarta. Si el pedido cambió después, lo avisa.
+
 ## De dónde sale cada dato
 
 | En el rótulo | De dónde |
@@ -52,4 +67,7 @@ se elige uno y se dice cuántos bultos van ahí.
 - `src/worker/rotulos.ts`: `GET /api/deposito/rotulos?tarjeta=` (los datos y los avisos) y `/api/deposito/rotulos/hoja` (la hoja
   para imprimir). `tarjeta` es la `clave` de la tarjeta. No guarda nada: no tiene tablas.
 - Conector: `deposito_rotulos`, con los mismos perfiles; devuelve los datos, los avisos y el enlace a la hoja.
-- Prueba: `test/rotulos.test.mjs`.
+- El Rotulador: `web/rotulador` (app aparte, `vite.rotulador.config.ts`, en `dist/rotulador`) y `src/worker/rotulador.ts`:
+  `GET /api/deposito/rotulador?q=` (los PDV), `/pdv?pdv=` (sus entregas) y `/hoja` (la hoja de una o varias). Las direcciones salen de
+  `rutaDelDia` con las entregas del PDV (`entregasDePdv`) en vez de las de un día. Conector: `deposito_rotulador`.
+- Pruebas: `test/rotulos.test.mjs` y `test/rotulador.test.mjs`.

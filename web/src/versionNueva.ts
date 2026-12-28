@@ -43,6 +43,7 @@ function leerMia(): Version | null {
 }
 /** La versión de esta pestaña; null en desarrollo. */
 export const MIA = leerMia();
+const ABIERTA = Date.now();
 
 // ---------- Actualizar, sin quedar en un círculo ----------
 
@@ -130,13 +131,15 @@ function paso() {
   const i = intentos(nueva.version);
   if (i.n >= 2) return poner({ fase: 'no-pudo' });
   const hay = loQueHay();
+  // Con la conexión lenta la página nueva puede tardar y esta sigue viva: otra recarga sola cortaría la que está en camino.
+  const enCamino = i.at > ABIERTA;
   // Recién recargada y sigue la vieja: se prueba enseguida de la otra forma, sin esperar otro margen.
-  if (i.n === 1 && Date.now() - i.at < min && !hay) return void recargar(true);
+  if (i.n === 1 && !enCamino && Date.now() - i.at < min && !hay) return void recargar(true);
   if (esperando) {
     if (hay !== 'ocupado') return void recargar(false);
     return poner({ fase: 'obligatoria', sinGuardar: false, actualizando: true });
   }
-  if (!hay && quieto()) {
+  if (!hay && !enCamino && quieto()) {
     if (volvioQuieto || (!document.hidden && Date.now() >= limite)) return void recargar(true);
     if (document.hidden) {
       azar ||= Date.now() + Math.random() * AZAR_MS;

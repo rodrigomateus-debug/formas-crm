@@ -27,7 +27,7 @@ const usuario = (n, extra = {}) => api('POST', '/users', { email: `${n}.${RUN}@f
 const MIN = 60_000;
 
 // `viejas`: cuántas veces seguidas la página llega con la marca vieja.
-async function abrir(u, ruta, { viejas = 1, celular = false, fecha = 1 } = {}) {
+async function abrir(u, ruta, { viejas = 1, celular = false, fecha = 1, demora = null } = {}) {
   const ctx = await navegador.newContext({ viewport: celular ? { width: 390, height: 844 } : { width: 1366, height: 820 }, isMobile: celular, hasTouch: celular,
     deviceScaleFactor: CAPTURAS ? 2 : 1, locale: 'es-AR', extraHTTPHeaders: { 'x-dev-user': u.email }, serviceWorkers: 'block' });
   const p = await ctx.newPage();
@@ -39,6 +39,7 @@ async function abrir(u, ruta, { viejas = 1, celular = false, fecha = 1 } = {}) {
   await p.route((url) => url.origin === new URL(CRM).origin, async (r) => {
     if (r.request().resourceType() !== 'document') return r.fallback();
     p.cargas++;
+    if (p.cargas > 1) await demora;   // la conexión lenta: la página nueva tarda en llegar
     const res = await r.fetch();
     const html = await res.text();
     assert.match(html, /<meta name="hub-version" content="[0-9a-f]{12}"/);
@@ -162,7 +163,8 @@ test('sin uso se actualiza sola: en segundo plano, y al volver a una pestaña qu
   await p.esconder(true);
   await p.pasar(4);
   assert.equal(p.cargas, 1, 'recién la dejó: todavía no');
-  await p.pasar(5);
+  // De a poco y hasta que recargue: un salto largo junta la recarga con el reintento de los 15 segundos (docs/BUGS.md, 16).
+  for (let i = 0; i < 60 && p.cargas < 2; i++) { await p.clock.runFor(5000); await p.waitForTimeout(100); }
   await p.recargo(2);
   await cerrar(p);
 
@@ -173,6 +175,24 @@ test('sin uso se actualiza sola: en segundo plano, y al volver a una pestaña qu
   await q.evaluate(() => window.dispatchEvent(new Event('focus')));
   await q.recargo(2);
   await cerrar(q);
+});
+
+test('con la conexión lenta espera a que la página llegue: no recarga encima de la recarga', opciones, async () => {
+  let llegar;
+  const p = await abrir(await usuario('gina-ver'), '/tasks', { demora: new Promise((r) => { llegar = r; }) });
+  await p.aviso.waitFor();
+  await p.esconder(true);
+  await p.pasar(4);
+  // De un tirón: la pide cerca del minuto 5 a 8 y la vieja sigue corriendo un rato más, mientras la nueva no llega.
+  await p.clock.runFor(6 * MIN);
+  await new Promise((r) => setTimeout(r, 1000));
+  assert.equal(p.cargas, 2, 'una sola recarga en camino');
+  llegar();
+  await p.locator('.sidebar').waitFor();
+  await p.pasar(1);
+  assert.equal(await p.aviso.count() + await p.tapa.count(), 0);
+  assert.equal(p.cargas, 2);
+  await cerrar(p);
 });
 
 test('si el navegador insiste con la vieja, prueba dos veces, avisa y deja trabajar: nunca un círculo', opciones, async () => {
@@ -239,7 +259,7 @@ test('todo lo que se manda al Hub se cuenta, así no se recarga en el medio (con
   const raiz = fileURLToPath(new URL('../web/', import.meta.url));
   const archivos = (d) => readdirSync(d).flatMap((f) => (statSync(join(d, f)).isDirectory() ? archivos(join(d, f)) : [join(d, f)]));
   const malos = [];
-  for (const f of ['src', 'prioridades/src'].flatMap((d) => archivos(join(raiz, d))).filter((x) => /\.tsx?$/.test(x) && !x.endsWith('errores.ts'))) {
+  for (const f of ['src', 'prioridades/src', 'rotulador/src'].flatMap((d) => archivos(join(raiz, d))).filter((x) => /\.tsx?$/.test(x) && !x.endsWith('errores.ts'))) {
     readFileSync(f, 'utf8').split('\n').forEach((l, i) => {
       if (/\bfetch\(.*method: '(POST|PUT|PATCH|DELETE)'/.test(l) && !/contarEnvio\(fetch\(/.test(l)) malos.push(`${f.slice(raiz.length)}:${i + 1}`);
     });

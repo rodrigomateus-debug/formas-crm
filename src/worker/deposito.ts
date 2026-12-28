@@ -678,7 +678,7 @@ function leerRenglones(t: TarjetaDeposito, v: unknown): RenglonBultos[] {
   });
 }
 // El detalle en renglones de cada tarjeta (deposito_bultos), si el total sigue siendo el de cronograma_bultos.
-async function conRenglones(db: D1Database, tarjetas: TarjetaDeposito[]) {
+export async function conRenglones(db: D1Database, tarjetas: TarjetaDeposito[]) {
   const ids = tarjetas.flatMap((t) => t.productos.flatMap((p) => p.ids));
   if (!ids.length) return;
   const { results } = await db.prepare('SELECT clave, renglones FROM deposito_bultos WHERE clave IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).all<{ clave: string; renglones: string }>();

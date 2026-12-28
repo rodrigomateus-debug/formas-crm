@@ -1,0 +1,142 @@
+/* Pantallas chicas de escritorio (pantallaChica.ts): notebooks de 14 pulgadas o menos. Todo lo de acá vive adentro de una de
+   estas dos condiciones, para que los monitores grandes y el celular no cambien:
+   - angosta, (min-width: 861px) and (max-width: 1439px): menú y columnas.
+   - baja, (min-width: 861px) and (max-height: 820px): alto de barras, filtros y encabezados. */
+
+/* ---------- Angosta ---------- */
+@media (min-width: 861px) and (max-width: 1439px) {
+  :root { --gutter: 16px; }
+  .btn.menu-btn { display: inline-flex; margin-left: -8px; }
+
+  /* Menú compacto: el ícono con su nombre siempre a la vista abajo. */
+  .shell:not(.menu-entero) { --sidebar-w: 92px; }
+  .shell:not(.menu-entero) .sidebar { overflow: visible; min-height: 0; padding: 0 2px; position: relative; z-index: 46; }
+  .shell:not(.menu-entero) .sidebar .brand { margin: 0 -2px 4px; padding: 0 12px; justify-content: center; overflow: hidden; }
+  .shell:not(.menu-entero) .sidebar .brand img { width: 68px; }
+  .shell:not(.menu-entero) .sidebar .brand span { display: none; }
+  .shell:not(.menu-entero) .sidebar-nav { margin: 0 -2px; padding: 0 2px 8px; scrollbar-width: none; }
+  .shell:not(.menu-entero) .nav-link { flex-direction: column; justify-content: center; gap: 3px; height: auto; min-height: 46px; padding: 5px 0;
+    font-size: 11px; line-height: 1.15; letter-spacing: -.035em; text-align: center; }
+  .shell:not(.menu-entero) .nav-link.active::before { left: -2px; top: 13px; }
+  .shell:not(.menu-entero) .nav-link .count { position: absolute; top: 2px; left: calc(50% + 8px); margin: 0; padding: 1px 5px; border-radius: var(--r-pill);
+    background: var(--ui-surface-navy-2); color: #fff; font-size: 10px; letter-spacing: 0; }
+  .shell:not(.menu-entero) .nav-link .count.badge { background: var(--ui-negative); color: var(--ui-surface); }
+  .shell:not(.menu-entero) .nav-link .count.badge.mencion { background: var(--ui-warning-soft); color: var(--ui-warning-ink); }
+  .shell:not(.menu-entero) .nav-link .beta { position: absolute; top: 3px; left: calc(50% + 8px); margin: 0; padding: 0 4px; font-size: 9px; line-height: 14px; letter-spacing: 0; }
+  /* El grupo queda como una línea; su nombre lo sigue leyendo el lector de pantalla y el ⋯ está con el menú entero. */
+  .shell:not(.menu-entero) .nav-group { height: 0; margin: 5px 8px; padding: 0; overflow: hidden; }
+  .shell:not(.menu-entero) .nav-group-btn { visibility: hidden; }
+  .shell:not(.menu-entero) .nav-vacio { display: none; }
+  .shell:not(.menu-entero) .me-wrap { margin: 0 -2px; padding: 6px; }
+  .shell:not(.menu-entero) .me { justify-content: center; padding: 4px; }
+  .shell:not(.menu-entero) .me > div, .shell:not(.menu-entero) .me > svg { display: none; }
+  .shell:not(.menu-entero) .me-menu { left: 8px; right: auto; width: 250px; }
+
+  /* Tableros: más etapas a la vista. */
+  .col { flex-basis: 248px; }
+  .col-head .t { font-size: 12px; gap: 4px; }
+  .board, .col-group-cols { gap: 8px; }
+  /* La barra de abajo: con el menú abierto entraba justa y cortaba «Guardar». Si no alcanza, baja de renglón. */
+  .barra-vista { flex-wrap: wrap; gap: 6px 10px; }
+
+  /* Ficha: los costados, más angostos; el centro se lleva lo que se gana. */
+  .record { grid-template-columns: 290px minmax(0, 1fr) 316px; }
+  .record .center { padding: 12px 16px 24px; }
+  .record .right { padding: 10px; gap: 10px; }
+  .rec-head { padding: 12px 16px; gap: 8px; }
+  .prop-group > summary { padding-inline: 16px; }
+  .prop-list { padding-inline: 16px; }
+}
+@media (min-width: 861px) and (max-width: 1200px) { .record { grid-template-columns: 290px minmax(0, 1fr); } }
+/* La columna derecha baja al final recién cuando no entra: con el menú compacto, a los 1100 px. */
+@media (min-width: 1101px) and (max-width: 1200px) {
+  .shell:not(.menu-entero) .record { grid-template-columns: 280px minmax(0, 1fr) 300px; height: 100%; }
+  .shell:not(.menu-entero) .record .right { grid-column: auto; border-top: 0; border-left: 1px solid var(--ui-line); }
+  .shell:not(.menu-entero) .content.record-wrap { overflow: hidden; }
+  .shell:not(.menu-entero) .solo-angosto { display: none; }
+  .shell:not(.menu-entero) .solo-ancho { display: block; }
+}
+
+/* ---------- Encabezado y datos de la ficha: en cualquiera de las dos ---------- */
+@media (min-width: 861px) and (max-width: 1439px), (min-width: 861px) and (max-height: 820px) {
+  .rec-head .title { align-items: flex-start; gap: 10px; }
+  .rec-head .title h1 { font-size: 16px; }
+  .rec-head .title .avatar.lg { width: 36px; height: 36px; font-size: 13px; }
+  /* En un pedido las iniciales no dicen nada y el PDV ya está en el nombre. */
+  .rec-head .title > .avatar.order, .rec-head .rec-sub-pdv { display: none; }
+  /* Cada dato en un renglón: el rótulo a la izquierda y el valor al lado. */
+  .left .prop:not(.editando) { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; align-items: baseline; padding: 4px 22px 4px 8px; }
+  .left .prop:not(.editando) .etapa { white-space: normal; height: auto; line-height: 1.3; padding-block: 2px; max-width: 100%; border-radius: 11px; }
+  /* «Historial» aparece al pasar el mouse, como siempre, pero como ícono y en su propio lugar: no tapa el dato. */
+  .left .prop:not(.editando) .hist { position: absolute; right: 2px; top: 5px; width: 18px; padding: 0 !important; font-size: 0; }
+  .left .prop:not(.editando) .hist::after { content: '↺'; font-size: 14px; }
+  .left .prop-group > summary { font-size: 12.5px; }
+  /* Actividad: buscar, responsable y contactos en una fila; los botones, en otra. */
+  .record .center .tabs { gap: 11px; margin-bottom: 8px; scrollbar-width: none; }
+  .record .center .tabs .tab { height: 32px; font-size: 12px; gap: 4px; }
+  .record .center .tabs .tab .count { padding: 2px 5px; }
+  .record .center .tl-barra { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-bottom: 8px; }
+  .record .center .tl-barra > .row, .record .center .tl-barra > label { margin: 0 !important; }
+  .record .center .tl-barra > .row { flex: 1 1 300px; flex-wrap: nowrap; }
+  .record .center .tl-barra .search { min-width: 110px !important; }
+  .record .center .tl-barra .select-like { width: 168px !important; }
+  .record .center .tl-acciones { gap: 4px; }
+  .record .center .tl-acciones .btn { padding: 0 6px; gap: 3px; letter-spacing: -.01em; }
+  /* Tarjetas de la derecha, con menos aire. */
+  .record .right .panel-head { padding: 9px 12px; flex-wrap: wrap; }
+  .record .right .panel-body { padding: 10px 12px; }
+  .record .right .assoc-item { padding-inline: 12px; }
+}
+
+@media (min-width: 861px) and (max-width: 1239px) { .barra-vista .bv-centro .pager > span:first-child { display: none; } .barra-vista .pager { gap: 6px; } }
+
+/* ---------- Baja ---------- */
+@media (min-width: 861px) and (max-height: 820px) {
+  :root { --topbar-h: 48px; }
+  .topbar { --control-h: 34px; }
+  .sidebar .brand { margin-bottom: 6px; }
+  .content { padding-top: 10px; padding-bottom: 20px; }
+  .content.flush { padding: 0; }
+  .page-head, .toolbar { --control-h: 30px; --control-h-sm: 30px; }
+  .page-head { min-height: 32px; margin-bottom: 8px; }
+  .page-head:has(+ .tabs) { margin-bottom: 0; }
+  .page-head h1 { font-size: 20px; }
+  .content > .tabs { margin-bottom: 8px; scrollbar-width: none; }
+  .content > .tabs .tab { height: 34px; }
+  .toolbar { gap: 6px; margin-bottom: 8px; }
+  .toolbar.vista { margin-top: -2px; }
+  .toolbar .qf-btn, .toolbar .input { height: 30px; }
+  .page-head .btn:not(.icon), .toolbar .btn:not(.icon):not(.xs) { padding: 0 8px; font-size: 12.5px; }
+  .toolbar .input { font-size: 12.5px; }
+  .toolbar .bar-select { min-width: 132px; }
+  .toolbar .search { flex: 0 1 220px; min-width: 160px; }
+  /* Los filtros en uso aprovechan el lugar que sobra en la fila, en vez de abrir siempre un renglón. */
+  .toolbar .bar-chips { flex: 0 1 auto; min-width: 0; }
+  .toolbar.vista { gap: 5px; }
+  .toolbar.vista .agrupar-select { width: 158px !important; }
+  .toolbar.vista .orden-select { width: 172px !important; }
+  .toolbar.vista .search { flex: 1 1 130px; min-width: 130px; max-width: 260px; }
+  .col-group { padding: 4px 6px 6px; gap: 3px; }
+  .col-head { padding: 8px 10px 7px; }
+  .col-foot { padding: 5px 10px; }
+  .barra-vista { min-height: 44px; padding-block: 5px; --control-h: 32px; --control-h-sm: 30px; }
+  body:has(.barra-vista) .toast { bottom: 60px; }
+  body:has(#barra-vista > *) .chispin-zona:not(.abierto) { bottom: 50px; }
+  table.grid td { height: 38px; }
+  table.grid th, .th-orden { height: 34px; min-height: 34px; }
+  .conv.en-ficha { height: calc(100vh - 112px); min-height: 300px; }
+  /* Si igual no entra (zoom muy grande), la página se desplaza: antes el pie de las columnas y la barra quedaban cortados. */
+  .content:has(> .board), .content.list-fixed { overflow-y: auto; padding-bottom: 6px; }
+}
+/* Angosta y baja a la vez: para que el buscador entre en la fila de la vista. */
+@media (min-width: 861px) and (max-width: 1239px) and (max-height: 820px) {
+  .toolbar.vista .agrupar-por, .toolbar.vista .bar-label > .tarjeta-rotulo { display: none; }
+  .toolbar.vista .orden-select { width: 150px !important; }
+  .record .center .tl-acciones .btn { padding: 0 4px; gap: 2px; }
+  .left .prop-group > summary .btn { padding: 0 2px; }
+}
+/* El Hub instalado en una Mac: los botones de la ventana van donde está el logo, que en el menú angosto no entra al lado. Se corre afuera;
+   en Windows van a la derecha y el logo queda. */
+@media (display-mode: window-controls-overlay) and (min-width: 861px) and (max-width: 1439px) {
+  .shell:not(.menu-entero) .sidebar .brand img { transform: translateX(calc(env(titlebar-area-x, 0px) * 2)); }
+}

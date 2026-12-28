@@ -221,6 +221,7 @@ export default function Deposito({ embebido = false }: { embebido?: boolean }) {
             aria-label="Alto contraste" title={tema === 'contrast' ? 'Volver a los colores de siempre' : 'Alto contraste (para cuando hay mucha luz)'}><Icon name="theme" size={20} /></button>
           {instalarApp.modo && <button type="button" className="dep-salir" onClick={() => void instalarApp.instalar()}
             title="Abrir «Hoy en el depósito» en su propia ventana, con ícono en la barra de tareas o el Dock"><Icon name="download" size={18} /><span>Instalar en la compu</span></button>}
+          <a className="dep-salir" href="/rotulador/" title="Rotulador: los rótulos de las cajas de cualquier PDV"><Icon name="printer" size={18} /><span>Rotulador</span></a>
           <span className="dep-nombre">{meta.me.name}</span>
           <a className="dep-salir" href="/auth/salir" title="Salir (en una tablet compartida, para que entre otra persona)"><Icon name="logout" size={18} /><span>Salir</span></a>
         </div>

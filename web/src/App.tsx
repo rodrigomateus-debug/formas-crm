@@ -37,6 +37,7 @@ import { ContadorMenu, GrupoMenu, usePrefMenu, type ItemMenu } from './MenuLater
 import { ApodoModal } from './Apodo';
 import { Beta } from './beta';
 import { importarConRecarga } from './recargaVersion';
+import { ANGOSTA, useMedia, useMenuEntero } from './pantallaChica';
 
 // El menú sigue disponible mientras se baja la sección elegida.
 const Settings = lazy(importarConRecarga(() => import('./pages/Settings')));
@@ -57,6 +58,9 @@ const PANTALLA_INICIAL: Record<string, string> = { produccion: '/produccion', lo
 export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) {
   const { meta } = useMeta();
   const [menu, setMenu] = useState(false);
+  // Notebook (pantallaChica.ts): menú compacto, con el botón de arriba para verlo entero.
+  const angosta = useMedia(ANGOSTA);
+  const { entero, cambiar: cambiarMenu } = useMenuEntero();
   const loc = useLocation();
   // Antes de dibujar la pantalla nueva: así cada lista sabe si se vuelve a ella desde una ficha o se entra de cero.
   registrarRuta(loc.pathname);
@@ -141,7 +145,7 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
   const sinLeer = useNoLeidas();
   useAvisoMensajes();   // el sonido cuando le llega uno
   return (
-    <div className="shell">
+    <div className={`shell${entero ? ' menu-entero' : ''}`}>
       <nav className={`sidebar${menu ? ' open' : ''}`} aria-label="Menú principal">
         {/* El logo lleva a Inicio, como en cualquier sistema (pedido de Rodrigo del 01/12/2026); si ya está en Inicio, cierra el menú. */}
         <Link to="/" className="brand" aria-label={`${EMPRESA.hub}: ir a Inicio`} title="Ir a Inicio" onClick={() => setMenu(false)}><img src={EMPRESA.logoHub} alt="" /><span>Hub</span></Link>
@@ -166,7 +170,8 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
       <div className="main">
         {meta.real_user && <VerComoCartel />}
         <header className="topbar">
-          <button className="btn ghost icon menu-btn" onClick={() => setMenu(!menu)} aria-label="Abrir menú"><Icon name="menu" size={20} /></button>
+          <button className="btn ghost icon menu-btn" onClick={() => (angosta ? cambiarMenu() : setMenu(!menu))} aria-expanded={angosta ? entero : menu}
+            aria-label={angosta ? (entero ? 'Achicar el menú' : 'Agrandar el menú') : 'Abrir menú'} title={angosta ? (entero ? 'Achicar el menú' : 'Agrandar el menú') : undefined}><Icon name="menu" size={20} /></button>
           <GlobalSearch />
           <span className="grow" />
           {/* Quién está usando el Hub ahora (PresenciaBoton.tsx, 24/12/2026). */}

@@ -113,6 +113,8 @@ const TODAS: Tool[] = [
       + 'Perfiles Producción y Logística: en empresas ven solo proveedores e impresores. '
       + 'Cada pedido trae `facturacion`: "sin_facturar" (Finnegans dice que falta facturarlo entero), "en_parte" (tiene factura y queda algo por facturar) o null '
       + '(facturado, anulado o sin dato de Finnegans). Para listar los que tienen algo sin facturar: { prop: "importe_por_facturar", op: "gt", value: 0 }. '
+      + 'En pedidos, query busca también por lo que llevan: el nombre del producto, su SKU o la descripción («mochila», «mochila negra»), con todas las palabras en el mismo producto. '
+      + 'Los que aparecen por eso traen `productos_que_coinciden`. Sirve para «qué pedidos llevan X», y se combina con filters (etapa, comercial, fechas). '
       + 'Perfil Logística (sin Producción): no tiene la lista de pedidos; busca un pedido puntual por texto (limit hasta 10, sin filtros ni offset) o los de una empresa (associated_with).',
     readOnly: true,
     inputSchema: {
@@ -132,9 +134,9 @@ const TODAS: Tool[] = [
     },
     run: async (a, ctx, env, base) => {
       const res = await searchRecords(env.DB, ctx, assertType(a.object_type), {
-        q: a.query, filters: a.filters, associatedWith: a.associated_with, sort: a.sort, dir: a.direction, limit: Math.min(a.limit ?? 20, 200), offset: a.offset,
+        q: a.query, filters: a.filters, associatedWith: a.associated_with, sort: a.sort, dir: a.direction, limit: Math.min(a.limit ?? 20, 200), offset: a.offset, porProducto: true,
       });
-      return { total: res.total, offset: res.offset, results: res.results.map((r) => slim(base, r, a.properties)) };
+      return { total: res.total, offset: res.offset, results: res.results.map((r) => ({ ...slim(base, r, a.properties), ...(r.coincide ? { productos_que_coinciden: r.coincide.productos } : {}) })) };
     },
   },
   {

@@ -3,6 +3,7 @@ import { http, useAsync, useMeta, formatValue, type CrmRecord } from '../lib';
 import { EtapaPedido, OcLinks, PersonaProd, TallesProducto, type OcRef, type PersonaProduccion } from '../components';
 import { dia, Flecha, FotoProducto, hoyIso } from './Produccion';
 import { verboColapsar } from '../vistaControles';
+import { LlevaProducto, Resaltado } from '../productoBuscado';
 import { ETAPA_BOCETO, esCorporate } from '../etapasPedido';
 
 // Producción en la lista y el tablero de Pedidos (pedido de Rodrigo del 17/11/2026): el pantallazo de la vendedora, como
@@ -260,7 +261,7 @@ export function FilasProductos({ p, r, columns, sel, onAbrir }: { p: ProduccionP
           <td className="name">
             <span className="ped-art-t">
               <FotoProducto url={a.foto} nombre={a.nombre} />
-              <span className="ped-art-n ellipsis" title={a.nombre}>{a.nombre}</span>
+              <span className="ped-art-n ellipsis" title={a.nombre}><Resaltado texto={a.nombre} r={r} /></span>
               {a.cantidad != null && <span className="muted small num ped-cant">{a.cantidad.toLocaleString('es-AR')} u.</span>}
             </span>
             {/* Los talles, abajo del nombre: con muchos (un pantalón en 14) el nombre se sigue leyendo. */}
@@ -296,6 +297,7 @@ export function ProductosTarjeta({ p, r, abierto, onToggle }: { p?: ProduccionPe
         title={accion} aria-label={`${accion} de ${r.name}`}>
         <Flecha abierto={abierto} />{n === 1 ? '1 producto' : `${n} productos`}
       </button>
+      <LlevaProducto r={r} aLaVista={abierto ? arts.map((a) => a.nombre) : undefined} />
       {/* Las fotos repiten la acción del renglón de arriba: no suman otra parada con Tab. */}
       {!abierto && conFoto.length > 0 && (
         <button type="button" className="card-fotos" tabIndex={-1} aria-hidden title={accion} onClick={(e) => { parar(e); onToggle(); }}>
@@ -310,7 +312,7 @@ export function ProductosTarjeta({ p, r, abierto, onToggle }: { p?: ProduccionPe
               <div className="row" style={{ gap: 8, minWidth: 0, alignItems: 'flex-start', flexWrap: 'nowrap' }}>
                 <FotoProducto url={a.foto} nombre={a.nombre} />
                 <div style={{ minWidth: 0, flex: 1 }}>
-                  <div className="prod-hijo-t" title={a.nombre}>{a.nombre}</div>
+                  <div className="prod-hijo-t" title={a.nombre}><Resaltado texto={a.nombre} r={r} /></div>
                   {a.talles && <TallesProducto talles={a.talles} />}
                   <div className="small muted ped-hijo-sub">
                     {a.cantidad != null && <span className="num">{a.cantidad.toLocaleString('es-AR')} u.</span>}

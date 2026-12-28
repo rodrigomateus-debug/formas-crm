@@ -7,6 +7,7 @@ import { Select } from '../Select';
 import { BotonColapsar, hayAbiertos } from '../vistaControles';
 import { siFestejaPedido } from '../Chispin';
 import { ChatChip } from './Conversacion';
+import { LlevaProducto } from '../productoBuscado';
 import { hayResumen, PREF_PRODUCTOS, ProductosTarjeta, ResumenProduccion, useEsperaCorta, useProduccionPedidos, useProductosAbiertos, type ProduccionPedido, type ProductosAbiertos } from './PedidosProductos';
 
 // amount: suma del monto de la columna (en pedidos, el total sin IVA); sin_monto: cuántas tarjetas no lo tienen.
@@ -196,7 +197,7 @@ const PropCard = memo(function PropCard({ r, type, cardProps, dragging, on, sel,
           expandir, el detalle en ese mismo lugar. Sin el detalle (todavía no llegó, o son todos servicios), solo las fotos. */}
       {type === 'order' && (prod?.articulos.length
         ? <ProductosTarjeta p={prod} r={r} abierto={abierto} onToggle={() => acciones.current.productos?.(r.id)} />
-        : <Fotos r={r} onOpen={() => onOpen(r.id)} />)}
+        : <><LlevaProducto r={r} /><Fotos r={r} onOpen={() => onOpen(r.id)} /></>)}
     </div>
   );
 });
@@ -206,7 +207,7 @@ export function urlTableroProp(meta: Meta, type: ObjectType, propIn: string | un
   const groupable = propsOf(meta, type).filter((p) => ['enum', 'bool', 'owner'].includes(p.type) && !p.read_only);
   const prop = propIn && groupable.some((p) => p.name === propIn) ? propIn
     : groupable.some((p) => p.name === DEFAULT_BOARD_PROP[type]) ? DEFAULT_BOARD_PROP[type] : groupable[0]?.name ?? 'owner_id';
-  return { prop, groupable, url: `/board-prop/${type}${qs({ prop, q, groups: groups?.length ? groups : undefined, sort, dir })}` };
+  return { prop, groupable, url: `/board-prop/${type}${qs({ prop, q, por_producto: type === 'order' && q ? 1 : undefined, groups: groups?.length ? groups : undefined, sort, dir })}` };
 }
 
 // Por qué propiedad se agrupa cada tablero si la vista no dice otra cosa: los pedidos por su etapa, el resto por ciclo de vida.
@@ -226,7 +227,7 @@ export default function PropBoard({ type, prop: propIn, onProp, cardProps, onCar
   const { meta } = useMeta();
   const toast = useToast();
   const { prop, groupable, url } = urlTableroProp(meta, type, propIn, q, groups, sort, dir);
-  const params = { prop, q, groups: groups?.length ? groups : undefined, sort, dir };
+  const params = { prop, q, por_producto: type === 'order' && q ? 1 : undefined, groups: groups?.length ? groups : undefined, sort, dir };
   const board = useAsync(() => http<{ columns: Column[]; activos: number | null; activos_monto: number | null }>('GET', url), [type, prop, q, JSON.stringify(groups ?? []), sort, dir, reloadKey], url);
   const [cols, setCols] = useState<Column[]>([]);
   const [activos, setActivos] = useState<number | null>(null);
@@ -398,7 +399,7 @@ export default function PropBoard({ type, prop: propIn, onProp, cardProps, onCar
           <MultiPick small options={propsOf(meta, type).filter((p) => !['name', 'hs_order_name'].includes(p.name)).map((p) => ({ value: p.name, label: p.label }))}
             values={cardProps ?? []} onChange={(v) => onCardProps(v.slice(0, 5))} />
         </div>
-        <div className="search a-la-derecha"><Icon name="search" /><input className="input" placeholder="Buscar…" value={search} onChange={(e) => onSearch(e.target.value)} aria-label="Buscar" /></div>
+        <div className="search a-la-derecha"><Icon name="search" /><input className="input" placeholder={type === 'order' ? 'Buscar PDV, cliente o producto…' : 'Buscar…'} value={search} onChange={(e) => onSearch(e.target.value)} aria-label="Buscar" /></div>
       </div>
       {board.error && <AvisoError mensaje={board.error} reintentar={board.reload} />}
       <div className={`board${!board.data || board.fresh ? '' : ' cargando'}`} aria-busy={board.loading}>

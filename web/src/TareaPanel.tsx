@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { http, qs, useMeta, useToast, fmtDate, fmtRelative, recordUrl, userOf, Icon, OBJECTS, Cargando, type Activity, type ObjectType, type Meta } from './lib';
+import { useConversacionAbierta } from './sonidoMensajes';
 import { Avatar, Drawer, Modal, MultiPick, useCierreAlta, RecordPicker, UserAvatar, toLocalInput, userOption } from './components';
 import { Cuerpo, Escribir, gifDe, textoPlano } from './pages/Conversacion';
 import { Select } from './Select';
 import { ContactarClientePanel, esTareaCliente } from './ContactarCliente';
+import { SeguimientoSecuencia } from './SeguimientoSecuencia';
 import { VinculosTarea } from './VinculosTarea';
 
 // Tareas en equipo, como en ClickUp y Asana (pedido de Rodrigo del 18/11/2026). Una tarea tiene un responsable principal
@@ -126,6 +128,7 @@ function ConversacionTarea({ id, onLeido }: { id: number; onLeido: () => void })
   const desde = useRef('');
   const fin = useRef<HTMLDivElement>(null);
   const leido = useRef(0);
+  useConversacionAbierta('tarea', id);
   const traer = useCallback(async () => {
     const r = await http<{ comentarios: Comentario[]; at: string }>('GET', `/tasks/${id}/comentarios${qs({ desde: desde.current || undefined })}`);
     desde.current = r.at;
@@ -284,6 +287,7 @@ export function TareaPanel({ id, onClose, onChange }: { id: number; onClose: () 
               {Object.entries(TIPOS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></dd>
           </dl>
           {esTareaCliente(t) && <ContactarClientePanel key={`${t.id}-${t.links.map((l) => l.id).join(',')}-${t.meta?.escribir_a ?? ''}`} id={t.id} />}
+          {!!t.meta?.secuencia_envio && <SeguimientoSecuencia key={`seg${t.id}`} id={t.id} onCambio={() => { cargar(); onChange?.(); }} />}
           <VinculosTarea id={t.id} onChange={() => { cargar(); onChange?.(); }} />
           <div>
             <h3>Descripción</h3>

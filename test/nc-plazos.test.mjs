@@ -2,7 +2,7 @@
 // al cambiar la fecha comprometida, el recordatorio de cada mañana con su escalamiento, los números y el conector.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -13,15 +13,17 @@ async function call(method, path, body, headers = {}) {
   try { data = t ? JSON.parse(t) : null; } catch { data = t; }
   return { status: res.status, data };
 }
-const sql = (command) => JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command', command], { stdio: 'pipe' }).toString())[0].results;
+const sql = (command) => JSON.parse(enLaBase(command))[0].results;
 const usuario = async (nombre, extra) => (await call('POST', '/users', { email: `${nombre}.${RUN}@formas.ar`, name: `${nombre} ${RUN}`, role: 'member', ...extra })).data;
 const como = (u) => ({ 'x-dev-user': u.email });
 const tokenDe = async (u) => (await call('POST', '/tokens', { name: `MCP ${u.name}`, source: 'mcp', user_id: u.id })).data.token;
 const mcpDe = (tok) => async (method, params) => (await (await fetch(`${CRM}/mcp/${tok}`, { method: 'POST', headers: { 'content-type': 'application/json' },
   body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) })).json()).result;
 const avisosNc = async (u, id) => (await call('GET', '/notificaciones?limite=100', undefined, como(u))).data.items.filter((n) => n.kind === 'nc' && n.nc_id === id);
+// De a 100: ninguno se repite, ni con los que pone el Hub, que siempre usa el siguiente al más alto.
+let ultimo = 960000 + Math.floor(Math.random() * 30000);
 const nueva = (extra) => {
-  const numero = 960000 + Math.floor(Math.random() * 39000);
+  const numero = (ultimo += 100);
   const cols = { numero, fecha_reclamo: '2026-12-24', canal: 'Cliente', destino: 'Producción', descripcion: `Plazos ${RUN}`, estado: 'Pendiente de aprobación', origen: 'hub',
     created_at: '2026-12-24T15:00:00.000Z', updated_at: '2026-12-24T15:00:00.000Z', ...extra };
   const k = Object.keys(cols);

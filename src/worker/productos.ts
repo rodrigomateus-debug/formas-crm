@@ -15,7 +15,7 @@ import { bocetosDePdvs } from './bocetoProduccion';
 import { sinBoceto, type Boceto } from './bocetoRegla';
 import { estadosSinServicios, TIPO_SQL, tipoPorDefecto } from './servicios';
 import { admiteNotas, avisarNotasDelPedido, resumenNotas, skuDe } from './notasproducto';
-import { ocsDeCodigo, ocsDePedidos } from './ordenescompra';
+import { ocsDeProducto, ocsDePedidos } from './ordenescompra';
 import { recalcularTallesPdvs, recalcularTallesPedidos } from './tallesdb';
 import { compararTalles, nombreSinTalle, raizTalle, talleCanonico, TALLES_VERSION } from './talles';
 import { limpiarTextoWeb } from './textoweb';
@@ -292,13 +292,13 @@ export async function orderProducts(env: Env, recordId: number, props: Record<st
   const [renglones, cot] = await db.batch([
     db.prepare(`SELECT li.code, li.description, li.quantity, li.unit_price, li.discount, li.tax_included, li.currency,
         li.name AS li_name, li.status, li.clickup_task, li.talle, li.grupo_talle, p.name, p.description AS product_description, ${TIPO_SQL()} AS tipo,
-        so.image_url AS foto_cot, p.image_url AS foto_fin, sk.image_url AS foto_sku
-      FROM line_items li LEFT JOIN products p ON p.code = li.code ${FOTO_STP('?')} WHERE li.record_id = ? ORDER BY li.position`).bind(clave, recordId),
+        so.image_url AS foto_cot, p.image_url AS foto_fin, sk.image_url AS foto_sku, pf.at AS foto_propia
+      FROM line_items li LEFT JOIN products p ON p.code = li.code ${FOTO_STP('?')} ${FOTO_PROPIA} WHERE li.record_id = ? ORDER BY li.position`).bind(clave, recordId),
     db.prepare('SELECT sku, nombre, cantidades, image_url FROM stp_items WHERE pedido = ? ORDER BY pos').bind(clave ?? ''),
   ]);
   const results = renglones.results as Array<{ code: string | null; description: string | null; quantity: number | null; unit_price: number | null; discount: number; tax_included: number; currency: string | null;
     li_name: string | null; status: string | null; clickup_task: string | null; name: string | null; product_description: string | null; tipo: 'producto' | 'servicio';
-    foto_cot: string | null; foto_fin: string | null; foto_sku: string | null; talle: string | null; grupo_talle: string | null }>;
+    foto_cot: string | null; foto_fin: string | null; foto_sku: string | null; foto_propia: string | null; talle: string | null; grupo_talle: string | null }>;
   const { fotos, sueltas } = fotosDeRenglones(results, cot.results as StpItem[]);
   // Producción: quién tiene asignado cada artículo en ClickUp (y el PDV entero).
   const prod = await produccionDePedido(db, recordId);
@@ -306,7 +306,7 @@ export async function orderProducts(env: Env, recordId: number, props: Record<st
   const estados = results.some((r) => r.status) ? await estadosPec(db) : [];
   // Las notas de Producción de cada SKU (notasproducto.ts): qué pasó con este producto en otras ventas.
   const notas = await resumenNotas(db, results.map((r) => ({ sku: r.code, raiz: raizTalle(r.code, r.talle, r.grupo_talle) })));
-  // Las órdenes de compra de Finnegans de cada producto, por su código (ordenescompra.ts).
+  // Las órdenes de compra de Finnegans de cada producto, por su código o elegidas a mano en Producción (ordenescompra.ts).
   const ocs = (await ocsDePedidos(db, [recordId])).get(recordId);
   // Un servicio (envío, setup, un adicional) no se produce: va sin estado de producción ni asignados (servicios.ts).
   const generico = (r: { code: string | null }) => esGenericoSku(r.code);
@@ -321,7 +321,7 @@ export async function orderProducts(env: Env, recordId: number, props: Record<st
     // El SKU, si puede llevar notas (los genéricos no), y el resumen de sus notas vigentes.
     sku: r.tipo !== 'servicio' && admiteNotas(r.code) ? skuDe(r.code) : null, notas: r.tipo !== 'servicio' ? notas.get(skuDe(r.code)) ?? null : null,
     asignados: (r.tipo !== 'servicio' && r.clickup_task && prod?.porTarea.get(r.clickup_task)) || [],
-    oc: r.tipo !== 'servicio' ? ocsDeCodigo(ocs, r.code) : [],
+    oc: r.tipo !== 'servicio' ? ocsDeProducto(ocs, r.code, r.clickup_task) : [],
     status_color: estados.find((e) => e.status === String(r.status ?? '').toLowerCase().trim())?.color ?? null,
     quantity: r.quantity, unit_price: r.unit_price, discount: r.discount, tax_included: !!r.tax_included, currency: r.currency ?? 'ARS',
     subtotal: r.quantity != null && r.unit_price != null ? Math.round(r.quantity * r.unit_price * (1 - r.discount / 100) * 100) / 100 : null,
@@ -336,10 +336,10 @@ export async function orderProducts(env: Env, recordId: number, props: Record<st
   // producto es el de Producción, no el que se leyó de ClickUp al traer los renglones (aviso de Rodrigo del 17/12/2026: la
   // B52 decía «Entregados» en el pedido y «Listo para entregar» en Producción). Y los artículos de Producción que no tienen
   // renglón en el pedido de Finnegans también van, sin precio: el pedido muestra todos sus productos, entregados incluidos.
-  const enProd = (await db.prepare(`SELECT p.task_id, p.pdv_task, p.nombre, p.codigo, p.cantidad, p.estado, p.quitado_fin, f.image_url, f.name AS ficha
-      FROM produccion p LEFT JOIN products f ON f.code = p.codigo
+  const enProd = (await db.prepare(`SELECT p.task_id, p.pdv_task, p.nombre, p.codigo, p.cantidad, p.estado, p.quitado_fin, f.image_url, f.name AS ficha, pf.at AS foto_propia
+      FROM produccion p LEFT JOIN products f ON f.code = p.codigo LEFT JOIN produccion_foto pf ON pf.task_id = p.task_id
       WHERE p.record_id = ? AND p.es_pdv = 0 AND p.kit_task IS NULL ORDER BY p.orden, p.task_id`).bind(recordId)
-    .all<{ task_id: string; pdv_task: string; nombre: string; codigo: string | null; cantidad: number | null; estado: string; quitado_fin: string | null; image_url: string | null; ficha: string | null }>()).results;
+    .all<{ task_id: string; pdv_task: string; nombre: string; codigo: string | null; cantidad: number | null; estado: string; quitado_fin: string | null; image_url: string | null; ficha: string | null; foto_propia: string | null }>()).results;
   const estadoProd = new Map(enProd.map((a) => [a.task_id, a.estado]));
   const colorDe = async (status: string | null) => {
     if (!status) return null;
@@ -358,9 +358,9 @@ export async function orderProducts(env: Env, recordId: number, props: Record<st
   const notasSueltas = sinRenglon.length ? await resumenNotas(db, sinRenglon.map((a) => ({ sku: a.codigo, raiz: raizTalle(a.codigo, null, null) }))) : new Map();
   for (const a of sinRenglon) {
     items.push({
-      code: a.codigo, name: a.nombre || a.ficha || a.codigo || 'Producto', description: null, image_url: a.image_url, tipo: 'producto',
+      code: a.codigo, name: a.nombre || a.ficha || a.codigo || 'Producto', description: null, image_url: a.foto_propia ? urlFotoPropia(a.task_id, a.foto_propia) : a.image_url, tipo: 'producto',
       status: a.estado || null, clickup_task: a.task_id, sku: admiteNotas(a.codigo) ? skuDe(a.codigo) : null, notas: notasSueltas.get(skuDe(a.codigo)) ?? null,
-      asignados: prod?.porTarea.get(a.task_id) ?? [], oc: ocsDeCodigo(ocs, a.codigo), status_color: await colorDe(a.estado),
+      asignados: prod?.porTarea.get(a.task_id) ?? [], oc: ocsDeProducto(ocs, a.codigo, a.task_id), status_color: await colorDe(a.estado),
       quantity: a.cantidad, unit_price: null, discount: 0, tax_included: false, currency: items[0]?.currency ?? 'ARS', subtotal: null,
       talle: null, grupo: null, sin_renglon: true,
       // Se sacó del pedido en Finnegans y Producción todavía no lo anuló (cambiosFinnegans.ts).
@@ -447,6 +447,10 @@ export async function cargarProductosPendientes(env: Env, limit = 25) {
 const FOTO_STP = (pedido: string) => `LEFT JOIN stp_imagenes so ON so.pedido = ${pedido} AND so.sku = UPPER(TRIM(li.code))
     LEFT JOIN stp_imagenes sk ON sk.pedido = '' AND sk.sku = UPPER(TRIM(li.code))
       AND UPPER(TRIM(li.code)) NOT LIKE '%!_GE!_%' ESCAPE '!' AND UPPER(TRIM(li.code)) NOT LIKE '%!_GE' ESCAPE '!'`;
+// La foto que alguien cargó en el Hub para ese producto de ese pedido (tabla produccion_foto, por artículo de Producción): le
+// gana a todas las de afuera, que se siguen actualizando solas abajo sin pisarla. Sacarla vuelve a la de siempre.
+const FOTO_PROPIA = 'LEFT JOIN produccion_foto pf ON pf.task_id = li.clickup_task';
+export const urlFotoPropia = (tarea: string, at: string) => `/api/produccion/${encodeURIComponent(tarea)}/foto?v=${encodeURIComponent(at)}`;
 const PEDIDO_DE_R = "NULLIF(UPPER(TRIM(json_extract(r.props, '$.pedido_finnegans'))), '')";
 
 // Los productos manuales comparten un SKU genérico («PICPS_GE_6000», «PS_GE_2000»): un mismo código es vasos, naipes y
@@ -473,8 +477,8 @@ export function palabras(...textos: Array<string | null | undefined>) {
 
 export interface StpItem { sku: string; nombre: string; cantidades: string; image_url: string }
 interface RenglonFoto { code: string | null; description: string | null; quantity: number | null; li_name: string | null; name: string | null;
-  foto_cot: string | null; foto_fin: string | null; foto_sku: string | null }
-// La foto de cada renglón del pedido, en este orden:
+  foto_cot: string | null; foto_fin: string | null; foto_sku: string | null; clickup_task?: string | null; foto_propia?: string | null }
+// La foto de cada renglón del pedido: la que alguien cargó en el Hub (foto_propia) o, si no, en este orden:
 //   1. la de su SKU en la cotización del pedido (si el SKU es genérico, solo si la cotización tiene un único producto con él);
 //   2. la de su ficha en Finnegans, si el código no es genérico;
 //   3. la del producto de la cotización con el mismo nombre (las palabras de la descripción del renglón, o de su nombre si
@@ -523,7 +527,8 @@ export function fotosDeRenglones(renglones: RenglonFoto[], cot: StpItem[]) {
   renglones.forEach((r, i) => { if (!fotos[i] && r.foto_sku && !esGenerico(r.code)) fotos[i] = r.foto_sku; });
   const puestas = new Set(fotos);
   const sueltas = [...new Set(libres.filter((c) => !usados.has(c.i) && !puestas.has(c.url)).map((c) => c.url))];
-  return { fotos, sueltas };
+  // Recién al final, así cambiar la foto de un producto no le mueve la suya a los demás.
+  return { fotos: renglones.map((r, i) => (r.foto_propia && r.clickup_task ? urlFotoPropia(r.clickup_task, r.foto_propia) : fotos[i])), sueltas };
 }
 function cantidadesDe(s: string) {
   try { const a = JSON.parse(s); return Array.isArray(a) ? a.map(Number).filter((n) => Number.isFinite(n) && n > 0) : []; } catch { return []; }
@@ -621,14 +626,14 @@ export function fotosSql(db: D1Database, ids: string, binds: unknown[]) {
       FROM records r WHERE r.id IN (SELECT id FROM ids)) WHERE n > 0 OR n_stp > 0 OR n_items > 0`).bind(...binds),
     db.prepare(`${conIds}
         SELECT 'li' AS k, li.record_id, li.position AS pos, li.code, li.description, li.quantity, li.name AS li_name, p.name,
-          so.image_url AS foto_cot, p.image_url AS foto_fin, sk.image_url AS foto_sku, NULL AS cantidades, li.clickup_task
-          FROM line_items li JOIN records r ON r.id = li.record_id LEFT JOIN products p ON p.code = li.code ${FOTO_STP(PEDIDO_DE_R)}
+          so.image_url AS foto_cot, p.image_url AS foto_fin, sk.image_url AS foto_sku, NULL AS cantidades, li.clickup_task, pf.at AS foto_propia
+          FROM line_items li JOIN records r ON r.id = li.record_id LEFT JOIN products p ON p.code = li.code ${FOTO_STP(PEDIDO_DE_R)} ${FOTO_PROPIA}
           WHERE li.record_id IN (SELECT id FROM ids)
         UNION ALL
-        SELECT 'it', r.id, s.pos, s.sku, NULL, NULL, NULL, s.nombre, s.image_url, NULL, NULL, s.cantidades, NULL
+        SELECT 'it', r.id, s.pos, s.sku, NULL, NULL, NULL, s.nombre, s.image_url, NULL, NULL, s.cantidades, NULL, NULL
           FROM records r JOIN stp_items s ON s.pedido = ${PEDIDO_DE_R} WHERE r.id IN (SELECT id FROM ids)
         UNION ALL
-        SELECT 'so', r.id, 0, s.sku, NULL, NULL, NULL, NULL, s.image_url, NULL, NULL, NULL, NULL
+        SELECT 'so', r.id, 0, s.sku, NULL, NULL, NULL, NULL, s.image_url, NULL, NULL, NULL, NULL, NULL
           FROM records r JOIN stp_imagenes s ON s.pedido = ${PEDIDO_DE_R} WHERE r.id IN (SELECT id FROM ids)
         ORDER BY 2, 1, 3`).bind(...binds),
   ];
@@ -714,6 +719,18 @@ export async function fotosDeArticulos(db: D1Database, arts: Array<{ task_id: st
   return out;
 }
 
+// Las otras fotos guardadas de cada artículo, por si la que se muestra ya no anda (fotosMail.ts): la de la cotización del pedido, la
+// de la ficha y la del mismo SKU en otras cotizaciones. En un genérico no hay: con ese SKU hay productos distintos.
+export async function otrasFotos(db: D1Database, tareas: string[]) {
+  const { results } = await db.prepare(`SELECT li.clickup_task AS tarea, li.code, so.image_url AS a, p.image_url AS b, sk.image_url AS c
+      FROM json_each(?) j JOIN line_items li ON li.clickup_task = j.value JOIN records r ON r.id = li.record_id
+        LEFT JOIN products p ON p.code = li.code ${FOTO_STP(PEDIDO_DE_R)}`).bind(JSON.stringify(tareas))
+    .all<{ tarea: string; code: string | null; a: string | null; b: string | null; c: string | null }>();
+  const out = new Map<string, string[]>();
+  for (const x of results) if (!esGenerico(x.code)) out.set(x.tarea, [...(out.get(x.tarea) ?? []), x.a, x.b, x.c].filter((u): u is string => !!u));
+  return out;
+}
+
 // Fotos y adjuntos de una tanda de pedidos (las tarjetas que se suman con «Cargar más»).
 export async function extrasDePedidos(db: D1Database, ids: number[]) {
   if (!ids.length) return { fotos: new Map<number, { fotos: string[]; productos: number }>(), adjuntos: new Map<number, Adjuntos>() };
@@ -726,7 +743,7 @@ export async function extrasDePedidos(db: D1Database, ids: number[]) {
 // de su cotización que no quedaron en ningún producto; sin productos leídos, las de la cotización.
 export function armarFotos(cuantos: unknown[], filas: unknown[]) {
   type Fila = { k: 'li' | 'it' | 'so'; record_id: number; code: string | null; description: string | null; quantity: number | null; li_name: string | null;
-    name: string | null; foto_cot: string | null; foto_fin: string | null; foto_sku: string | null; cantidades: string | null };
+    name: string | null; foto_cot: string | null; foto_fin: string | null; foto_sku: string | null; cantidades: string | null; clickup_task: string | null; foto_propia: string | null };
   const de = new Map<number, Fila[]>();
   for (const f of filas as Fila[]) { const l = de.get(f.record_id) ?? []; l.push(f); de.set(f.record_id, l); }
   const out = new Map<number, { fotos: string[]; productos: number }>();

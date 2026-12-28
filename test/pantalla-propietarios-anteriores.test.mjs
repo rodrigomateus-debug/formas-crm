@@ -6,7 +6,7 @@
 // Con CAPTURAS=<carpeta> guarda capturas de cada paso.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const CAPTURAS = process.env.CAPTURAS;
@@ -26,7 +26,7 @@ async function api(method, path, body) {
   assert.ok(res.ok, `${method} ${path}: ${res.status} ${t}`);
   return t ? JSON.parse(t) : null;
 }
-const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+const sql = (command) => enLaBase(command);
 const RUN = Date.now().toString(36);
 const hace = (dias) => new Date(Date.now() - dias * 86_400_000).toISOString();
 const foto = async (p, nombre) => { if (CAPTURAS) await p.screenshot({ path: `${CAPTURAS}/${nombre}.png` }); };

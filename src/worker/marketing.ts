@@ -233,7 +233,8 @@ export async function listaSupresion(db: D1Database, ctx: Ctx, q: { buscar?: str
   const desde = Math.max(Number(q.desde) || 0, 0);
   const [filas, totales] = await db.batch([
     db.prepare(`SELECT s.email, s.motivo, s.fuente, s.detalle, COALESCE(s.ocurrio_at, s.created_at) AS at, u.name AS quien,
-        (SELECT r.id FROM records r WHERE r.object_type = 'contact' AND r.email = s.email AND r.archived = 0 LIMIT 1) AS contact_id
+        (SELECT r.id FROM records r INDEXED BY records_email WHERE r.object_type = 'contact' AND r.email = s.email AND r.archived = 0
+          ORDER BY r.updated_at DESC LIMIT 1) AS contact_id
       FROM mk_supresion s LEFT JOIN users u ON u.id = s.user_id ${w} ORDER BY ${ordenSupresion(q.orden, q.dir)} LIMIT ${limite} OFFSET ${desde}`).bind(...binds),
     db.prepare('SELECT motivo, COUNT(*) AS n FROM mk_supresion GROUP BY motivo'),
   ]);

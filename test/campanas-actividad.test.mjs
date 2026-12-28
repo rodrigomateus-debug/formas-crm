@@ -3,7 +3,7 @@
 // Necesita `npm run build` y `npm run dev` corriendo. Sin Chromium se saltea la parte de pantalla; en CI no.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 let navegador = null, motivo = '';
@@ -20,7 +20,7 @@ async function call(method, path, body, headers = {}) {
   return { status: res.status, data: t ? JSON.parse(t) : null };
 }
 const ok = async (...a) => { const r = await call(...a); assert.ok(r.status < 300, `${a[0]} ${a[1]}: ${r.status} ${JSON.stringify(r.data)}`); return r.data; };
-const sql = (command) => JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command', command], { stdio: 'pipe' }).toString())[0].results;
+const sql = (command) => JSON.parse(enLaBase(command))[0].results;
 const RUN = Date.now().toString(36);
 const N = Date.now() % 1_000_000_000;
 const hace = (h) => new Date(Date.now() - h * 3600_000).toISOString();

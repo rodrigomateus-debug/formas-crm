@@ -4,7 +4,7 @@
 // comercial (una vez, y nada por lo viejo) y el conector. Datos inventados; no sale ningún mail.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 import { bocetoDe, preguntaBoceto } from '../src/worker/bocetoRegla.ts';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
@@ -16,7 +16,7 @@ async function call(method, path, body, headers = {}) {
   const t = await res.text();
   return { status: res.status, data: t ? JSON.parse(t) : null };
 }
-const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command', command], { stdio: 'pipe' }).toString();
+const sql = (command) => enLaBase(command);
 const filas = (command) => JSON.parse(sql(command))[0].results;
 const usuario = async (nombre, extra) => (await call('POST', '/users', { email: `${nombre}.${RUN}@formas.ar`, name: `${nombre} ${RUN}`, role: 'member', ...extra })).data;
 const tokenDe = async (u, source = 'api') => (await call('POST', '/tokens', { name: `T ${u.name}`, source, user_id: u.id })).data.token;
@@ -29,7 +29,7 @@ after(async () => {
 
 test('la regla: el archivo manda, después lo último que se marcó', () => {
   const b = (x) => bocetoDe({ estado: 'pedido al proveedor', archivo: null, marca: null, sinLogo: false, ...x });
-  const A = (aprobado, nuevo = '2026-12-02') => ({ aprobado, nuevo }), M = (marca, at = '2026-12-01') => ({ marca, at });
+  const A = (ok, nuevo = '2026-12-02') => ({ estado: ok ? 'aprobado' : 'para_aprobar', nuevo }), M = (marca, at = '2026-12-01') => ({ marca, at });
   assert.equal(b({}), null, 'sin nada cargado ni marcado no se afirma nada');
   assert.equal(b({ estado: 'boceto pendiente' }), 'falta');
   assert.equal(b({ estado: 'en el impresor' }), 'sin_dato', 'lo viejo que ya está en el impresor se pregunta');
@@ -38,7 +38,9 @@ test('la regla: el archivo manda, después lo último que se marcó', () => {
   assert.equal(b({ archivo: A(false), marca: M('falta', '2026-12-09') }), 'para_aprobar', 'con uno cargado ya no «falta»');
   assert.equal(b({ archivo: A(false), marca: M('aprobado', '2026-12-09') }), 'para_aprobar', 'si el cargado está mal, un «aprobado» marcado antes no lo tapa');
   assert.equal(b({ archivo: A(false), marca: M('no_lleva', '2026-12-09') }), 'no_lleva');
+  assert.equal(b({ archivo: { estado: 'esperando_cliente', nuevo: '2026-12-02' }, marca: M('aprobado', '2026-12-09') }), 'esperando_cliente', 'se le mandó al cliente y no contestó');
   assert.equal(preguntaBoceto('en el impresor', 'impresión aprobada', 'falta'), 'imprimir');
+  assert.equal(preguntaBoceto('en el impresor', 'impresión aprobada', 'esperando_cliente'), 'imprimir');
   assert.equal(preguntaBoceto('en el impresor', 'impresión aprobada', 'aprobado'), null);
   for (const e of ['pedido confirmado', 'pendiente de anticipo', 'pendiente boceto digital', 'pendiente de boceto u oc', 'listo para producción', 'ingreso de pedido', 'pdv']) assert.equal(preguntaBoceto(e, 'impresión aprobada', null), 'imprimir', `sin arrancar: ${e}`);
   assert.equal(preguntaBoceto('impresión aprobada', 'articulo con logo', 'falta'), null, 'ya se confirmó');

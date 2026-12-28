@@ -3,7 +3,7 @@
 // demás con el CRM corriendo (npm run dev).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 import { diasHabiles } from '../src/worker/eosCalc.ts';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
@@ -16,7 +16,7 @@ async function call(method, path, body, headers = {}) {
   try { data = text ? JSON.parse(text) : null; } catch { data = text; }
   return { status: res.status, data };
 }
-const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+const sql = (command) => enLaBase(command);
 const usuario = async (nombre, extra) => {
   const r = await call('POST', '/users', { email: `${nombre}.${RUN}@formas.ar`, name: `${nombre} ${RUN}`, role: 'member', ...extra });
   assert.equal(r.status, 201, JSON.stringify(r.data));

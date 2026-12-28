@@ -3,10 +3,11 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { olvidarEstadosClickup } from './enLaBase.mjs';
 
 const BASE = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
-const PDV = String(40000 + Math.floor(Math.random() * 20000));
+const PDV = String(1320000 + Math.floor(Math.random() * 9000));
 const PDV_C = String(Number(PDV) + 1);   // de Corporate: se ve, pero se sigue trabajando en ClickUp
 const PDV_Z = String(Number(PDV) + 2);
 const PDV_R = String(Number(PDV) + 3);
@@ -110,6 +111,7 @@ const PDVS = () => [pdvTask(`pa${RUN}`, PDV, 'FORMAS SHOP', ARTS.shop), pdvTask(
 let server;
 let sinSubtareas = false;
 before(async () => {
+  olvidarEstadosClickup();
   server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
     const p = decodeURIComponent(url.pathname);
@@ -190,7 +192,7 @@ before(async () => {
   });
   await new Promise((r) => server.listen(8797, r));
 });
-after(() => server?.close());
+after(() => { server?.close(); olvidarEstadosClickup(); });
 
 const sync = () => api('POST', '/integrations/clickup/sync', { full: true });
 const vista = async (q = '') => (await api('GET', `/produccion${q}`)).data;

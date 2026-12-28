@@ -2,7 +2,7 @@
 // del pedido cuando un renglón pasa a servicio (o vuelve a producto), y sumar al «Asignado» a quien entra a Producción.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -13,7 +13,7 @@ async function call(method, path, body) {
   const t = await res.text();
   return { status: res.status, data: t ? JSON.parse(t) : null };
 }
-const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+const sql = (command) => enLaBase(command);
 const sync = () => call('POST', '/integrations/clickup/sync', {});
 const vista = async () => (await call('GET', '/produccion?unidades=CORPORATE&cerrados=1')).data;
 
@@ -80,7 +80,7 @@ test('sin ClickUp, a quien entra a Producción se le puede asignar enseguida', a
   assert.equal((await persona(vende))[0].produccion, 0);
 
   // Si ya figuraba de ClickUp sin usuario, se ata: no queda dos veces.
-  const cu = 700000000 + Math.floor(Math.random() * 1e7);
+  const cu = 720000000 + Math.floor(Math.random() * 1e7);
   sql(`INSERT INTO clickup_personas (clickup_id, nombre, email) VALUES (${cu}, 'Vieja ${RUN}', 'vieja.${RUN}@formas.ar')`);
   const vieja = await crear('Vieja', { profile: 'produccion' });
   assert.deepEqual((await persona(vieja)).map((x) => x.clickup_id), [cu]);

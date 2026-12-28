@@ -18,21 +18,21 @@ export function newToken() {
   return 'fcrm_' + [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-export async function userFromToken(env: Env, token: string): Promise<{ user: User; source: string; name: string; tokenId: number } | null> {
+export async function userFromToken(env: Env, token: string): Promise<{ user: User; source: string; name: string; tokenId: number; conectado: boolean } | null> {
   if (!token.startsWith('fcrm_')) return null;
   const hash = await sha256(token);
   const row = await env.DB.prepare(
-    `SELECT t.id AS token_id, t.source, t.name AS token_name, t.last_used_at AS token_usado, u.* FROM api_tokens t JOIN users u ON u.id = t.user_id
+    `SELECT t.id AS token_id, t.source, t.name AS token_name, t.last_used_at AS token_usado, t.client_id AS token_cliente, u.* FROM api_tokens t JOIN users u ON u.id = t.user_id
      WHERE t.token_hash = ? AND t.revoked = 0 AND u.active = 1 AND (t.expires_at IS NULL OR t.expires_at > ?)`,
-  ).bind(hash, new Date().toISOString()).first<User & { token_id: number; source: string; token_name: string; token_usado: string | null }>();
+  ).bind(hash, new Date().toISOString()).first<User & { token_id: number; source: string; token_name: string; token_usado: string | null; token_cliente: string | null }>();
   if (!row) return null;
   // «Último uso» del token, como mucho una vez cada 5 minutos: el conector hace cientos de llamadas seguidas en una carga
   // grande y anotarlo en cada una sumaba una escritura por llamada (17/12/2026: 474 en dos minutos con la base ocupada).
   if (!row.token_usado || Date.now() - Date.parse(row.token_usado) > 5 * 60_000) {
     await env.DB.prepare('UPDATE api_tokens SET last_used_at = ? WHERE id = ?').bind(new Date().toISOString(), row.token_id).run();
   }
-  const { token_id, source, token_name, token_usado: _usado, ...user } = row;
-  return { user: user as User, source, name: token_name, tokenId: token_id };
+  const { token_id, source, token_name, token_usado: _usado, token_cliente, ...user } = row;
+  return { user: user as User, source, name: token_name, tokenId: token_id, conectado: !!token_cliente };
 }
 
 let jwksCache: { at: number; keys: JsonWebKey[] } | null = null;
@@ -157,7 +157,7 @@ export async function authenticate(env: Env, req: Request, pathToken?: string, o
     const t = await userFromToken(env, bearer);
     if (!t) throw new HttpError(401, 'Token inválido o revocado.');
     if ((t.source === 'chofer') !== !!opts.chofer) throw new HttpError(t.source === 'chofer' ? 403 : 401, t.source === 'chofer' ? 'El link del chofer solo sirve para mandar remitos.' : 'Este token no es de un chofer.');
-    return { user: t.user, source: t.source, sourceDetail: t.name, tokenId: t.tokenId };
+    return { user: t.user, source: t.source, sourceDetail: t.name, tokenId: t.tokenId, claudeConectado: t.conectado };
   }
   if (opts.chofer) throw new HttpError(401, 'Falta el link del chofer.');
   const jwt = req.headers.get('cf-access-jwt-assertion');

@@ -6,7 +6,7 @@
 // Necesita `npm run build` y `npm run dev` corriendo, como el resto. Sin Chromium se saltea; en CI no se saltea nunca.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 
@@ -25,7 +25,7 @@ async function api(method, path, body) {
   assert.ok(res.ok, `${method} ${path}: ${res.status} ${t}`);
   return t ? JSON.parse(t) : null;
 }
-const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+const sql = (command) => enLaBase(command);
 const RUN = Date.now().toString(36);
 
 test('las etiquetas: «Fecha de creación» es la de Finnegans y createdate es el alta en el Hub', async () => {

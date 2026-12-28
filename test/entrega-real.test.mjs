@@ -4,11 +4,11 @@
 // Al terminar, la configuración de Producción vuelve a como estaba.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
-const NPDV = String(90000 + Math.floor(Math.random() * 9000));
+const NPDV = String(1560000 + Math.floor(Math.random() * 9000));
 const CONFIRMADO = '4b27b500-f031-4927-9811-68a0b525cbae';
 let como = null;
 async function call(method, path, body) {
@@ -17,7 +17,7 @@ async function call(method, path, body) {
   const t = await res.text();
   return { status: res.status, data: t ? JSON.parse(t) : null };
 }
-const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+const sql = (command) => enLaBase(command);
 
 let antes = null;
 after(async () => { como = null; if (antes) await call('PUT', '/produccion/config', { replica_clickup: antes.replica_clickup, unidades: antes.unidades }); });

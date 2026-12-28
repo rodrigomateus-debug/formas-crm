@@ -1,3 +1,4 @@
+import { EMPRESA } from '../empresa';
 import { npDeArticulos, npsDistintos } from './npproveedor';
 import { logosDeArticulos } from './logos';
 import type { Ctx, Env, User } from './env';
@@ -6,11 +7,11 @@ import { Budget, OutOfBudget } from './budget';
 import { createRecord, updateRecord, ORDER_ANULADO, ORDER_READY } from './records';
 import { anuladoComoPedido } from './anuladosFin';
 import { API, cu, generalStage, leerArticulo, LIST, norm, STAGE, upsertPdv, usuarioPorNombre, type CuTask } from './clickup';
-import { fotosDeArticulos } from './productos';
+import { fotosDeArticulos, urlFotoPropia } from './productos';
 import { pedirRelectura, TAREAS_SERVICIO_SQL, tareasServicio } from './servicios';
 import { admiteNotas, resumenNotas, skusDeArticulos, type ResumenNotas } from './notasproducto';
 import { costosLogoDeArticulos, type CostoLogo } from './costoslogo';
-import { ocsDeCodigo, ocsDePedidos, sinCodigos, type OcRef } from './ordenescompra';
+import { ocsDeProducto, ocsDePedidos, sinCodigos, type OcRef } from './ordenescompra';
 import { conPerfilSql, equipoInterno, tienePerfil, visibleSql } from './alcance';
 import { recalcularTallesPdvs } from './tallesdb';
 import { etapaDesdeProduccion, tareaDelHub, type TareaNueva } from './produccionhub';
@@ -21,8 +22,8 @@ import { relacionesDe } from './relacion';
 import { likeContiene } from './like';
 import { calcularEntregaPdv, ENTREGA_PDV_CALCULADA, fijarSinFecha, paraEntregaPdv } from './entregaPdv';
 import { actualizarEntregaReal } from './entregaReal';
-import { anotarBoceto, bocetosDeArticulos, bocetosDePdvs, controlarBoceto, leerMarca, type BocetoArticulo } from './bocetoProduccion';
-import type { Boceto, MarcaBoceto } from './bocetoRegla';
+import { anotarBoceto, bocetosDePdvs, controlarBoceto, leerBocetos, leerMarca, type BocetoArticulo } from './bocetoProduccion';
+import type { Boceto, BocetosSueltos, MarcaBoceto } from './bocetoRegla';
 
 // Producción en el CRM (pedido de Rodrigo del 12/11/2026). Producción (Ceci y Sole) trabaja en ClickUp con la vista «Estado
 // PDV CECI»: cada PDV con sus artículos abiertos abajo, y en cada artículo su estado, proveedor, impresor y las fechas de
@@ -828,6 +829,7 @@ export interface ArticuloVista {
   logo?: string | null;   // cómo está el logo del producto: ok, textos, no_vectorial, sin_verificar o falta (logos.ts)
   boceto?: Boceto | null;   // falta, para_aprobar, aprobado, no_lleva o sin_dato, aparte del estado (bocetoRegla.ts); null: no hay nada que decir
   boceto_archivo?: true;   // sale de un boceto cargado en el pedido: si está mal, se pasa a «para aprobar»
+  boceto_id?: number;      // el último boceto cargado del producto, en cualquier estado: el iconito verde (iconoBoceto de bocetoRegla.ts)
   boceto_por?: { quien: string | null; at: string };   // si lo marcó alguien en Producción: quién y cuándo
   proveedor_sku: string | null;   // el SKU, si el proveedor lo puso el CRM por el SKU y sigue ese (completarProveedores)
   sku?: string | null;             // el SKU del artículo, si puede llevar notas de producto (no los genéricos)
@@ -857,6 +859,7 @@ export interface PdvVista extends ArticuloVista {
   // PDV (va a ese producto); con varios, no: se cambia en cada uno.
   entrega_editable: boolean;
   ocs?: OcRef[];   // todas las órdenes de compra del pedido (también las que no se pudieron atar a un producto)
+  ocs_libres?: OcRef[];   // las que no tiene ningún producto: las de la fila del PDV y las que se pueden vincular a mano
   creado: string | null;   // fecha de creación del PDV, AAAA-MM-DD (SELECT_PDV)
   evento: boolean;   // el pedido es un evento (tipo_de_pedido EVENTO, el mismo dato del «★ Evento» del Cronograma)
   // Listo para avanzar (pedido de Rodrigo del 16/12/2026): el comercial pasó el pedido a «Listo para producción» y Producción
@@ -868,6 +871,7 @@ export interface PdvVista extends ArticuloVista {
   // lo que sale al cliente (sus entregas) y lo que entra (ingresos y retiros), de cronograma_bultos. Sin nada, null.
   bultos?: TotalBultos | null;
   fotos_reales?: FotoRealPdv[];   // las «Foto real» que sacó el depósito a sus productos al salir o al entrar (deposito_foto)
+  bocetos_sin_asignar?: BocetosSueltos | null;   // los del pedido que no son de ningún producto: el iconito naranja; sin ninguno, null
   mensajes?: MensajesPdv | null;   // cuántos mensajes tiene el pedido (mensajesDePedidos); sin ninguno, null
   grupos: Record<string, GrupoVista>;   // los productos con talles de sus artículos, por la clave del grupo
   entregado_el?: string | null;   // «Entregado el» del pedido, si se pidió (fechasDeEstado)
@@ -955,7 +959,12 @@ function armarPdv(p: FilaPdv, arts: FilaDb[], editables: string[], verCerrados: 
     grupos[a.grupo_talle] = { nombre: nombreSinTalle(a.nombre), costo_logo: costoLogoDeGrupo(suyos.map((x) => costos.get(x.task_id)), suyos.map((x) => x.cantidad)) };
   }
   const kits = kitsDesglosados(arts, notas.skus);
-  const ocDe = (a: FilaDb) => ocsDeCodigo(ocs.get(p.record_id ?? -1), notas.skus.get(a.task_id));
+  // La pieza de un kit no tiene producto propio en el pedido: va con la OC del kit.
+  const suyas = ocs.get(p.record_id ?? -1);
+  const ocDe = (a: FilaDb) => { const k = kits.get(a.task_id)?.task_id ?? a.task_id; return ocsDeProducto(suyas, notas.skus.get(k), k); };
+  // Las que no tiene ningún producto (también cuentan los entregados que no se ven; los anulados, no): se ven en el PDV y se
+  // pueden vincular a mano (ocManual.ts).
+  const conProducto = new Set(vivos.flatMap((a) => ocDe(a).map((o) => o.ie)));
   return {
     ...articulo(p), estado: ver(p.estado), npdv: p.npdv, unidad: p.unidad, vendedor: p.vendedor, record_id: p.record_id, pedido: p.pedido, owner_id: p.owner_id,
     entrega_prometida: p.entrega_prometida, creado: p.creado_pdv, evento: String(p.tipo_pedido ?? '').toUpperCase() === 'EVENTO',
@@ -967,9 +976,8 @@ function armarPdv(p: FilaPdv, arts: FilaDb[], editables: string[], verCerrados: 
       costo_logo: costos.get(a.task_id) ?? null, ...(piezas.has(a.task_id) ? { piezas: piezas.get(a.task_id)!.length } : {}),
       // Subartículo creado desde otro artículo (pieza de un kit): se puede renombrar, borrar y ponerle foto (renombrarPieza…).
       ...(a.kit_task && arts.some((x) => x.task_id === a.kit_task) ? { de: a.kit_task } : {}),
-      // La pieza de un kit no tiene producto propio en el pedido: va con la OC del kit.
-      ...(kits.has(a.task_id) ? { kit: kits.get(a.task_id), oc: ocDe(arts.find((x) => x.task_id === kits.get(a.task_id)!.task_id)!) } : { oc: ocDe(a) }) })),
-    ocs: sinCodigos(ocs.get(p.record_id ?? -1)),
+      ...(kits.has(a.task_id) ? { kit: kits.get(a.task_id) } : {}), oc: ocDe(a) })),
+    ocs: sinCodigos(suyas), ocs_libres: sinCodigos(suyas?.filter((o) => !conProducto.has(o.ie))),
   };
 }
 
@@ -1117,7 +1125,7 @@ export async function vistaProduccion(db: D1Database, user: User, q: { unidades?
   const [fotos, logos, servicios, notas, costos, ocs, nps, totales, fotosReales, charlas, mails, bocetos, [cfg, estados, refs]] = await Promise.all([
     fotosConPropias(db, conPedido), logosDeArticulos(db, conPedido), tareasServicio(db, pedidos), notasP,
     notasP.then((n) => costosDe(db, conPedido, n)), ocsDePedidos(db, pedidos), npsDe(db, conPedido), bultosDePdvs(db, tareas),
-    fotosRealesDePdvs(db, tareas), mensajesDePedidos(db, user, pedidos), mailsDe(db, arts), bocetosDe(db, conPedido), fijos]);
+    fotosRealesDePdvs(db, tareas), mensajesDePedidos(db, user, pedidos), mailsDe(db, arts), bocetosDe(db, conPedido, user), fijos]);
   // Un PDV al que solo le queda abierto un servicio (o que es todo servicios) no tiene nada para producir: no se ve.
   const conTrabajo = (p: FilaDb) => {
     const suyos = dePdv.get(p.task_id) ?? [];
@@ -1126,8 +1134,8 @@ export async function vistaProduccion(db: D1Database, user: User, q: { unidades?
   };
   const orden = estados.map((e) => e.status);
   const desdeCuando = q.fechas_estado ? await fechasDeEstado(db, pdvs, arts) : null;
-  const out = pdvs.filter(conTrabajo).map((p) => ({ ...conBoceto(conMails(conNp(armarPdv(p, dePdv.get(p.task_id) ?? [], cfg.unidades, !!q.cerrados, fotos, logos, servicios, notas, costos, ocs, orden), nps), mails), bocetos), bultos: totales.get(p.task_id) ?? null, fotos_reales: fotosReales.get(p.task_id) ?? [],
-    mensajes: (p.record_id && charlas.get(p.record_id)) || null }))
+  const out = pdvs.filter(conTrabajo).map((p) => ({ ...conBoceto(conMails(conNp(armarPdv(p, dePdv.get(p.task_id) ?? [], cfg.unidades, !!q.cerrados, fotos, logos, servicios, notas, costos, ocs, orden), nps), mails), bocetos.articulos), bultos: totales.get(p.task_id) ?? null, fotos_reales: fotosReales.get(p.task_id) ?? [],
+    bocetos_sin_asignar: (p.record_id && bocetos.sueltos.get(p.record_id)) || null, mensajes: (p.record_id && charlas.get(p.record_id)) || null }))
     .map((p) => (desdeCuando ? desdeCuando(p) : p))
     .sort((a, b) => (a.entrega_real ?? a.entrega_prometida ?? '9999').localeCompare(b.entrega_real ?? b.entrega_prometida ?? '9999') || Number(a.npdv) - Number(b.npdv));
   return { pdvs: out, ...refs, config: cfg, unidades, puede_editar: puedeEditarProduccion(user) };
@@ -1187,16 +1195,17 @@ export async function pdvVista(db: D1Database, pdvTask: string) {
   const [fotos, logos, servicios, notas] = await Promise.all([fotosConPropias(db, conPedido), logosDeArticulos(db, conPedido), tareasServicio(db, [p.record_id]),
     notasDeArticulos(db, arts), cargarFichasGenericas(db, arts.map((a) => a.codigo))]);
   return conBoceto(conMails(conNp(armarPdv(p, arts, cfg.unidades, false, fotos, logos, servicios, notas, await costosDe(db, conPedido, notas), await ocsDePedidos(db, [p.record_id]),
-    (await estadosPec(db)).map((e) => e.status)), await npsDe(db, conPedido)), await mailsDe(db, arts)), await bocetosDe(db, conPedido));
+    (await estadosPec(db)).map((e) => e.status)), await npsDe(db, conPedido)), await mailsDe(db, arts)), (await bocetosDe(db, conPedido)).articulos);
 }
 
 // El boceto de cada artículo (bocetoProduccion.ts), mientras falta producirlo: ya listo, entregado o anulado no importa.
-const bocetosDe = (db: D1Database, arts: Array<FilaDb & { record_id: number | null }>) =>
-  bocetosDeArticulos(db, arts).catch((e) => { console.error('produccion: bocetos', (e as Error).message); return new Map<string, BocetoArticulo>(); });
+const bocetosDe = (db: D1Database, arts: Array<FilaDb & { record_id: number | null }>, user?: User) =>
+  leerBocetos(db, arts, user).catch((e): Awaited<ReturnType<typeof leerBocetos>> => { console.error('produccion: bocetos', (e as Error).message); return { articulos: new Map(), sueltos: new Map() }; });
 function conBoceto(p: PdvVista, bocetos: Map<string, BocetoArticulo>): PdvVista {
   return { ...p, articulos: p.articulos.map((a) => {
     const b = LISTOS.includes(a.estado) || CERRADOS.includes(a.estado) ? undefined : bocetos.get(a.task_id);
-    return { ...a, boceto: b?.boceto ?? null, ...(b?.archivos.length ? { boceto_archivo: true as const } : {}), ...(b?.por ? { boceto_por: b.por } : {}) };
+    const id = bocetos.get(a.task_id)?.archivos[0]?.id;   // el iconito queda aunque ya esté producido
+    return { ...a, boceto: b?.boceto ?? null, ...(id ? { boceto_id: id } : {}), ...(b?.archivos.length ? { boceto_archivo: true as const } : {}), ...(b?.por ? { boceto_por: b.por } : {}) };
   }) };
 }
 
@@ -1204,6 +1213,8 @@ function conBoceto(p: PdvVista, bocetos: Map<string, BocetoArticulo>): PdvVista 
 const npsDe = (db: D1Database, arts: Array<FilaDb & { record_id: number | null }>) =>
   npDeArticulos(db, arts).catch((e) => { console.error('produccion: np', (e as Error).message); return new Map<string, string>(); });
 // Si ya salió el mail al impresor que tiene ahora: cada artículo con el último que lo incluyó. Con otro impresor, no cuenta.
+// Un mail a una casilla de la casa es una prueba: el impresor no lo recibió, así que no cuenta como enviado.
+export const esPruebaDeMail = (para: string) => EMPRESA.dominiosInternos.includes(para.split('@')[1] ?? '');
 async function mailsDeArticulos(db: D1Database, arts: FilaDb[]) {
   const out = new Map<string, MailMandado>();
   const pdvs = [...new Set(arts.filter((a) => a.impresor).map((a) => a.pdv_task))];
@@ -1211,7 +1222,7 @@ async function mailsDeArticulos(db: D1Database, arts: FilaDb[]) {
   const { results } = await db.prepare('SELECT impresor, tareas, para, estado, at FROM produccion_mails WHERE pdv_task IN (SELECT value FROM json_each(?)) ORDER BY at')
     .bind(JSON.stringify(pdvs)).all<{ impresor: string; tareas: string; para: string; estado: string; at: string }>();
   const impresor = new Map(arts.map((a) => [a.task_id, a.impresor]));
-  for (const m of results) for (const t of JSON.parse(m.tareas) as string[]) if (impresor.get(t) === m.impresor) out.set(t, { at: m.at, para: m.para, confirmado: m.estado === 'enviado' });
+  for (const m of results) if (!esPruebaDeMail(m.para)) for (const t of JSON.parse(m.tareas) as string[]) if (impresor.get(t) === m.impresor) out.set(t, { at: m.at, para: m.para, confirmado: m.estado === 'enviado' });
   return out;
 }
 const mailsDe = (db: D1Database, arts: FilaDb[]) => mailsDeArticulos(db, arts).catch((e) => { console.error('produccion: mails', (e as Error).message); return new Map<string, MailMandado>(); });
@@ -1516,11 +1527,11 @@ export async function agregarPieza(env: Env, ctx: Ctx, kitTask: string, nombre: 
 // Lo que Producción crea desde otro artículo («Agregar pieza»: kit_task) es suyo: se puede renombrar, borrar y ponerle
 // foto, desde el botón «Editar» debajo del nombre o desde Claude (produccionMcp.ts). Solo Producción y administradores,
 // y en las unidades que se editan desde el Hub. Los artículos que vienen del pedido no se tocan así.
-async function subarticulo(env: Env, ctx: Ctx, taskId: string, o: { generico?: boolean } = {}) {
+async function subarticulo(env: Env, ctx: Ctx, taskId: string, o: { generico?: boolean; cualquiera?: boolean } = {}) {
   if (!puedeEditarProduccion(ctx.user)) throw new HttpError(403, 'Los subartículos los editan las usuarias con perfil Producción y los administradores.');
   const f = await env.DB.prepare('SELECT * FROM produccion WHERE task_id = ?').bind(taskId).first<FilaDb>();
   if (!f) throw new HttpError(404, 'No está ese subartículo (puede que ya lo hayan borrado).');
-  if (f.es_pdv || (!f.kit_task && !(o.generico && articuloGenerico(f)))) {
+  if (f.es_pdv || (!f.kit_task && !o.cualquiera && !(o.generico && articuloGenerico(f)))) {
     throw new HttpError(400, o.generico ? 'Así se renombran los subartículos y los artículos genéricos. Los demás artículos del pedido toman el nombre de Finnegans.'
       : 'Así se cambian solo los subartículos creados desde otro artículo. Los artículos del pedido vienen de Finnegans.');
   }
@@ -1557,7 +1568,7 @@ export async function borrarPieza(env: Env, ctx: Ctx, taskId: string) {
     env.DB.prepare('DELETE FROM produccion_boceto WHERE task_id = ?').bind(taskId),
     env.DB.prepare('DELETE FROM produccion WHERE task_id = ?').bind(taskId),
   ]);
-  if (foto && env.DOCUMENTOS) await env.DOCUMENTOS.delete(foto.r2_key).catch(() => undefined);
+  if (foto) await borrarArchivosFoto(env, f.pdv_task, [foto.r2_key]);
   await sincronizarKit(env, f.kit_task!);
   await recalcularEntregaPdv(env, ctx, f.pdv_task);
   return { pdv: await pdvVista(env.DB, f.pdv_task), borrado: f.nombre };
@@ -1565,43 +1576,79 @@ export async function borrarPieza(env: Env, ctx: Ctx, taskId: string) {
 
 const FOTO_MAX = 5 * 1024 * 1024;
 const FOTO_TIPOS = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic', 'image/heif'];
-// La foto del subartículo (una; otra la reemplaza). Sin archivo, la saca.
+// La foto que se le pone a un artículo en el Hub (una; otra la reemplaza). Sin archivo, la saca: un artículo del pedido vuelve a
+// la de siempre (cotización, ficha o SKU; productos.ts) y un subartículo queda sin foto. Vale solo para ese producto de ese
+// pedido, en todas las pantallas. Desde Producción, artículos y subartículos; desde el pedido, fotoDeProducto.
 export async function fotoPieza(env: Env, ctx: Ctx, taskId: string, archivo: File | null) {
-  const f = await subarticulo(env, ctx, taskId);
-  if (!env.DOCUMENTOS) throw new HttpError(503, 'Falta el almacenamiento de archivos (R2, binding DOCUMENTOS).');
-  const antes = await env.DB.prepare('SELECT r2_key FROM produccion_foto WHERE task_id = ?').bind(taskId).first<{ r2_key: string }>();
-  if (!archivo) {
-    await env.DB.prepare('DELETE FROM produccion_foto WHERE task_id = ?').bind(taskId).run();
-  } else {
-    const tipo = (archivo.type || '').toLowerCase();
-    if (!FOTO_TIPOS.includes(tipo)) throw new HttpError(400, 'La foto va como imagen (JPG, PNG, WebP, GIF o HEIC).');
-    if (archivo.size > FOTO_MAX) throw new HttpError(400, 'La foto pesa más de 5 MB: achicala y probá de nuevo.');
-    if (!archivo.size) throw new HttpError(400, 'La foto está vacía.');
-    const key = `produccion/fotos/${taskId}/${crypto.randomUUID()}`;
-    await env.DOCUMENTOS.put(key, await archivo.arrayBuffer(), { httpMetadata: { contentType: tipo } });
-    await env.DB.prepare(`INSERT INTO produccion_foto (task_id, r2_key, mime, user_id, at) VALUES (?1, ?2, ?3, ?4, ?5)
-        ON CONFLICT(task_id) DO UPDATE SET r2_key = ?2, mime = ?3, user_id = ?4, at = ?5`).bind(taskId, key, tipo, ctx.user.id, now()).run();
-  }
-  if (antes) await env.DOCUMENTOS.delete(antes.r2_key).catch(() => undefined);
+  const f = await subarticulo(env, ctx, taskId, { cualquiera: true });
+  await guardarFoto(env, ctx, f, archivo);
   return { pdv: await pdvVista(env.DB, f.pdv_task) };
 }
 
-// La foto, para quien ve Producción (la ruta ya pide sesión).
-export async function servirFotoPieza(env: Env, taskId: string) {
-  const f = await env.DB.prepare('SELECT r2_key, mime FROM produccion_foto WHERE task_id = ?').bind(taskId).first<{ r2_key: string; mime: string }>();
-  const obj = f && env.DOCUMENTOS ? await env.DOCUMENTOS.get(f.r2_key) : null;
-  if (!f || !obj) throw new HttpError(404, 'Ese subartículo no tiene foto.');
+// Lo mismo desde los productos del pedido, para quien puede cargarle el logo o el boceto (quien ve el pedido y no es de solo
+// lectura; la ruta ya lo controló). El artículo tiene que ser de ese pedido.
+export async function fotoDeProducto(env: Env, ctx: Ctx, recordId: number, taskId: string, archivo: File | null) {
+  const f = await env.DB.prepare(`SELECT a.* FROM produccion a LEFT JOIN produccion p ON p.task_id = a.pdv_task
+      WHERE a.task_id = ?1 AND a.es_pdv = 0 AND (a.record_id = ?2 OR p.record_id = ?2
+        OR EXISTS (SELECT 1 FROM line_items li WHERE li.record_id = ?2 AND li.clickup_task = ?1))`).bind(taskId, recordId).first<FilaDb>();
+  if (!f) throw new HttpError(404, 'Ese producto no está en Producción en este pedido: la foto se cambia cuando el pedido tiene su PDV.');
+  const at = await guardarFoto(env, ctx, f, archivo);
+  return { foto: at ? urlFotoPropia(taskId, at) : null };
+}
+
+async function guardarFoto(env: Env, ctx: Ctx, f: FilaDb, archivo: File | null): Promise<string | null> {
+  const db = env.DB;
+  if (!env.DOCUMENTOS) throw new HttpError(503, 'Falta el almacenamiento de archivos (R2, binding DOCUMENTOS).');
+  const tipo = (archivo?.type || '').toLowerCase();
+  if (archivo) {
+    if (!FOTO_TIPOS.includes(tipo)) throw new HttpError(400, 'La foto va como imagen (JPG, PNG, WebP, GIF o HEIC).');
+    if (archivo.size > FOTO_MAX) throw new HttpError(400, 'La foto pesa más de 5 MB: achicala y probá de nuevo.');
+    if (!archivo.size) throw new HttpError(400, 'La foto está vacía.');
+  }
+  // Una prenda con talles es un solo producto (talles.ts): la foto va a todos sus talles del PDV, con un solo archivo.
+  const tareas = f.grupo_talle && !f.kit_task ? (await db.prepare('SELECT task_id FROM produccion WHERE pdv_task = ? AND es_pdv = 0 AND grupo_talle = ?')
+    .bind(f.pdv_task, f.grupo_talle).all<{ task_id: string }>()).results.map((x) => x.task_id) : [f.task_id];
+  const antes = (await db.prepare('SELECT DISTINCT r2_key FROM produccion_foto WHERE task_id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(tareas))
+    .all<{ r2_key: string }>()).results.map((x) => x.r2_key);
+  const at = archivo ? now() : null;
+  if (archivo) {
+    const key = `produccion/fotos/${f.task_id}/${crypto.randomUUID()}`;
+    await env.DOCUMENTOS.put(key, await archivo.arrayBuffer(), { httpMetadata: { contentType: tipo } });
+    await db.prepare(`INSERT INTO produccion_foto (task_id, r2_key, mime, user_id, at) SELECT value, ?2, ?3, ?4, ?5 FROM json_each(?1) WHERE true
+        ON CONFLICT(task_id) DO UPDATE SET r2_key = excluded.r2_key, mime = excluded.mime, user_id = excluded.user_id, at = excluded.at`)
+      .bind(JSON.stringify(tareas), key, tipo, ctx.user.id, at).run();
+  } else {
+    await db.prepare('DELETE FROM produccion_foto WHERE task_id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(tareas)).run();
+  }
+  await borrarArchivosFoto(env, f.pdv_task, antes);
+  return at;
+}
+
+// Los archivos que ya no usa ningún artículo del PDV (los talles de una prenda comparten el suyo).
+async function borrarArchivosFoto(env: Env, pdvTask: string, keys: string[]) {
+  if (!keys.length || !env.DOCUMENTOS) return;
+  const enUso = new Set((await env.DB.prepare('SELECT pf.r2_key FROM produccion a JOIN produccion_foto pf ON pf.task_id = a.task_id WHERE a.pdv_task = ?')
+    .bind(pdvTask).all<{ r2_key: string }>()).results.map((x) => x.r2_key));
+  for (const k of keys) if (!enUso.has(k)) await env.DOCUMENTOS.delete(k).catch(() => undefined);
+}
+
+// La foto. Con `v` (la dirección que arma el Hub: cuándo se cargó), solo si es la de ahora: así la abren también Ventas y
+// Depósito, que no ven Producción, desde las pantallas que les muestran ese producto.
+export async function servirFotoPieza(env: Env, taskId: string, v?: string) {
+  const f = await env.DB.prepare('SELECT r2_key, mime, at FROM produccion_foto WHERE task_id = ?').bind(taskId).first<{ r2_key: string; mime: string; at: string }>();
+  const obj = f && (v === undefined || v === f.at) && env.DOCUMENTOS ? await env.DOCUMENTOS.get(f.r2_key) : null;
+  if (!f || !obj) throw new HttpError(404, 'Ese producto no tiene esa foto.');
   return new Response(obj.body, { headers: { 'content-type': f.mime, 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' } });
 }
 
-// Las fotos de los artículos: la del producto del pedido y, si el subartículo tiene una propia, esa (también en el
-// Cronograma y en la ficha del pedido).
+// Las fotos de los artículos: la del producto del pedido y, si tiene una cargada en el Hub, esa (también en el Cronograma y en
+// los avisos). Acá entran además los subartículos y los que no quedaron atados a un renglón.
 export async function fotosConPropias(db: D1Database, arts: Parameters<typeof fotosDeArticulos>[1]) {
   const [fotos, propias] = await Promise.all([fotosDeArticulos(db, arts), arts.length
     ? db.prepare('SELECT task_id, at FROM produccion_foto WHERE task_id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(arts.map((a) => a.task_id)))
       .all<{ task_id: string; at: string }>().then((r) => r.results).catch(() => [])
     : Promise.resolve([])]);
-  for (const f of propias) fotos.set(f.task_id, `/api/produccion/${encodeURIComponent(f.task_id)}/foto?v=${encodeURIComponent(f.at)}`);
+  for (const f of propias) fotos.set(f.task_id, urlFotoPropia(f.task_id, f.at));
   return fotos;
 }
 

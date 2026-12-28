@@ -135,7 +135,8 @@ test('plantillas: revisión antispam (palabras, contraste, texto e imagen, links
   const vista = (bloques, asunto = 'Novedades de diciembre', preheader = 'Lo nuevo') => call('POST', '/marketing/plantillas/vista-previa', { asunto, preheader, bloques }, E);
   const largo = 'Te contamos las novedades de diciembre para tu empresa, con productos personalizados y entregas en todo el país. '.repeat(2);
 
-  // Un mail prolijo no tiene avisos.
+  // Un mail prolijo no tiene avisos (con el domicilio del pie cargado, que es lo que pide la ley).
+  assert.equal((await call('PUT', '/marketing/pie', { domicilio: 'Matienzo 1308, Florida' })).status, 200);
   let v = await vista([{ tipo: 'titulo', texto: 'Fin de año' }, { tipo: 'texto', texto: largo }, { tipo: 'boton', texto: 'Ver el catálogo', url: 'https://formas.ar' }]);
   assert.deepEqual(v.data.errores, []);
   assert.deepEqual(v.data.avisos, []);

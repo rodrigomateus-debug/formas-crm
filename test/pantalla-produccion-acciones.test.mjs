@@ -10,7 +10,7 @@
 // Necesita `npm run build` y `npm run dev` corriendo, como el resto. Sin Chromium se saltea, salvo en CI.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -33,15 +33,7 @@ async function call(method, path, body) {
   const t = await res.text();
   return { status: res.status, data: t ? JSON.parse(t) : null };
 }
-const sql = (command) => {
-  for (let i = 0; ; i++) {
-    try { return execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' }); }
-    catch (e) {
-      if (i >= 5 || !/database is locked|SQLITE_BUSY/.test(String(e.stderr ?? '') + String(e.stdout ?? '') + e.message)) throw e;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000 * (i + 1));
-    }
-  }
-};
+const sql = (command) => enLaBase(command);
 
 test('Producción: las acciones del artículo, a la derecha del nombre y solo al pasar el mouse', opciones, async (t) => {
   const antes = (await call('GET', '/produccion/config')).data;
@@ -49,7 +41,7 @@ test('Producción: las acciones del artículo, a la derecha del nombre y solo al
   assert.equal((await call('PUT', '/produccion/config', { replica_clickup: false })).status, 200);
   const vende = (await call('POST', '/users', { email: `vende.ac.${RUN}@formas.ar`, name: `Vende ${RUN}`, role: 'member', profile: 'comercial' })).data;
   const logi = (await call('POST', '/users', { email: `logi.ac.${RUN}@formas.ar`, name: `Logi ${RUN}`, role: 'member', perfiles: ['logistica'] })).data;
-  const npdv = String(70000 + Math.floor(Math.random() * 9000));
+  const npdv = String(1450000 + Math.floor(Math.random() * 9000));
   const ped = (await call('POST', '/records/order', { props: { hs_order_name: `PDV ${npdv} · Acciones ${RUN}`, pdv_finnegans: npdv, unidad_de_negocio: 'CORPORATE',
     cliente_clickup: `Cliente ${RUN}`, hs_pipeline_stage: CONFIRMADO, fecha_de_entrega: '2027-01-15', owner_id: vende.id } })).data;
   const largo = `Porta tarjetas de crédito con billetera y cierre reforzado ${RUN}`;
@@ -207,7 +199,7 @@ test('Producción: ninguna fila pasa de dos renglones; el logo, después los tal
   const antes = (await call('GET', '/produccion/config')).data;
   t.after(() => call('PUT', '/produccion/config', { replica_clickup: antes.replica_clickup, unidades: antes.unidades }));
   assert.equal((await call('PUT', '/produccion/config', { replica_clickup: false })).status, 200);
-  const npdv = String(60000 + Math.floor(Math.random() * 9000)), marca = `TL${RUN}`.toUpperCase();
+  const npdv = String(1370000 + Math.floor(Math.random() * 9000)), marca = `TL${RUN}`.toUpperCase();
   const ped = (await call('POST', '/records/order', { props: { hs_order_name: `PDV ${npdv} · Talles ${marca}`, pdv_finnegans: npdv, unidad_de_negocio: 'CORPORATE',
     cliente_clickup: `Cliente ${marca}`, hs_pipeline_stage: CONFIRMADO, fecha_de_entrega: '2027-01-15' } })).data;
   const TALLES = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL'];

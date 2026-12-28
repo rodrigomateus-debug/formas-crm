@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 import { build } from 'esbuild';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
@@ -24,15 +24,7 @@ const llamar = async (method, path, body, headers = {}) => {
   return { status: res.status, data };
 };
 const api = async (...a) => { const r = await llamar(...a); assert.ok(r.status < 300, `${a[0]} ${a[1]}: ${r.status} ${JSON.stringify(r.data)}`); return r.data; };
-const sql = (command) => {
-  for (let i = 0; ; i++) {
-    try { return execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' }); }
-    catch (e) {
-      if (i >= 5 || !/database is locked|SQLITE_BUSY/.test(String(e.stderr ?? '') + String(e.stdout ?? '') + e.message)) throw e;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000 * (i + 1));
-    }
-  }
-};
+const sql = (command) => enLaBase(command);
 
 test('rótulos: qué dice cada caja', () => {
   const ps = [{ id: 'a', nombre: 'Taza', cantidad: 120 }, { id: 'b', nombre: 'Gorra', cantidad: 50 }];

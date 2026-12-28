@@ -1,7 +1,7 @@
 // Tareas viejas de HubSpot: ver cuántas hay, archivarlas por tandas (salen de las listas) y deshacer el lote. Solo administradores.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const BASE = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -10,7 +10,7 @@ async function api(method, path, body) {
   const res = await fetch(`${BASE}/api${path}`, { method, headers: { 'content-type': 'application/json', ...(asUser ? { 'x-dev-user': asUser } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
   return { status: res.status, data: await res.json().catch(() => null) };
 }
-const sql = (q) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', q], { stdio: 'pipe' });
+const sql = (q) => enLaBase(q);
 
 test('tareas viejas de HubSpot: contar, archivar por tandas y deshacer', async () => {
   const c = (await api('POST', '/records/company', { props: { name: `Viejas ${RUN}` } })).data;

@@ -2,11 +2,11 @@
 // sale de los desplegables sin borrarse, y vale igual por la pantalla y por el conector, con los mismos perfiles.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
-const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+const sql = (command) => enLaBase(command);
 async function call(method, path, body, headers = {}) {
   const res = await fetch(`${CRM}/api${path}`, { method, headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
   const t = await res.text();
@@ -61,6 +61,6 @@ test('combinar impresores repetidos: productos al que queda, el otro sale del de
   // Combinarlo de nuevo: ya no está.
   assert.equal((await call('POST', '/produccion/opciones/combinar', { campo: 'impresor', de: [B], a: C })).status, 404);
   // No se borró: queda marcado.
-  const fila = JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command', `SELECT combinada_en FROM produccion_opciones WHERE option_id = '${B}'`]).toString())[0].results[0];
+  const fila = JSON.parse(enLaBase(`SELECT combinada_en FROM produccion_opciones WHERE option_id = '${B}'`).toString())[0].results[0];
   assert.equal(fila.combinada_en, A);
 });

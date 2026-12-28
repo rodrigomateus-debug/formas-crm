@@ -4,3 +4,7 @@ dist/
 .dev.vars
 *.log
 scripts/.hubspot-cache/
+
+# Capturas de trabajo sueltas en la raíz
+/*.png
+/*.jpg

@@ -2,7 +2,7 @@
 // propuesta dice qué cambió de lo que se lee («Total: $ 1.210 → $ 2.420»), para no tener que comparar tablas.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const BASE = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -11,7 +11,7 @@ async function api(method, path, body) {
   const type = res.headers.get('content-type') ?? '';
   return { status: res.status, data: type.includes('json') ? await res.json() : await res.text() };
 }
-const sql = (q) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', q], { stdio: 'pipe' });
+const sql = (q) => enLaBase(q);
 const tokenDe = async (u) => (await api('POST', '/tokens', { name: `MCP ${u.name}`, source: 'mcp', user_id: u.id })).data.token;
 const mcpDe = (tok) => async (name, args = {}) => {
   const res = await fetch(`${BASE}/mcp/${tok}`, { method: 'POST', headers: { 'content-type': 'application/json' },

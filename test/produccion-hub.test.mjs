@@ -3,14 +3,13 @@
 // fallaría) y la etapa del pedido sale de los estados del Hub. Al terminar, la configuración vuelve a como estaba.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
 // Rango propio (500000 a 589999): pedidos.test.mjs sortea entre 70000 y 89999 y ocupa varios números seguidos; si caían en
 // los de acá, el Hub no armaba estos PDV (PDV_EN_OTRO_PEDIDO_SQL) y fallaban las cuatro pruebas (22/12/2026).
-const NPDV = String(500000 + Math.floor(Math.random() * 90000));
+const NPDV = String(1590000 + Math.floor(Math.random() * 9000));
 const STAGE = { confirmado: '4b27b500-f031-4927-9811-68a0b525cbae', listo: '3725360f-519b-4b18-a593-494d60a29c9f', produccion: '1237498994', entregado: '1237498998', anulado: '3c85a297-e9ce-400b-b42e-9f16853d69d6' };
 async function call(method, path, body) {
   // «x-confirmar: anular»: lo que manda la pantalla después de que la persona confirma la anulación.
@@ -18,9 +17,7 @@ async function call(method, path, body) {
   const t = await res.text();
   return { status: res.status, data: t ? JSON.parse(t) : null };
 }
-// Mientras corre Wrangler, Node tiene que poder procesar el cierre de las conexiones HTTP inactivas.
-const ejecutar = promisify(execFile);
-const sql = async command => (await ejecutar('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command', command])).stdout;
+const sql = async (command) => enLaBase(command);
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 async function hasta(fn, intentos = 20) {
   for (let i = 0; i < intentos; i++) { const v = await fn(); if (v) return v; await esperar(250); }

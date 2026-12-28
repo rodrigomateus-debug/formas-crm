@@ -7,11 +7,12 @@ import type { Ctx, ObjectType } from './env';
 import { HttpError, now } from './env';
 import { Meta, type Property, type Tag } from './meta';
 import { emitDealEvent } from './events';
-import { assertBuscarPedidos, esMarketing, esOperaciones, esVentas, ladoComercial, restringido, visibleSql } from './alcance';
+import { assertBuscarPedidos, esMarketing, esOperaciones, ladoComercial, restringido, visibleSql } from './alcance';
 import { checkCreate, checkMove, requireCompany, stageAutomation, visiblePipelineIds } from './pipelines';
 import { RELACIONES, esProveedorSql, propagarRelacion, relacionSola, tieneRelacionSql } from './relacion';
 import { PROP_ANTERIORES, recalcularPropietarios } from './propietarios';
 import { likeContiene } from './like';
+import { pedidosConProducto, type Coincidencia } from './pedidosProducto';
 import { assertCrearPedido } from './pedidosAMano';
 import { FACTURACION_ABIERTA, pasarSql } from './combinar';
 import { grupoAEmpresa } from './grupos';
@@ -59,7 +60,7 @@ export interface CrmRecord {
   created_by?: number | null;   // quien lo creó (borrarPropios.ts: puede borrar sus negocios y pedidos)
 }
 
-const FREE_MAIL = new Set([
+export const FREE_MAIL = new Set([
   'gmail.com', 'hotmail.com', 'hotmail.com.ar', 'yahoo.com', 'yahoo.com.ar', 'outlook.com', 'outlook.com.ar', 'live.com',
   'live.com.ar', 'icloud.com', 'me.com', 'aol.com', 'protonmail.com', 'fibertel.com.ar', 'speedy.com.ar', 'arnet.com.ar',
   'msn.com', 'gmx.com', 'mail.com',
@@ -445,7 +446,7 @@ export async function createRecord(db: D1Database, ctx: Ctx, type: ObjectType, i
   // Lo que crea una vendedora queda a su nombre también si lo crea con Claude: si no, quedaría sin propietario, a la vista de todas.
   if (props.owner_id == null && (ctx.source === 'crm' || (ctx.source === 'mcp' && (ladoComercial(ctx.user) || esMarketing(ctx.user)))) && ctx.user.role !== 'viewer') props.owner_id = ctx.user.id;
   if (type === 'contact' && props.email && !opts.skipDedupe) {
-    const dup = await db.prepare("SELECT r.id, u.name AS duenio FROM records r LEFT JOIN users u ON u.id = r.owner_id WHERE r.object_type = 'contact' AND r.email = ? AND r.archived = 0").bind(props.email).first<{ id: number; duenio: string | null }>();
+    const dup = await db.prepare("SELECT r.id, u.name AS duenio FROM records r INDEXED BY records_email LEFT JOIN users u ON u.id = r.owner_id WHERE r.object_type = 'contact' AND r.email = ? AND r.archived = 0 ORDER BY r.updated_at DESC LIMIT 1").bind(props.email).first<{ id: number; duenio: string | null }>();
     if (dup) throw new HttpError(409, `Ya existe un contacto con ${props.email} (id ${dup.id}${dup.duenio ? `, de ${dup.duenio}` : ''}).`);
   }
   if (type === 'company' && props.domain && !opts.skipDedupe) {
@@ -707,6 +708,7 @@ export interface SearchParams {
   limit?: number;
   offset?: number;
   includeArchived?: boolean;
+  porProducto?: boolean;   // pedidos: `q` también busca en los productos de cada uno (pedidosProducto.ts)
 }
 
 const ASSOC_PREFIX: Record<string, ObjectType> = { company: 'company', contact: 'contact', deal: 'deal' };
@@ -1000,6 +1002,7 @@ async function filterSql(meta: Meta, ctx: Ctx, type: ObjectType, f: Filter, bind
 export async function buildWhere(meta: Meta, ctx: Ctx, type: ObjectType, params: SearchParams) {
   const binds: unknown[] = [type];
   const where = ['r.object_type = ?'];
+  let coincide: Map<number, Coincidencia> | null = null;
   if (type === 'deal') {
     const visible = await visiblePipelineIds(meta, ctx.user);
     if (visible) { where.push('r.pipeline_id IN (SELECT value FROM json_each(?))'); binds.push(JSON.stringify(visible)); }
@@ -1025,6 +1028,9 @@ export async function buildWhere(meta: Meta, ctx: Ctx, type: ObjectType, params:
     // HubSpot se llaman como el negocio).
     const pdv = type === 'order' ? q.match(/^(?:pdv\s*)?(\d{3,})$/i)?.[1] : null;
     if (pdv) { parts.push("CAST(json_extract(r.props, '$.pdv_finnegans') AS TEXT) LIKE ?"); binds.push(likeContiene(pdv)); }
+    // Y por lo que llevan, si quien busca lo pide: los ids ya resueltos, en un solo parámetro.
+    if (type === 'order' && params.porProducto) coincide = await pedidosConProducto(meta.db, q);
+    if (coincide?.size) { parts.push('r.id IN (SELECT value FROM json_each(?))'); binds.push(JSON.stringify([...coincide.keys()])); }
     where.push(`(${parts.join(' OR ')})`);
   }
   if (params.associatedWith) {
@@ -1034,13 +1040,20 @@ export async function buildWhere(meta: Meta, ctx: Ctx, type: ObjectType, params:
   const groups = params.groups?.length ? params.groups : params.filters?.length ? [params.filters] : [];
   const g = await groupsSql(meta, ctx, type, groups, binds);
   if (g) where.push(g);
-  return { whereSql: where.join(' AND '), binds };
+  return { whereSql: where.join(' AND '), binds, coincide };
 }
+
+// Qué producto hizo aparecer a cada pedido, para mostrarlo en la lista, la tarjeta y el conector.
+export const conCoincidencia = <T extends { id: number }>(r: T, coincide: Map<number, Coincidencia> | null): T & { coincide?: Coincidencia } => {
+  const c = coincide?.get(r.id);
+  return c ? { ...r, coincide: c } : r;
+};
 
 export async function searchRecords(db: D1Database, ctx: Ctx, type: ObjectType, params: SearchParams & { noCount?: boolean }, meta = new Meta(db)) {
   // Solo Logística: buscar un pedido puntual sí, la lista no (alcance.ts, soloLogistica). Vale para la API y para Claude.
   if (type === 'order') assertBuscarPedidos(ctx.user, params);
-  const { whereSql, binds } = await buildWhere(meta, ctx, type, params);
+  const { whereSql, binds, coincide } = await buildWhere(meta, ctx, type, params);
+  const fila = (r: RecordRow) => conCoincidencia(rowToRecord(r), coincide);
   const sortProp = params.sort || 'hs_lastmodifieddate';
   const { expr: sortExpr } = await sqlFor(meta, type, sortProp);
   const dir = params.dir === 'asc' ? 'ASC' : 'DESC';
@@ -1049,11 +1062,11 @@ export async function searchRecords(db: D1Database, ctx: Ctx, type: ObjectType, 
   const listSql = db.prepare(`SELECT r.* FROM records r WHERE ${whereSql} ORDER BY ${sortExpr} IS NULL, ${sortExpr} ${dir}, r.id DESC LIMIT ${limit} OFFSET ${offset}`).bind(...binds);
   if (params.noCount) {
     const { results } = await listSql.all<RecordRow>();
-    return { results: results.map(rowToRecord), total: results.length, offset, limit };
+    return { results: results.map(fila), total: results.length, offset, limit };
   }
   const [list, count] = await db.batch([listSql, db.prepare(`SELECT COUNT(*) AS n FROM records r WHERE ${whereSql}`).bind(...binds)]);
   const rows = list.results as unknown as RecordRow[];
-  return { results: rows.map(rowToRecord), total: (count.results[0] as { n: number }).n, offset, limit };
+  return { results: rows.map(fila), total: (count.results[0] as { n: number }).n, offset, limit };
 }
 
 // ---------- Fechas de actividad (Última actividad / Último contacto / Próxima actividad) ----------

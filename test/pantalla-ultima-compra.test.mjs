@@ -6,7 +6,7 @@
 // Necesita `npm run build` y `npm run dev` corriendo, como el resto. Sin Chromium se saltea la parte de pantalla; en CI no.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 
@@ -25,7 +25,7 @@ async function api(method, path, body) {
   assert.ok(res.ok, `${method} ${path}: ${res.status} ${t}`);
   return t ? JSON.parse(t) : null;
 }
-const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+const sql = (command) => enLaBase(command);
 const RUN = Date.now().toString(36);
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 // Hoy en Buenos Aires menos `n` días, como AAAA-MM-DD.
@@ -70,15 +70,22 @@ test('pantalla Empresas: «hace N d · fecha corta», la completa en el tooltip,
     // Ordenar por la columna: por fecha (la más vieja primero en ascendente), no por el texto.
     const orden = async () => (await p.locator('table tbody tr').allInnerTexts()).map((t) => Object.keys(fechas).find((k) => t.includes(`Compra ${k} ${RUN}`))).filter(Boolean);
     const th = p.locator('table thead th', { hasText: /^Última compra/i }).first();
-    await th.click();
-    await p.waitForTimeout(800);
-    const a = await orden();
-    await th.click();
-    await p.waitForTimeout(800);
-    const b = await orden();
+    // Se espera el orden, no un tiempo fijo: la lista puede tardar en contestar y se leía todavía la de antes.
     const esperado = ['lejos', 'cerca', 'ayer'];
-    assert.ok([a, b].some((o) => JSON.stringify(o) === JSON.stringify(esperado)), `${a} / ${b}`);
-    assert.ok([a, b].some((o) => JSON.stringify(o) === JSON.stringify([...esperado].reverse())), `${a} / ${b}`);
+    const vistos = [];
+    const espera = async (listas) => {
+      for (const hasta = Date.now() + 15000; Date.now() < hasta; await p.waitForTimeout(100)) {
+        const o = JSON.stringify(await orden());
+        if (vistos.at(-1) !== o) vistos.push(o);
+        if (listas.includes(o)) return o;
+      }
+      return assert.fail(`no quedó ordenada por fecha: ${vistos.join(' / ')}`);
+    };
+    const sentidos = [JSON.stringify(esperado), JSON.stringify([...esperado].reverse())];
+    await th.click();
+    const primero = await espera(sentidos);
+    await th.click();
+    await espera(sentidos.filter((x) => x !== primero));
     if (process.env.CAPTURA) await p.locator('table').first().screenshot({ path: process.env.CAPTURA });
   } finally { await ctx.close(); }
 });

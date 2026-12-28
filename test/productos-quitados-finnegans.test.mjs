@@ -7,11 +7,11 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
-const NPDV = String(90000 + Math.floor(Math.random() * 9000));
+const NPDV = String(1580000 + Math.floor(Math.random() * 9000));
 const STAGE = { confirmado: '4b27b500-f031-4927-9811-68a0b525cbae' };
 const GORRA = `GOR${RUN}`.toUpperCase(), TAZA = `TAZ${RUN}`.toUpperCase(), BOLSO = `BOL${RUN}`.toUpperCase(), LLAVERO = `LLA${RUN}`.toUpperCase();
 async function call(method, path, body, headers = {}) {
@@ -19,7 +19,7 @@ async function call(method, path, body, headers = {}) {
   const t = await res.text();
   return { status: res.status, data: t ? JSON.parse(t) : null };
 }
-const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+const sql = (command) => enLaBase(command);
 const mcp = async (tok, name, args) => (await (await fetch(`${CRM}/mcp/${tok}`, { method: 'POST', headers: { 'content-type': 'application/json' },
   body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })).json()).result;
 

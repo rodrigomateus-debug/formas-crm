@@ -64,6 +64,9 @@ import { bajaDeSecuencia, correrSecuencias, paginaBajaSecuencia } from './secuen
 import { aperturaDeSecuencia } from './secuenciasResultados';
 import { permisoPorDefecto } from './marketing';
 import { bajaDesdeMail, enlaceCatalogo, guardarPreferencias, idDeToken, paginaPreferencias, preferencias, recibirSes } from './envio';
+import { conectarPresencia } from './presencia';
+
+export { Presencia } from './presencia';   // el Durable Object (wrangler.jsonc)
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 const GMAIL_CRON = '5-59/10 * * * *';   // el mismo que en wrangler.jsonc
@@ -94,6 +97,9 @@ app.onError((err, c) => {
   try { c.executionCtx.waitUntil(anotado); } catch { /* sin contexto (pruebas): que siga sola */ }
   return c.json({ error: 'Error interno del CRM.', detail: err.message }, 500);
 });
+
+// Quién está en el Hub (presencia.ts): antes de los middlewares de abajo, que leen la base. La conexión se valida con un pase firmado.
+app.get('/api/presencia/vivo', (c) => conectarPresencia(c.env, c.req.raw));
 
 app.use('*', medirApi);
 app.use('*', async (c, next) => {

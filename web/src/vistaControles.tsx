@@ -5,17 +5,24 @@ import { Icon } from './lib';
 // mismo botón para colapsar (productos, columnas vacías) y el mismo selector de columnas. El orden en la fila es siempre:
 // Agrupar por · Ordenar · Colapsar productos · Colapsar vacías · Tarjeta · Columnas (y a la derecha, los totales).
 
-// Un botón que se prende y se apaga: «Colapsar productos», «Colapsar vacías». Prendido, con el borde y fondo de acento,
-// como un filtro en uso.
-export function BotonColapsar({ on, onChange, label, title, icon = 'down' }: {
-  on: boolean; onChange?: (v: boolean) => void; label: string; title?: string; icon?: string;
+// Expandir o colapsar todo: UN solo botón para todas las vistas (pedido del 24/12/2026). Dice siempre lo que va a
+// hacer: «Colapsar productos» cuando están abiertos y «Expandir productos» cuando están cerrados; por eso el texto lo arma
+// este componente y no cada pantalla. No se pinta como un filtro prendido: el texto y la flecha ya dicen cómo está.
+export const verboColapsar = (abierto: boolean) => (abierto ? 'Colapsar' : 'Expandir');
+export function BotonColapsar({ abierto, onChange, que, title, icon }: {
+  abierto: boolean; onChange?: (abrir: boolean) => void; que: string; title?: string; icon?: string;
 }) {
   if (!onChange) return null;
   return (
-    <button type="button" className={`btn qf-btn${on ? ' on' : ''}`} aria-pressed={on} onClick={() => onChange(!on)} title={title}>
-      <Icon name={icon} size={14} />{label}
+    <button type="button" className="btn qf-btn" aria-expanded={abierto} onClick={() => onChange(!abierto)} title={title}>
+      {icon ? <Icon name={icon} size={14} /> : <span className={`flecha${abierto ? '' : ' cerrada'}`}><Icon name="down" size={14} /></span>}{verboColapsar(abierto)} {que}
     </button>
   );
+}
+// Con unos abiertos y otros cerrados, el criterio es uno solo: si queda alguno abierto, el botón colapsa todos; recién con
+// todos cerrados dice «Expandir». Si no hay nada para abrir (o todavía carga), vale lo elegido (`porDefecto`).
+export function hayAbiertos<T>(items: T[], abierto: (x: T) => boolean, porDefecto: boolean) {
+  return items.length ? items.some(abierto) : porDefecto;
 }
 
 // Agregar o sacar columnas de una tabla: las que no se pueden sacar (`fijas`) no se listan. El menú se abre hacia la

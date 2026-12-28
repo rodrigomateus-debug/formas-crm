@@ -30,13 +30,16 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 | Agregar una tabla atada a una ficha | Esté en `src/worker/combinar.ts`, para que al combinar pase al que queda | [9](#9-combinar-registros-deja-cosas-atadas-al-archivado) |
 | Filtrar o cortar una lista | Lo que queda afuera se vea en algún lado y el orden sea estable | [10](#10-registros-que-desaparecen-de-una-lista) |
 | Apagar una tarea o una integración | Lo que colgaba de ella y sigue haciendo falta pase a otro lado | [17](#17-apagar-una-integración-apagó-otra-cosa) |
+| Usar los filtros de una vista guardada | Los saques con `gruposDeVista`, que entiende las vistas viejas | [19](#19-una-vista-guardada-antes-de-un-cambio-pierde-un-filtro) |
 | Agregar un campo de monto | Uses `InputNumero`, no `type="number"` | [11](#11-montos-el-punto-de-miles) |
 | Mostrar algo que llega del servidor | Una respuesta vieja no pise a la nueva y el error se pueda reintentar | [12](#12-la-pantalla-muestra-algo-viejo-o-pierde-lo-escrito) |
 | Agregar un calendario, menú o modal | Flote arriba de los modales y entre en el celular | [13](#13-flotantes-tapados-y-pantallas-corridas) |
 | Bajar una parte de la pantalla aparte (`lazy`) | Uses `importarConRecarga` | [14](#14-publicar-pantallas-abiertas-y-migraciones) |
 | Sumar una migración | Sea compatible con el código anterior y no repita número con otro PR abierto | [14](#14-publicar-pantallas-abiertas-y-migraciones) |
 | Contar lo que hace la gente desde afuera | Descartes a los programas por cómo actúan, no solo por cómo se presentan | [18](#18-un-robot-que-parece-una-persona) |
-| Escribir una prueba | Los números de PDV salgan de un rango que no use otra; las fechas «hace N horas» valgan a cualquier hora | [16](#16-pruebas-que-fallan-al-azar) |
+| Agregar un aviso de Salud del Hub | Compares contra la hora en que se midió y sepas cada cuánto tiene que pasar | [20](#20-un-aviso-que-suena-todos-los-días) |
+| Dibujar una marca, un ícono o un color | Salga de la empresa (`src/empresa.ts`, `web/temas/`, `LogoCarga.tsx`), no fijo en la pantalla | [21](#21-un-hub-con-la-marca-del-otro) |
+| Escribir una prueba | Los números de PDV salgan de un rango que no use otra; las fechas «hace N horas» valgan a cualquier hora; el SQL vaya por `test/enLaBase.mjs` | [16](#16-pruebas-que-fallan-al-azar) |
 
 ## Base de datos (D1)
 
@@ -53,10 +56,16 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Cómo se arregló.** El `OR` pasó a ser dos búsquedas (`UNION ALL` o dos `EXISTS`), cada una por su índice, con
   `CROSS JOIN` cuando hace falta fijar el orden. Para Producción, índices que empiezan por lo que se busca
   (`(pdv_task, es_pdv, estado)`, `(record_id, es_pdv)`). PRs #436, #443, #461, #468, #477, #504 y #506.
+  Con `email = ?` y tipo de ficha en el mismo filtro, SQLite elige el índice por tipo y lee todos los contactos: hay que
+  nombrar el bueno (`INDEXED BY records_email`). Y una fecha dentro de `COALESCE(CASE …)` no usa el índice de esa fecha:
+  si el tipo ya se sabe, va la columna sola (`src/worker/actividadColumnas.ts`).
+  Tampoco usa el índice del mail una comparación con `lower(trim(email))`: necesita uno sobre esa misma expresión (0229).
 - **Qué cuidar.**
   - Mirá el plan de cada consulta nueva sobre tablas que crecen. Que ande rápido en local no dice nada: la base local está vacía.
   - La pantalla que da el error puede ser la víctima. Buscá qué corría antes o a la par
     ([SALUD.md](SALUD.md#cómo-investigar-un-aviso-que-aparece-en-varias-pantallas)).
+  - Un índice nuevo puede empeorar otras consultas: uno por tipo, archivado y fecha le ganaba al del comercial y al del mail. Compará el
+    plan de las demás consultas antes y después; que sea parcial (`WHERE archived = 0`) suele alcanzar.
   - `indices-regla` no ve las consultas armadas con `${}` ni un índice mal elegido: esas necesitan su propia prueba.
 - **Pruebas.** `test/indices-regla.test.mjs`, `test/proveedores-mail-consulta.test.mjs`, `test/segmento-negocio-abierto.test.mjs` (que el
   resultado no cambie), `test/tareas-auto-consulta.test.mjs`, `test/opciones-indice.test.mjs`, `test/produccion-indice-pdv.test.mjs`, `test/produccion-indice-pedido.test.mjs`,
@@ -67,9 +76,12 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Qué pasó.** «Falta en el Hub» una empresa que sí estaba, y el buscador daba error al pegar un texto largo.
 - **Por qué.** `LIKE` en SQLite ignora mayúsculas pero no tildes. Y D1 rechaza patrones de `LIKE` o `GLOB` de más de 50 bytes.
 - **Cómo se arregló.** Columna `records.busqueda` (nombre, empresa y razón social, sin tildes) mantenida por triggers
-  (#300), y `src/worker/like.ts`, que recorta el patrón (#434).
-- **Qué cuidar.** Nunca armar un `%${texto}%` a mano. Antes de dar por perdido un registro, buscarlo por otro dato.
-- **Pruebas.** `test/buscar-sin-tildes.test.mjs`, `test/like-largo.test.mjs`.
+  (#300), y `src/worker/like.ts`, que recorta el patrón (#434). El 24/12/2026 pasó de nuevo en la libreta de destinos: el
+  texto buscado perdía la tilde y el nombre guardado no, así que «Unión» no aparecía de ninguna forma. Se compara con
+  `sinTildesSql` (`like.ts`).
+- **Qué cuidar.** Nunca armar un `%${texto}%` a mano. Si el texto pasa por `norm`, la columna también tiene que ir sin
+  tildes: `records.busqueda`, o `sinTildesSql` en una tabla chica. Antes de dar por perdido un registro, buscarlo por otro dato.
+- **Pruebas.** `test/buscar-sin-tildes.test.mjs`, `test/like-largo.test.mjs`, `test/recorridos.test.mjs` (destinos).
 
 ### 3. Una tarea se corta a la mitad y no queda rastro
 
@@ -138,7 +150,8 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   artículos desde el pedido tiene que andar con dos renglones iguales, conservar el vínculo al releer y no pisar un
   nombre puesto a mano (#522). Pruebas: `test/genericos-nombre-finnegans.test.mjs`, `test/atar-renglones.test.mjs`.
   También en una lista para elegir: el Boceteador tomaba siempre el primero de los dos y sumaba sus cantidades (`opcionesDeBoceto`,
-  `test/talles.test.mjs`).
+  `test/talles.test.mjs`). Y en lo que ya está cargado: el boceto de uno figuraba en los dos (`bocetosPorProducto`,
+  `test/cargar-en-producto.test.mjs`).
 - **Los anulados.** Un pedido anulado **no sale** en los informes, ni siquiera con estado «Anulada». Al pedirlo suelto
   vuelve con su número, pero sin renglones ni conceptos. Un 404, un error o que no venga en un informe **no prueban** que se
   haya anulado (#493). Prueba: `test/anulados-finnegans.test.mjs`.
@@ -163,7 +176,11 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   - Al guardar una copia, definí qué pasa cuando el original cambia, se saca o se anula.
   - El estado del pedido desde «Listo para producción» sale de sus artículos: no se escribe por otro lado (#400).
   - Con la réplica apagada, ClickUp no es fuente de nada.
-- **Pruebas.** `test/productos-quitados-finnegans.test.mjs`, `test/cambios-razon-cantidad-finnegans.test.mjs`, `test/productos-entregados.test.mjs`, `test/estado-pedido-perfiles.test.mjs`.
+- **También con un link (24/12/2026).** El primer mail real al impresor llegó sin la foto: la tienda había sacado ese archivo y el
+  Hub guardaba la dirección vieja. En las pruebas no se veía porque nadie abría la imagen. Ahora las fotos de los mails se prueban
+  antes, se busca otra del mismo producto y van adentro del mail (`src/worker/fotosMail.ts`). Un link de afuera puede morir en
+  cualquier momento: lo que sale del Hub no puede depender de él.
+- **Pruebas.** `test/fotos-mail.test.mjs`, `test/mail-impresor.test.mjs`, `test/productos-quitados-finnegans.test.mjs`, `test/cambios-razon-cantidad-finnegans.test.mjs`, `test/productos-entregados.test.mjs`, `test/estado-pedido-perfiles.test.mjs`.
 
 ### 8. Sincronizar pisó lo que se cargó en el Hub
 
@@ -208,8 +225,9 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Cómo se arregló.** Primero los que se pueden armar, más un chequeo de Salud del Hub que dice cuáles faltan y por qué
   (#442). Todo orden paginado termina en `id` (#329).
 - **Qué cuidar.** Si una cola tiene tope, lo que no se puede procesar no puede quedar siempre primero. Si una regla deja
-  algo afuera, tiene que verse en algún lado.
-- **Pruebas.** `test/produccion-hub.test.mjs`, `test/tareas.test.mjs`.
+  algo afuera, tiene que verse en algún lado: «Usados antes» sacaba los bocetos del mismo pedido y decía que no había ninguno
+  (24/12/2026).
+- **Pruebas.** `test/produccion-hub.test.mjs`, `test/tareas.test.mjs`, `test/usados-antes.test.mjs`.
 
 ## Pantalla
 
@@ -230,7 +248,11 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   descartadas y aviso con «Reintentar» (#331), y pregunta antes de descartar lo escrito (#340).
 - **Qué cuidar.** Al fallar un cambio, volver a leer del servidor en vez de restaurar la pantalla entera: eso deshace
   otros cambios. Mientras carga, dejar lo de antes atenuado para que no titile (#98).
-- **Prueba.** No hay una propia: se probó a mano.
+- **Guardar antes de que llegue.** En el Boceteador, guardar enseguida de elegir el logo podía dejar el boceto sin el logo, porque su
+  archivo todavía se estaba bajando. Ahora guardar lo espera y, si no se pudo bajar, avisa una
+  vez y el segundo intento guarda sin logo (que un fallo no trabe el guardado). Lo que se manda en segundo
+  plano se espera antes de guardar. Prueba: `test/pantalla-boceteador.test.mjs`.
+- **Pruebas.** La del Boceteador, arriba. El resto no tiene una propia: se probó a mano.
 
 ### 13. Flotantes tapados y pantallas corridas
 
@@ -238,8 +260,34 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Por qué.** El flotante tenía menos `z-index` que el modal o quedaba cortado por su scroll. En el celular, un botón con
   texto largo no bajaba de renglón y ensanchaba la página.
 - **Cómo se arregló.** Los `.popover` van en `document.body` con `z-index: 200` (#449); los botones cortan renglón (#462).
+- **Una clase con el mismo nombre en dos pantallas.** Hay una sola hoja de estilos: una clase nueva que ya se usaba en otro lado (la
+  casilla de Producción) le cambia el alto a sus filas. Antes de inventar un nombre, buscarlo en `web/src` (#570). Prueba:
+  `test/pantalla-produccion-acciones.test.mjs`.
+- **Achicar una foto le ponía fondo negro (28/12/2026).** Un PNG transparente pasado a JPEG quedaba en negro: `achicarImagen` pinta
+  primero de blanco (#608). Todavía no tiene prueba.
 - **Qué cuidar.** Usar `useFloating` para lo que flota. Probar con textos largos y ancho de celular.
 - **Pruebas.** `test/pantalla-lote-fechas.test.mjs`, `test/pantalla-prioridades.test.mjs`.
+
+### 19. Una vista guardada antes de un cambio pierde un filtro
+
+- **Qué pasó.** Una vista de antes, con un solo propietario (`owner`), se podía abrir sin ese filtro y mostrar los registros de
+  todos. Al sumar esa vista a una secuencia, también. Se encontró revisando, sin que nadie lo reportara.
+- **Por qué.** La traducción de `owner` a `owners` miraba si `owners` faltaba, pero al abrir la vista ya venía como lista vacía.
+  Secuencias, además, leía la configuración guardada sin traducirla.
+- **Cómo se arregló.** `gruposDeVista` (`web/src/pages/ObjectIndex.tsx`) traduce siempre, y una lista vacía cuenta como que falta.
+- **Qué cuidar.** Los filtros de una vista guardada salen de `gruposDeVista`, no de leer `config` a mano. Probar con una vista
+  que tenga el formato de antes: un filtro que se pierde no da error, muestra de más.
+- **Prueba.** `test/pantalla-secuencias.test.mjs`.
+
+### 21. Un Hub con la marca del otro
+
+- **Qué pasó.** Soutex Hub mostraba el logo animado de Formas en todas las esperas, y su ícono en la página para conectar Claude.
+- **Por qué.** Son dibujos escritos dentro del código, sin la palabra «Formas». Al separar la marca por empresa se buscaron los
+  textos y los archivos de imagen, y esos dos no aparecieron.
+- **Cómo se arregló.** Cada empresa tiene el suyo en `web/src/LogoCarga.tsx` y la página usa el ícono de `src/empresa.ts`.
+- **Qué cuidar.** Lo nuevo con marca sale de la ficha de la empresa. Antes de publicar, mirar la pantalla en los dos Hubs, también
+  mientras carga: buscar un texto no encuentra un dibujo.
+- **Prueba.** `test/empresas.test.mjs`.
 
 ## Publicar
 
@@ -248,6 +296,10 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Pantallas abiertas desde antes.** Cada publicación borra los archivos viejos, y una pestaña abierta los pedía: «Algo
   falló en esta pantalla». `importarConRecarga` (`web/src/recargaVersion.ts`) recarga una sola vez (#435). Ojo: cuando Vite
   avisa y se cancela el aviso, el `import()` no falla, devuelve `undefined` (#460). Prueba: `test/recarga-version.test.mjs`.
+- **Pestañas que no necesitan ningún archivo nuevo.** Lo de arriba recarga recién cuando falta un archivo. Casi todo el escritorio
+  viene en uno solo, así que una pestaña podía seguir días con la versión vieja sin que nada fallara. Ahora cada pestaña compara
+  su versión y se actualiza o lo pide ([VERSION.md](VERSION.md)). Qué cuidar: un envío que no pase por `http()` va con `contarEnvio`, y
+  lo que se completa sin escribir ni abrir una ventana lleva `data-sin-guardar`. Prueba: `test/pantalla-version-nueva.test.mjs`.
 - **Dos publicaciones juntas.** Chocaron en Cloudflare (error 10013), con la base ya migrada y el código viejo andando.
   Ahora salen de a una y con reintentos; no mergear dos PRs seguidos sin esperar la publicación
   ([SALUD.md](SALUD.md#publicaciones-seguras-plan-unificado-pr-d)). Prueba: `test/migraciones-seguras.test.mjs`.
@@ -267,13 +319,24 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   prueba no encuentra el suyo. El registro de esa corrida no guarda los números: se confirmó repitiendo el choque a propósito.
 - **Cómo se arregló.** Rango propio para cada una: `test/produccion-asignar.test.mjs` (300000 a 389999, #498) y
   `test/produccion-hub.test.mjs` (500000 a 589999, #533).
-- **Qué cuidar.** Buscá con grep los rangos usados antes de elegir uno. Otras pruebas todavía comparten entre 60000 y 99999:
-  si una de Producción falla sin motivo, mirá esto primero, antes de relanzar.
+- **Volvió a armarse (24/12/2026).** Más de 40 archivos compartían rango, y una prueba nueva había elegido el que ya usaba
+  `test/produccion-hub.test.mjs`. Ahora cada archivo tiene el suyo. Tres pruebas además sorteaban un número por pedido y podían
+  repetirlo solas: sortean uno y siguen de a uno.
+- **Qué cuidar.** Si la prueba necesita varios números, sortear uno solo y sumarle 1, 2, 3 (los de
+  no conformidades de a 100: el Hub usa el siguiente al más alto). Si dos archivos eligen el mismo
+  rango, `test/pruebas-por-partes.test.mjs` falla y dice cuál es el próximo libre.
 - **También por la hora (23/12/2026).** `test/darwin.test.mjs` fallaba siempre entre las 5 y las 6 de la mañana de Buenos
   Aires: usa mensajes de hace 30 y 29 horas y espera un solo resumen del día, pero en esa franja caen a los dos lados de la
   medianoche (son dos días y dos resúmenes, que es lo correcto). Ahora los corre para que sean del mismo día (#537). Si una
   prueba usa «hace N horas» y el Hub agrupa por día, tienen que caer en el mismo día de Buenos Aires a cualquier hora.
-- **Pruebas.** Falta una que detecte rangos repetidos y otra que corra las pruebas a distintas horas.
+- **También por la base ocupada (24/12/2026).** Una prueba se cortó con «database is locked: SQLITE_BUSY» y frenó una
+  publicación. Para preparar datos, 88 archivos abrían la base con otro proceso (`wrangler d1 execute`) mientras el servidor de
+  prueba la estaba usando: si los dos escribían a la vez, uno fallaba. Reintentar lo tapaba, y el choque también podía hacer
+  fallar al servidor. Ahora todo ese SQL va por `test/enLaBase.mjs`, que se lo pide al mismo servidor: un solo dueño de la base.
+- **También por esperar un tiempo fijo (28/12/2026).** `test/pantalla-ultima-compra.test.mjs` ordenaba la lista y la leía 800 ms después:
+  si la respuesta tardaba más, leía el orden de antes. Ahora espera a ver el orden (#608). Esperar lo que se busca, no un tiempo.
+- **Pruebas.** `test/pruebas-por-partes.test.mjs` no deja volver a abrir la base con otro proceso ni compartir rango. Falta una
+  que corra las pruebas a distintas horas.
 
 ### 17. Apagar una integración apagó otra cosa
 
@@ -306,6 +369,18 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Qué cuidar.** Un número demasiado bueno se revisa antes de mostrarlo: mirá cuánto tardó cada clic desde que salió el mail.
   El tiempo solo no alcanza: un filtro que vuelve horas después y toca un solo link todavía pasaría.
 - **Prueba.** `test/seguimiento-campanas.test.mjs`.
+
+### 20. Un aviso que suena todos los días
+
+- **Qué pasó.** Salud del Hub avisaba cada mañana que el último respaldo tenía 44 horas y que Finnegans no se leía hacía 9. El
+  respaldo de cada día había salido bien y no había ninguna factura nueva para leer.
+- **Por qué.** El respaldo se medía contra la hora de ahora con datos del informe del día anterior, que sale antes que el
+  respaldo. Y Finnegans se lee cuando hay una factura nueva o a la noche: no leer durante horas es lo normal.
+- **Cómo se arregló.** El respaldo se mide contra la hora del informe. Finnegans avisa si hay facturas en la cola sin leer o si
+  tampoco corrió la lectura de la noche (`avisoFinnegans` en `src/worker/saludBaseCalc.ts`).
+- **Qué cuidar.** Un dato guardado se compara contra la hora en que se midió. Y antes de avisar «hace mucho que no pasa», ver
+  cada cuánto tiene que pasar. Un aviso que suena siempre tapa al que importa.
+- **Prueba.** `test/salud-base-calc.test.mjs`.
 
 ## Para sumar una entrada
 

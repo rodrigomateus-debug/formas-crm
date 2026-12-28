@@ -1,3 +1,4 @@
+import { estadoArchivo } from './bocetoRegla';
 import type { Ctx, Env, User } from './env';
 import { HttpError } from './env';
 import { equipoInterno, restringido, visibleSql } from './alcance';
@@ -8,6 +9,7 @@ import { likeContiene } from './like';
 import { Meta } from './meta';
 import { visiblePipelineIds } from './pipelines';
 import { sinTildes, tocarActividad } from './records';
+import { claveNombre, esGenerico } from './talles';
 
 // Bocetos de producción (pedido de Rodrigo del 6/11/2026): por producto del pedido, PDF o imagen. A veces se hacen antes
 // del pedido (en el negocio) y a veces después; primero puede ir una referencia rápida (una foto) y después el técnico con
@@ -28,10 +30,13 @@ export interface Boceto {
   nombre: string; mime: string | null; size: number | null; drive_id: string; drive_link: string | null; origen_id: number | null;
   clickup_task: string | null; clickup_at: string | null; user_id: number | null; created_at: string;
   nota: string | null; tiene_datos: number;   // hecho con el Boceteador del Hub: se puede volver a abrir (boceteador.ts)
+  cliente: string | null;       // espera, mandar, cambios, aprobado o vacío: qué pasa con el cliente (bocetosCliente.ts)
+  cliente_dijo: string | null;  // lo último que pidió cambiar
 }
 
 const COLS = `b.id, b.record_id, b.producto, b.producto_nombre, b.tipo, b.estado, b.version, b.nombre, b.mime, b.size, b.drive_id, b.drive_link,
-  b.origen_id, b.clickup_task, b.clickup_at, b.user_id, b.created_at, b.nota, b.datos_drive_id IS NOT NULL AS tiene_datos`;
+  b.origen_id, b.clickup_task, b.clickup_at, b.user_id, b.created_at, b.nota, b.datos_drive_id IS NOT NULL AS tiene_datos, b.cliente,
+  (SELECT i.comentario FROM boceto_envio_items i WHERE i.boceto_id = b.id AND i.respuesta = 'cambios' ORDER BY i.respondido_at DESC LIMIT 1) AS cliente_dijo`;
 
 export async function bocetosDe(db: D1Database, recordId: number) {
   const { results } = await db.prepare(`SELECT ${COLS} FROM bocetos b WHERE b.record_id = ? AND b.archived = 0 ORDER BY b.producto_nombre, b.version DESC, b.id DESC`)
@@ -53,9 +58,9 @@ export async function bocetosDeNegocios(db: D1Database, orderId: number) {
 
 // Buscar un boceto sin saber de qué pedido es (23/12/2026): todas las palabras de `q` tienen que estar entre el cliente, el pedido
 // o negocio, el PDV, el producto y el nombre del archivo, sin importar tildes ni mayúsculas. Solo los de registros que la
-// persona ve, del más nuevo al más viejo.
+// persona ve, del más nuevo al más viejo. De cada uno va la última versión, como en «Usados antes» (24/12/2026); con `todas`, todas.
 const CANDIDATOS = 500;
-export async function buscarBocetos(db: D1Database, user: User, o: { q?: string; estado?: string; limite?: number }) {
+export async function buscarBocetos(db: D1Database, user: User, o: { q?: string; estado?: string; limite?: number; todas?: boolean }) {
   const palabras = [...new Set(sinTildes(String(o.q ?? '').slice(0, 200)).split(/[^\p{L}\p{N}]+/u).filter(Boolean))].slice(0, 8);
   if (!palabras.length) throw new HttpError(400, 'Decí qué buscar: cliente, PDV, producto o nombre del archivo.');
   if (o.estado && !ESTADOS.includes(o.estado as (typeof ESTADOS)[number])) throw new HttpError(400, `Estado desconocido: ${o.estado}. Opciones: ${ESTADOS.join(', ')}.`);
@@ -68,18 +73,40 @@ export async function buscarBocetos(db: D1Database, user: User, o: { q?: string;
   // La base no saca las tildes: las letras que pueden llevarla van como «cualquiera» y abajo se compara exacto.
   const TEXTO = "(COALESCE(r.busqueda, r.name) || ' ' || COALESCE(e.busqueda, e.name, '') || ' ' || COALESCE(json_extract(r.props, '$.pdv_finnegans'), '') || ' ' || COALESCE(b.producto, '') || ' ' || COALESCE(b.producto_nombre, '') || ' ' || b.nombre)";
   for (const p of palabras) { where.push(`${TEXTO} LIKE ?`); binds.push(likeContiene(p.replace(/[aeiounc]/g, '_'))); }
-  const { results } = await db.prepare(`SELECT b.id, b.nombre, b.producto_nombre AS producto, b.tipo, b.estado, b.version, b.mime, b.size, b.created_at AS fecha,
+  const { results } = await db.prepare(`SELECT b.id, b.nombre, b.producto_nombre AS producto, b.tipo, b.estado, b.cliente AS con_cliente, b.version, b.mime, b.size, b.created_at AS fecha,
       r.id AS de_id, r.object_type AS de_type, r.name AS de_nombre, json_extract(r.props, '$.pdv_finnegans') AS pdv, e.name AS cliente, ${TEXTO} AS texto
     FROM bocetos b CROSS JOIN records r ON r.id = b.record_id AND r.archived = 0
     LEFT JOIN records e ON e.id = (SELECT a.to_id FROM associations a WHERE a.from_id = r.id AND a.to_type = 'company' ORDER BY a.is_primary DESC, a.created_at LIMIT 1)
     WHERE ${where.join(' AND ')} ORDER BY b.id DESC LIMIT ${CANDIDATOS}`).bind(...binds)
-    .all<{ id: number; nombre: string; producto: string | null; tipo: string; estado: string; version: number; mime: string | null; size: number | null; fecha: string;
+    .all<{ id: number; nombre: string; producto: string | null; tipo: string; estado: string; con_cliente: string | null; version: number; mime: string | null; size: number | null; fecha: string;
       de_id: number; de_type: string; de_nombre: string; pdv: string | number | null; cliente: string | null; texto: string }>();
-  const son = results.filter((x) => { const t = sinTildes(x.texto); return palabras.every((p) => t.includes(p)); });
+  let son = results.filter((x) => { const t = sinTildes(x.texto); return palabras.every((p) => t.includes(p)); });
+  // Se compara contra todos los de esos registros, no solo los encontrados: una versión vieja puede coincidir y la última no.
+  let anteriores = 0;
+  if (!o.todas && son.length) {
+    const { results: hermanos } = await db.prepare('SELECT id, record_id, producto, producto_nombre, nombre FROM bocetos WHERE archived = 0 AND record_id IN (SELECT value FROM json_each(?))')
+      .bind(JSON.stringify([...new Set(son.map((x) => x.de_id))])).all<ParaVersion>();
+    const ultimas = idsUltimaVersion(hermanos), antes = son.length;
+    son = son.filter((x) => ultimas.has(x.id));
+    anteriores = antes - son.length;
+  }
   return {
     bocetos: son.slice(0, limite).map(({ texto: _, de_id, de_type, de_nombre, pdv, ...b }) => ({ clave: `boceto:${b.id}`, ...b, pdv: pdv == null ? null : String(pdv), de: { id: de_id, type: de_type, nombre: de_nombre } })),
-    hay_mas: son.length > limite || results.length === CANDIDATOS,
+    hay_mas: son.length > limite || results.length === CANDIDATOS, versiones_anteriores: anteriores,
   };
+}
+
+// Las versiones de un mismo boceto: las del mismo producto del mismo pedido o negocio. Un SKU genérico es de varios productos
+// distintos: ahí decide además el nombre. Sin producto, el nombre del producto y, si tampoco tiene, el del archivo.
+interface ParaVersion { id: number; record_id: number; producto: string | null; producto_nombre: string | null; nombre: string }
+export const sinVersion = (archivo: string) => claveNombre(archivo.replace(/\.[a-z0-9]{1,5}$/i, '')).replace(/ (v|ver|version) ?\d+$/, '');
+const claveVersion = (b: ParaVersion) => JSON.stringify([b.record_id, ...(b.producto ? [b.producto, esGenerico(b.producto) ? claveNombre(b.producto_nombre ?? '') : '']
+  : b.producto_nombre ? ['', claveNombre(b.producto_nombre)] : ['', '', sinVersion(b.nombre)])]);
+// Los ids de la última versión de cada uno (la que vale: la última cargada).
+export function idsUltimaVersion(bocetos: ParaVersion[]) {
+  const ultima = new Map<string, number>();
+  for (const b of bocetos) { const k = claveVersion(b); ultima.set(k, Math.max(b.id, ultima.get(k) ?? 0)); }
+  return new Set(ultima.values());
 }
 
 async function siguienteVersion(db: D1Database, recordId: number, producto: string | null) {
@@ -87,6 +114,12 @@ async function siguienteVersion(db: D1Database, recordId: number, producto: stri
     .bind(recordId, producto ?? '').first<{ v: number }>();
   return r?.v ?? 1;
 }
+
+// Una versión nueva de un producto que ya se le mandó al cliente para aprobar: lo que aprobó (o corrigió) fue la anterior, así que
+// esta queda para mandársela. Aprobarla a mano la da por buena.
+const alCliente = (db: D1Database, recordId: number, id: number) => db.prepare(`UPDATE bocetos SET cliente = 'mandar' WHERE id = ?1 AND estado = 'aprobado' AND cliente IS NULL
+  AND (SELECT a.cliente FROM bocetos a WHERE a.record_id = ?2 AND a.id < ?1 AND a.archived = 0 AND a.producto IS bocetos.producto
+    AND (a.producto IS NOT NULL OR a.producto_nombre IS bocetos.producto_nombre) ORDER BY a.id DESC LIMIT 1) IS NOT NULL`).bind(id, recordId).run();
 
 // Carpeta en Drive: <empresa>/<PDV 31277 | Negocio …>.
 async function rutaDrive(db: D1Database, rec: { id: number; object_type: string; name: string; props: string }) {
@@ -118,12 +151,14 @@ export async function subirBoceto(env: Env, ctx: Ctx, rec: { id: number; object_
   const row = await db.prepare(`INSERT INTO bocetos (record_id, producto, producto_nombre, tipo, estado, version, nombre, mime, size, drive_id, drive_link, user_id, datos_drive_id, nota, origen_id)
     VALUES (?, ?, ?, ?, '${AL_CARGAR}', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`).bind(rec.id, producto, datos.producto_nombre?.trim() || producto, tipo, version, archivo.name || 'boceto',
     mime, archivo.size, f.id, f.link, ctx.user.id, editable?.id ?? null, datos.nota?.trim().slice(0, 500) || null, datos.origen_id ?? null).first<{ id: number }>();
+  await alCliente(db, rec.id, row!.id);
   await tocarActividad(db, rec.id).run();   // subir un boceto cuenta como actividad
   return (await db.prepare(`SELECT ${COLS} FROM bocetos b WHERE b.id = ?`).bind(row!.id).first<Boceto>())!;
 }
 
 // Un adjunto de la conversación que apunta a Drive (un logo o boceto de antes, usadosAntes.ts) como boceto de un producto: el
-// mismo archivo, sin copiarlo.
+// mismo archivo, sin copiarlo. Si el original no está aprobado (para aprobar, o esperando al cliente), usarlo en otro producto no lo
+// aprueba: va con su estado. Uno del mismo pedido lleva siempre lo del cliente, como en copiarBoceto.
 export async function bocetoDesdeAdjunto(db: D1Database, ctx: Ctx, rec: { id: number; object_type: string },
   datos: { adjunto_id?: unknown; producto?: string | null; producto_nombre?: string | null; tipo?: string }) {
   if (!['order', 'deal'].includes(rec.object_type)) throw new HttpError(400, 'Los bocetos van en pedidos o negocios.');
@@ -136,9 +171,13 @@ export async function bocetoDesdeAdjunto(db: D1Database, ctx: Ctx, rec: { id: nu
   const tipo = TIPOS.includes(datos.tipo as (typeof TIPOS)[number]) ? datos.tipo! : (a.mime === 'application/pdf' ? 'tecnico' : 'referencia');
   const producto = datos.producto?.trim() || null;
   const deBoceto = a.origen?.match(/^boceto:(\d+)$/)?.[1];
-  const row = await db.prepare(`INSERT INTO bocetos (record_id, producto, producto_nombre, tipo, estado, version, nombre, mime, size, drive_id, drive_link, origen_id, user_id, datos_drive_id)
-    VALUES (?1, ?2, ?3, ?4, '${AL_CARGAR}', ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, (SELECT datos_drive_id FROM bocetos WHERE id = ?11)) RETURNING id`).bind(rec.id, producto, datos.producto_nombre?.trim() || producto, tipo, await siguienteVersion(db, rec.id, producto),
-    a.nombre, a.mime, a.size, a.drive_id, `https://drive.google.com/file/d/${a.drive_id}/view`, deBoceto ? Number(deBoceto) : null, ctx.user.id).first<{ id: number }>();
+  const original = deBoceto ? await db.prepare('SELECT record_id, estado, cliente FROM bocetos WHERE id = ?').bind(Number(deBoceto)).first<{ record_id: number; estado: string; cliente: string | null }>() : null;
+  const sinAprobar = !!original && estadoArchivo(original) !== 'aprobado';
+  const row = await db.prepare(`INSERT INTO bocetos (record_id, producto, producto_nombre, tipo, estado, version, nombre, mime, size, drive_id, drive_link, origen_id, user_id, datos_drive_id, cliente)
+    VALUES (?1, ?2, ?3, ?4, ?13, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, (SELECT datos_drive_id FROM bocetos WHERE id = ?11), ?14) RETURNING id`).bind(rec.id, producto, datos.producto_nombre?.trim() || producto, tipo, await siguienteVersion(db, rec.id, producto),
+    a.nombre, a.mime, a.size, a.drive_id, `https://drive.google.com/file/d/${a.drive_id}/view`, deBoceto ? Number(deBoceto) : null, ctx.user.id,
+    sinAprobar ? original!.estado : AL_CARGAR, sinAprobar || original?.record_id === rec.id ? original!.cliente : null).first<{ id: number }>();
+  await alCliente(db, rec.id, row!.id);
   await tocarActividad(db, rec.id).run();
   return bocetoPorId(db, row!.id);
 }
@@ -166,9 +205,11 @@ export async function actualizarBoceto(db: D1Database, id: number, cambios: { es
     .bind(cambios.estado ?? b.estado, cambios.tipo ?? b.tipo, producto,
       cambios.producto_nombre === undefined ? (otroProducto ? producto : b.producto_nombre) : cambios.producto_nombre?.trim() || producto,
       otroProducto ? await siguienteVersion(db, b.record_id, producto) : b.version, otroProducto ? 1 : 0, otroProducto ? 1 : 0, id).run();
+  // Aprobarlo a mano (alguien ya sabe que está bien) cierra lo que se esperaba del cliente.
+  if (cambios.estado === 'aprobado' && b.cliente && b.cliente !== 'aprobado') await aprobarDelCliente(db, b, userId);
   // Quién lo aprobó y cuándo (la conversación del pedido lo muestra); al volverlo a «para aprobar», se borra, y deja de
   // ser el elegido para el mail al impresor (mailImpresor.ts): está mal, va el que se cargue después.
-  if (cambios.estado && cambios.estado !== b.estado) {
+  if (cambios.estado && (cambios.estado !== b.estado || (cambios.estado === 'aprobado' && estadoArchivo(b) !== 'aprobado'))) {
     await db.prepare(`UPDATE bocetos SET aprobado_at = ?, aprobado_por = ? WHERE id = ?`)
       .bind(cambios.estado === 'aprobado' ? new Date().toISOString() : null, cambios.estado === 'aprobado' ? userId : null, id).run();
     // Todos los de ese producto: si no, volvería a ir uno más viejo que se había elegido antes.
@@ -177,13 +218,28 @@ export async function actualizarBoceto(db: D1Database, id: number, cambios: { es
   return bocetoPorId(db, id);
 }
 
+// El mismo archivo mandado al cliente puede estar en el negocio y en su pedido: lo que contesta vale para los dos.
+const FAMILIA = `SELECT f.id FROM bocetos f WHERE f.id = ?1 OR (f.drive_id = ?2 AND f.archived = 0 AND f.cliente IS NOT NULL AND (f.origen_id = ?1 OR f.id = ?3))`;
+export const familia = async (db: D1Database, b: Pick<Boceto, 'id' | 'drive_id' | 'origen_id'>) =>
+  (await db.prepare(FAMILIA).bind(b.id, b.drive_id, b.origen_id ?? 0).all<{ id: number }>()).results.map((x) => x.id);
+async function aprobarDelCliente(db: D1Database, b: Boceto, userId: number | null) {
+  if (b.cliente !== 'espera') { await db.prepare('UPDATE bocetos SET cliente = NULL WHERE id = ?').bind(b.id).run(); return; }
+  const ids = JSON.stringify(await familia(db, b));
+  await db.batch([
+    db.prepare("UPDATE boceto_envio_items SET respuesta = 'aprobado', respondido_at = ?, respondido_por = ? WHERE boceto_id IN (SELECT value FROM json_each(?)) AND respuesta IS NULL").bind(new Date().toISOString(), userId, ids),
+    db.prepare("UPDATE bocetos SET cliente = 'aprobado' WHERE id IN (SELECT value FROM json_each(?)) AND cliente = 'espera'").bind(ids),
+  ]);
+}
+
 // Otro boceto con el mismo archivo de Drive, atado a un producto de un pedido (no se copia el archivo). Arranca aprobado, como
-// todos; en el mismo pedido (mailImpresor.ts) conserva el suyo: si está mal para un producto, no se aprueba al usarlo en otro.
+// todos; en el mismo pedido (mailImpresor.ts) conserva el suyo: si está mal para un producto, no se aprueba al usarlo en otro. Lo del cliente va
+// con él: si se le mandó desde el negocio y no contestó, en el pedido también se lo espera.
 export async function copiarBoceto(db: D1Database, ctx: Ctx, b: Boceto, orderId: number, producto: string | null, productoNombre: string | null, estado: string = AL_CARGAR) {
   const version = await siguienteVersion(db, orderId, producto);
-  const row = await db.prepare(`INSERT INTO bocetos (record_id, producto, producto_nombre, tipo, estado, version, nombre, mime, size, drive_id, drive_link, origen_id, user_id, datos_drive_id)
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, (SELECT datos_drive_id FROM bocetos WHERE id = ?12)) RETURNING id`).bind(orderId, producto, productoNombre || producto || b.producto_nombre, b.tipo, estado, version,
-    b.nombre, b.mime, b.size, b.drive_id, b.drive_link, b.id, ctx.user.id).first<{ id: number }>();
+  const row = await db.prepare(`INSERT INTO bocetos (record_id, producto, producto_nombre, tipo, estado, version, nombre, mime, size, drive_id, drive_link, origen_id, user_id, datos_drive_id, cliente)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, (SELECT datos_drive_id FROM bocetos WHERE id = ?12), ?14) RETURNING id`).bind(orderId, producto, productoNombre || producto || b.producto_nombre, b.tipo, b.cliente === 'cambios' ? b.estado : estado, version,
+    b.nombre, b.mime, b.size, b.drive_id, b.drive_link, b.id, ctx.user.id, b.cliente).first<{ id: number }>();
+  await alCliente(db, orderId, row!.id);
   await tocarActividad(db, orderId).run();
   return bocetoPorId(db, row!.id);
 }

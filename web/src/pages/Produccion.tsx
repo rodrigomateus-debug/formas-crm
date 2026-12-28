@@ -11,6 +11,7 @@ import { PestanasVistas, esFija, useDefectoFijas, useOrdenPestanas, type VistaGu
 import { UnidadFilter } from './QuickFilters';
 import { textoTotalPdv, type TotalBultosPdv } from '../bultos';
 import { Avatar, ChipEvento, ChipAvanzar, Modal, UnidadBadge, UserAvatar, EtapaPedido, EstadoClickup, estiloEstado, etapaPedidoSlug, LISTO_VENTAS, nombreEstado, seElige, OcLinks, MasGlobo, type OcRef } from '../components';
+import { OcCelda, type CambioOc } from '../ocProducto';
 import { CargarNc, DetalleNc } from './NoConformidades';
 import { Select, type Sugerencia } from '../Select';
 import { SelectorFecha } from '../Fecha';
@@ -18,13 +19,15 @@ import { alDia, creadoDe, cumple, cumpleCreado, cumpleEntrega, DE_LISTA, FiltroC
 import { NombreProveedor, sugerirEmpresas } from '../proveedores';
 import { RecordPreview } from './RecordPage';
 import { BotonVacias, useColapso } from './Board';
+import { AmpliarFoto, FotoProducto } from '../FotoProducto';
 import { NotasDelProducto, useCambioNotas, type ResumenNotas } from '../notasProducto';
 import { revisarFestejos } from '../Chispin';
 import { FAMILIAS, SUBFAMILIAS, subcategoriaDe } from '../iconosProducto';
-import { BotonColapsar, ElegirColumnas } from '../vistaControles';
+import { BotonColapsar, ElegirColumnas, hayAbiertos, verboColapsar } from '../vistaControles';
 import { ChipInterno } from './Conversacion';
-import { BotonBoceto, ChipBoceto, conArchivo, quePreguntar, VentanaBoceto, type PreguntaDeBoceto } from '../bocetoProduccion';
-import { sinBoceto, type Boceto, type EligeBoceto, type MarcaBoceto } from '../../../src/worker/bocetoRegla';
+import { BotonBoceto, ChipBoceto, conArchivo, IconoBoceto, quePreguntar, VentanaBoceto, type PreguntaDeBoceto } from '../bocetoProduccion';
+import { EVENTO_ARCHIVOS } from './CargarAdjunto';
+import { sinBoceto, type Boceto, type BocetosSueltos, type EligeBoceto, type MarcaBoceto } from '../../../src/worker/bocetoRegla';
 import { BotonMailImpresor, ChipMail, EVENTO_MAIL_IMPRESOR } from '../mailImpresor';
 
 // Un clic en un renglón o una tarjeta abre la vista previa del pedido, salvo que sea en algo que se usa ahí mismo (un
@@ -45,6 +48,7 @@ interface Articulo {
   foto?: string | null;
   logo?: string | null;   // ok, textos, no_vectorial, sin_verificar o falta (logos.ts)
   boceto?: Boceto | null;          // cómo está el boceto, aparte del estado (bocetoProduccion.tsx)
+  boceto_id?: number;              // el último cargado del producto: el iconito verde (IconoBoceto)
   boceto_archivo?: boolean;        // sale de uno cargado en el pedido
   boceto_por?: { quien: string | null; at: string };   // quién lo marcó en Producción, si no sale de un archivo
   proveedor_sku?: string | null;   // el SKU, si el proveedor lo puso el CRM por el SKU (completarProveedores)
@@ -72,9 +76,11 @@ interface Pdv extends Articulo {
   entrega_prometida: string | null; etapa: string | null; etapa_auto: boolean; listos: number; total: number; editable: boolean;
   asignados_todos: number[]; articulos: Articulo[];
   ocs?: OcRef[];   // todas las órdenes de compra del pedido
+  ocs_libres?: OcRef[];   // las que no tiene ningún producto: van en la fila del PDV y se pueden vincular a mano (ocProducto.tsx)
   creado: string | null;   // fecha de creación del PDV: la del pedido de venta en Finnegans o el alta en ClickUp (produccion.ts)
 fotos_reales?: FotoRealPdv[];   // las «Foto real» que sacó el depósito a sus productos al salir o al entrar (Rodrigo 16/12/2026)
 bultos?: TotalBultosPdv | null;   // el total de bultos del PDV, de todas sus tarjetas del Cronograma (Rodrigo 16/12/2026)
+  bocetos_sin_asignar?: BocetosSueltos | null;   // los que no son de ningún producto: el iconito naranja (IconoBoceto)
   // Cuántos mensajes tiene el pedido (produccion.ts, mensajesDePedidos): conversación y, para el equipo, el chat interno.
   mensajes?: { total: number; conversacion: number; interno: number; ultimo: string } | null;
     evento?: boolean;   // el pedido es un evento (tipo_de_pedido EVENTO): «★ Evento» en la fila, la tarjeta y el filtro «Solo eventos»
@@ -112,11 +118,12 @@ interface Vista { pdvs: Pdv[]; personas: Persona[]; opciones: Opcion[]; estados:
 // `replica_clickup` apagada: el Hub es la fuente de Producción y no se escribe ni se lee ClickUp (produccionhub.ts).
 interface ConfigProduccion { unidades: string[]; replica_clickup?: boolean; hub_desde?: string | null }
 // 'pieza': no es un campo, es «Agregar pieza» en el artículo de un kit (valor: el nombre; POST /produccion/:task/piezas).
-// 'pieza_nombre', 'pieza_foto' (FormData o null) y 'pieza_borrar': el «Editar» de un subartículo (PATCH/DELETE /produccion/:task/pieza y /foto).
+// 'pieza_nombre', 'pieza_foto' (FormData o null; la foto, de cualquier artículo) y 'pieza_borrar': el «Editar» de un subartículo (PATCH/DELETE /produccion/:task/pieza y /foto).
 // 'quitado': un artículo «Quitado en Finnegans» (valor: 'anular' o 'mantener'; POST /produccion/:task/quitado-finnegans).
 // 'cantidad_fin': la cantidad que cambió en Finnegans (valor: 'usar' o 'mantener'; POST /produccion/:task/cantidad-finnegans).
 // 'boceto': abre la ventana para decir cómo está el boceto (POST /produccion/boceto).
-type Campo = 'boceto' | 'pieza' | 'quitado' | 'cantidad_fin' | 'pieza_nombre' | 'pieza_foto' | 'pieza_borrar' | 'estado' | 'asignados' | 'entrega_real' | 'ingreso_proveedor' | 'retiro_proveedor' | 'egreso_impresor' | 'retiro_impresor' | 'ingreso_impresor' | 'proveedor' | 'impresor' | 'cantidad_controlada';
+// 'oc': vincular a mano una OC suelta del pedido, o sacarla (valor: { oc, accion }; POST /produccion/oc).
+type Campo = 'oc' | 'boceto' | 'pieza' | 'quitado' | 'cantidad_fin' | 'pieza_nombre' | 'pieza_foto' | 'pieza_borrar' | 'estado' | 'asignados' | 'entrega_real' | 'ingreso_proveedor' | 'retiro_proveedor' | 'egreso_impresor' | 'retiro_impresor' | 'ingreso_impresor' | 'proveedor' | 'impresor' | 'cantidad_controlada';
 
 const UNIDADES = [
   { value: 'FORMAS SHOP', label: 'Formas Shop' }, { value: 'CORPORATE', label: 'Corporate' },
@@ -149,6 +156,7 @@ type AgruparProd = '' | 'etapa' | 'estado_producto' | 'unidad' | 'vendedor' | 'c
 const AGRUPAR_PROD: Array<[AgruparProd, string]> = [['etapa', 'Estado del PDV'], ['estado_producto', 'Estado del producto'], ['unidad', 'Unidad de negocio'], ['vendedor', 'Comercial'],
   ['cliente', 'Cliente'], ['familia', 'Familia'], ['subfamilia', 'Subfamilia']];
 // Las columnas de la tabla que se pueden sacar o agregar («Columnas»), en orden. «PDV / artículo» va siempre.
+const ANULADOS = ['anulado', 'anulada', 'cancelado'];
 const COLUMNAS_PROD: Array<[string, string]> = [['creado', 'Creado'], ['estado', 'Estado'], ['asignado', 'Asignado'], ['cantidad', 'Cantidad'], ['pactada', 'Pactada'],
   ['real', 'Real'], ['oc', 'OC'], ['proveedor', 'Proveedor'], ['impresor', 'Impresor'], ['ingreso_proveedor', 'Ingreso prov.'], ['retiro_proveedor', 'Retiro prov.'],
   ['egreso_impresor', 'Egreso imp.'], ['retiro_impresor', 'Retiro imp.'], ['ingreso_impresor', 'Ingreso imp.']];
@@ -191,8 +199,8 @@ function ChipFotosReales({ fotos }: { fotos?: FotoRealPdv[] }) {
       <button type="button" className="chip-bultos chip-fotos" title={titulo} aria-label={titulo} aria-expanded={abierto} onClick={() => setAbierto((v) => !v)}>
         <Icon name="camera" size={12} />{fotos.length}</button>
       {abierto && <div className="chip-fotos-pop" role="dialog" aria-label={titulo}>
-        {fotos.map((f) => <a key={f.adjunto_id} href={`/api/deposito/adjuntos/${f.adjunto_id}`} target="_blank" rel="noreferrer" title={`${f.producto}, ${f.sentido === 'sale' ? 'al salir' : 'al entrar'}`}>
-          <img src={`/api/deposito/adjuntos/${f.adjunto_id}`} alt="" loading="lazy" /><span>{f.producto}</span><small>{f.sentido === 'sale' ? 'Al salir' : 'Al entrar'}</small></a>)}
+        {fotos.map((f) => <AmpliarFoto key={f.adjunto_id} url={`/api/deposito/adjuntos/${f.adjunto_id}`} nombre={`${f.producto}, ${f.sentido === 'sale' ? 'al salir' : 'al entrar'}`}>
+          <img src={`/api/deposito/adjuntos/${f.adjunto_id}`} alt="" loading="lazy" /><span>{f.producto}</span><small>{f.sentido === 'sale' ? 'Al salir' : 'Al entrar'}</small></AmpliarFoto>)}
       </div>}
     </span>
   );
@@ -263,7 +271,6 @@ export function dia(v: string | null) {
 // «mar 15/12» se leía «marzo» (Rodrigo, 16/12/2026) y es el dato que más se mira para saber de cuándo es un pedido (18/12/2026).
 export const fechaCreado = (v: string) => fmtDate(v.slice(0, 10));
 export const hoyIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // «Traer pedidos nuevos» (src/worker/produccionSincro.ts, pedido de Rodrigo del 15/12/2026): trae ya de Finnegans los pedidos de
 // venta nuevos y les arma el PDV, sin esperar la corrida de cada hora. Lo ven administradores y Producción (lo dice el
@@ -393,10 +400,13 @@ export default function ProduccionPage() {
   // Se cargó o cambió una nota de producto: el aviso de los artículos con ese SKU se actualiza.
   useCambioNotas(() => { cargar(); });
   // Salió un mail al impresor o se cargó un logo desde ahí: la marca del artículo se actualiza.
+  // También si se cargó o asignó un boceto (BocetosSinAsignar.tsx, la vista previa). Avisos seguidos, una sola lectura.
   useEffect(() => {
-    const f = () => { recargar.current(); };
-    window.addEventListener(EVENTO_MAIL_IMPRESOR, f);
-    return () => window.removeEventListener(EVENTO_MAIL_IMPRESOR, f);
+    let espera: ReturnType<typeof setTimeout> | undefined;
+    const f = () => { clearTimeout(espera); espera = setTimeout(() => recargar.current(), 200); };
+    const avisos = [EVENTO_MAIL_IMPRESOR, EVENTO_ARCHIVOS];
+    for (const e of avisos) window.addEventListener(e, f);
+    return () => { clearTimeout(espera); for (const e of avisos) window.removeEventListener(e, f); };
   }, []);
 
   // Editar: se ve el cambio enseguida y se guarda (de a uno por PDV, edicionProduccion.ts). Si el servidor no lo acepta,
@@ -418,7 +428,15 @@ export default function ProduccionPage() {
       ponerPdv({ pdv: r.pdvs[0] ?? null }, ultimo, consulta);
     } catch (e) { toast((e as Error).message, true); }
   };
+  const vincularOc = async (pdv: Pdv, tareas: string[], c: CambioOc) => {
+    const consulta = numeroCarga.current;
+    try {
+      const { resultado: r, ultimo } = await guardarPdv(pdv.task_id, () => http<{ pdv: Pdv | null }>('POST', '/produccion/oc', { tareas, ...c }));
+      ponerPdv(r, ultimo, consulta);
+    } catch (e) { toast((e as Error).message, true); recargar.current(); }
+  };
   const editar = async (pdv: Pdv, taskId: string, campo: Campo, valor: unknown, boceto?: MarcaBoceto): Promise<void> => {
+    if (campo === 'oc') return vincularOc(pdv, [taskId], valor as CambioOc);
     if (!boceto && preguntar(pdv, [taskId], campo, valor, (b) => { editar(pdv, taskId, campo, valor, b); })) return;
     const consulta = numeroCarga.current;
     if (campo === 'pieza') {
@@ -451,7 +469,7 @@ export default function ProduccionPage() {
       try {
         const { resultado: r, ultimo } = await guardarPdv(pdv.task_id, () => http<{ pdv: Pdv | null }>(metodo, ruta, campo === 'pieza_nombre' ? { nombre: valor } : campo === 'pieza_foto' ? valor ?? undefined : undefined));
         ponerPdv(r, ultimo, consulta);
-        toast(campo === 'pieza_borrar' ? 'Listo: se borró el subartículo' : campo === 'pieza_nombre' ? 'Listo: nombre cambiado' : valor == null ? 'Listo: se sacó la foto' : 'Listo: foto cargada');
+        toast(campo === 'pieza_borrar' ? 'Listo: se borró el subartículo' : campo === 'pieza_nombre' ? 'Listo: nombre cambiado' : valor == null ? 'Listo: se sacó la foto cargada' : 'Listo: foto cargada');
       } catch (e) { toast((e as Error).message, true); throw e; }
       return;
     }
@@ -469,6 +487,8 @@ export default function ProduccionPage() {
   // Un producto con talles: el mismo cambio en todos sus talles (PATCH /produccion/grupo). Si ClickUp no acepta alguno, los
   // otros quedan y se avisa; la pantalla muestra cómo quedó.
   const editarGrupo = async (pdv: Pdv, tareas: string[], campo: Campo, valor: unknown, boceto?: MarcaBoceto): Promise<void> => {
+    if (campo === 'oc') return vincularOc(pdv, tareas, valor as CambioOc);
+    if (campo === 'pieza_foto') return editar(pdv, tareas[0], campo, valor);   // el servidor la pone en todos los talles
     if (!boceto && preguntar(pdv, tareas, campo, valor, (b) => { editarGrupo(pdv, tareas, campo, valor, b); })) return;
     const consulta = numeroCarga.current;
     setV((cur) => cur && { ...cur, pdvs: cur.pdvs.map((p) => (p.task_id !== pdv.task_id ? p : tareas.reduce((x, t) => aplicar(x, t, campo, valor), p))) });
@@ -563,6 +583,8 @@ export default function ProduccionPage() {
       return [p.npdv, p.cliente, p.vendedor, p.pedido, ...p.articulos.map((a) => a.nombre), ...(p.nps ?? [])].some((x) => String(x ?? '').toLowerCase().includes(t));
     }).sort((a, b) => (conMensajes ? mensajesDe(b) - mensajesDe(a) : 0) || primeroParaAvanzar(a, b) || ORDENES[orden](a, b));
   }, [v, q, persona, vendedor, cliente, pasadas, eventos, avanzar, conMensajes, soloSinBoceto, columnas, ctxFiltros, yo?.clickup_id, meta, orden]);
+  const abiertoPdv = (id: string) => colapsado === excepciones.has(id);
+  const algunoAbierto = hayAbiertos(filtrados, (p) => abiertoPdv(p.task_id), !colapsado);
   // Cuántos listos para avanzar hay entre los PDV que se cargaron (para el botón «Listos para avanzar»).
   const paraAvanzar = useMemo(() => (v ? v.pdvs.filter((p) => p.para_avanzar).length : 0), [v]);
   // Y cuántos productos sin boceto aprobado (para «Sin boceto»); una prenda cuenta una vez.
@@ -729,8 +751,8 @@ export default function ProduccionPage() {
             {AGRUPAR_PROD.filter(([k]) => !(modo === 'tablero' && k === 'etapa')).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </Select>
         </label>
-        {modo === 'lista' && <BotonColapsar on={colapsado} onChange={cambiarColapsado} label="Colapsar productos"
-          title={colapsado ? 'Mostrar los artículos de cada PDV' : 'Ver solo los PDV, sin sus artículos'} />}
+        {modo === 'lista' && <BotonColapsar abierto={algunoAbierto} onChange={(abrir) => cambiarColapsado(!abrir)} que="productos"
+          title={algunoAbierto ? 'Ver solo los PDV, sin sus artículos' : 'Mostrar los artículos de cada PDV'} />}
         {modo === 'tablero' && <BotonVacias value={vacias} onChange={cambiarVacias} />}
         {modo === 'lista' && <ElegirColumnas columnas={COLUMNAS_PROD} ocultas={ocultas} onChange={cambiarOcultas} />}
         {/* El buscador, a la derecha, en la fila de los controles de vista (en la de filtros no entraba) (pedido de Rodrigo del 10/12/2026). */}
@@ -752,7 +774,7 @@ export default function ProduccionPage() {
         <div className="empty plain">{v.pdvs.length ? 'Ningún PDV con esos filtros.' : 'No hay PDV en producción para estas unidades. Si recién se instaló, la primera lectura de ClickUp tarda unas corridas (cada 10 minutos).'}</div>
       )}
       {v && filtrados.length > 0 && (modo === 'lista'
-        ? <Lista lote={conLote ? { elegidos, marcar } : null} pdvs={filtrados} v={v} editar={editar} editarGrupo={editarGrupo} filtros={{ f: columnas, onChange: setColumnas, ctx: ctxFiltros }} orden={orden} onOrden={setOrden} ocultas={ocultas.join(',')} agrupar={agrupar} abierto={(id) => colapsado === excepciones.has(id)} onAbrir={abrir} sel={preview}
+        ? <Lista lote={conLote ? { elegidos, marcar } : null} pdvs={filtrados} v={v} editar={editar} editarGrupo={editarGrupo} filtros={{ f: columnas, onChange: setColumnas, ctx: ctxFiltros }} orden={orden} onOrden={setOrden} ocultas={ocultas.join(',')} agrupar={agrupar} abierto={abiertoPdv} algunoAbierto={algunoAbierto} onAbrir={abrir} sel={preview}
             onToggle={(id) => setExcepciones((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; })}
             onTodos={(abrir) => cambiarColapsado(!abrir)} />
         : <Tablero pdvs={filtrados} v={v} editar={editar} editarGrupo={editarGrupo} onAbrir={abrir} sel={preview} vacias={vacias} agrupar={agrupar} />)}
@@ -1232,14 +1254,13 @@ function agruparPorProducto(pdvs: Pdv[], agrupar: 'familia' | 'subfamilia') {
 
 type EditarGrupo = (p: Pdv, tareas: string[], c: Campo, valor: unknown) => void;
 type Lote = { elegidos: Set<string>; marcar: (ids: string[], on: boolean) => void };
-function Lista({ lote, pdvs, v, editar, editarGrupo, abierto, onToggle, onTodos, onAbrir, sel, filtros, orden, onOrden, ocultas, agrupar }: {
+function Lista({ lote, pdvs, v, editar, editarGrupo, abierto, algunoAbierto, onToggle, onTodos, onAbrir, sel, filtros, orden, onOrden, ocultas, agrupar }: {
   lote: Lote | null;
   filtros: { f: FiltrosCol; onChange: (f: FiltrosCol) => void; ctx: CtxFiltros }; orden: Orden; onOrden: (o: Orden) => void; ocultas: string; agrupar: AgruparProd;
-  pdvs: Pdv[]; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; editarGrupo: EditarGrupo; abierto: (id: string) => boolean; onToggle: (id: string) => void; onTodos: (abrir: boolean) => void; onAbrir: (p: Pdv) => void; sel: number | null;
+  pdvs: Pdv[]; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => Promise<void> | void; editarGrupo: EditarGrupo; abierto: (id: string) => boolean; algunoAbierto: boolean; onToggle: (id: string) => void; onTodos: (abrir: boolean) => void; onAbrir: (p: Pdv) => void; sel: number | null;
 }) {
   const provs = useMemo(() => opcionesDe(v, 'proveedor').map((o) => <option key={o.value} value={o.value}><NombreProveedor>{o.label}</NombreProveedor></option>), [v.opciones]);   // eslint-disable-line react-hooks/exhaustive-deps
   const imps = useMemo(() => opcionesDe(v, 'impresor').map((o) => <option key={o.value} value={o.value}><NombreProveedor>{o.label}</NombreProveedor></option>), [v.opciones]);    // eslint-disable-line react-hooks/exhaustive-deps
-  const todosAbiertos = pdvs.every((p) => abierto(p.task_id));
   const { meta } = useMeta();
   const ver = verCol(ocultas);
   const nCols = 2 + (lote ? 1 : 0) + COLUMNAS_PROD.filter(([k]) => ver(k)).length;   // la casilla, «PDV / artículo», las que se ven y ClickUp
@@ -1265,8 +1286,8 @@ function Lista({ lote, pdvs, v, editar, editarGrupo, abierto, onToggle, onTodos,
             {lote && <th className="nosort prod-check"><Casilla estado={!nElegidas ? 'no' : nElegidas === todas.length ? 'si' : 'algo'} label="Elegir todos los artículos que se ven"
               onChange={(on) => lote.marcar(todas, on)} /></th>}
             <th className="nosort prod-nombre">
-              <button type="button" className="btn ghost xs" onClick={() => onTodos(!todosAbiertos)} aria-label={todosAbiertos ? 'Cerrar todos' : 'Abrir todos'} title={todosAbiertos ? 'Cerrar todos' : 'Abrir todos'}>
-                <Flecha abierto={todosAbiertos} /></button>
+              <button type="button" className="btn ghost xs" onClick={() => onTodos(!algunoAbierto)} aria-expanded={algunoAbierto} aria-label={`${verboColapsar(algunoAbierto)} todos`} title={`${verboColapsar(algunoAbierto)} todos`}>
+                <Flecha abierto={algunoAbierto} /></button>
               PDV / artículo</th>
             {ver('creado') && <th className="prod-creado-th" onClick={() => onOrden(orden === 'creado_desc' ? 'creado_asc' : 'creado_desc')}
               aria-sort={orden === 'creado_desc' ? 'descending' : orden === 'creado_asc' ? 'ascending' : 'none'}
@@ -1298,7 +1319,7 @@ function Lista({ lote, pdvs, v, editar, editarGrupo, abierto, onToggle, onTodos,
                 <tr className="prod-grupo">
                   {lote && <td className="prod-check" />}
                   <td colSpan={nCols - (lote ? 1 : 0)}>
-                    <button type="button" className="btn ghost xs" aria-expanded={abiertoG} aria-label={`${abiertoG ? 'Cerrar' : 'Abrir'} el grupo`}
+                    <button type="button" className="btn ghost xs" aria-expanded={abiertoG} aria-label={`${verboColapsar(abiertoG)} el grupo`} title={`${verboColapsar(abiertoG)} el grupo`}
                       onClick={() => setCerradosG((x) => { const n = new Set(x); if (n.has(g.k)) n.delete(g.k); else n.add(g.k); return n; })}><Flecha abierto={abiertoG} /></button>
                     <span className="prod-grupo-t">{g.label}</span>
                     <span className="small muted">{g.pdvs.length} PDV · {art} artículos</span>
@@ -1315,7 +1336,7 @@ function Lista({ lote, pdvs, v, editar, editarGrupo, abierto, onToggle, onTodos,
 }
 
 const GrupoPdv = memo(function GrupoPdv({ marcados, marcar, p, v, editar, editarGrupo, abierto, onToggle, provs, imps, onAbrir, elegido, ocultas }: {
-  marcados: string | null; marcar?: Lote['marcar']; p: Pdv; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; editarGrupo: EditarGrupo; abierto: boolean; onToggle: (id: string) => void; provs: ReactNode; imps: ReactNode;
+  marcados: string | null; marcar?: Lote['marcar']; p: Pdv; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => Promise<void> | void; editarGrupo: EditarGrupo; abierto: boolean; onToggle: (id: string) => void; provs: ReactNode; imps: ReactNode;
   onAbrir: (p: Pdv) => void; elegido: boolean; ocultas: string;
 }) {
   const ver = verCol(ocultas);
@@ -1347,7 +1368,7 @@ const GrupoPdv = memo(function GrupoPdv({ marcados, marcar, p, v, editar, editar
         {mios && (todosIds.length ? casilla(todosIds, `Elegir los artículos del PDV ${p.npdv}`) : <td className="prod-check" />)}
         <td className="prod-nombre">
           <div className="row" style={{ gap: 6, minWidth: 0 }}>
-            <button type="button" className="btn ghost xs" onClick={() => onToggle(p.task_id)} aria-expanded={abierto} aria-label={`${abierto ? 'Cerrar' : 'Abrir'} PDV ${p.npdv}`}>
+            <button type="button" className="btn ghost xs" onClick={() => onToggle(p.task_id)} aria-expanded={abierto} aria-label={`${verboColapsar(abierto)} PDV ${p.npdv}`} title={`${verboColapsar(abierto)} los artículos`}>
               <Flecha abierto={abierto} /></button>
             <Icon name="order" size={15} />
             <div className="prod-pdv-t">
@@ -1370,7 +1391,7 @@ const GrupoPdv = memo(function GrupoPdv({ marcados, marcar, p, v, editar, editar
                   {p.unidad && !unidadDeTexto(p.unidad) && `${p.owner_id || p.vendedor ? ' · ' : ''}${UNIDADES.find((u) => u.value === p.unidad)?.label ?? p.unidad}`}
                   {p.etiquetas.map((t) => <span key={t} className="tag" style={{ marginLeft: 6, height: 18 }}>{t}</span>)}
                 </span>
-                {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
+                {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><IconoBoceto arts={p.articulos} p={p} delPdv /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
               </div>
             </div>
           </div>
@@ -1391,8 +1412,8 @@ const GrupoPdv = memo(function GrupoPdv({ marcados, marcar, p, v, editar, editar
         {ver('cantidad') && <td className="numcell muted">{productos.length > 1 ? `${productos.length} art.` : ''}</td>}
         {ver('pactada') && <td className="prod-pactada" title="Entrega pactada: la que puso el comercial en Finnegans">{pactada ? dia(pactada) : <span className="muted">—</span>}</td>}
         {ver('real') && <td><span className="prod-real"><FechaCelda valor={p.entrega_real} editable={ed} label={`Entrega real del PDV ${p.npdv}`} alerta={atrasado(p.entrega_real)} calculada={p.entrega_editable === false} onChange={(x) => editar(p, p.task_id, 'entrega_real', x)} /><Corrida pactada={pactada} real={p.entrega_real} /></span></td>}
-        {/* Las OC del pedido que no quedaron en ningún artículo (o todas, si el pedido no muestra artículos). */}
-        {ver('oc') && <td><OcLinks ocs={ocsSueltas(p)} /></td>}
+        {/* Las OC del pedido que no tiene ningún producto. */}
+        {ver('oc') && <td><OcLinks ocs={p.ocs_libres} /></td>}
         {nArt > 0 && <td colSpan={nArt} className="small muted">
           {!ed && !p.editable && <span>Se trabaja en ClickUp</span>}
         </td>}
@@ -1435,8 +1456,8 @@ function FilaArticulo({ casilla, marcada, a, p, v, ed, editar, provs, imps, list
           <AccionesArticulo a={a} p={p} v={v} ed={ed} editar={editar} enGrupo /></div>
         : <div className="prod-art-t">
           {plegado !== undefined && <button type="button" className="btn ghost xs prod-sub-btn" onClick={(e) => { e.stopPropagation(); onPlegar?.(); }} aria-expanded={!plegado}
-            aria-label={`${plegado ? 'Ver' : 'Plegar'} los subartículos de ${a.nombre}`} title={plegado ? 'Ver los subartículos' : 'Plegar los subartículos'}><Flecha abierto={!plegado} /></button>}
-          <FotoProducto url={a.foto} nombre={a.nombre} />
+            aria-label={`${verboColapsar(!plegado)} los subartículos de ${a.nombre}`} title={`${verboColapsar(!plegado)} los subartículos`}><Flecha abierto={!plegado} /></button>}
+          <FotoProducto url={a.foto} nombre={a.nombre} original={!a.kit} cambiar={ed ? (f) => editar(p, a.task_id, 'pieza_foto', f) : undefined} />
           {/* El nombre con todo el ancho y, abajo, los avisos (logo, costo del logo, notas): antes iban al lado y lo tapaban. */}
           <div className="prod-art-txt"><span className="ellipsis" title={a.nombre}>{a.nombre}</span>
             {/* Abajo, solo lo que informa. Lo que se acciona va a la derecha del nombre y aparece al pasar el mouse. */}
@@ -1447,7 +1468,8 @@ function FilaArticulo({ casilla, marcada, a, p, v, ed, editar, provs, imps, list
       {ver('cantidad') && <td className="numcell">{a.cantidad != null ? a.cantidad.toLocaleString('es-AR') : <span className="muted">—</span>}</td>}
       {ver('pactada') && <td />}
       {ver('real') && <td><span className="prod-real"><FechaCelda valor={a.entrega_real} editable={ed} onChange={set('entrega_real')} label={`Entrega real de ${a.nombre}`} alerta={atras(a.entrega_real)} /><Corrida pactada={p.entrega_prometida ? p.entrega_prometida.slice(0, 10) : null} real={a.entrega_real} /></span></td>}
-      {ver('oc') && <td><OcLinks ocs={a.oc} vacio={<span className="muted">—</span>} /></td>}
+      {/* A un talle la OC se le elige en el renglón de su producto, y a la pieza de un kit, en el del kit. */}
+      {ver('oc') && <td><OcCelda ocs={a.oc} libres={p.ocs_libres} editable={ed && !enGrupo && !a.kit && !ANULADOS.includes(a.estado)} onChange={(x) => editar(p, a.task_id, 'oc', x)} nombre={a.nombre} /></td>}
       {ver('proveedor') && <td className="opcion-cell" title={a.proveedor_sku ? `Por el SKU ${a.proveedor_sku}` : undefined}><OpcionCelda v={v} campo="proveedor" valor={a.proveedor} editable={ed} onChange={set('proveedor')} opciones={provs} label={`Proveedor de ${a.nombre}`} /></td>}
       {ver('impresor') && <td className="opcion-cell"><OpcionCelda v={v} campo="impresor" valor={a.impresor} editable={ed} onChange={set('impresor')} opciones={imps} label={`Impresor de ${a.nombre}`} /></td>}
       {ver('ingreso_proveedor') && <td><FechaCelda valor={a.ingreso_proveedor} editable={ed} onChange={set('ingreso_proveedor')} label={`Ingreso del proveedor de ${a.nombre}`} /></td>}
@@ -1600,12 +1622,12 @@ function FilaGrupoTalles({ casilla, marcada, g, p, v, ed, editarGrupo, provs, im
       {casilla}
       <td className="prod-nombre"><div className="prod-art-t">
         <button type="button" className="btn ghost xs prod-talles-btn" onClick={onToggle} aria-expanded={abierto}
-          aria-label={`${abierto ? 'Cerrar' : 'Ver'} los talles de ${g.nombre}`} title={abierto ? 'Cerrar los talles' : 'Ver cada talle'}><Flecha abierto={abierto} /></button>
-        <FotoProducto url={ts.find((a) => a.foto)?.foto} nombre={g.nombre} />
+          aria-label={`${verboColapsar(abierto)} los talles de ${g.nombre}`} title={`${verboColapsar(abierto)} los talles`}><Flecha abierto={abierto} /></button>
+        <FotoProducto url={ts.find((a) => a.foto)?.foto} nombre={g.nombre} cambiar={ed ? (f) => editarGrupo(p, ts.map((a) => a.task_id), 'pieza_foto', f) : undefined} />
         <div className="prod-art-txt"><span className="ellipsis" title={g.nombre}>{g.nombre}</span>
           {/* Un solo renglón (Rodrigo 22/12/2026: ninguna fila de más de dos): el logo, los avisos y, al final, los talles que entran. */}
           <div className="prod-art-linea2">
-            <div className="prod-art-chips"><ChipBoceto a={ts.find((a) => a.boceto) ?? ts[0]} onClick={ed ? () => editarGrupo(p, ts.map((a) => a.task_id), 'boceto', null) : undefined} /><CostoLogoChip c={g.costo} cantidad={cant} talles={ts.length} /><AvisoLogo estado={ts.map((a) => a.logo).find(Boolean)} />
+            <div className="prod-art-chips"><IconoBoceto arts={ts} p={p} /><ChipBoceto a={ts.find((a) => a.boceto) ?? ts[0]} onClick={ed ? () => editarGrupo(p, ts.map((a) => a.task_id), 'boceto', null) : undefined} /><CostoLogoChip c={g.costo} cantidad={cant} talles={ts.length} /><AvisoLogo estado={ts.map((a) => a.logo).find(Boolean)} />
               <ChipNp np={ts.map((a) => a.np).find(Boolean)} /><ChipMail m={ts.map((a) => a.mail_impresor).find(Boolean)} />{conNotas.notas && <Notas a={conNotas} p={p} v={v} />}<TallesEnLinea ts={ts} v={v} nombre={g.nombre} /></div>
             <div className="prod-art-acc" onClick={(e) => e.stopPropagation()}>{!conNotas.notas && <Notas a={conNotas} p={p} v={v} icono />}
               {ts.some((a) => llevaBoceto(a, ed)) && <BotonBoceto nombre={g.nombre} onClick={() => editarGrupo(p, ts.map((a) => a.task_id), 'boceto', null)} />}
@@ -1617,7 +1639,7 @@ function FilaGrupoTalles({ casilla, marcada, g, p, v, ed, editarGrupo, provs, im
       {ver('cantidad') && <td className="numcell"><b>{cant.toLocaleString('es-AR')}</b></td>}
       {ver('pactada') && <td />}
       {ver('real') && <td><span className="prod-real">{fecha('entrega_real', 'Entrega real')}<Corrida pactada={p.entrega_prometida ? p.entrega_prometida.slice(0, 10) : null} real={de('entrega_real') ?? null} /></span></td>}
-      {ver('oc') && <td><OcLinks ocs={ocs} vacio={<span className="muted">—</span>} /></td>}
+      {ver('oc') && <td><OcCelda ocs={ocs} libres={p.ocs_libres} editable={ed && !ts.every((a) => ANULADOS.includes(a.estado))} onChange={(x) => editarGrupo(p, ts.map((a) => a.task_id), 'oc', x)} nombre={g.nombre} /></td>}
       {ver('proveedor') && <td className="opcion-cell"><OpcionCelda v={v} campo="proveedor" valor={de('proveedor') ?? null} varios={de('proveedor') === undefined} editable={ed} onChange={set('proveedor')} opciones={provs} label={`Proveedor de ${g.nombre}`} /></td>}
       {ver('impresor') && <td className="opcion-cell"><OpcionCelda v={v} campo="impresor" valor={de('impresor') ?? null} varios={de('impresor') === undefined} editable={ed} onChange={set('impresor')} opciones={imps} label={`Impresor de ${g.nombre}`} /></td>}
       {ver('ingreso_proveedor') && <td>{fecha('ingreso_proveedor', 'Ingreso del proveedor')}</td>}
@@ -1693,9 +1715,6 @@ function EstadoTalles({ ts, v, editable, onChange, nombre }: { ts: Articulo[]; v
     aria-label={`Estado de todos los talles de ${nombre}`}>{lista}</Select></span>;
 }
 
-// Las OC del pedido que no están en ninguno de los artículos que se ven (las que no se pudieron atar a un producto).
-const ocsSueltas = (p: Pdv) => (p.ocs ?? []).filter((o) => !p.articulos.some((a) => a.oc?.some((x) => x.nombre === o.nombre)));
-
 // Si el logo cargado no está listo para producir (tiene textos sin curvas o no es vectorial), un aviso al lado del nombre;
 // se resuelve en el pedido (Productos → Logo). El «Sin logo» de los productos sin logo cargado se sacó del listado (pedido
 // de Rodrigo del 16/12/2026: confundía y no se usaba); el logo se sigue cargando desde el pedido.
@@ -1725,7 +1744,7 @@ function CostoLogoChip({ c, cantidad, talles }: { c?: CostoLogo | null; cantidad
 // De las notas, solo el aviso de las cargadas: agregar una va en las acciones de la fila o, en la tarjeta del tablero, en la
 // esquina del producto (las dos, solo al pasar el mouse).
 function ChipsArticulo({ a, p, v, onBoceto }: { a: Articulo; p: Pdv; v: Vista; onBoceto?: () => void }) {
-  return <div className="prod-art-chips"><ChipBoceto a={a} onClick={onBoceto} /><ChipGenerico g={a.generico} sinDetalle={a.sin_detalle} /><KitChip a={a} /><ChipNc nombre={a.nombre} /><ChipNp np={a.np} /><AvisoLogo estado={a.logo} /><CostoLogoChip c={a.costo_logo} cantidad={a.cantidad} /><ChipMail m={a.mail_impresor} />{a.notas && <Notas a={a} p={p} v={v} />}</div>;
+  return <div className="prod-art-chips"><IconoBoceto arts={[a]} p={p} /><ChipBoceto a={a} onClick={onBoceto} /><ChipGenerico g={a.generico} sinDetalle={a.sin_detalle} /><KitChip a={a} /><ChipNc nombre={a.nombre} /><ChipNp np={a.np} /><AvisoLogo estado={a.logo} /><CostoLogoChip c={a.costo_logo} cantidad={a.cantidad} /><ChipMail m={a.mail_impresor} />{a.notas && <Notas a={a} p={p} v={v} />}</div>;
 }
 
 // Se sacó del pedido en Finnegans después de armado el PDV (pedido de Rodrigo del 18/12/2026, cambiosFinnegans.ts). El Hub
@@ -1800,21 +1819,6 @@ function Notas({ a, p, v, icono }: { a: Articulo; p: Pdv; v: Vista; icono?: bool
     puedeAgregar={v.puede_editar} className="prod-nota" soloIcono={icono} />;
 }
 
-// La foto del producto a la izquierda del nombre, como en los productos del pedido (la misma foto). Un clic la abre
-// grande; sin foto, el ícono de producto.
-const fotosRotas = new Set<string>();
-export function FotoProducto({ url, nombre, grande }: { url?: string | null; nombre: string; grande?: boolean }) {
-  const [rota, setRota] = useState(() => !url || fotosRotas.has(url));
-  useEffect(() => { setRota(!url || fotosRotas.has(url)); }, [url]);
-  const cls = `prod-foto${grande ? ' grande' : ''}`;
-  if (rota || !url) return <span className={`${cls} vacia`} aria-hidden><Icon name="order" size={grande ? 18 : 14} /></span>;
-  return (
-    <a href={url} target="_blank" rel="noreferrer" className={cls} title={`Ver la foto de ${nombre}`} onClick={(e) => e.stopPropagation()} draggable={false}>
-      <img src={url} alt="" loading="lazy" draggable={false} onError={() => { fotosRotas.add(url); setRota(true); }} />
-    </a>
-  );
-}
-
 // ---------- Tablero: una columna por etapa del pedido, una tarjeta por PDV con sus artículos adentro ----------
 
 // Pedido de Rodrigo del 12/11/2026: el PDV es la tarjeta y sus productos van como hijos, cada uno con su estado. Las
@@ -1827,7 +1831,7 @@ const SOLO_CON_PDV = ['1237498998', '3c85a297-e9ce-400b-b42e-9f16853d69d6'];
 const MAX_ARTICULOS = 4;
 
 function Tablero({ pdvs, v, editar, editarGrupo, onAbrir, sel, vacias, agrupar }: {
-  pdvs: Pdv[]; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; editarGrupo: EditarGrupo; onAbrir: (p: Pdv) => void; sel: number | null; vacias: boolean; agrupar: AgruparProd;
+  pdvs: Pdv[]; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => Promise<void> | void; editarGrupo: EditarGrupo; onAbrir: (p: Pdv) => void; sel: number | null; vacias: boolean; agrupar: AgruparProd;
 }) {
   const { meta } = useMeta();
   if (agrupar === 'estado_producto') return <TableroPorEstado pdvs={pdvs} v={v} editar={editar} editarGrupo={editarGrupo} onAbrir={onAbrir} vacias={vacias} />;
@@ -1849,7 +1853,7 @@ function Tablero({ pdvs, v, editar, editarGrupo, onAbrir, sel, vacias, agrupar }
         const lista = deEtapa(c.value);
         if (colapso.cerrada(c.value, lista.length)) return (
           <div key={c.value} className="col collapsed" onClick={() => colapso.alternar(c.value, lista.length)}
-            title={`${c.label}: ${lista.length}. Clic para mostrar.`} role="button" aria-label={`Mostrar la columna ${c.label}`}>
+            title={`${c.label}: ${lista.length}. Clic para expandir.`} role="button" aria-label={`Expandir la columna ${c.label}`}>
             <Icon name="chevron" size={14} />
             <span className="n num">{lista.length}</span>
             <span className="vlabel">{c.label}</span>
@@ -1859,7 +1863,7 @@ function Tablero({ pdvs, v, editar, editarGrupo, onAbrir, sel, vacias, agrupar }
           <div key={c.value} className="col">
             <div className="col-head">
               <div className="t">{etapaPedidoSlug(c.value) ? <EtapaPedido sobria value={c.value} label={c.label} /> : <span>{c.label}</span>}<span className="n">{lista.length}</span>
-                <button className="col-fold" title="Achicar la columna" aria-label={`Achicar la columna ${c.label}`} onClick={() => colapso.alternar(c.value, lista.length)}><Icon name="chevron" size={14} /></button></div>
+                <button className="col-fold" title="Colapsar la columna" aria-label={`Colapsar la columna ${c.label}`} onClick={() => colapso.alternar(c.value, lista.length)}><Icon name="chevron" size={14} /></button></div>
             </div>
             <div className="col-body">
               {lista.map((p) => <TarjetaPdv key={p.task_id} p={p} v={v} editar={editar} editarGrupo={editarGrupo} onAbrir={onAbrir} elegido={!!p.record_id && p.record_id === sel} />)}
@@ -1874,7 +1878,7 @@ function Tablero({ pdvs, v, editar, editarGrupo, onAbrir, sel, vacias, agrupar }
 
 // El tablero con columnas por unidad, vendedor o cliente (por estado del PDV es el de arriba).
 function TableroAgrupado({ pdvs, v, editar, editarGrupo, onAbrir, sel, vacias, agrupar }: {
-  pdvs: Pdv[]; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; editarGrupo: EditarGrupo; onAbrir: (p: Pdv) => void; sel: number | null; vacias: boolean; agrupar: AgruparProd;
+  pdvs: Pdv[]; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => Promise<void> | void; editarGrupo: EditarGrupo; onAbrir: (p: Pdv) => void; sel: number | null; vacias: boolean; agrupar: AgruparProd;
 }) {
   const { meta } = useMeta();
   const colapso = useColapso(`crm.board.collapsed.produccion.${agrupar}`, vacias);
@@ -1883,7 +1887,7 @@ function TableroAgrupado({ pdvs, v, editar, editarGrupo, onAbrir, sel, vacias, a
     <div className="board prod-board">
       {grupos.map((g) => {
         if (colapso.cerrada(g.k, g.pdvs.length)) return (
-          <div key={g.k} className="col collapsed" onClick={() => colapso.alternar(g.k, g.pdvs.length)} role="button" title="Clic para mostrar">
+          <div key={g.k} className="col collapsed" onClick={() => colapso.alternar(g.k, g.pdvs.length)} role="button" title="Clic para expandir">
             <Icon name="chevron" size={14} /><span className="n num">{g.pdvs.length}</span><span className="vlabel">{g.label}</span>
           </div>
         );
@@ -1891,7 +1895,7 @@ function TableroAgrupado({ pdvs, v, editar, editarGrupo, onAbrir, sel, vacias, a
           <div key={g.k} className="col">
             <div className="col-head">
               <div className="t"><span className="prod-grupo-t">{g.label}</span><span className="n">{g.pdvs.length}</span>
-                <button className="col-fold" title="Achicar la columna" aria-label="Achicar la columna" onClick={() => colapso.alternar(g.k, g.pdvs.length)}><Icon name="chevron" size={14} /></button></div>
+                <button className="col-fold" title="Colapsar la columna" aria-label="Colapsar la columna" onClick={() => colapso.alternar(g.k, g.pdvs.length)}><Icon name="chevron" size={14} /></button></div>
             </div>
             <div className="col-body">
               {g.pdvs.map((p) => <TarjetaPdv key={p.task_id} p={p} v={v} editar={editar} editarGrupo={editarGrupo} onAbrir={onAbrir} elegido={!!p.record_id && p.record_id === sel} />)}
@@ -1953,7 +1957,7 @@ function gruposPorEstado(v: Vista, pdvs: Pdv[]): GrupoProd[] {
 }
 
 function TableroPorEstado({ pdvs, v, editar, editarGrupo, onAbrir, vacias }: {
-  pdvs: Pdv[]; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; editarGrupo: EditarGrupo; onAbrir: (p: Pdv) => void; vacias: boolean;
+  pdvs: Pdv[]; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => Promise<void> | void; editarGrupo: EditarGrupo; onAbrir: (p: Pdv) => void; vacias: boolean;
 }) {
   const colapso = useColapso('crm.board.collapsed.produccion.estado_producto', vacias);
   const cols = useMemo(() => agruparPorEstado(v, pdvs), [v, pdvs]);
@@ -2005,7 +2009,7 @@ function TableroPorEstado({ pdvs, v, editar, editarGrupo, onAbrir, vacias }: {
         };
         if (colapso.cerrada(c.estado, c.n)) return (
           <div key={c.estado} className={`col collapsed${color ? ' etapa-col' : ''}${sobre === c.estado ? ' over' : ''}`} style={color ? ({ '--e': color } as React.CSSProperties) : undefined} onClick={() => colapso.alternar(c.estado, c.n)} {...dnd}
-            title={`${nombreEstado(c.estado)}: ${c.n}. Clic para mostrar.`} role="button" aria-label={`Mostrar la columna ${nombreEstado(c.estado)}`}>
+            title={`${nombreEstado(c.estado)}: ${c.n}. Clic para expandir.`} role="button" aria-label={`Expandir la columna ${nombreEstado(c.estado)}`}>
             <Icon name="chevron" size={14} /><span className="n num">{c.n}</span><span className="vlabel"><EstadoPec estado={c.estado} estados={v.estados} /></span>
           </div>
         );
@@ -2013,7 +2017,7 @@ function TableroPorEstado({ pdvs, v, editar, editarGrupo, onAbrir, vacias }: {
           <div key={c.estado} className={`col${sobre === c.estado ? ' over' : ''}`} {...dnd}>
             <div className={`col-head${color ? ' etapa-col' : ''}`} style={color ? ({ '--e': color } as React.CSSProperties) : undefined}>
               <div className="t"><EstadoPec estado={c.estado} estados={v.estados} /><span className="n">{c.n}</span>
-                <button className="col-fold" title="Achicar la columna" aria-label={`Achicar la columna ${nombreEstado(c.estado)}`} onClick={() => colapso.alternar(c.estado, c.n)}><Icon name="chevron" size={14} /></button></div>
+                <button className="col-fold" title="Colapsar la columna" aria-label={`Colapsar la columna ${nombreEstado(c.estado)}`} onClick={() => colapso.alternar(c.estado, c.n)}><Icon name="chevron" size={14} /></button></div>
             </div>
             <div className="col-body">
               {c.subgrupos.map((g) => (
@@ -2048,7 +2052,7 @@ function ResumenPdvFijo({ p, v, onAbrir, onCerrar }: { p: Pdv; v: Vista; onAbrir
     <div className="prod-fijo" role="status">
       {unidadDeTexto(p.unidad) && <UnidadBadge k={unidadDeTexto(p.unidad)!} compact />}
       <b className="prod-npdv" title={`PDV ${p.npdv ?? ''}`}>{p.npdv ?? '—'}</b>
-      {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
+      {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><IconoBoceto arts={p.articulos} p={p} delPdv /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
       <span className="ellipsis prod-fijo-cliente">{p.cliente ?? 'Sin cliente'}</span>
       <span className="muted small">{productos.length === 1 ? '1 producto' : `${productos.length} productos`}{estados.length > 1 ? ` en ${estados.length} estados` : ''}:</span>
       {/* Clic en un estado: lleva a la tarjeta (la columna puede estar lejos o más abajo). */}
@@ -2063,7 +2067,7 @@ function ResumenPdvFijo({ p, v, onAbrir, onCerrar }: { p: Pdv; v: Vista; onAbrir
 }
 
 const TarjetaProducto = memo(function TarjetaProducto({ x, p, v, editar, editarGrupo, onAbrir, onElegir, onDrag, pos, total }: {
-  x: Producto; p: Pdv; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; editarGrupo: EditarGrupo; onAbrir: (p: Pdv) => void; onElegir: (id: string) => void;
+  x: Producto; p: Pdv; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => Promise<void> | void; editarGrupo: EditarGrupo; onAbrir: (p: Pdv) => void; onElegir: (id: string) => void;
   onDrag: (d: { p: Pdv; tareas: string[] } | null) => void; pos: number; total: number;
 }) {
   const ed = v.puede_editar && p.editable;
@@ -2081,7 +2085,7 @@ const TarjetaProducto = memo(function TarjetaProducto({ x, p, v, editar, editarG
           onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onAbrir(p); } }}>{p.npdv}</Link>
           : <span className="prod-npdv" title={`PDV ${p.npdv ?? ''}`}>{p.npdv ?? '—'}</span>}
         <span className="prod-cliente ellipsis" title={p.cliente ?? undefined}>{p.cliente ?? 'Sin cliente'}</span>
-        {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
+        {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><IconoBoceto arts={p.articulos} p={p} delPdv /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
         {total > 1 && <span className="small muted prod-de" title={`Producto ${pos} de ${total} del PDV ${p.npdv ?? ''}`}>{pos} de {total}</span>}
       </div>
       <div className="prod-hijos">
@@ -2092,7 +2096,7 @@ const TarjetaProducto = memo(function TarjetaProducto({ x, p, v, editar, editarG
 });
 
 const TarjetaPdv = memo(function TarjetaPdv({ p, v, editar, editarGrupo, onAbrir, elegido }: {
-  p: Pdv; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; editarGrupo: EditarGrupo; onAbrir: (p: Pdv) => void; elegido: boolean;
+  p: Pdv; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => Promise<void> | void; editarGrupo: EditarGrupo; onAbrir: (p: Pdv) => void; elegido: boolean;
 }) {
   const [todos, setTodos] = useState(false);
   const ed = v.puede_editar && p.editable;
@@ -2117,7 +2121,7 @@ const TarjetaPdv = memo(function TarjetaPdv({ p, v, editar, editarGrupo, onAbrir
           <Vendedor p={p} />{[p.creado && `Creado ${fechaCreado(p.creado)}`, p.entrega_prometida && `Pactada ${dia(p.entrega_prometida.slice(0, 10))}`].filter(Boolean).map((x, i) => `${i > 0 || p.owner_id || p.vendedor ? ' · ' : ''}${x}`).join('')}
         </div>
         {/* Las marcas en su renglón, como etiquetas de tarjeta: solo si hay alguna (si no, el renglón no existe) (17/12/2026). */}
-        <div className="prod-card-marcas">{p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} /></div>
+        <div className="prod-card-marcas">{p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><IconoBoceto arts={p.articulos} p={p} delPdv /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} /></div>
         <div className="row" style={{ gap: 8, justifyContent: 'space-between', minWidth: 0 }}>
           {/* En la tarjeta, todos los que tienen algo del PDV; elegir reasigna el PDV y sus artículos abiertos. */}
           <Asignados ids={p.asignados_todos} personas={v.personas} editable={v.puede_editar} label={`PDV ${p.npdv}`} nota={NOTA_PDV}
@@ -2139,13 +2143,14 @@ const TarjetaPdv = memo(function TarjetaPdv({ p, v, editar, editarGrupo, onAbrir
   );
 });
 
-function HijoArticulo({ a, p, v, ed, editar }: { a: Articulo; p: Pdv; v: Vista; ed: boolean; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void }) {
+function HijoArticulo({ a, p, v, ed, editar }: { a: Articulo; p: Pdv; v: Vista; ed: boolean; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => Promise<void> | void }) {
   const prov = etiquetaOpcion(v, 'proveedor', a.proveedor);
   const imp = etiquetaOpcion(v, 'impresor', a.impresor);
+  const eligeOc = ed && !a.kit && !ANULADOS.includes(a.estado) && (!!p.ocs_libres?.length || !!a.oc?.length);
   return (
     <div className={`prod-hijo${a.de ? ' prod-hijo-sub' : ''}${CERRADOS.includes(a.estado) ? ' cerrado' : ''}`}>
       <div className="row" style={{ gap: 8, minWidth: 0, alignItems: 'flex-start' }}>
-        <FotoProducto url={a.foto} nombre={a.nombre} />
+        <FotoProducto url={a.foto} nombre={a.nombre} original={!a.kit} cambiar={ed ? (f) => editar(p, a.task_id, 'pieza_foto', f) : undefined} />
         <div style={{ minWidth: 0, flex: 1 }}>
           <div className="prod-hijo-t" title={a.nombre}>{a.nombre}</div>
           <ChipsArticulo a={a} p={p} v={v} onBoceto={ed ? () => editar(p, a.task_id, 'boceto', null) : undefined} />
@@ -2154,7 +2159,7 @@ function HijoArticulo({ a, p, v, ed, editar }: { a: Articulo; p: Pdv; v: Vista; 
           {!a.notas && <span className="prod-hijo-nota"><Notas a={a} p={p} v={v} /></span>}
           <div className="small muted ellipsis prod-card-provs">
             {[a.cantidad != null && `${a.cantidad.toLocaleString('es-AR')} u.`, prov && <NombreProveedor>{prov.label}</NombreProveedor>, imp && <>imp. <NombreProveedor>{imp.label}</NombreProveedor></>,
-              !!a.oc?.length && <OcLinks ocs={a.oc} />]
+              (!!a.oc?.length || eligeOc) && <OcCelda compacta ocs={a.oc} libres={p.ocs_libres} editable={eligeOc} onChange={(x) => editar(p, a.task_id, 'oc', x)} nombre={a.nombre} />]
               .filter(Boolean).map((x, i) => <Fragment key={i}>{i > 0 && ' · '}{x}</Fragment>)}
           </div>
         </div>
@@ -2176,19 +2181,20 @@ function HijoTalles({ g, p, v, ed, editarGrupo }: { g: Extract<Producto, { k: 'g
   const prov = comun(ts.map((a) => a.proveedor)), imp = comun(ts.map((a) => a.impresor));
   const provE = prov ? etiquetaOpcion(v, 'proveedor', prov) : null, impE = imp ? etiquetaOpcion(v, 'impresor', imp) : null;
   const ocs = [...new Map(ts.flatMap((a) => a.oc ?? []).map((o) => [o.nombre ?? o.numero, o])).values()];
+  const eligeOc = ed && !ts.every((a) => ANULADOS.includes(a.estado)) && (!!p.ocs_libres?.length || !!ocs.length);
   const conNotas = ts.find((a) => a.notas) ?? ts[0];
   return (
     <div className={`prod-hijo${ts.every((a) => CERRADOS.includes(a.estado)) ? ' cerrado' : ''}`}>
       <div className="row" style={{ gap: 8, minWidth: 0, alignItems: 'flex-start' }}>
-        <FotoProducto url={ts.find((a) => a.foto)?.foto} nombre={g.nombre} />
+        <FotoProducto url={ts.find((a) => a.foto)?.foto} nombre={g.nombre} cambiar={ed ? (f) => editarGrupo(p, ts.map((a) => a.task_id), 'pieza_foto', f) : undefined} />
         <div style={{ minWidth: 0, flex: 1 }}>
           <div className="prod-hijo-t" title={g.nombre}>{g.nombre}</div>
-          <div className="prod-art-chips"><ChipBoceto a={ts.find((a) => a.boceto) ?? ts[0]} onClick={ed ? () => editarGrupo(p, ts.map((a) => a.task_id), 'boceto', null) : undefined} /><ChipNp np={ts.map((a) => a.np).find(Boolean)} /><AvisoLogo estado={ts.map((a) => a.logo).find(Boolean)} /><CostoLogoChip c={g.costo} cantidad={cant} talles={ts.length} />
+          <div className="prod-art-chips"><IconoBoceto arts={ts} p={p} /><ChipBoceto a={ts.find((a) => a.boceto) ?? ts[0]} onClick={ed ? () => editarGrupo(p, ts.map((a) => a.task_id), 'boceto', null) : undefined} /><ChipNp np={ts.map((a) => a.np).find(Boolean)} /><AvisoLogo estado={ts.map((a) => a.logo).find(Boolean)} /><CostoLogoChip c={g.costo} cantidad={cant} talles={ts.length} />
             {conNotas.notas && <Notas a={conNotas} p={p} v={v} />}</div>
           <TallesResumen ts={ts} v={v} />
           <div className="small muted ellipsis prod-card-provs">
             {[`${cant.toLocaleString('es-AR')} u.`, prov === undefined ? 'varios proveedores' : provE && <NombreProveedor>{provE.label}</NombreProveedor>,
-              imp === undefined ? 'varios impresores' : impE && <>imp. <NombreProveedor>{impE.label}</NombreProveedor></>, !!ocs.length && <OcLinks ocs={ocs} />]
+              imp === undefined ? 'varios impresores' : impE && <>imp. <NombreProveedor>{impE.label}</NombreProveedor></>, (!!ocs.length || eligeOc) && <OcCelda compacta ocs={ocs} libres={p.ocs_libres} editable={eligeOc} onChange={set('oc')} nombre={g.nombre} />]
               .filter(Boolean).map((x, i) => <Fragment key={i}>{i > 0 && ' · '}{x}</Fragment>)}
           </div>
         </div>

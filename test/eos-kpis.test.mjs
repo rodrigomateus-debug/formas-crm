@@ -3,7 +3,7 @@
 // se prueban solas; lo demás, con el CRM corriendo (npm run dev).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 import { cuartil, topeAtipicos } from '../src/worker/eosCalc.ts';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
@@ -24,7 +24,7 @@ const usuario = async (nombre, extra) => {
 };
 const diaAr = (dias) => new Date(Date.now() - 3 * 3_600_000 - dias * 86_400_000).toISOString().slice(0, 10);
 // La fecha del pedido viene de Finnegans y es de solo lectura: se pone directo en la base local.
-const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+const sql = (command) => enLaBase(command);
 const pedido = async (owner, unidad, monto, dias, extra = {}) => {
   const r = await call('POST', '/records/order', { props: { hs_order_name: `EOS ${RUN} ${unidad} ${dias}`, unidad_de_negocio: unidad, hs_total_price: monto, owner_id: owner, ...extra } });
   assert.equal(r.status, 201, JSON.stringify(r.data));

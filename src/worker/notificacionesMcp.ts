@@ -24,4 +24,11 @@ export const NOTIFICACIONES_TOOLS: Tool[] = [
     inputSchema: { type: 'object', properties: { ids: { type: 'array', items: { type: 'integer' } }, leidas: { type: 'boolean', description: 'Default true.' } } },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', a.leidas === false ? '/notificaciones/no-leidas' : '/notificaciones/leidas', { body: { ids: a.ids } }),
   },
+  {
+    name: 'sonido_mensajes',
+    description: 'Si el Hub le suena al usuario cuando le llega un mensaje (una conversación que sigue, una mención, una respuesta o un comentario en su tarea), como «Sonido con '
+      + 'cada mensaje» de la campanita. Sin `activo` dice cómo está; con activo=true o false lo prende o lo apaga, en todas sus pantallas. Solo el propio.',
+    inputSchema: { type: 'object', properties: { activo: { type: 'boolean', description: 'true: suena. false: en silencio. Sin esto, solo consulta.' } } },
+    run: (a, ctx, env, _base, exec) => (a.activo === undefined ? llamarApi(env, ctx, exec, 'GET', '/me/sonido') : llamarApi(env, ctx, exec, 'PUT', '/me/sonido', { body: { activo: a.activo } })),
+  },
 ];

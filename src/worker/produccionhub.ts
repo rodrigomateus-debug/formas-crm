@@ -26,7 +26,6 @@ import { ETAPAS_CON_PRODUCCION, PDV_EN_OTRO_PEDIDO_SQL, SIN_PDV_SQL } from './pe
 // Literales: este módulo y produccion.ts se importan entre sí (CERRADOS todavía no existe al cargar).
 const ANULADOS = ['anulado', 'anulada', 'cancelado'];
 const NO_SE_ANULAN = ['entregados', 'parcial entregado', ...ANULADOS];
-export const esDelHub = (taskId: string) => taskId.startsWith('hub-');
 const idNuevo = () => `hub-${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
 
 // Lo que se le mandaría a ClickUp para crear una tarea (produccion.ts, agregarPieza).

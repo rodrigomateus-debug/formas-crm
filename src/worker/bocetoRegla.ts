@@ -3,12 +3,13 @@
 // estado dice dónde está; el boceto va aparte y acompaña al producto en cualquier estado.
 
 // sin_dato: ya está en el impresor y nadie cargó ni dijo nada del boceto (se pregunta, no se afirma que falta).
-export type Boceto = 'falta' | 'para_aprobar' | 'aprobado' | 'no_lleva' | 'sin_dato';
+// esperando_cliente: se le mandó al cliente para que lo apruebe y todavía no contestó (bocetosCliente.ts; Ro, 24/12/2026).
+export type Boceto = 'falta' | 'para_aprobar' | 'esperando_cliente' | 'aprobado' | 'no_lleva' | 'sin_dato';
 export type MarcaBoceto = 'falta' | 'aprobado' | 'no_lleva';
 // Lo que se elige en la ventana: una marca o, si hay un archivo cargado que está mal, pasarlo a «para aprobar».
 export type EligeBoceto = MarcaBoceto | 'para_aprobar';
 export const MARCAS_BOCETO: readonly MarcaBoceto[] = ['aprobado', 'falta', 'no_lleva'];
-export const NOMBRE_BOCETO: Record<Boceto, string> = { falta: 'Falta boceto', para_aprobar: 'Boceto para aprobar', aprobado: 'Boceto aprobado', no_lleva: 'No lleva boceto', sin_dato: '¿Boceto?' };
+export const NOMBRE_BOCETO: Record<Boceto, string> = { falta: 'Falta boceto', para_aprobar: 'Boceto para aprobar', esperando_cliente: 'Esperando al cliente', aprobado: 'Boceto aprobado', no_lleva: 'No lleva boceto', sin_dato: '¿Boceto?' };
 
 export const ESPERA_BOCETO = 'boceto pendiente';
 export const EN_IMPRESOR = 'en el impresor';
@@ -18,7 +19,7 @@ const ANTES_DE_IMPRIMIR = ['pedido confirmado', 'pendiente de anticipo', 'pendie
   'en control de depósito', EN_IMPRESOR];
 
 // Los que cuentan en «Sin boceto»: todo lo que todavía no tiene un boceto aprobado, según lo que se sabe.
-export const sinBoceto = (b: Boceto | null | undefined) => b === 'falta' || b === 'para_aprobar' || b === 'sin_dato';
+export const sinBoceto = (b: Boceto | null | undefined) => b === 'falta' || b === 'para_aprobar' || b === 'esperando_cliente' || b === 'sin_dato';
 export const bocetoResuelto = (b: Boceto | null | undefined) => b === 'aprobado' || b === 'no_lleva';
 
 // Pasar de `de` a `a` da por aprobada la impresión: con el boceto sin resolver, hay que confirmarlo.
@@ -31,11 +32,44 @@ export function preguntaBoceto(de: string, a: string, b: Boceto | null | undefin
   return apruebaImpresion(de, a) ? 'imprimir' : sigueSinBoceto(de, a) ? 'avanza' : null;
 }
 
+// Los bocetos cargados de cada producto de un pedido, para las pantallas y el conector. Van por el código (en una prenda, el de
+// cualquiera de sus talles). Dos productos distintos pueden compartir un SKU genérico: ahí decide el nombre, como en Producción
+// (archivosDe de bocetoProduccion.ts); si no alcanza, no es de ninguno.
+const llano = (s: string | null | undefined) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+export function bocetosPorProducto<B extends { producto: string | null; producto_nombre?: string | null }>(bocetos: B[], productos: Array<{ nombre: string; claves: string[] }>): B[][] {
+  return productos.map((p) => bocetos.filter((b) => {
+    if (b.producto == null || !p.claves.includes(b.producto)) return false;
+    const comparten = productos.some((q) => q !== p && q.claves.includes(b.producto!) && llano(q.nombre) !== llano(p.nombre));
+    return !comparten || (!!b.producto_nombre && llano(p.nombre).startsWith(llano(b.producto_nombre)));
+  }));
+}
+// El que vale: el último cargado.
+export const ultimoBoceto = <B extends { id: number }>(bs: B[]): B | null => bs.reduce<B | null>((u, b) => (u && u.id > b.id ? u : b), null);
+
+// ---------- El iconito de bocetos de Producción (28/12/2026) ----------
+// Dice si hay un archivo, no si está aprobado (eso es la marca de arriba). Verde, «asignado»: el producto tiene un boceto cargado.
+// Naranja, «sin_asignar»: el producto no tiene, pero el PDV tiene bocetos que nadie asignó: los del pedido sin producto y los
+// que se mandaron por la conversación con «boceto» en el nombre, como en Depósito. Sin nada, no hay iconito.
+export interface BocetosSueltos { total: number; bocetos: number[]; conversacion: Array<{ id: number; nombre: string; mime: string; quien: string | null; at: string }> }
+export type IconoBoceto = 'asignado' | 'sin_asignar';
+const YA_PRODUCIDO = ['listo para entergar', 'listo para entregar', 'entregados', 'anulado', 'anulada', 'cancelado'];
+// `piezas`: un kit que se desglosa; el boceto es de cada pieza. Lo que no lleva boceto o ya se produjo no espera ninguno.
+export function iconoBoceto(a: { estado: string; boceto?: Boceto | null; boceto_id?: number | null; piezas?: number }, sueltos: BocetosSueltos | null | undefined): IconoBoceto | null {
+  if (a.boceto_id) return 'asignado';
+  return sueltos?.total && !a.piezas && a.boceto !== 'no_lleva' && !YA_PRODUCIDO.includes(a.estado) ? 'sin_asignar' : null;
+}
+export const esNombreDeBoceto = (nombre: string | null | undefined) => /\bboceto/.test(llano(nombre));
+
+// Cómo está un archivo cargado. `cliente` (la columna de bocetos): con espera o mandar, el cliente todavía no aprobó esa versión.
+export type EstadoArchivo = 'aprobado' | 'para_aprobar' | 'esperando_cliente';
+export const estadoArchivo = (b: { estado: string; cliente?: string | null }): EstadoArchivo =>
+  b.estado !== 'aprobado' ? 'para_aprobar' : b.cliente === 'espera' || b.cliente === 'mandar' ? 'esperando_cliente' : 'aprobado';
+
 // El boceto de un artículo. Con archivos cargados manda el último: arranca aprobado, y si Producción lo pasó a «para aprobar» no
-// alcanza con que haya uno anterior aprobado. Lo único que le gana a uno para aprobar es un «no lleva» marcado después.
-export function bocetoDe(x: { estado: string; archivo: { aprobado: boolean; nuevo: string } | null; marca: { marca: MarcaBoceto; at: string } | null; sinLogo: boolean }): Boceto | null {
-  if (x.archivo?.aprobado) return 'aprobado';
-  if (x.archivo) return x.marca?.marca === 'no_lleva' && x.marca.at >= x.archivo.nuevo ? 'no_lleva' : 'para_aprobar';
+// alcanza con que haya uno anterior aprobado. Lo único que le gana a uno sin aprobar es un «no lleva» marcado después.
+export function bocetoDe(x: { estado: string; archivo: { estado: EstadoArchivo; nuevo: string } | null; marca: { marca: MarcaBoceto; at: string } | null; sinLogo: boolean }): Boceto | null {
+  if (x.archivo?.estado === 'aprobado') return 'aprobado';
+  if (x.archivo) return x.marca?.marca === 'no_lleva' && x.marca.at >= x.archivo.nuevo ? 'no_lleva' : x.archivo.estado;
   if (x.marca) return x.marca.marca;
   if (x.sinLogo) return 'no_lleva';
   return x.estado === ESPERA_BOCETO ? 'falta' : x.estado === EN_IMPRESOR ? 'sin_dato' : null;

@@ -36,6 +36,8 @@ export const PASA: Regla[] = [
   { tabla: 'conversacion_participantes', col: 'record_id', tipos: TODOS, que: 'Participantes de la conversación', unica: ['user_id'], borrarResto: true },
   { tabla: 'avisos', col: 'record_id', tipos: TODOS, que: 'Avisos' },
   { tabla: 'bocetos', col: 'record_id', tipos: TODOS, que: 'Bocetos' },
+  { tabla: 'boceto_envios', col: 'record_id', tipos: ['deal', 'order'], que: 'Bocetos mandados al cliente' },
+  { tabla: 'boceto_envios', col: 'contact_id', tipos: CONTACTO, que: 'Bocetos mandados al cliente' },
   { tabla: 'logos', col: 'record_id', tipos: TODOS, que: 'Logos' },
   { tabla: 'charla_propuestas', col: 'record_id', tipos: TODOS, que: 'Propuestas de la charla semanal' },
   { tabla: 'no_conformidades', col: 'record_id', tipos: TODOS, que: 'No conformidades' },
@@ -66,6 +68,7 @@ export const PASA: Regla[] = [
   { tabla: 'facturaciones', col: 'record_id', tipos: PEDIDO, que: 'Facturaciones', unica: [], choca: FACTURACION_ABIERTA },
   { tabla: 'facturas_pendientes', col: 'record_id', tipos: PEDIDO, que: 'Facturas con el PDF en camino', unica: ['ie'], borrarResto: true },
   { tabla: 'ordenes_compra', col: 'record_id', tipos: PEDIDO, que: 'Órdenes de compra', unica: ['ie'], borrarResto: true },
+  { tabla: 'produccion_oc', col: 'record_id', tipos: PEDIDO, que: 'Órdenes de compra vinculadas a mano' },
   { tabla: 'pedidos_fin_razon', col: 'record_id', tipos: PEDIDO, que: 'Razón social leída de Finnegans', unica: [] },
   // Muestras, consultas y referidos.
   { tabla: 'muestras', col: 'order_id', tipos: PEDIDO, que: 'Muestras (por pedido)' },

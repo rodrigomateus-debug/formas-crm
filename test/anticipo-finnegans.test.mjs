@@ -14,7 +14,7 @@ async function api(method, path, body, headers = {}) {
 }
 const token = (await api('POST', '/tokens', { name: `Anticipo ${RUN}`, source: 'api' })).data.token;
 const H = { authorization: `Bearer ${token}` };
-let n = 700000 + Math.floor(Math.random() * 90000) * 3;
+let n = 1610000 + Math.floor(Math.random() * 3000) * 3;
 
 async function pedido(etapa) {
   const num = ++n, clave = `PEDVTASTP - ${num}`;

@@ -4,10 +4,11 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { enLaBase, olvidarEstadosClickup } from './enLaBase.mjs';
 
 const BASE = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
-const PDV = String(60000 + Math.floor(Math.random() * 20000));
+const PDV = String(90000 + Math.floor(Math.random() * 9000));
 const PDV_V = String(Number(PDV) + 1);   // un pedido viejo del mismo cliente, ya entregado en otra dirección
 const CLIENTE = `Nestle ${RUN} S.A.`;
 // «Hoy», fijo: los pedidos de prueba tienen fechas fijas (el ingreso del proveedor el 16/11, la entrega de la caja el 24/11,
@@ -82,7 +83,7 @@ function pdvTask(id, npdv, entrega) {
 }
 const PDVS = () => [pdvTask(`cr${RUN}`, PDV, '2026-11-19'), pdvTask(`cv${RUN}`, PDV_V, '2026-10-20')];
 const ESTADOS = ['ingreso de pedido', 'pdv', 'pedido al proveedor', 'en control de depósito', 'en el impresor', 'en revision', 'listo para entergar', 'anulado', 'entregados'];
-// Los colores de la lista real: los estados quedan guardados un día y los usan las otras pruebas.
+// Los colores de la lista real.
 const COLOR = { 'ingreso de pedido': 'var(--cu-status-red)', pdv: '#a18072', 'en revision': '#0f9d9f', 'en el impresor': '#ffc53d', 'listo para entergar': '#008844', anulado: '#8d8d8d', entregados: '#008844' };
 // La entrega pactada que dice Finnegans para el pedido (la prueba del final la cambia).
 let pactadaFinnegans = null;
@@ -92,6 +93,7 @@ let remitoHecho = false, consultasRemito = 0;
 
 let server;
 before(async () => {
+  olvidarEstadosClickup();
   server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
     const p = decodeURIComponent(url.pathname);
@@ -168,7 +170,7 @@ before(async () => {
   });
   await new Promise((r) => server.listen(8797, r));
 });
-after(() => server?.close());
+after(() => { server?.close(); olvidarEstadosClickup(); });
 
 const sync = () => api('POST', '/integrations/clickup/sync', { full: true });
 const semana = async () => (await api('GET', '/cronograma?desde=2026-11-16&hasta=2026-11-22&rd=2026-10-12&rh=2026-12-20')).data;
@@ -881,6 +883,25 @@ test('cronograma: una entrega al interior va en «Van por expreso», no en el re
   assert.match(malo.data.error, /Ciudad Inventada/);
   assert.equal((await api('PATCH', `/recorridos/libreta/${cuarto.data.id}`, { destinos: [] })).status, 200);
   assert.equal((await ruta()).paradas.find((p) => p.clave === antes.clave).expreso_propuesto?.nombre, `Expreso Sierras ${RUN}`);
+  // «Sin probar» (24/12/2026): aunque nombre la localidad, va después del conocido que lleva a la provincia entera.
+  const libreta = (id, b) => api('PATCH', `/recorridos/libreta/${id}`, b);
+  const enRuta = async () => (await ruta()).paradas.find((p) => p.clave === antes.clave);
+  assert.equal((await libreta(cuarto.data.id, { sin_probar: 'si' })).status, 400);
+  assert.equal((await libreta(cuarto.data.id, { sin_probar: true, destinos: [{ provincia: 'Córdoba', localidad: 'Río Cuarto' }] })).status, 200);
+  par = await enRuta();
+  assert.deepEqual([par.expreso_propuesto?.nombre, par.expreso_propuesto?.sin_probar], [`Expreso Sierras ${RUN}`, false]);
+  assert.deepEqual([par.expreso_sin_probar?.nombre, par.expreso_sin_probar?.sin_probar], [`Expreso Imperio ${RUN}`, true]);
+  // Sin ninguno conocido que lleve ahí, se propone el nuevo, con la marca.
+  await libreta(lugar.data.id, { activo: false });
+  par = await enRuta();
+  assert.deepEqual([par.expreso_propuesto?.nombre, par.expreso_propuesto?.sin_probar, par.expreso_sin_probar ?? null], [`Expreso Imperio ${RUN}`, true, null]);
+  await libreta(lugar.data.id, { activo: true });
+  // Marcado como probado, vuelve a ganar por nombrar la localidad. Cambiar otro dato no toca la marca.
+  await libreta(cuarto.data.id, { horario: '9 a 12' });
+  assert.equal((await enRuta()).expreso_sin_probar?.nombre, `Expreso Imperio ${RUN}`);
+  await libreta(cuarto.data.id, { sin_probar: false });
+  par = await enRuta();
+  assert.deepEqual([par.expreso_propuesto?.nombre, par.expreso_propuesto?.sin_probar, par.expreso_sin_probar ?? null], [`Expreso Imperio ${RUN}`, false, null]);
   await api('PATCH', `/recorridos/libreta/${cuarto.data.id}`, { activo: false });
   // Sacado de la libreta, ya no se propone.
   assert.equal((await api('PATCH', `/recorridos/libreta/${lugar.data.id}`, { activo: false })).status, 200);
@@ -1160,8 +1181,7 @@ test('cronograma: una entrega colgada avisa a comerciales y back office, y recue
   assert.equal((await de(`vc.${RUN}@formas.ar`, 'entrega_colgada_sigue')).length, 2, 'con día, ya no recuerda');
   const { execFileSync } = await import('node:child_process');
   // Los mails de esta prueba no salen: si no, llenan la tanda de correrAvisos de las otras pruebas (avisos.test, remitos.test).
-  execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command',
-    "UPDATE avisos SET sent_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), error = 'prueba' WHERE sent_at IS NULL AND kind IN ('entrega_colgada', 'entrega_colgada_sigue')"], { stdio: 'pipe' });
+  enLaBase("UPDATE avisos SET sent_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), error = 'prueba' WHERE sent_at IS NULL AND kind IN ('entrega_colgada', 'entrega_colgada_sigue')");
 });
 
 // Pedidos de Producción (Rodrigo, 19/11/2026): el horario como rango desde la tarjeta, las anotaciones de logística con
@@ -1272,7 +1292,7 @@ test('cronograma: un pedido repartido en varias direcciones lleva a cada parada 
   asUser = null;
   if (!(await api('GET', '/integrations/pedidos')).data.clickup.configured) { t.skip('wrangler dev sin CLICKUP_TOKEN de prueba'); return; }
   const { execFileSync } = await import('node:child_process');
-  const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+  const sql = (command) => enLaBase(command);
   const rango = '/cronograma?desde=2026-11-16&hasta=2026-11-22&rd=2026-10-12&rh=2026-12-20';
   const m = (await api('GET', rango)).data.movimientos.find((x) => x.npdv === PDV && x.tipo === 'entrega' && x.record_id && !x.hecho && x.articulo);
   assert.ok(m, 'hay una entrega pendiente del PDV');
@@ -1359,7 +1379,7 @@ test('cronograma: dividir una entrega en dos días al mismo lugar', async (t) =>
   asUser = null;
   if (!(await api('GET', '/integrations/pedidos')).data.clickup.configured) { t.skip('wrangler dev sin CLICKUP_TOKEN de prueba'); return; }
   const { execFileSync } = await import('node:child_process');
-  const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+  const sql = (command) => enLaBase(command);
   const rango = '/cronograma?desde=2026-11-16&hasta=2026-11-22&rd=2026-10-12&rh=2026-12-20';
   const m = (await api('GET', rango)).data.movimientos.find((x) => x.npdv === PDV && x.tipo === 'entrega' && x.record_id && !x.hecho && x.articulo && x.dir == null);
   assert.ok(m, 'hay una entrega pendiente del PDV, a una sola dirección');

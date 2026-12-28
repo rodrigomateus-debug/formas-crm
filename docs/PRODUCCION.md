@@ -108,7 +108,8 @@ fecha que tenía el PDV al crearse y el registro del Worker anota qué campos de
   mediodía de Buenos Aires, así no cambian de día por el huso. En rojo, las que ya pasaron y todavía no están listas.
 - **Cada artículo con la foto de su producto**, a la izquierda del nombre: la misma que en los productos del pedido
   (cotización del STP, ficha de Finnegans o SKU, `fotosDeRenglones`). Va por el renglón del pedido atado a ese artículo
-  y, si no quedó atado, por las palabras del nombre (`fotosDeArticulos` en `productos.ts`). Sin foto, el ícono.
+  y, si no quedó atado, por las palabras del nombre (`fotosDeArticulos` en `productos.ts`). Sin foto, el ícono. Al tocarla se abre grande, y desde ahí se cambia solo en ese
+  pedido o se vuelve a la original (PEDIDOS.md, «Ver la foto grande y cambiarla»).
 - **Un clic en un renglón o una tarjeta abre la vista previa del pedido**, la misma de Pedidos: datos, productos,
   comentarios y actividad de ese PDV (pedido de Rodrigo del 12/11/2026). Los clics en lo que se edita ahí mismo
   (estado, asignados, fechas, proveedor, impresor, links) no la abren. El PDV abierto queda marcado.
@@ -164,10 +165,28 @@ proveedor de cada producto («OC 4321»); un clic la abre en Finnegans GO.
   en cada corrida; se vuelve a pedir solo si no trajo ningún pedido, a las 3 horas, hasta 3 veces.
 - **De qué producto:** cada OC queda en el pedido (cruzado por su número: «PEDVTASTP - 00031577» y «PEDVTASTP - 31577»
   son el mismo) con los códigos de sus renglones de ese pedido; el artículo se cruza por su SKU (el «Código:» de ClickUp o
-  el del renglón atado). Una OC de un pedido que no se pudo atar a ningún artículo se ve en la fila del PDV.
+  el del renglón atado). Una OC de un pedido que no se pudo atar a ningún producto se ve en la fila del PDV
+  (`ocs_libres`; un anulado no cuenta, un entregado sí).
 - **El link:** el visor de documentos de Finnegans GO con `pk` = la transacción de la OC y `docId=71` (confirmado con una
   OC real).
 - Prueba en `test/produccion.test.mjs`.
+
+### Vincular una OC a mano (24/12/2026)
+
+Pedido de Rodrigo: la OC de un artículo genérico viene de Finnegans con otro código y quedaba solo en el PDV. En el producto
+sin OC, en lugar del «—», va **«Elegir OC»** con las OC de ese pedido que no tiene ningún producto (`web/src/ocProducto.tsx`).
+
+- Al elegirla queda en el producto y sale de la fila del PDV. Un producto puede llevar varias (la mercadería y el logo); una OC
+  va a un solo producto. Se saca con la flechita de al lado. La elegida a mano lleva un subrayado punteado y dice quién la eligió.
+- La automática no se edita, y a un producto que ya la tiene no se le suman otras. Sin OC sueltas queda el «—».
+- En una prenda vale para todos sus talles; la pieza de un kit va con la OC del kit; a un anulado no se le vincula y, si se anula
+  después, su OC vuelve a quedar suelta.
+- Se guarda por artículo en `produccion_oc` (migración `0227`), aparte de `ordenes_compra`, que cada lectura borra y reescribe. Si
+  la OC se anula deja de verse; si Finnegans la ata sola al mismo producto, sale una vez y es la automática (`ocsDeProducto`).
+- **Qué cambia y qué no.** Cuenta como OC del producto si se lo saca del pedido en Finnegans: no se anula solo, se pregunta. No
+  toca el costo del logo (sale de la cotización del STP, no de la OC), el proveedor, el estado ni nada en Finnegans.
+- Se ve también en Pedidos, en «Productos» del pedido y en la conversación. Lo hacen Producción y administradores
+  (`POST /api/produccion/oc`; desde Claude, `produccion_oc`). Prueba: `test/produccion-oc.test.mjs`.
 
 ## El estado del PDV sale de sus artículos
 
@@ -220,6 +239,7 @@ La marca (`src/worker/bocetoRegla.ts`, la misma regla en el servidor y en la pan
 | --- | --- |
 | Falta boceto | Está en «boceto pendiente», salió de ahí sin boceto o Producción lo marcó |
 | Boceto para aprobar | El último cargado en el pedido está mal: Producción lo pasó a «para aprobar» |
+| Esperando al cliente | El último se le mandó al cliente para que lo apruebe y todavía no contestó, o hay una versión corregida que falta mandarle |
 | Boceto aprobado | Hay uno cargado (todos arrancan aprobados), o Producción marcó que lo está aunque no esté en el Hub |
 | No lleva boceto | Producción lo marcó, o el impresor es «SIN LOGO» |
 | ¿Boceto? | Está en el impresor y no hay ningún dato: se pregunta, no se afirma que falta |
@@ -227,6 +247,8 @@ La marca (`src/worker/bocetoRegla.ts`, la misma regla en el servidor y en la pan
 
 - **Todo boceto que se carga arranca aprobado** (Ro, 23/12/2026). Si Producción ve que está mal, toca la marca y lo pasa a «Para
   aprobar»; al cargar el corregido, vuelve a aprobado solo.
+- **Si se le mandó al cliente para aprobar** (Ro, 24/12/2026; ver «Mandar los bocetos al cliente» en `docs/PEDIDOS.md`), queda «Esperando al
+  cliente» hasta que la comercial anote qué contestó. Al aprobar la impresión pregunta, sin bloquear. Marcarlo aprobado acá también vale.
 - Con bocetos cargados manda **el último**, no «alguno aprobado»: si no, uno viejo taparía que el nuevo está mal. Solo un «no lleva»
   marcado después le gana a uno para aprobar.
 - **Al salir de «boceto pendiente»** pregunta si ya está. Desde el conector, sin contestar, queda «Falta boceto».
@@ -236,12 +258,30 @@ La marca (`src/worker/bocetoRegla.ts`, la misma regla en el servidor y en la pan
   que ya lo tenían resuelto.
 - Marcar «está aprobado» un producto con un boceto cargado sin aprobar aprueba ese archivo.
 - Volver a «boceto pendiente» borra el «aprobado» o «no lleva» que se había marcado a mano.
-- **Sin boceto (N)**, arriba de la tabla, deja solo los que faltan, están para aprobar o no se sabe. Se guarda con la vista.
+- **Sin boceto (N)**, arriba de la tabla, deja solo los que faltan, están para aprobar, esperan al cliente o no se sabe. Se guarda con la vista.
 - **Aviso de boceto mal** (tipo `pdv_boceto_mal`): cuando Producción o un administrador pasa un boceto de un pedido a «para aprobar»,
   a la comercial y su back office, en el momento. Si lo vuelve a aprobar antes de que salga el mail, el aviso se saca.
 - **Aviso a la comercial** y a su back office (campanita y mail, tipo `pdv_sin_boceto`): cuando un producto marcado «falta»
   está en el impresor, unos 10 minutos después de marcarlo, una vez por producto y juntos por pedido. Los que ya estaban en
   el impresor cuando se publicó esto no avisan: nadie dijo que les falte.
+
+### El iconito de bocetos (28/12/2026)
+
+Un redondel chico delante de la marca. Dice si hay un **archivo**; si está aprobado lo sigue diciendo la marca.
+
+| Iconito | Cuándo |
+| --- | --- |
+| Verde | El producto tiene un boceto asignado (en una prenda, vale para sus talles; las piezas toman el del kit). Queda aunque ya esté listo |
+| Naranja | El producto no tiene, y el PDV tiene alguno **sin asignar**. También en la fila del PDV, así se ve plegado |
+| (nada) | No hay ninguno; o es naranja lo que tocaría, pero no lleva boceto o ya se produjo |
+
+- **Sin asignar:** los cargados en el pedido sin producto (o de un producto que ya no está), y los mandados por la conversación o el chat
+  interno con «boceto» en el nombre, como en Depósito. No cuentan los de mensajes borrados ni los que ya se cargaron (mismo nombre).
+- Una marca «Boceto aprobado» puesta a mano, sin archivo, no lo pone en verde.
+- **Al tocarlo:** el verde abre el boceto; el naranja, la lista de los que falta asignar, para verlos y asignarlos
+  (`web/src/pages/BocetosSinAsignar.tsx`). En el celular solo se ve.
+- La regla está en `iconoBoceto` (`src/worker/bocetoRegla.ts`). Lo ve quien ve Producción; asigna quien ya puede cambiar bocetos.
+  Prueba: `test/pantalla-icono-bocetos.test.mjs`.
 
 Marca Producción y los administradores. La comercial lo ve en los productos de su pedido, cuando falta o está para aprobar.
 Lo guardado va en `produccion_boceto` (migración 0220), por artículo y con quién y cuándo. Pruebas:
@@ -547,7 +587,7 @@ TIEMPO LIBRE GENERICO») y el producto real va en la **descripción del renglón
 - El tipo va corto y con color (`TIPOS_GENERICO`): `PICPS_` Producción simple, `PICD_` Desarrollo, `PICI_` Importación. Un
   tipo nuevo cae solo: la primera palabra de la ficha, en gris. Para darle color, sumarlo a la lista.
 - Producción y administradores le cambian el nombre a un genérico con el lápiz («Cambiar nombre») o con el conector
-  (`produccion_subarticulo`, `accion: "renombrar"`). Foto y borrar siguen siendo solo de subartículos.
+  (`produccion_subarticulo`, `accion: "renombrar"`). Borrar sigue siendo solo de subartículos.
 - La migración 0191 renombró los artículos que ya tenían el nombre genérico y cuyo renglón decía el producto.
 
 ### Qué pasó el 22/12/2026 y cómo se evita
@@ -611,6 +651,9 @@ lleva fotos ni adjuntos.
   entregado). Un subartículo tiene su propio mail. Otro impresor, otro mail.
 - **El artículo** (`articuloCorto.ts`): en el asunto y el texto, qué es y cuántos («55 Gorros»), sumando los del mismo tipo. Lo que
   no se reconoce va con su nombre corto. Abajo, la lista con foto, nombre completo (sin el proveedor), cantidad y talles.
+- **Fotos** (`fotosMail.ts`): van adentro del mail, no como link. Si la guardada ya no está en la tienda, va otra del mismo producto (la
+  cotización, la ficha o el mismo SKU en otras cotizaciones); si no hay, va sin foto y la ventana lo avisa. Los mails de entregas
+  también se saltean la que ya no está.
 - **Fechas**: DD/MM/AAAA. Egreso = «Egreso imp.»; retiro = «Retiro imp.» o, si lo trae el impresor, «Ingreso imp.». Sin egreso no
   dice cuándo se lo enviamos. Con fechas distintas va un renglón por fecha. Sin retiro, con el retiro antes del egreso, sin
   cantidad o con el nombre genérico de Finnegans **no se arma**: dice qué falta. Las fechas se cargan ahí mismo y quedan en Producción.
@@ -628,7 +671,8 @@ lleva fotos ni adjuntos.
 - **La ventana** se ordenó probándola con pedidos inventados de 1, 3 y 9 productos (23/12/2026): productos antes que el texto, lo que falta al
   lado de «Enviar» con «Ir», «Se adjunta» para controlar y, al elegir, primero lo más probable y al final lo del chat interno. Lo
   escrito a mano queda si se cierra sin enviar (en esa pestaña del navegador).
-- **En la tabla**, el artículo que ya salió dice «Enviado» y el día. Si cambia de impresor, se va.
+- **En la tabla**, el artículo que ya salió dice «Enviado» y el día. Si cambia de impresor, se va. Un mail a una casilla de la
+  casa (`dominiosInternos`) es una prueba y no lo marca.
 - **Una sola vez**: cada mail se anota antes de salir (`produccion_mails`, migración 0219) y la ventana avisa si ya se mandó. Si
   Gmail no confirma, no se repite solo: hay que mirar Enviados.
 

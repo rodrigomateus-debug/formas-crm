@@ -4,7 +4,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -15,7 +15,7 @@ async function call(method, path, body, headers = {}) {
   try { data = t ? JSON.parse(t) : null; } catch { data = t; }
   return { status: res.status, data };
 }
-const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+const sql = (command) => enLaBase(command);
 const usuario = async (nombre, extra) => (await call('POST', '/users', { email: `${nombre}.${RUN}@formas.ar`, name: `${nombre} ${RUN}`, role: 'member', ...extra })).data;
 const como = (u) => ({ 'x-dev-user': u.email });
 const tokenDe = async (u) => (await call('POST', '/tokens', { name: `MCP ${u.name}`, source: 'mcp', user_id: u.id })).data.token;
@@ -43,7 +43,7 @@ before(async () => {
   await new Promise((r) => server.listen(8799, r));
   for (const [k, extra] of [['ana', { profile: 'comercial' }], ['bea', { profile: 'comercial' }], ['wanda', { profile: 'comercial' }], ['martin', { profile: 'comercial' }],
     ['ale', { perfiles: ['backoffice'] }], ['pia', { profile: 'produccion' }], ['ceci', { profile: 'produccion' }]]) st[k] = await usuario(`${k}-ncav`, extra);
-  const npdv = String(70000 + Math.floor(Math.random() * 9999));
+  const npdv = String(1430000 + Math.floor(Math.random() * 9000));
   st.pedido = (await call('POST', '/records/order', { props: { hs_order_name: `PDV ${npdv} · Avisos ${RUN}`, pdv_finnegans: npdv, owner_id: st.ana.id, unidad_de_negocio: 'CORPORATE' } })).data;
   st.antes = (await call('GET', '/no-conformidades/avisos')).data;
 });

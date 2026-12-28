@@ -10,9 +10,10 @@ import { FilaTarea, PanelTarea, useCambiosTarea } from './TareasChatMovil';
 import { BotonConversacion } from './VentasMovil';
 import { Fallo, useCarga, usePuedeEscribir } from './base';
 import { revisarFestejos } from '../Chispin';
+import { FotoProducto, type CambiarFoto } from '../FotoProducto';
 import { juntarTalles, textoTalles } from '../talles';
-import { ChipBoceto, conArchivo, quePreguntar, VentanaBoceto, type PreguntaDeBoceto } from '../bocetoProduccion';
-import { NOMBRE_BOCETO, type Boceto, type EligeBoceto, type MarcaBoceto } from '../../../src/worker/bocetoRegla';
+import { ChipBoceto, conArchivo, IconoBoceto, quePreguntar, VentanaBoceto, type PreguntaDeBoceto } from '../bocetoProduccion';
+import { NOMBRE_BOCETO, type Boceto, type BocetosSueltos, type EligeBoceto, type MarcaBoceto } from '../../../src/worker/bocetoRegla';
 import { DatosEmpresa, buscarEmpresasElegibles, type EmpresaElegible } from '../proveedores';
 
 // Producción en el celular (versión celular, docs/MOVIL.md): lo que hacen Ceci y Sole con el producto en la mano, en el
@@ -24,9 +25,9 @@ import { DatosEmpresa, buscarEmpresasElegibles, type EmpresaElegible } from '../
 interface Articulo {
   task_id: string; nombre: string; estado: string; cantidad: number | null; proveedor: string | null; impresor: string | null; entrega_real: string | null;
   ingreso_proveedor: string | null; retiro_proveedor: string | null; egreso_impresor: string | null; retiro_impresor: string | null; ingreso_impresor: string | null; asignados: number[];
-  url: string | null; foto?: string | null; logo?: string | null;
+  url: string | null; foto?: string | null; logo?: string | null; kit?: unknown;   // kit: subartículo (sin foto original a la que volver)
   talle?: string | null; grupo?: string | null;   // una prenda en varios talles es un producto (talles.ts)
-  piezas?: number; boceto?: Boceto | null; boceto_archivo?: boolean; boceto_por?: { quien: string | null; at: string };   // cómo está el boceto, aparte del estado (bocetoProduccion.tsx)
+  piezas?: number; boceto?: Boceto | null; boceto_id?: number; boceto_archivo?: boolean; boceto_por?: { quien: string | null; at: string };   // cómo está el boceto, aparte del estado (bocetoProduccion.tsx)
   quitado_fin?: string | null;   // se sacó del pedido en Finnegans (cambiosFinnegans.ts): en el celular se anula eligiendo «Anulado»
   cantidad_fin?: number | null;  // cambió la cantidad en Finnegans con el artículo ya arrancado: se usa o se mantiene en la computadora
 }
@@ -34,6 +35,7 @@ interface Pdv extends Articulo {
   entrega_editable?: boolean;   // false: varios artículos, la entrega real sale de ellos y no se cambia en el PDV (entregaPdv.ts)
   npdv: string | null; unidad: string | null; vendedor: string | null; record_id: number | null; pedido: string | null; owner_id: number | null;
   entrega_prometida: string | null; etapa: string | null; listos: number; total: number; editable: boolean; asignados_todos: number[]; articulos: Articulo[]; cliente: string | null;
+  bocetos_sin_asignar?: BocetosSueltos | null;   // el iconito naranja (IconoBoceto)
   grupos?: Record<string, { nombre: string }>;   // el nombre sin el talle de cada producto con talles
 }
 interface Persona { clickup_id: number; nombre: string; user_id: number | null; foto: string | null; produccion?: number }
@@ -119,6 +121,14 @@ function useProduccion() {
       if (campo === 'asignados') carga.recargar();
     }
   };
+  // La foto de un artículo, solo en ese pedido (null vuelve a la original). En una prenda con talles, la de todos.
+  const cambiarFoto = async (taskId: string, foto: FormData | null) => {
+    try {
+      const r = await http<{ pdv: Pdv | null }>(foto ? 'POST' : 'DELETE', `/produccion/${encodeURIComponent(taskId)}/foto`, foto ?? undefined);
+      if (r.pdv) carga.setDatos((v) => v && { ...v, pdvs: v.pdvs.map((p) => (p.task_id === r.pdv!.task_id ? r.pdv! : p)) });
+      toast(foto ? 'Listo: foto cargada' : 'Listo: se sacó la foto cargada');
+    } catch (e) { toast((e as Error).message, true); throw e; }
+  };
   // Una prenda con talles: el mismo cambio en todos sus talles (PATCH /produccion/grupo). Si alguno no se pudo, se avisa.
   const editarGrupo = async (pdv: Pdv, tareas: string[], campo: Campo, valor: unknown, aviso = 'Guardado en ClickUp, en todos los talles', boceto?: MarcaBoceto): Promise<void> => {
     if (!boceto && preguntar(pdv, tareas, campo, valor, (b) => { editarGrupo(pdv, tareas, campo, valor, aviso, b); })) return;
@@ -145,7 +155,7 @@ function useProduccion() {
     } catch (e) { toast((e as Error).message, true); return null; }
   };
   const puedeCrear = !!carga.datos?.puede_editar && carga.datos.config?.replica_clickup === false;
-  return { ...carga, pregunta, cerrarPregunta: () => setPregunta(null), editar, editarGrupo, crearOpcion: puedeCrear ? crearOpcion : undefined };
+  return { ...carga, pregunta, cerrarPregunta: () => setPregunta(null), editar, editarGrupo, cambiarFoto, crearOpcion: puedeCrear ? crearOpcion : undefined };
 }
 const yoEn = (v: Vista | null, userId: number) => v?.personas.find((p) => p.user_id === userId)?.clickup_id ?? null;
 
@@ -175,6 +185,7 @@ function TarjetaPdv({ p, v, hoy }: { p: Pdv; v: Vista; hoy: string }) {
         <span className="m-pdv-pie">
           {etapa ? <EtapaPedido sobria value={p.etapa} label={etapa} /> : <span className="small muted">Sin arrancar</span>}
           <span className="small muted">{p.listos}/{p.total} listos</span>
+          <IconoBoceto fijo delPdv arts={p.articulos} p={p} />
         </span>
         <span className="m-barra" aria-hidden="true"><i style={{ width: `${p.total ? (p.listos / p.total) * 100 : 0}%` }} /></span>
       </div>
@@ -406,7 +417,7 @@ export function FichaPdv() {
                   <small className="m-art-talles">{textoTalles(ts)}</small>
                   <span className="m-art-pie">
                     {est ? <EstadoClickup estado={a.estado} color={est.color} /> : <span className="small muted">Varios estados</span>}
-                    <ChipBoceto a={ts.find((x) => x.boceto) ?? a} />
+                    <span className="icono-y-marca"><IconoBoceto fijo arts={ts} p={p} /><ChipBoceto a={ts.find((x) => x.boceto) ?? a} /></span>
                     {real && <span className="small muted">Real {dia(real)}</span>}
                   </span>
                 </span>
@@ -425,7 +436,7 @@ export function FichaPdv() {
                 <small className="muted">{[a.cantidad != null ? `${a.cantidad.toLocaleString('es-AR')} u.` : null, nombreOpcion(v, 'proveedor', a.proveedor), nombreOpcion(v, 'impresor', a.impresor) && `imp. ${nombreOpcion(v, 'impresor', a.impresor)}`].filter(Boolean).join(' · ')}</small>
                 <span className="m-art-pie">
                   <EstadoClickup estado={a.estado} color={estado?.color} />
-                  <ChipBoceto a={a} />
+                  <span className="icono-y-marca"><IconoBoceto fijo arts={[a]} p={p} /><ChipBoceto a={a} /></span>
                   {a.entrega_real && <span className={`small${atr ? ' overdue' : ' muted'}`}>Real {dia(a.entrega_real)}</span>}
                 </span>
                 {fechas.length > 0 && <small className="muted m-art-fechas">{fechas.map(([l, f]) => `${l} ${dia(f)}`).join(' · ')}</small>}
@@ -440,9 +451,9 @@ export function FichaPdv() {
 
       {hoja === 'real' && <HojaFecha titulo={`Entrega real del PDV ${p.npdv}`} valor={p.entrega_real} onClose={() => setHoja(null)} onElegir={(f) => prod.editar(p, p.task_id, 'entrega_real', f)} />}
       {hoja === 'asignados' && <HojaAsignados v={v} ids={p.asignados} nota="Pasa también a sus artículos abiertos." onClose={() => setHoja(null)} onCambio={(ids) => prod.editar(p, p.task_id, 'asignados', ids, 'Reasignado en ClickUp')} />}
-      {art && <HojaArticulo a={art} v={v} ed={ed} puedeAsignar={v.puede_editar} crearOpcion={prod.crearOpcion} onClose={() => setHoja(null)} editar={(campo, valor, aviso) => prod.editar(p, art.task_id, campo, valor, aviso)} />}
+      {art && <HojaArticulo a={art} cambiarFoto={ed ? (f) => prod.cambiarFoto(art.task_id, f) : undefined} v={v} ed={ed} puedeAsignar={v.puede_editar} crearOpcion={prod.crearOpcion} onClose={() => setHoja(null)} editar={(campo, valor, aviso) => prod.editar(p, art.task_id, campo, valor, aviso)} />}
       {prod.pregunta && <VentanaBoceto p={prod.pregunta} onCerrar={prod.cerrarPregunta} />}
-      {grupoArt && <HojaArticulo a={grupoArt} v={v} ed={ed} puedeAsignar={v.puede_editar} crearOpcion={prod.crearOpcion} onClose={() => setHoja(null)} talles={talles} onTalle={(id) => setHoja({ articulo: id })}
+      {grupoArt && <HojaArticulo a={{ ...grupoArt, foto: talles.find((x) => x.foto)?.foto }} cambiarFoto={ed ? (f) => prod.cambiarFoto(talles[0].task_id, f) : undefined} v={v} ed={ed} puedeAsignar={v.puede_editar} crearOpcion={prod.crearOpcion} onClose={() => setHoja(null)} talles={talles} onTalle={(id) => setHoja({ articulo: id })}
         editar={(campo, valor) => prod.editarGrupo(p, talles.map((a) => a.task_id), campo, valor)} />}
     </div>
   );
@@ -494,7 +505,7 @@ function HojaAsignados({ v, ids, nota, onCambio, onClose }: { v: Vista; ids: num
 const FECHAS: Array<[Campo, string]> = [['entrega_real', 'Entrega real'], ['ingreso_proveedor', 'Ingreso del proveedor'], ['retiro_proveedor', 'Retiro del proveedor'],
   ['egreso_impresor', 'Egreso al impresor'], ['retiro_impresor', 'Retiro del impresor'], ['ingreso_impresor', 'Ingreso del impresor']];
 // `talles`: una prenda en varios talles (talles.ts): lo que se elige va a todos sus talles; abajo, cada talle para cambiarlo solo.
-function HojaArticulo({ a, v, ed, puedeAsignar, editar, onClose, talles, onTalle, crearOpcion }: { a: Articulo; v: Vista; ed: boolean; puedeAsignar: boolean; editar: (c: Campo, valor: unknown, aviso?: string) => void; onClose: () => void;
+function HojaArticulo({ a, v, ed, puedeAsignar, editar, onClose, talles, onTalle, crearOpcion, cambiarFoto }: { a: Articulo; cambiarFoto?: CambiarFoto; v: Vista; ed: boolean; puedeAsignar: boolean; editar: (c: Campo, valor: unknown, aviso?: string) => void; onClose: () => void;
   talles?: Articulo[]; onTalle?: (taskId: string) => void; crearOpcion?: CrearOpcion }) {
   const [sub, setSub] = useState<null | { fecha: Campo } | { opcion: 'proveedor' | 'impresor' } | 'asignados'>(null);
   if (sub && typeof sub === 'object' && 'fecha' in sub) {
@@ -509,6 +520,7 @@ function HojaArticulo({ a, v, ed, puedeAsignar, editar, onClose, talles, onTalle
   return (
     <Hoja titulo={a.nombre} onClose={onClose}>
       <div className="m-form">
+        {(a.foto || cambiarFoto) && <FotoProducto url={a.foto} nombre={a.nombre} cambiar={cambiarFoto} original={!a.kit} clase="product-img m-art-foto" vacia="none" icono={22} />}
         {talles && talles.length > 0 && <small className="muted">{talles.length} talles ({talles.map((t) => t.talle).join(', ')}): lo que elijas acá va a todos.</small>}
         <div className="field">Estado
           <div className="m-estados" role="radiogroup" aria-label="Estado">

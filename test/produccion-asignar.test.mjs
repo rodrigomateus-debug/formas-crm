@@ -6,7 +6,7 @@
 // Usa el Hub como fuente de Producción (réplica a ClickUp apagada) y deja la configuración como estaba.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -20,7 +20,7 @@ async function call(method, path, body, headers = {}) {
   const t = await res.text();
   return { status: res.status, data: t ? JSON.parse(t) : null };
 }
-const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+const sql = (command) => enLaBase(command);
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 const usuario = async (nombre, extra) => (await call('POST', '/users', { email: `${nombre}.${RUN}@formas.ar`, name: `${nombre} ${RUN}`, role: 'member', ...extra })).data;
 const tokenDe = async (u, source = 'api') => (await call('POST', '/tokens', { name: `T ${u.name}`, source, user_id: u.id })).data.token;
@@ -60,7 +60,7 @@ test('responsable automático al entrar el PDV: por unidad, una vez, sin pisar r
   const ceci = await usuario('ceci-asig', { profile: 'produccion' });
   const sole = await usuario('sole-asig', { profile: 'produccion' });
   const vera = await usuario('vera-asig', { profile: 'comercial' });
-  const CU = { ceci: 7_000_000 + Math.floor(Math.random() * 900_000) };
+  const CU = { ceci: 8_000_000 + Math.floor(Math.random() * 900_000) };
   CU.sole = CU.ceci + 1;
   sql(`INSERT INTO clickup_personas (clickup_id, nombre, user_id) VALUES (${CU.ceci}, 'Ceci ${RUN}', ${ceci.id}), (${CU.sole}, 'Sole ${RUN}', ${sole.id})`);
   const C = { authorization: `Bearer ${await tokenDe(ceci)}` };

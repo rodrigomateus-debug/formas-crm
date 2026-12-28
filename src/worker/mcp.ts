@@ -6,7 +6,7 @@ import { assertType, HttpError, OBJECT_TYPES } from './env';
 import { esSobrecargaD1, Sobrecarga } from './sobrecarga';
 import { contarSobrecarga } from './sobrecargaCuenta';
 import { Meta } from './meta';
-import { getRow, mergeRecords, rowToRecord, searchRecords, sqlFor, type Filter } from './records';
+import { getRow, rowToRecord, searchRecords, sqlFor, type Filter } from './records';
 import { associationsOf, primaryCompanyId } from './associations';
 import { limpiarGrupales } from './calendar';
 import { campanasParaClaude } from './campanasActividad';
@@ -45,6 +45,8 @@ import { TAREA_CLIENTE_TOOLS } from './tareaClienteMcp';
 import { sumarContactoPrincipal } from './tareaVinculos';
 import { saludoDe } from './apodo';
 import { SALUD_TOOLS } from './saludMcp';
+import { senalClaude } from './presencia';
+import { PRESENCIA_TOOLS } from './presenciaMcp';
 import { BETA_TOOLS } from './betaMcp';
 import { anotarFalla, esFalla } from './errores';
 import { TAREAS_AUTO_TOOLS } from './tareasAutoMcp';
@@ -112,6 +114,8 @@ const TODAS: Tool[] = [
       + 'Perfiles Producción y Logística: en empresas ven solo proveedores e impresores. '
       + 'Cada pedido trae `facturacion`: "sin_facturar" (Finnegans dice que falta facturarlo entero), "en_parte" (tiene factura y queda algo por facturar) o null '
       + '(facturado, anulado o sin dato de Finnegans). Para listar los que tienen algo sin facturar: { prop: "importe_por_facturar", op: "gt", value: 0 }. '
+      + 'En pedidos, query busca también por lo que llevan: el nombre del producto, su SKU o la descripción («mochila», «mochila negra»), con todas las palabras en el mismo producto. '
+      + 'Los que aparecen por eso traen `productos_que_coinciden`. Sirve para «qué pedidos llevan X», y se combina con filters (etapa, comercial, fechas). '
       + 'Perfil Logística (sin Producción): no tiene la lista de pedidos; busca un pedido puntual por texto (limit hasta 10, sin filtros ni offset) o los de una empresa (associated_with).',
     readOnly: true,
     inputSchema: {
@@ -131,9 +135,9 @@ const TODAS: Tool[] = [
     },
     run: async (a, ctx, env, base) => {
       const res = await searchRecords(env.DB, ctx, assertType(a.object_type), {
-        q: a.query, filters: a.filters, associatedWith: a.associated_with, sort: a.sort, dir: a.direction, limit: Math.min(a.limit ?? 20, 200), offset: a.offset,
+        q: a.query, filters: a.filters, associatedWith: a.associated_with, sort: a.sort, dir: a.direction, limit: Math.min(a.limit ?? 20, 200), offset: a.offset, porProducto: true,
       });
-      return { total: res.total, offset: res.offset, results: res.results.map((r) => slim(base, r, a.properties)) };
+      return { total: res.total, offset: res.offset, results: res.results.map((r) => ({ ...slim(base, r, a.properties), ...(r.coincide ? { productos_que_coinciden: r.coincide.productos } : {}) })) };
     },
   },
   {
@@ -723,6 +727,8 @@ const TODAS: Tool[] = [
   // Salud del Hub (saludMcp.ts, errores.ts): los errores anotados y marcarlos resueltos. Solo administradores.
   ...SALUD_TOOLS,
   ...BETA_TOOLS,
+  // Quién tiene el Hub abierto ahora (presenciaMcp.ts).
+  ...PRESENCIA_TOOLS,
   // Charla semanal con la IA (charlasMcp.ts): agenda, transcripción y aprobar o descartar lo que propone.
   ...CHARLAS_TOOLS,
   // Facturación desde el Hub (facturacion.ts, docs/FACTURACION.md): solo para el agente de facturación (o un administrador).
@@ -1043,9 +1049,10 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
           + 'Documentos (PDF con seguimiento de lectura): documentos, crear_enlace_documento, quien_vio, documento_vistas y vistas_sin_comercial. '
           + 'Vistas de las listas (pestañas, «Todos», «Míos»): vistas y vista_guardar. '
           + 'Menú lateral de cada uno (orden y secciones ocultas de CRM, Marketing, Operaciones, Recursos y Reportes): menu_lateral y menu_lateral_guardar. Apodo con el que el Hub saluda a cada uno: apodo_guardar (el propio; el de otros, administradores). Mail con el que entra una persona: usuario_mail_cambiar (administradores). '
+          + 'Sonido del Hub cuando le llega un mensaje: sonido_mensajes (el propio). '
           + 'Qué está en prueba (beta) y puede cambiar o fallar: funciones_beta. '
           + 'Email marketing (perfil Marketing y administradores): herramientas marketing_*; empezá por marketing_opciones. '
-          + 'Secuencias (un mail con catálogo a muchos contactos propios, desde la casilla de cada comercial): herramientas secuencia*; antes de programar, mostrá siempre el mail y a cuántos sale. '
+          + 'Secuencias (un mail con catálogo a muchos contactos propios, desde la casilla de cada comercial): herramientas secuencia*; antes de programar, mostrá siempre el mail y a cuántos sale. Los interesados que no contestaron: secuencia_seguimientos. '
           + 'Bocetos: bocetos_buscar encuentra uno por cliente, PDV o producto; boceto_archivo lo muestra y da el link para bajarlo; boceto_mandar lo manda por mail con el archivo adjunto (primero el borrador, y sale solo si la persona lo confirma); usar_de_antes lo pone en la conversación. '
           + 'Salud del Hub (administradores): errores anotados del servidor, la pantalla, las tareas y el conector con salud_errores y salud_error_marcar; chequeos de datos con salud_chequeos (arreglar con salud_chequeo_arreglar, solo si el usuario lo pide); la prueba de humo con salud_humo; la solidez de la base (consultas pesadas, índices que faltan, tablas que crecen, tamaño, tareas que se pisan) con salud_base; todo junto y el riesgo de falla en 7 días con salud_resumen (empezar por ahí). '
           + 'Valen los mismos permisos de perfil que en la pantalla: si una herramienta contesta que algo no está en tu perfil, es así también en el Hub.',
@@ -1062,6 +1069,7 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
     case 'tools/call': {
       const tool = TOOLS.find((t) => t.name === msg.params?.name);
       if (!tool) return fail(-32602, `Herramienta desconocida: ${msg.params?.name}`);
+      if (exec) senalClaude(env, ctx, exec);   // «con Claude» en las fotos de arriba; no espera ni puede fallar
       try {
         if (!alcanza(tool, ctx.user)) throw new HttpError(403, 'Esta herramienta no está en tu perfil.');
         if (!tool.readOnly && ctx.user.role === 'viewer') throw new HttpError(403, 'El usuario del token es de solo lectura.');

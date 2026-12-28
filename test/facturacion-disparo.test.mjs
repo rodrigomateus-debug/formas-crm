@@ -3,7 +3,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const BASE = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -15,7 +15,7 @@ async function api(method, path, body) {
   const type = res.headers.get('content-type') ?? '';
   return { status: res.status, data: type.includes('json') ? await res.json() : await res.text() };
 }
-const sql = (q) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', q], { stdio: 'pipe' });
+const sql = (q) => enLaBase(q);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // La «Fire URL» de Claude, simulada: guarda cada aviso y contesta como la API (o falla, si se le pide).

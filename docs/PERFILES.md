@@ -28,7 +28,7 @@ cualquier cambio. La pantalla lo esconde en vez de dejarlo tocar:
 (`soloMira` en `web/src/lib.tsx`.)
 
 **Secuencias** (22/12/2026, [SECUENCIAS.md](SECUENCIAS.md#quién)): Comercial, Back office y Admin mandan desde su propia casilla a
-los contactos que pueden editar; Marketing las mira. Están en el menú, en Marketing → Secuencias. Cada uno ve los resultados de las secuencias que puede ver. Las prende y habilita a cada persona un administrador.
+los contactos que pueden editar; Marketing las mira. Están en el menú, en Marketing → Secuencias. Cada uno ve los resultados de las secuencias que puede ver. El mail de seguimiento a los interesados lo manda solo quien mandó la secuencia. Las prende y habilita a cada persona un administrador.
 
 ## Perfil Ventas (pedido de Rodrigo del 12/11/2026)
 
@@ -228,6 +228,10 @@ Producción trabaja con los pedidos, no con la parte comercial:
 - **Tareas, actividad y conversaciones**: las suyas y las de lo que ve.
 - **Boceto de cada producto** (23/12/2026): lo marcan Producción y los administradores. Logística lo ve en Producción sin
   cambiarlo, y Ventas en los productos de sus pedidos, cuando falta o está para aprobar.
+- **Iconito de bocetos** (28/12/2026): lo ven en Producción los que ya la ven (Producción, Logística y administradores). Asignar un boceto desde ahí
+  usa los permisos de siempre: quien puede cambiar los bocetos del pedido; «Solo mira» no.
+- **OC vinculada a mano a un producto** (24/12/2026): la eligen y la sacan Producción y los administradores. La ven los mismos que ya
+  ven las OC en Producción, en Pedidos y en el pedido.
 
 Se controla en el mismo lugar que Ventas (`src/worker/alcance.ts`, `esProduccion`), también con Claude.
 
@@ -355,7 +359,7 @@ quien los subió o quien gestiona. Juan y Lara, que en Studio veían todas o las
 
 ## Boceteador adentro del Hub (Ro, 21/12/2026)
 
-«Nuevo boceto», «Repetir con cambios» y «Cambiar» un boceto (`Boceteador.tsx`, `boceteador.ts`). Son los mismos permisos que
+«Nuevo boceto», «Repetir con cambios» y «Modificar» un boceto (`Boceteador.tsx`, `boceteador.ts`). Son los mismos permisos que
 subir un boceto: lo ve y lo usa quien ve ese pedido o negocio y puede escribir. **No**: «Solo mira», ni viendo el Hub como otro.
 Para repetir solo se ofrecen bocetos de pedidos y negocios que la persona ve. Los datos de un boceto (`/bocetos/:id/datos`) los
 ve quien ve el pedido. Desde Claude, `boceto_preparar`, igual.
@@ -364,6 +368,9 @@ ve quien ve el pedido. Desde Claude, `boceto_preparar`, igual.
 pedidos y negocios; Producción y Logística, los de los pedidos; administradores, todos; «Solo mira», según su perfil). Mandarlos por
 mail o a la conversación: los mismos, menos «Solo mira». Depósito, solo ver y bajar los de la mesa. Marketing, nada. Lo del chat
 interno de un pedido no se manda por mail.
+
+**Bocetos al cliente** (24/12/2026): los mandan y anotan qué contestó las comerciales y su back office, en lo suyo, y los administradores.
+Producción y Logística ven cómo está cada uno, sin mandarlos. «Solo mira», Marketing y Depósito, no. Desde Claude, igual.
 
 ## NP del proveedor (pedido de Rodrigo del 16/12/2026)
 
@@ -453,6 +460,13 @@ grupo como siempre (`MenuLateral.tsx`, `src/worker/menu.ts`, tabla `menu_usuario
 - Hasta 30 letras, sin `< > { }`. Los apodos son datos de cada persona: se cargan desde el Hub o el conector, nunca en una migración.
 - **Claude**: `apodo_guardar` (sin `user_id`, el propio) y `list_users` trae `apodo`.
 
+### Sonido con cada mensaje (28/12/2026)
+
+- Todos los perfiles con campanita, en la compu y en el celular; prendido de entrada ([CONVERSACION.md](CONVERSACION.md)). El Depósito no: su
+  pantalla no tiene campanita y la usan varios.
+- **Cada uno el suyo**, también «Solo mira» (`PUT /api/me/sonido`). Nadie cambia el de otro. Mirando «Ver como» no suena ni se puede cambiar.
+- **Claude**: `sonido_mensajes`, con esa misma regla (con «Solo mira», desde la pantalla).
+
 ### Cambiar de empresa (23/12/2026)
 
 - Pasar de Formas Hub a Soutex Hub y volver, desde el menú del usuario ([EMPRESAS.md](EMPRESAS.md)). Lo ven solo quienes tienen la
@@ -521,8 +535,18 @@ ese artículo, un escalón más adentro y plegable. A la derecha de su nombre, a
 tiene «Editar»: foto, nombre y, al final, borrar.
 - Lo ven todos los que ven Producción (administradores, Producción, Logística y Depósito con Producción).
 - Renombrar, poner o sacar la foto y borrar: solo Producción y administradores, y en las unidades que se editan desde el
-  Hub. Los artículos que vienen del pedido de Finnegans no se cambian así.
+  Hub. A los artículos que vienen del pedido de Finnegans solo se les cambia la foto (abajo).
 - Desde Claude: `produccion_subarticulo` (renombrar, foto, sacar_foto, borrar), con los mismos permisos.
+
+## La foto de un producto (28/12/2026)
+
+- **Verla grande**: todos los que ven el producto, en cualquier pantalla.
+- **Cambiarla desde el pedido** (ficha, vista previa y celular): los mismos que le cargan el logo o el boceto, o sea quien ve ese
+  pedido y no es de solo lectura.
+- **Cambiarla desde Producción**: Producción y administradores, en las unidades que se editan desde el Hub.
+- Marketing, Depósito y «Solo mira» no la cambian. Ventas y Depósito, que no ven Producción, abren la foto cargada solo con la
+  dirección que les da el Hub en sus pantallas.
+- Desde Claude: `producto_foto`, con los mismos permisos que desde el pedido.
 
 ## Productos sacados o sumados en Finnegans (pedido de Rodrigo del 18/12/2026)
 
@@ -588,6 +612,12 @@ Los chequeos de datos (misma pantalla; `salud_chequeos` y `salud_chequeo_arregla
 
 La ve cada perfil en las pantallas que ya ve; no cambia permisos. Qué le falta a cada función (Configuración → Salud del Hub), solo
 administradores; sacarla de beta, solo superadmins ([BETA.md](BETA.md)). Desde Claude, `funciones_beta` y `beta_cambiar`, igual.
+
+## Quién está usando el Hub (pedido de Rodrigo del 24/12/2026)
+
+Las fotos de arriba a la derecha las ven todos los perfiles, igual, en la versión de escritorio: solo quién está y si lo usa a mano o
+con Claude ([PRESENCIA.md](PRESENCIA.md)). Los invitados de afuera («Solo mira» con otro dominio) no las ven ni aparecen. Nadie crea, edita
+ni borra nada. Desde Claude, `quien_esta_en_el_hub`, con el mismo permiso.
 
 ## N° de PDV de un negocio elegido de la lista (pedido de Rodrigo del 17/12/2026)
 

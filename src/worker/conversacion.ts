@@ -1,9 +1,9 @@
-import type { Ctx, Env } from './env';
+import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { bajarArchivo } from './drive';
 import { estadosPec } from './produccion';
 import { colorVisible, LISTO_PRODUCCION } from './estadoVentas';
-import { equipoInterno, equipoInternoSql, mailVisibleSql, visibleSql } from './alcance';
+import { equipoInterno, equipoInternoSql, mailVisibleSql, puedeVer, visibleSql } from './alcance';
 import { asignacionesDe, type Asignacion, type BocetoBase, type LogoElegidoBase, type RenglonBase } from './adjuntosAsignados';
 import { compararTalles, nombreSinTalle, talleCanonico } from './talles';
 
@@ -81,7 +81,7 @@ async function reaccionesDe(db: D1Database, mensajeId: number) {
 export type Item =
   | ({ key: string; kind: 'mensaje'; at: string } & Mensaje)
   | { key: string; kind: 'cambio'; at: string; prop: string; antes: string | null; despues: string | null; user_id: number | null; actor: string | null; source: string }
-  | { key: string; kind: 'articulo'; at: string; articulo: string; es_pdv: boolean; antes: string | null; despues: string | null; user_id: number | null; actor: string | null; source: string }
+  | { key: string; kind: 'articulo'; at: string; campo: string; articulo: string; es_pdv: boolean; antes: string | null; despues: string | null; user_id: number | null; actor: string | null; source: string }
   | { key: string; kind: 'boceto'; at: string; accion: 'subido' | 'aprobado'; boceto_id: number; nombre: string; producto: string | null; version: number; tipo: string; mime: string | null; user_id: number | null }
   | { key: string; kind: 'remito'; at: string; remito_id: number; numero: string | null; estado: string; origen: string; chofer: string | null; user_id: number | null }
   | { key: string; kind: 'logo'; at: string; accion: 'subido' | 'elegido'; logo_id: number; nombre: string; archivo: string; formato: string; vista: string | null; curvas: string;
@@ -111,7 +111,7 @@ async function registro(db: D1Database, recordId: number) {
 // Los cambios de estado de los talles de una prenda (talles.ts), hechos juntos (el mismo cambio, por la misma persona, en el
 // mismo par de minutos: como el cambio desde el renglón del producto en Producción), van en uno: «pasó «Campera Stone -
 // Negro» (5 talles: XS, S, M, L, XL) de … a …».
-type FilaCambio = { id: number; articulo: string; es_pdv: number; antes: string | null; despues: string | null; user_id: number | null; actor: string | null; source: string; at: string;
+type FilaCambio = { id: number; campo: string; articulo: string; es_pdv: number; antes: string | null; despues: string | null; user_id: number | null; actor: string | null; source: string; at: string;
   talle: string | null; grupo: string | null };
 function juntarTalles(filas: FilaCambio[]) {
   const out: Array<FilaCambio & { talles?: FilaCambio[] }> = [];
@@ -167,7 +167,7 @@ export async function conversacion(db: D1Database, ctx: Ctx, recordId: number, o
       FROM producto_logos pl JOIN logos l ON l.id = pl.logo_id AND l.archived = 0 WHERE pl.record_id = ? AND pl.updated_at > ? LIMIT 100`).bind(recordId, desde),
     // Para marcar los adjuntos ya cargados en un producto (adjuntosAsignados.ts): todos los bocetos vigentes, los logos
     // elegidos y los nombres de los productos. Siempre enteros (no solo lo nuevo): la marca de un mensaje viejo cambia.
-    db.prepare('SELECT nombre, size, producto, producto_nombre, estado FROM bocetos WHERE record_id = ? AND archived = 0 LIMIT 500').bind(recordId),
+    db.prepare('SELECT nombre, size, producto, producto_nombre, estado, cliente FROM bocetos WHERE record_id = ? AND archived = 0 LIMIT 500').bind(recordId),
     db.prepare(`SELECT l.nombre, l.size, pl.producto FROM producto_logos pl JOIN logos l ON l.id = pl.logo_id AND l.archived = 0 WHERE pl.record_id = ? LIMIT 300`).bind(recordId),
     db.prepare('SELECT code, name, grupo_talle FROM line_items WHERE record_id = ? ORDER BY position LIMIT 300').bind(recordId),
   ]);
@@ -185,7 +185,7 @@ export async function conversacion(db: D1Database, ctx: Ctx, recordId: number, o
     items.push({ key: `c${c.id}`, kind: 'cambio', at: c.changed_at, prop: c.prop, antes: c.old_value, despues: c.new_value, user_id: c.user_id, actor: c.actor, source: c.source });
   }
   for (const a of juntarTalles(arts.results as unknown as FilaCambio[])) {
-    items.push({ key: `p${a.id}`, kind: 'articulo', at: a.at, articulo: a.articulo, es_pdv: !!a.es_pdv, antes: a.antes, despues: a.despues, user_id: a.user_id, actor: a.actor, source: a.source });
+    items.push({ key: `p${a.id}`, kind: 'articulo', at: a.at, campo: a.campo, articulo: a.articulo, es_pdv: !!a.es_pdv, antes: a.antes, despues: a.despues, user_id: a.user_id, actor: a.actor, source: a.source });
   }
   for (const b of bocs.results as Array<{ id: number; nombre: string; producto_nombre: string | null; producto: string | null; version: number; tipo: string; mime: string | null; user_id: number | null; created_at: string; aprobado_at: string | null; aprobado_por: number | null }>) {
     const base = { boceto_id: b.id, nombre: b.nombre, producto: b.producto_nombre ?? b.producto, version: b.version, tipo: b.tipo, mime: b.mime };
@@ -319,8 +319,19 @@ export async function escribir(db: D1Database, ctx: Ctx, recordId: number, input
     ...(interno ? [] : [db.prepare('UPDATE records SET last_activity_at = ? WHERE id = ?').bind(ts, recordId)]),
   ];
   await db.batch(stmts);
+  ctx.mensajeNuevo?.({ tipo: 'mensaje', id, en: recordId }, () => aQuienLeLlega(db, rec, ctx.user.id, autorRespondido, interno));
   const adjuntos = sueltos.length ? (await db.prepare(`SELECT ${COLS_ADJUNTO} FROM mensaje_adjuntos WHERE mensaje_id = ? ORDER BY id`).bind(id).all<Adjunto>()).results : [];
   return mensaje(row!, adjuntos);
+}
+
+// A quiénes les llega un mensaje: los que siguen la conversación y a quien le responden (aunque la haya dejado), menos quien lo
+// escribe. Con las reglas de la bandeja: lo interno, solo al equipo; y nadie se entera de un registro que ya no ve.
+async function aQuienLeLlega(db: D1Database, rec: { id: number; object_type: string; owner_id: number | null }, autor: number, respondido: number | null, interno: boolean) {
+  const { results } = await db.prepare(`SELECT u.* FROM conversacion_participantes p JOIN users u ON u.id = p.user_id AND u.active = 1 AND u.deleted_at IS NULL
+    WHERE p.record_id = ? AND p.user_id != ? AND (p.siguiendo = 1 OR p.user_id = ?)`).bind(rec.id, autor, respondido ?? 0).all<User>();
+  const ids: number[] = [];
+  for (const u of results) if ((!interno || equipoInterno(u)) && await puedeVer(db, u, rec as Parameters<typeof puedeVer>[2])) ids.push(u.id);
+  return ids;
 }
 
 // De los usuarios dados, los que son del equipo del chat interno.

@@ -4,7 +4,7 @@
 // anotada en el historial de la campaña y en Salud del Hub, una sola vez.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -17,15 +17,7 @@ async function call(method, path, body, headers = {}) {
   return { status: res.status, data };
 }
 // `wrangler d1 execute` abre la misma base local que el servidor de prueba: si justo está escribiendo, se reintenta.
-const sql = (command) => {
-  for (let i = 0; ; i++) {
-    try { return execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' }); }
-    catch (e) {
-      if (i >= 5 || !/database is locked|SQLITE_BUSY/.test(String(e.stderr ?? '') + String(e.stdout ?? '') + e.message)) throw e;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000 * (i + 1));
-    }
-  }
-};
+const sql = (command) => enLaBase(command);
 const usuario = async (nombre, extra) => (await call('POST', '/users', { email: `${nombre}.${RUN}@formas.ar`, name: `${nombre} ${RUN}`, role: 'member', ...extra })).data;
 const crear = async (props) => {
   const r = await call('POST', '/records/contact', { props: { origen_del_contacto: 'Linkedin', ...props } });

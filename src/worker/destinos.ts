@@ -120,7 +120,7 @@ export async function vincularEmpresas(db: D1Database) {
 
 interface Fila {
   id: number; nombre: string; sucursal: string | null; direccion: string | null; localidad: string | null; provincia: string | null; codigo_postal: string | null; zona: string | null;
-  horario: string | null; contacto: string | null; telefono: string | null; whatsapp: string | null; email: string | null; observaciones: string | null; company_id: number | null; destinos: string | null;
+  horario: string | null; contacto: string | null; telefono: string | null; whatsapp: string | null; email: string | null; observaciones: string | null; company_id: number | null; destinos: string | null; sin_probar: number;
   origen: string; editado: number; created_by: number | null; tipo: string | null; tipo_origen: string | null; grupo_id: number | null; place_id: string | null;
   ia_estado: string | null; ia_nota: string | null; ia_antes: string | null; ia_sugerida: string | null; empresa: string | null; dominio: string | null; empresa_origen: string | null;
 }
@@ -210,7 +210,7 @@ export async function listarDestinos(env: Env, user: User) {
       company_id: l.empresa ? l.company_id : null, empresa: l.empresa, dominio: l.empresa ? l.dominio?.trim().toLowerCase() || null : null, empresa_origen: l.empresa ? l.empresa_origen : null,
       direccion: l.direccion, localidad: l.localidad, provincia: l.provincia, codigo_postal: l.codigo_postal, zona: l.zona, completa: dir, place_id: l.place_id,
       lat: mapa === 'ok' ? g!.lat : null, lng: mapa === 'ok' ? g!.lng : null, mapa, punto_manual: !!g?.manual,
-      horario: l.horario, contacto: l.contacto, telefono: l.telefono, whatsapp: l.whatsapp, email: l.email, observaciones: l.observaciones, destinos: l.destinos ? leerDestinos(l.destinos) : null,
+      horario: l.horario, contacto: l.contacto, telefono: l.telefono, whatsapp: l.whatsapp, email: l.email, observaciones: l.observaciones, destinos: l.destinos ? leerDestinos(l.destinos) : null, sin_probar: l.tipo === 'expreso' && !!l.sin_probar,
       viajes: { seis: x?.seis ?? 0, total: x?.total ?? 0, ultimo: x?.ultimo ?? null, proximo: prox.get(l.id) ?? null },
       origen: l.origen, editado: !!l.editado, faltan,
       ia_estado: l.ia_estado, ia_nota: l.ia_nota, ia_antes: json(l.ia_antes), ia_sugerida: json(l.ia_sugerida),

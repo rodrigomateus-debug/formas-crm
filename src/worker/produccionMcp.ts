@@ -1,6 +1,6 @@
 import type { Ctx, Env } from './env';
 import { HttpError } from './env';
-import { sinBoceto, type Boceto } from './bocetoRegla';
+import { iconoBoceto, sinBoceto, type Boceto, type BocetosSueltos } from './bocetoRegla';
 import { llamarApi, type Exec } from './mcpPuente';
 
 // Producción desde Claude (produccion.ts). Pasa por las mismas rutas que la pantalla (mcpPuente.ts), así que valen los
@@ -34,8 +34,12 @@ export const PRODUCCION_TOOLS: Tool[] = [
       + '`para_avanzar` (true si el comercial lo pasó a «Listo para producción» y Producción todavía no movió ningún producto: la etiqueta «Para avanzar» de la pantalla; '
       + 'deja de serlo cuando un producto pasa a otro estado, asignarse no alcanza), `listo_desde` (desde cuándo espera) y `mensajes` (el «💬 N» de la pantalla: `total`, `conversacion`, `interno` y `ultimo`, la fecha del último; '
       + 'el chat interno solo se cuenta para Producción, Logística, Depósito y admin; sin mensajes, null). Los listos para avanzar vienen primero. '
-      + 'Cada artículo trae `boceto`, aparte del estado: falta, para_aprobar (el último cargado en el pedido está mal y hay que corregirlo), aprobado (así arranca todo boceto que se carga), no_lleva, sin_dato (ya está en el impresor y nadie dijo nada) '
+      + 'Cada artículo trae `boceto`, aparte del estado: falta, para_aprobar (el último cargado en el pedido está mal y hay que corregirlo), esperando_cliente (se le mandó al cliente y todavía no lo aprobó), aprobado (así arranca todo boceto que se carga), no_lleva, sin_dato (ya está en el impresor y nadie dijo nada) '
       + 'o null (todavía no importa); con `boceto_por` si lo marcó alguien en Producción. Un producto puede avanzar sin boceto; `sin_boceto: true` deja solo los que no lo tienen aprobado. Se marca con produccion_boceto. '
+      + '`boceto_id` es el último boceto cargado de ese producto (el iconito verde de la pantalla). `bocetos_sin_asignar` del PDV (null si no hay) son los que nadie asignó a un producto: `bocetos` (ids, los del pedido) y '
+      + '`conversacion` (adjuntos mandados por la conversación con «boceto» en el nombre); un producto sin `boceto_id` en un PDV que los tiene lleva el iconito naranja. Se ven con boceto_archivo («boceto:<id>» o «adjunto:<id>») y se asignan con '
+      + 'boceto_cambiar (`producto`, la clave de productos_logo_boceto); los de la conversación, con cargar_usado_antes. '
+      + '`oc` son las órdenes de compra de cada artículo (con `manual` si la vinculó una persona) y, en el PDV, `ocs_libres` las del pedido que no tiene ningún producto: se vinculan con produccion_oc. '
       + 'Con `agrupar: "estado_producto"` devuelve en cambio `grupos`: los productos por su estado (como el tablero «Agrupar por: Estado del producto»), '
       + 'y dentro de cada estado juntos los del mismo proveedor (pedido al proveedor, ingreso proveedor) o impresor (en control de depósito, en el impresor, '
       + 'impresión aprobada); cada producto dice su PDV, cliente, si es evento y «2 de 3» (cuántos productos tiene el PDV). `limite` cuenta productos (default 200). '
@@ -47,7 +51,8 @@ export const PRODUCCION_TOOLS: Tool[] = [
         creado_desde: { type: 'string', description: 'AAAA-MM-DD: PDV creados desde ese día.' }, creado_hasta: { type: 'string', description: 'AAAA-MM-DD: PDV creados hasta ese día.' }, eventos: { type: 'boolean', description: 'Solo los PDV de pedidos que son evento.' },
         con_mensajes: { type: 'boolean', description: 'Solo los PDV cuyo pedido tiene mensajes (conversación o, para el equipo, chat interno), los de más mensajes primero.' },
         fechas_estado: { type: 'boolean', description: 'Suma desde cuándo está cada artículo en su estado (estado_desde; null si no cambió desde noviembre de 2026) y el «Entregado el» del pedido (entregado_el).' },
-        sin_boceto: { type: 'boolean', description: 'Solo los productos sin un boceto aprobado, en el estado que estén (falta, para_aprobar o sin_dato): el botón «Sin boceto».' },
+        sin_boceto: { type: 'boolean', description: 'Solo los productos sin un boceto aprobado, en el estado que estén (falta, para_aprobar, esperando_cliente o sin_dato): el botón «Sin boceto».' },
+        bocetos_sin_asignar: { type: 'boolean', description: 'Solo los productos sin boceto cuyo PDV tiene bocetos cargados sin asignar (el iconito naranja).' },
         para_avanzar: { type: 'boolean', description: 'Solo los PDV listos para avanzar, que Producción todavía no arrancó (pedido en «Listo para producción» y ningún producto movido de «pdv»).' },
         entrega_desde: { type: 'string', description: 'AAAA-MM-DD: PDV con entrega (real o, si no tiene, pactada) desde ese día.' }, entrega_hasta: { type: 'string', description: 'AAAA-MM-DD: PDV con entrega hasta ese día.' },
         comercial: { type: 'integer', description: 'id de usuario del comercial (dueño del pedido).' }, asignado: { type: 'integer', description: 'id de usuario de quien lo produce (asignado).' }, limite: { type: 'integer' },
@@ -65,6 +70,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
       if (a.eventos) pdvs = pdvs.filter((p) => p.evento === true);
       if (a.para_avanzar) pdvs = pdvs.filter((p) => p.para_avanzar === true);
       if (a.sin_boceto) pdvs = pdvs.map((p) => ({ ...p, articulos: ((p.articulos ?? []) as Array<{ boceto?: Boceto | null }>).filter((x) => sinBoceto(x.boceto)) })).filter((p) => p.articulos.length);
+      if (a.bocetos_sin_asignar) pdvs = pdvs.map((p) => ({ ...p, articulos: ((p.articulos ?? []) as ArtMcp[]).filter((x) => iconoBoceto(x, p.bocetos_sin_asignar as BocetosSueltos | null) === 'sin_asignar') })).filter((p) => p.articulos.length);
       const charla = (p: Record<string, unknown>) => Number((p.mensajes as { total?: number } | null)?.total ?? 0);
       if (a.con_mensajes) pdvs = pdvs.filter((p) => charla(p) > 0);
       if (a.comercial != null) pdvs = pdvs.filter((p) => Number(p.owner_id) === Number(a.comercial));
@@ -139,7 +145,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
   {
     name: 'produccion_boceto',
     description: 'Dice cómo está el boceto de uno o varios productos de Producción, sin cambiar su estado (como tocar la marca del boceto en la tabla): `tareas` (task_id de artículos; en una prenda vale '
-      + 'para todos sus talles y en un kit para sus piezas) y `boceto`: aprobado (aunque el archivo no esté cargado; si hay uno para aprobar en el pedido, lo aprueba), para_aprobar (el último cargado en el pedido está mal; tiene que haber uno), falta, no_lleva o null (saca lo marcado y '
+      + 'para todos sus talles y en un kit para sus piezas) y `boceto`: aprobado (aunque el archivo no esté cargado; si hay uno para aprobar o esperando al cliente en el pedido, lo aprueba), para_aprobar (el último cargado en el pedido está mal; tiene que haber uno), falta, no_lleva o null (saca lo marcado y '
       + 'queda lo que digan los archivos). Con «falta», cuando el producto está en el impresor le llega un aviso a la comercial. Lo cargado en el pedido manda: con un boceto aprobado ahí no se puede marcar falta: si está mal, para_aprobar. Eso le avisa a la comercial; al cargar el corregido, queda aprobado solo. '
       + 'Devuelve `cambiados`, `fallas` y cómo quedaron los PDV. Solo Producción y administradores.',
     inputSchema: { type: 'object', properties: { tareas: { type: 'array', items: { type: 'string' } }, boceto: { type: ['string', 'null'], enum: ['aprobado', 'para_aprobar', 'falta', 'no_lleva', null] } }, required: ['tareas', 'boceto'] },
@@ -147,6 +153,15 @@ export const PRODUCCION_TOOLS: Tool[] = [
       if (a.boceto === undefined) throw new HttpError(400, 'Falta `boceto`: aprobado, para_aprobar, falta, no_lleva o null.');
       return llamarApi(env, ctx, exec, 'POST', '/produccion/boceto', { body: { tareas: a.tareas, boceto: a.boceto } });
     },
+  },
+  {
+    name: 'produccion_oc',
+    description: 'Vincula a mano una orden de compra a un producto de Producción, o la saca (como «Elegir OC» en la columna OC de la tabla). Sirve para las que no se atan solas porque el artículo es genérico. '
+      + '`tarea`: el task_id del artículo (en una prenda vale para todos sus talles). `oc`: su `ie` o su número («OC 12» o «12»), de `ocs_libres` del PDV en la herramienta produccion: solo las de ese pedido que no tiene ningún producto. '
+      + '`accion`: vincular (default) o sacar. Un producto puede llevar varias, de a una por llamada. La que ata Finnegans sola no se cambia, y a un producto que ya la tiene no se le suman otras. '
+      + 'No escribe nada en Finnegans ni cambia costos, estado ni proveedor. Queda en la conversación del pedido. Si hay más de una posible, preguntale a la persona cuál es. Solo Producción y administradores.',
+    inputSchema: { type: 'object', properties: { tarea: { type: 'string' }, oc: { type: 'string' }, accion: { type: 'string', enum: ['vincular', 'sacar'] } }, required: ['tarea', 'oc'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/produccion/oc', { body: { tareas: [a.tarea], oc: a.oc, accion: a.accion } }),
   },
   {
     name: 'produccion_avisos_boceto',
@@ -364,8 +379,8 @@ export const juntarPor = (estado: string): 'proveedor' | 'impresor' | null => {
   const e = sinTilde(estado);
   return POR_PROVEEDOR.includes(e) ? 'proveedor' : POR_IMPRESOR.includes(e) ? 'impresor' : null;
 };
-interface ArtMcp { task_id: string; boceto?: Boceto | null; nombre: string; estado: string; cantidad: number | null; proveedor: string | null; impresor: string | null; entrega_real: string | null; asignados: number[]; grupo?: string | null; talle?: string | null }
-interface PdvMcp { task_id: string; npdv: string | null; cliente: string | null; record_id: number | null; evento?: boolean; articulos: ArtMcp[] }
+interface ArtMcp { task_id: string; boceto?: Boceto | null; boceto_id?: number; piezas?: number; nombre: string; estado: string; cantidad: number | null; proveedor: string | null; impresor: string | null; entrega_real: string | null; asignados: number[]; grupo?: string | null; talle?: string | null }
+interface PdvMcp { task_id: string; bocetos_sin_asignar?: BocetosSueltos | null; npdv: string | null; cliente: string | null; record_id: number | null; evento?: boolean; articulos: ArtMcp[] }
 interface OpMcp { campo: string; option_id: string; nombre: string; empresa: string | null; company_id: number | null }
 export function porEstadoDeProducto(pdvs: PdvMcp[], opciones: OpMcp[], estados: Array<{ status: string }>, limite: number) {
   const grupos = new Map<string, { estado: string; por: 'proveedor' | 'impresor' | null; empresa: string | null; company_id: number | null; productos: unknown[] }>();
@@ -382,7 +397,7 @@ export function porEstadoDeProducto(pdvs: PdvMcp[], opciones: OpMcp[], estados: 
       grupos.set(k, g);
       total++;
       if (total > limite) continue;
-      g.productos.push({ task_id: x.task_id, nombre: x.nombre, talle: x.talle ?? null, cantidad: x.cantidad, entrega_real: x.entrega_real, asignados: x.asignados, boceto: x.boceto ?? null,
+      g.productos.push({ task_id: x.task_id, nombre: x.nombre, talle: x.talle ?? null, cantidad: x.cantidad, entrega_real: x.entrega_real, asignados: x.asignados, boceto: x.boceto ?? null, boceto_id: x.boceto_id ?? null, bocetos_sin_asignar: iconoBoceto(x, p.bocetos_sin_asignar) === 'sin_asignar' ? p.bocetos_sin_asignar : null,
         pdv: p.npdv, pdv_task: p.task_id, pedido: p.record_id, cliente: p.cliente, evento: !!p.evento, del_pdv: `${claves.indexOf(x.grupo || x.task_id) + 1} de ${claves.length}` });
     }
   }

@@ -82,6 +82,7 @@ Lo que el Hub crea solo (`src/worker/tareasAuto.ts` las cuenta y cierra las resu
 | Pedir fotos y reseña (21/12/2026) | un pedido de Formas Shop pasa a Entregado | posventa (Lara) | 7 días después de recibido, a las 9 | no: la completa quien la tiene (si no contesta, «Stand by») |
 | Completar datos para facturar | se gana un negocio sin empresa, CUIT válido o razón social | comercial del negocio | día hábil siguiente | cuando ya no falta nada |
 | Documentos («Contactar» / «Asignar») | alguien abre un PDF con seguimiento | comercial o jefe del equipo | 48 / 24 h hábiles | no (el seguimiento de Documentos mira si lo contactaron) |
+| Seguimiento de una secuencia (24/12/2026) | miró el catálogo o abrió dos veces el mail, y no contestó | quien la mandó | el mismo día, a las 18 | cuando contesta, se habla con esa persona, pide la baja o cambia de comercial ([SECUENCIAS.md](SECUENCIAS.md#los-interesados-el-mail-de-seguimiento)) |
 | Referidos («Contactar a…», «Agradecerle a…») | se carga un referido / se gana su negocio | comercial | día hábil siguiente | no |
 | Resolver NC-… | alguien toma una no conformidad | quien la tomó | plazo de la NC | al cerrar la NC |
 | La de la etapa | el negocio entra a una etapa con tarea configurada | propietario del negocio | los días de la etapa | no |

@@ -204,10 +204,6 @@ const fichaProducto = (g: Grupo, clase: string) => {
   return i;
 };
 const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
-// El moño de Formas (el isotipo, CINTA) como SVG suelto, para el sticker de la caja y el costado del camión.
-const monio = (color: string, ancho: number) =>
-  `<svg viewBox="78 221 544 258" width="${ancho}" height="${Math.round(ancho * 258 / 544 * 10) / 10}" aria-hidden="true"><path d="${CINTA}" fill="${color}"/></svg>`;
-
 // El diseño de la caja real de Formas (foto de Rodrigo, 19/11/2026): cartón kraft, una de las orejas del moño en verde,
 // enorme, que se sale por el borde izquierdo; «formas» en azul con el moño verde sobre la «a» y «Your brand loved» abajo a
 // la derecha (el logo original, el mismo del login); en las solapas, íconos de productos de línea dentro de círculos verdes, y cinta de embalar transparente.

@@ -1,8 +1,14 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Cargando } from '../lib';
-import { http, useAsync, useToast, fmtDate, Icon, type ObjectType, cabecerasVerComo } from '../lib';
+import { http, ladoComercial, soloMira, tienePerfil, useAsync, useMeta, useToast, fmtDate, Icon, type ObjectType, cabecerasVerComo } from '../lib';
+import { contarEnvio } from '../sinGuardar';
 import { Modal, teclasAlSalir } from '../components';
 import { Select } from '../Select';
+import { MenuMas, type AccionMas } from '../MenuMas';
+import { bajarArchivo, usePrimeraHoja } from '../miniatura';
+import { estadoArchivo, ultimoBoceto, type EstadoArchivo } from '../../../src/worker/bocetoRegla';
+import { importarConRecarga } from '../recargaVersion';
+import type { PropsBocetosCliente } from './BocetosCliente';
 import { LogoProducto, useLogos, type LogosRes } from './Logos';
 import { Boceteador, useBoceteadorDeLink, usePuedeBocetear, type AbrirBoceteador } from './Boceteador';
 
@@ -15,14 +21,19 @@ export interface Boceto {
   version: number; nombre: string; mime: string | null; size: number | null; drive_id: string; drive_link: string | null; origen_id: number | null;
   clickup_task: string | null; clickup_at: string | null; created_at: string; negocio?: string;
   nota?: string | null; tiene_datos?: number;
+  cliente?: 'espera' | 'mandar' | 'cambios' | 'aprobado' | null; cliente_dijo?: string | null;   // qué pasa con el cliente (BocetosCliente.tsx)
 }
 export interface BocetosRes { bocetos: Boceto[]; de_negocios: Boceto[]; configurado: boolean }
 // Un producto del pedido: `key` es lo que se guarda en el boceto (el código, o el nombre si no tiene).
 export interface ProductoRef { key: string; nombre: string }
 
+// Cómo se nombra el estado de un boceto, con lo del cliente si se le mandó para aprobar.
+export const nombreEstado = (b: Pick<Boceto, 'estado' | 'cliente'>) => ({ aprobado: b.cliente === 'aprobado' ? 'Aprobado por el cliente' : 'Aprobado',
+  esperando_cliente: b.cliente === 'mandar' ? 'Falta mandarlo' : 'Esperando al cliente', para_aprobar: b.cliente === 'cambios' ? 'Pide cambios' : 'Para aprobar' } satisfies Record<EstadoArchivo, string>)[estadoArchivo(b)];
+
 export const TIPO_LABEL = { referencia: 'Referencia', tecnico: 'Técnico' } as const;
 const esPdf = (b: { mime: string | null; nombre: string }) => b.mime === 'application/pdf' || /\.pdf$/i.test(b.nombre);
-const urlArchivo = (b: Boceto, descargar = false) => `/api/bocetos/${b.id}/archivo${descargar ? '?descargar=1' : ''}`;
+const urlArchivo = (b: Pick<Boceto, 'id'>, descargar = false) => `/api/bocetos/${b.id}/archivo${descargar ? '?descargar=1' : ''}`;
 
 // `empresas` (ids de las empresas asociadas): los «bocetos de negocios de esta empresa» dependen de cuál es; si cambia, se
 // vuelven a pedir.
@@ -86,7 +97,7 @@ export async function detectar(file: File, productos: ProductoRef[]) {
 // Con XMLHttpRequest y no con fetch: es lo único que avisa cuánto se mandó del archivo, para mostrar el avance.
 // También la usa «Cargar en un producto» de la conversación (CargarAdjunto.tsx).
 export function subir(type: ObjectType, recordId: number, p: Pendiente, onAvance: (pct: number) => void) {
-  return new Promise<Boceto>((resolve, reject) => {
+  return contarEnvio(new Promise<Boceto>((resolve, reject) => {
     const fd = new FormData();
     fd.append('archivo', p.file);
     if (p.producto) fd.append('producto', p.producto);
@@ -108,7 +119,7 @@ export function subir(type: ObjectType, recordId: number, p: Pendiente, onAvance
     };
     xhr.onerror = () => reject(new Error('Se cortó la conexión. Probá de nuevo.'));
     xhr.send(fd);
-  });
+  }));
 }
 
 // ---------- Subir (uno o varios, con su producto) ----------
@@ -118,7 +129,7 @@ interface Pendiente { file: File; producto: string; productoNombre: string; tipo
 // Cómo va la subida (aviso de Rodrigo del 13/11/2026: subías un PDF y parecía que no hacía nada hasta el «subido»).
 // Leyendo: pdf.js lee el PDF para proponer el producto. Subiendo: el archivo va al CRM (con el %). Guardando: el CRM lo
 // guarda en Drive (sin %, es lo que más tarda en los PDF grandes).
-export interface Progreso { fase: 'leyendo' | 'subiendo' | 'guardando'; archivo: string; producto: string | null; n: number; de: number; pct: number }
+export interface Progreso { fase: 'leyendo' | 'subiendo' | 'guardando'; archivo: string; producto: string | null; productoNombre?: string; n: number; de: number; pct: number }
 
 export function AvisoSubida({ p }: { p: Progreso }) {
   const pct = Math.round(p.pct * 100);
@@ -176,7 +187,7 @@ export function useSubirBocetos(type: ObjectType, recordId: number, productos: P
     ocupado.current = true;
     const subidos: Boceto[] = [];
     for (const [i, p] of lista.entries()) {
-      const base = { archivo: p.file.name, producto: p.producto || null, n: i + 1, de: lista.length };
+      const base = { archivo: p.file.name, producto: p.producto || null, productoNombre: p.productoNombre, n: i + 1, de: lista.length };
       setProgreso({ ...base, fase: 'subiendo', pct: 0 });
       try { subidos.push(await subir(type, recordId, p, (pct) => setProgreso({ ...base, fase: pct >= 1 ? 'guardando' : 'subiendo', pct }))); }
       catch (e) { toast(`${p.file.name}: ${(e as Error).message}`, true); }
@@ -292,15 +303,73 @@ export function BocetoChips({ lista, onAbrir }: { lista: Boceto[]; onAbrir: (b: 
   return (
     <div className="boceto-chips">
       {lista.map((b) => (
-        <button key={b.id} type="button" className={`boceto-chip${b.estado === 'aprobado' ? ' ok' : ''}`} onClick={() => onAbrir(b)}
-          title={`${b.nombre} · ${TIPO_LABEL[b.tipo]} · ${b.estado === 'aprobado' ? 'Aprobado' : 'Para aprobar'}${b.clickup_at ? ' · adjunto en ClickUp' : ''}${b.nota ? ` · ${b.nota}` : ''}`}>
+        <button key={b.id} type="button" className={`boceto-chip${estadoArchivo(b) === 'aprobado' ? ' ok' : ''}`} onClick={() => onAbrir(b)}
+          title={`${b.nombre} · ${TIPO_LABEL[b.tipo]} · ${nombreEstado(b)}${b.clickup_at ? ' · adjunto en ClickUp' : ''}${b.nota ? ` · ${b.nota}` : ''}`}>
           <span className="boceto-ext">{esPdf(b) ? 'PDF' : 'IMG'}</span>
           v{b.version} · {TIPO_LABEL[b.tipo]}
-          {b.estado === 'aprobado' ? <Icon name="check" size={12} /> : <span className="boceto-pend" aria-label="Para aprobar" />}
+          {estadoArchivo(b) === 'aprobado' ? <Icon name="check" size={12} /> : <span className="boceto-pend" aria-label={nombreEstado(b)} />}
         </button>
       ))}
     </div>
   );
+}
+
+// Los casilleros «Logo» y «Boceto» de cada producto del pedido (23/12/2026), los dos iguales y siempre a la vista: vacío y punteado si
+// falta; con la miniatura, un check y su estado si ya está. Todo lo que se puede hacer va en el menú del casillero.
+export function Casilla({ titulo, mini, estado, revisar }: { titulo: string; mini?: ReactNode; estado?: string; revisar?: boolean }) {
+  return <>
+    <span className="producto-casillero-mini">{mini ?? <Icon name="plus" size={16} />}
+      {mini && <span className="producto-casillero-marca"><Icon name={revisar ? 'alert' : 'check'} size={10} /></span>}</span>
+    <span className="producto-casillero-texto"><b>{titulo}</b><span>{estado ?? 'Agregar'}</span></span>
+  </>;
+}
+// Sin permiso para cargar: dice que falta, sin invitar a agregarlo.
+export function CasillaVacia({ titulo }: { titulo: string }) {
+  return <span className="producto-casillero nada"><span className="producto-casillero-texto"><b>{titulo}</b><span>Sin cargar</span></span></span>;
+}
+
+export function BocetoMini({ b }: { b: Pick<Boceto, 'id' | 'nombre' | 'mime'> }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const hoja = usePrimeraHoja(esPdf(b) ? urlArchivo(b) : null, ref);
+  const [rota, setRota] = useState<number | null>(null);
+  const src = esPdf(b) ? hoja : rota === b.id ? null : urlArchivo(b);
+  return <span ref={ref} className="logo-mini">{src ? <img src={src} alt="" loading="lazy" onError={() => setRota(b.id)} />
+    : <span className="logo-ext">{esPdf(b) ? 'PDF' : 'IMG'}</span>}</span>;
+}
+
+// El Boceteador abre los técnicos en PDF; una foto o una referencia, no.
+const seModifica = (b: Boceto) => esPdf(b) && b.tipo === 'tecnico';
+
+// El menú trae cada versión (el visor deja aprobar, cambiar o quitar), modificar la última en el Boceteador, bajarla, hacer uno en el Boceteador para ese producto
+// y subir otro.
+export function BotonBocetoProducto({ nombre, lista, talles, puede, motivo, subiendo, onVer, onModificar, onNuevo, onArchivos, onCliente }: {
+  nombre: string; lista: Boceto[]; talles?: boolean; puede: boolean; motivo?: string; subiendo: boolean;
+  onVer: (b: Boceto) => void; onModificar?: (b: Boceto) => void; onNuevo?: () => void; onArchivos: (f: File[]) => void;
+  onCliente?: (b: Boceto, ver: 'mandar' | 'respuesta') => void;
+}) {
+  const ultimo = ultimoBoceto(lista);
+  if (!ultimo && !puede) return motivo ? <button type="button" className="producto-casillero" disabled title={motivo} aria-label={`Boceto de ${nombre}. ${motivo}`}><Casilla titulo="Boceto" /></button>
+    : <CasillaVacia titulo="Boceto" />;
+  const mal = !!ultimo && estadoArchivo(ultimo) !== 'aprobado', estado = ultimo ? nombreEstado(ultimo) : '';
+  const texto = ultimo ? `Boceto de ${nombre}: v${ultimo.version} · ${TIPO_LABEL[ultimo.tipo]} · ${estado.toLowerCase()}${ultimo.cliente === 'cambios' && ultimo.cliente_dijo ? `: ${ultimo.cliente_dijo}` : ''}` : `Agregar boceto a ${nombre}`;
+  const versiones = [...lista].sort((a, b) => b.id - a.id).map((b): AccionMas => ({
+    label: `Ver v${b.version} · ${TIPO_LABEL[b.tipo]}${estadoArchivo(b) === 'aprobado' ? '' : ` · ${nombreEstado(b).toLowerCase()}`}`, icon: 'eye',
+    title: [b.nombre, b.nota, puede && 'Desde ahí se aprueba, se cambia o se quita'].filter(Boolean).join(' · '), onClick: () => onVer(b),
+  }));
+  const contenido = <Casilla titulo="Boceto" mini={ultimo && <BocetoMini b={ultimo} />} revisar={mal} estado={estado || undefined} />;
+  const clase = `producto-casillero${mal ? ' revisar' : ultimo ? ' esta' : ''}`;
+  const menu = (elegir?: () => void) => (
+    <MenuMas label={texto} ancho={260} items={[...versiones,
+      ...(puede && onModificar && ultimo && seModifica(ultimo) ? [{ label: 'Modificar boceto', icon: 'edit', title: `Abrir la v${ultimo.version} en el Boceteador para cambiarle algo: queda una versión nueva`, onClick: () => onModificar(ultimo) }] : []),
+      ...(onCliente && ultimo ? [{ label: ultimo.cliente === 'espera' ? 'Qué contestó el cliente' : 'Mandar al cliente', icon: 'email', onClick: () => onCliente(ultimo, ultimo.cliente === 'espera' ? 'respuesta' : 'mandar') }] : []),
+      ...(ultimo ? [{ label: 'Descargar', icon: 'download', title: ultimo.nombre, onClick: () => bajarArchivo(urlArchivo(ultimo, true), ultimo.nombre) }] : []),
+      ...(puede && onNuevo ? [{ label: 'Nuevo boceto', icon: 'boceto', title: `Hacerlo en el Boceteador, con ${nombre} ya elegido`, onClick: onNuevo }] : []),
+      ...(puede && elegir ? [{ label: ultimo ? 'Subir otro' : 'Subir boceto', icon: 'upload', title: `PDF o foto${talles ? ', vale para todos sus talles' : ''}`, onClick: elegir }] : []),
+    ]} boton={{ className: clase, title: texto, contenido }} />
+  );
+  if (!puede) return menu();
+  return <BotonArchivos className={clase} multiple={false} disabled={subiendo} title="Esperá a que termine de subir el boceto anterior" onArchivos={onArchivos} disparador={menu}>
+    {contenido}</BotonArchivos>;
 }
 
 // El boceto grande, con lo que se puede hacer: aprobar, cambiar tipo o producto, abrir en Drive, descargar, quitar.
@@ -330,8 +399,9 @@ export function BocetoVisor({ b, productos, esPedido, onClose, onCambio, logos, 
       {editable && <button className="btn ghost danger" onClick={quitar}>Quitar</button>}
       <span className="grow" />
       {x.drive_link && <a className="btn" href={x.drive_link} target="_blank" rel="noreferrer"><Icon name="external" size={14} />Abrir en Drive</a>}
-      {onBoceteador && esPdf(x) && x.tipo === 'tecnico' && <button className="btn" onClick={() => onBoceteador(x)} title="Abrirlo en el Boceteador para cambiarle algo: queda una versión nueva"><Icon name="edit" size={14} />Cambiar</button>}
+      {onBoceteador && seModifica(x) && <button className="btn" onClick={() => onBoceteador(x)} title="Abrirlo en el Boceteador para cambiarle algo: queda una versión nueva"><Icon name="edit" size={14} />Modificar</button>}
       <a className="btn" href={urlArchivo(x, true)}><Icon name="download" size={14} />Descargar</a>
+      {editable && x.estado === 'aprobado' && estadoArchivo(x) !== 'aprobado' && <button className="btn" disabled={guardando} onClick={() => cambiar({ estado: 'aprobado' }, 'Aprobado')} title="Si ya sabés que está bien: deja de esperar al cliente"><Icon name="check" size={14} />Aprobar</button>}
       {editable && (x.estado === 'aprobado'
         ? <button className="btn" disabled={guardando} onClick={() => cambiar({ estado: 'para_aprobar' }, 'Quedó «Para aprobar»')} title="Si está mal y hay que corregirlo">Pasar a «Para aprobar»</button>
         : <button className="btn primary" disabled={guardando} onClick={() => cambiar({ estado: 'aprobado' }, esPedido ? 'Aprobado: se adjunta en ClickUp al artículo' : 'Aprobado')}><Icon name="check" size={14} />Aprobar</button>)}
@@ -344,7 +414,7 @@ export function BocetoVisor({ b, productos, esPedido, onClose, onCambio, logos, 
           {i >= 0 && (
             <div className="boceto-recien">
               <b>{subidos!.length > 1 ? `Recién subido (${i + 1} de ${subidos!.length})` : 'Recién subido'}</b>
-              <span>{x.estado === 'aprobado' ? 'Quedó aprobado. Revisá que esté bien.' : 'Está para aprobar.'}</span>
+              <span>{x.cliente === 'mandar' ? 'Es una versión nueva: falta mandársela al cliente.' : x.estado === 'aprobado' ? 'Quedó aprobado. Revisá que esté bien.' : 'Está para aprobar.'}</span>
               {subidos!.length > 1 && onIr && (
                 <div className="row" style={{ gap: 6 }}>
                   <button className="btn sm" disabled={i === 0} onClick={() => onIr(subidos![i - 1])} aria-label="Boceto anterior">‹ Anterior</button>
@@ -380,7 +450,8 @@ export function BocetoVisor({ b, productos, esPedido, onClose, onCambio, logos, 
             </div>
           )}
           <div className="field">Estado
-            <span>{x.estado === 'aprobado' ? <span className="tag ok">Aprobado</span> : <span className="tag warn">Para aprobar</span>}</span>
+            <span><span className={`tag ${estadoArchivo(x) === 'aprobado' ? 'ok' : 'warn'}`}>{nombreEstado(x)}</span></span>
+            {x.cliente === 'cambios' && x.cliente_dijo && <span className="small">El cliente pidió: {x.cliente_dijo}</span>}
           </div>
           {esPedido && (
             <div className="small muted">
@@ -393,6 +464,32 @@ export function BocetoVisor({ b, productos, esPedido, onClose, onCambio, logos, 
       </div>
     </Modal>
   );
+}
+
+// ---------- Mandárselos al cliente (BocetosCliente.tsx) ----------
+
+export type AbrirCliente = Pick<PropsBocetosCliente, 'ver' | 'soloBoceto'>;
+const Ventana = lazy(importarConRecarga(() => import('./BocetosCliente')));
+export const VentanaCliente = (p: PropsBocetosCliente) => <Suspense fallback={null}><Ventana {...p} /></Suspense>;
+
+// Los mandan las comerciales, su back office y los administradores (puedeMandarAlCliente de bocetosCliente.ts); de quién es el
+// pedido lo controla el servidor.
+export function usePuedeMandarCliente() {
+  const { meta } = useMeta();
+  if (soloMira(meta) || tienePerfil(meta.me, 'marketing') || tienePerfil(meta.me, 'deposito')) return false;
+  return meta.me.role === 'admin' || ladoComercial(meta.me);
+}
+
+// Arriba de los productos: mandarlos o, si hay alguno esperando, anotar qué contestó. `ultimos`: el que vale de cada producto.
+export function FilaCliente({ ultimos, onAbrir }: { ultimos: Boceto[]; onAbrir: (x: AbrirCliente) => void }) {
+  const puede = usePuedeMandarCliente();
+  if (!puede || !ultimos.length) return null;
+  const n = (c: Boceto['cliente']) => ultimos.filter((b) => b.cliente === c).length, espera = n('espera'), mandar = n('mandar');
+  const texto = espera ? `${espera} ${espera === 1 ? 'boceto esperando' : 'bocetos esperando'} al cliente` : mandar ? (mandar === 1 ? 'Falta mandarle la versión nueva' : `Falta mandarle ${mandar} versiones nuevas`)
+    : n('cambios') ? 'El cliente pidió cambios' : n('aprobado') === ultimos.length ? 'El cliente aprobó todo' : 'Que los apruebe el cliente';
+  return <div className="assoc-item bc-fila"><span>{texto}</span>
+    {ultimos.some((b) => b.cliente) && <button type="button" className="btn sm" onClick={() => onAbrir({ ver: 'respuesta' })}>Qué contestó</button>}
+    <button type="button" className="btn sm" onClick={() => onAbrir({ ver: 'mandar' })}><Icon name="email" size={14} />Mandar al cliente</button></div>;
 }
 
 // ---------- En el negocio ----------
@@ -411,6 +508,7 @@ export function BocetosNegocioCard({ dealId, empresas = '' }: { dealId: number; 
   const puedeBocetear = usePuedeBocetear() && !!res.data?.configurado;
   const [boceteador, setBoceteador] = useState<AbrirBoceteador | null>(null);
   useBoceteadorDeLink(`/deals/${dealId}`, puedeBocetear, setBoceteador);
+  const [cliente, setCliente] = useState<AbrirCliente | null>(null);
   const grupos = new Map<string, Boceto[]>();
   for (const b of lista) { const k = b.producto_nombre || 'Sin producto'; grupos.set(k, [...(grupos.get(k) ?? []), b]); }
   return (
@@ -424,6 +522,7 @@ export function BocetosNegocioCard({ dealId, empresas = '' }: { dealId: number; 
       </div>
       {sub.progreso && !sub.cuadro && <div className="panel-body" style={{ paddingTop: 0 }}><AvisoSubida p={sub.progreso} /></div>}
       {res.data && !res.data.configurado && <div className="panel-body small muted">Para subir bocetos falta elegir la carpeta de Drive (Configuración → Integraciones).</div>}
+      <FilaCliente ultimos={[...grupos.values()].map((l) => ultimoBoceto(l)!)} onAbrir={setCliente} />
       {[...grupos].map(([k, l]) => (
         <div key={k} className="assoc-item" style={{ flexDirection: 'column', gap: 4 }}>
           <div className="product-name">{k}</div>
@@ -438,6 +537,7 @@ export function BocetosNegocioCard({ dealId, empresas = '' }: { dealId: number; 
       {ver && <BocetoVisor key={ver.id} b={ver} esPedido={false} subidos={subidos} onIr={(b) => setVer(lista.find((y) => y.id === b.id) ?? b)}
         onClose={() => abrir(null)} onCambio={() => res.reload()} logos={logos}
         onBoceteador={puedeBocetear ? (b) => { abrir(null); setBoceteador({ repetir: `boceto:${b.id}`, entero: true, producto: b.producto_nombre ?? undefined }); } : undefined} />}
+      {cliente && <VentanaCliente type="deal" recordId={dealId} {...cliente} onCerrar={() => setCliente(null)} onCambio={() => res.reload()} />}
       {boceteador && <Boceteador type="deal" recordId={dealId} {...boceteador} onClose={() => setBoceteador(null)} onGuardado={(b) => { setBoceteador(null); res.reload(); abrir(b, [b]); }} />}
     </SoltarBocetos>
   );

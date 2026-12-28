@@ -1,9 +1,11 @@
 // Solidez de la base (guardia del 23/12/2026, migración 0218): cinco consultas que se repiten todo el día arrancaban por la
 // tabla equivocada o no podían usar su índice. Arma la base con las migraciones, sin el servidor, y mira el plan.
+// Desde la guardia del 24/12/2026, también la lista de supresión, el contacto por mail exacto y las actividades por fecha.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync, readdirSync } from 'node:fs';
+import { columnaActividad } from '../src/worker/actividadColumnas.ts';
 
 const RAIZ = new URL('../', import.meta.url).pathname;
 const db = new DatabaseSync(':memory:');
@@ -57,4 +59,82 @@ test('sin distinguir mayúsculas, como antes; con dos iguales, el último que ca
   ins.run(3, 'contact', 'ana@ejemplo.com', 1, '2026-01-01', '2026-03-01');
   const contacto = sacar('documentosSeguimiento.ts', /sel \+ "(INDEXED BY[^"]*)"/);
   assert.equal(db.prepare('SELECT id FROM records ' + contacto).get('ANA@ejemplo.com').id, 2);
+});
+
+test('buscar el contacto de un mail no recorre todos los contactos (supresión, alta, integraciones y Darwin)', () => {
+  const supresion = sacar('marketing.ts', /\((SELECT r\.id FROM records r [^)]*?r\.email = s\.email[^)]*)\) AS contact_id/);
+  const p = plan(`SELECT s.email, (${supresion}) AS contact_id FROM mk_supresion s`);
+  assert.ok(p.some((d) => /^SEARCH r USING .*records_email \(email=\?\)/.test(d)), p.join('\n'));
+  const una = [
+    sacar('records.ts', /"(SELECT r\.id, u\.name AS duenio FROM records r[^"]*r\.email = \?[^"]*)"/),
+    sacar('upsert.ts', /"(SELECT \* FROM records[^"]*email = \?[^"]*)"/),
+    sacar('darwin.ts', /"(SELECT id, owner_id FROM records[^"]*email = \?[^"]*)"/),
+  ];
+  for (const sql of una) empieza(plan(sql), /records_email \(email=\?\)/);
+  // Las fichas las cargó la prueba de arriba: la 2 es la activa que cambió última.
+  for (const sql of una) assert.equal(db.prepare(sql).get('ANA@ejemplo.com').id, 2, sql);
+  db.prepare("INSERT INTO mk_supresion (email, motivo, fuente) VALUES ('ana@ejemplo.com', 'baja', 'crm')").run();
+  assert.equal(db.prepare(`SELECT (${supresion}) AS id FROM mk_supresion s`).get().id, 2);
+});
+
+test('las actividades por fecha (API compatible con HubSpot) van por tipo y fecha, y traen lo mismo que antes', () => {
+  const ANTES = "COALESCE(CASE WHEN a.type = 'task' THEN a.due_at END, a.occurred_at)";
+  const armar = (col) => `SELECT a.id FROM activities a WHERE a.type = ?1 AND a.archived = 0 AND ((${columnaActividad('email', 'hs_email_direction')} = 'EMAIL' AND ${col} >= ?2 AND ${col} < ?3)) ORDER BY ${col} DESC, a.id LIMIT 200`;
+  empieza(plan(armar(columnaActividad('email', 'hs_timestamp'))), /activities_type_time \(type=\? AND occurred_at>\? AND occurred_at<\?\)/);
+  assert.equal(columnaActividad('task', 'hs_timestamp'), ANTES, 'en las tareas vale el vencimiento');
+  const ins = db.prepare("INSERT INTO activities (id, type, occurred_at, due_at, direction) VALUES (?, ?, ?, ?, 'out')");
+  let id = 0;
+  for (const type of ['email', 'note', 'task']) {
+    for (const [o, d] of [['2026-01-05', null], ['2026-01-06', '2026-03-01'], ['2026-03-01', '2026-01-07'], ['2026-01-06', null]]) ins.run(++id, type, o, d);
+  }
+  for (const type of ['email', 'note', 'task']) {
+    const con = (col) => db.prepare(armar(col)).all(type, '2026-01-01', '2026-02-01').map((r) => r.id);
+    const ahora = con(columnaActividad(type, 'hs_timestamp'));
+    assert.equal(ahora.length, 3, type);
+    assert.deepEqual(ahora, con(ANTES), type);
+  }
+});
+
+// Guardia del 25/12/2026 (migración 0229). Comparan con la consulta de antes sobre los mismos datos.
+const cargar = db.prepare("INSERT INTO records (id, object_type, name, props, email, archived, created_at, updated_at) VALUES (?, ?, 'x', '{}', ?, ?, ?, '2026-01-01')");
+
+test('el contacto de un mail de campaña va por su índice y encuentra lo mismo', () => {
+  const sql = sacar('envio.ts', /async function contactosDe[\s\S]*?prepare\(`([\s\S]*?)`\)/);
+  empieza(plan(sql), /^SEARCH r USING INDEX records_contacto_mail_limpio \(<expr>=\?\)/);
+  cargar.run(101, 'contact', ' Beto@Ejemplo.com ', 0, '2026-01-01');
+  cargar.run(102, 'contact', 'beto@ejemplo.com', 0, '2026-01-01');
+  cargar.run(103, 'contact', 'beto@ejemplo.com', 1, '2026-01-01'); // archivado: no va
+  cargar.run(104, 'contact', 'beto@ejemplo.com', 0, '2026-01-01'); // sin fila de marketing: no va
+  cargar.run(105, 'company', 'beto@ejemplo.com', 0, '2026-01-01');
+  for (const id of [101, 102, 103]) db.prepare("INSERT OR REPLACE INTO mk_estado (contact_id, temas) VALUES (?, '[]')").run(id);
+  assert.deepEqual(db.prepare(sql).all('beto@ejemplo.com').map((r) => r.contact_id).sort(), [101, 102]);
+});
+
+test('las fichas creadas en un rango de fechas van por tipo y fecha, y no le ganan a otros índices', () => {
+  assert.match(fuente('records.ts'), /createdate: 'r\.created_at'/);
+  assert.ok(fuente('records.ts').includes("where.push('r.archived = 0')"), 'el índice es parcial: archived tiene que ir escrito, no como parámetro');
+  const w = "r.object_type = ? AND r.archived = 0 AND ((r.created_at >= ? AND r.created_at < ?))";
+  const re = /records_type_created \(object_type=\? AND created_at>\? AND created_at<\?\)/;
+  empieza(plan(`SELECT COUNT(*) AS n FROM records r WHERE ${w}`), re);
+  empieza(plan(`SELECT r.* FROM records r WHERE ${w} ORDER BY r.id IS NULL, r.id ASC, r.id DESC LIMIT 200 OFFSET 0`), re);
+  empieza(plan(sacar('charlaTemas.ts', /['"`](SELECT id, name, owner_id FROM records[^"`]*email = \?[^"`]*)["`]/)), /records_email \(email=\?\)/);
+  empieza(plan("SELECT id FROM records r WHERE r.object_type = 'deal' AND r.archived = 0 AND r.owner_id = 1"), /\(.*owner_id=\?\)/);
+});
+
+test('el monto del negocio desde sus pedidos arranca por los negocios de la lista y da lo mismo', () => {
+  const src = fuente('montos.ts');
+  const filtro = sacar('montos.ts', /const filtro = `([\s\S]*?)`/);
+  const sql = /const q = db\.prepare\(`([\s\S]*?)`\)/.exec(src)[1].replace('${filtro}', filtro);
+  assert.ok(!sql.includes('${'), sql);
+  empieza(plan(sql), /^SEARCH d USING INTEGER PRIMARY KEY/);
+  assert.ok(!plan(sql).some((d) => /records_type_/.test(d)), plan(sql).join('\n'));
+  const antes = sql.replace(/FROM records d\s+CROSS JOIN associations a ON[^\n]*\n\s*CROSS JOIN records o/, "FROM associations a JOIN records d ON d.id = a.from_id JOIN records o")
+    .replace("WHERE +d.object_type", "WHERE a.from_type = 'deal' AND a.to_type = 'order' AND +d.object_type");
+  assert.notEqual(antes, sql);
+  for (const [id, tipo, arch] of [[201, 'deal', 0], [202, 'deal', 0], [203, 'deal', 1], [211, 'order', 0], [212, 'order', 0], [213, 'order', 1]]) cargar.run(id, tipo, null, arch, '2026-01-01');
+  const une = db.prepare('INSERT INTO associations (from_type, from_id, to_type, to_id) VALUES (?, ?, ?, ?)');
+  for (const [d, o] of [[201, 211], [201, 212], [201, 213], [202, 212], [203, 211]]) { une.run('deal', d, 'order', o); une.run('order', o, 'deal', d); }
+  const filas = (s, ids) => db.prepare(s).all(JSON.stringify(ids)).map((r) => [r.deal_id, r.order_id, r.negocios].join('-')).sort();
+  for (const ids of [[201], [212], [211, 202], [203], [999]]) assert.deepEqual(filas(sql, ids), filas(antes, ids), String(ids));
+  assert.deepEqual(filas(sql, [212]), ['201-211-1', '201-212-2', '202-212-2']);
 });

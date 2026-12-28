@@ -13,7 +13,7 @@ import { DatoMalo, leerCotizacion, sinContacto } from './cotizacionesCalc';
 
 // Lo que usa STP (la plataforma de formas.shop) para que las cotizaciones entren solas al Hub. La guía para quien la
 // integra está en docs/STP-API.md. Cuatro rutas, con una clave propia (`fstp_…`) que no abre nada más:
-//   GET  /hooks/stp/negocios?comercial=<mail>&buscar=<texto>   los negocios abiertos de esa comercial: número, nombre, cliente y link
+//   GET  /hooks/stp/negocios?comercial=<mail>&buscar=<texto>   los negocios abiertos de esa comercial: número, nombre, cliente, empresa y link
 //   POST /hooks/stp/cotizaciones                               una cotización nueva o cambiada
 //   POST /hooks/stp/cotizaciones/<id>/pdf                      el PDF que se generó de esa cotización
 //   GET  /hooks/stp/cotizaciones/<id>                          en qué negocio quedó, con su link
@@ -65,11 +65,15 @@ const urlNegocio = (env: Env, id: number | null) => (id == null ? null : `${(env
 
 // Con la clave de prueba: negocios inventados, para armar y probar todo sin ver ni tocar nada de verdad.
 const DE_PRUEBA = [
-  { numero: 900000001, nombre: 'Botellas para fin de año', cliente: 'Café del Puerto' },
-  { numero: 900000002, nombre: 'Mochilas para ingreso de personal', cliente: 'Estudio Los Álamos' },
-  { numero: 900000003, nombre: 'Kit de bienvenida', cliente: 'Transportes Río Claro' },
-  { numero: 900000004, nombre: 'Cuadernos y lapiceras', cliente: null },
+  { numero: 900000001, nombre: 'Botellas para fin de año', cliente: 'Café del Puerto', empresa: 'Café del Puerto S.R.L.' },
+  { numero: 900000002, nombre: 'Mochilas para ingreso de personal', cliente: 'Estudio Los Álamos', empresa: 'Estudio Los Álamos' },
+  { numero: 900000003, nombre: 'Kit de bienvenida', cliente: 'Marina Suárez', empresa: null }, // solo un contacto, sin empresa
+  { numero: 900000004, nombre: 'Cuadernos y lapiceras', cliente: null, empresa: null },
 ];
+
+// Para completar «Razón Social» en la tienda: la razón social de la empresa del negocio y, si no está cargada, su nombre. Es solo
+// de empresas (`cliente` puede ser un contacto). Si adentro hay un teléfono o un mail, no se manda nada: iría a parar al PDF.
+const empresaDe = (v: string | null) => { const s = sinContacto(v); return s && !s.includes('···') ? s : null; };
 
 stpHook.get('/negocios', async (c) => {
   const clave = c.get('clave');
@@ -100,13 +104,15 @@ stpHook.get('/negocios', async (c) => {
     }
     const { results } = await db.prepare(`SELECT r.id, r.name,
         COALESCE((SELECT e.name FROM associations a JOIN records e ON e.id = a.to_id AND e.archived = 0 WHERE a.from_id = r.id AND a.to_type = 'company' ORDER BY a.is_primary DESC, a.to_id LIMIT 1),
-          (SELECT e.name FROM associations a JOIN records e ON e.id = a.to_id AND e.archived = 0 WHERE a.from_id = r.id AND a.to_type = 'contact' ORDER BY a.to_id LIMIT 1)) AS cliente
+          (SELECT e.name FROM associations a JOIN records e ON e.id = a.to_id AND e.archived = 0 WHERE a.from_id = r.id AND a.to_type = 'contact' ORDER BY a.to_id LIMIT 1)) AS cliente,
+        (SELECT COALESCE(NULLIF(TRIM(json_extract(e.props, '$.razon_social')), ''), e.name) FROM associations a JOIN records e ON e.id = a.to_id AND e.archived = 0
+          WHERE a.from_id = r.id AND a.to_type = 'company' ORDER BY a.is_primary DESC, a.to_id LIMIT 1) AS empresa
       FROM records r JOIN stages s ON s.id = r.stage_id AND s.is_closed = 0
       WHERE r.object_type = 'deal' AND r.archived = 0 AND r.owner_id = ? ${cond.map((x) => `AND ${x}`).join(' ')}
       ORDER BY COALESCE(r.last_activity_at, r.created_at) DESC, r.id DESC LIMIT ? OFFSET ?`)
-      .bind(user.id, ...binds, POR_PAGINA + 1, (pagina - 1) * POR_PAGINA).all<{ id: number; name: string; cliente: string | null }>();
+      .bind(user.id, ...binds, POR_PAGINA + 1, (pagina - 1) * POR_PAGINA).all<{ id: number; name: string; cliente: string | null; empresa: string | null }>();
     return c.json({
-      ok: true, negocios: results.slice(0, POR_PAGINA).map((r) => ({ numero: r.id, nombre: sinContacto(r.name) || 'Negocio sin nombre', cliente: sinContacto(r.cliente) || null, url: urlNegocio(c.env, r.id) })),
+      ok: true, negocios: results.slice(0, POR_PAGINA).map((r) => ({ numero: r.id, nombre: sinContacto(r.name) || 'Negocio sin nombre', cliente: sinContacto(r.cliente) || null, empresa: empresaDe(r.empresa), url: urlNegocio(c.env, r.id) })),
       pagina, hay_mas: results.length > POR_PAGINA,
     });
   });

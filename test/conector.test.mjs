@@ -2,7 +2,7 @@
 // rutas de api.ts heredan los permisos de perfil y las validaciones, igual que en el Hub (regla del 04/12/2026).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -160,7 +160,7 @@ test('conector: conversación de la ficha y comentarios de tareas, con los permi
 
 // PR 1 del plan: pedidos y facturación por el conector, con los permisos de la pantalla (facturacion.ts, direcciones.ts).
 test('conector: detalle del pedido, pedir factura y direcciones, como en la pantalla', async () => {
-  const sql = (q) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', q], { stdio: 'pipe' });
+  const sql = (q) => enLaBase(q);
   const bo = await usuario('bo-con', { perfiles: ['backoffice'] });
   const mili = await usuario('mili-con', { profile: 'comercial' });
   const eva = await usuario('eva-ped', { perfiles: ['marketing'] });
@@ -219,7 +219,7 @@ test('conector: crear, cambiar y asociar pedidos y negocios replica como en la p
   const mcp = herramienta(mcpDe(await tokenDe({ id: yo.id, name: 'admin' })));
   const ok = (r) => { assert.equal(r.isError, undefined, r.content?.[0]?.text); return r.structuredContent; };
   const monto = async (id) => Number((await call('GET', `/records/deal/${id}`)).data.record.props.amount);
-  const N = 880000 + Math.floor(Math.random() * 99999);
+  const N = 1630000 + Math.floor(Math.random() * 9000);
 
   const empresa = ok(await mcp('create_record', { object_type: 'company', properties: { name: `Conector Pedidos ${RUN} SA` } }));
   const d1 = ok(await mcp('create_record', { object_type: 'deal', properties: { dealname: `Conector uno ${RUN}`, pipeline: 'default', amount: 1 }, associate_with: [empresa.id] }));

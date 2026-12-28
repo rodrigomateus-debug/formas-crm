@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Cargando, esOperaciones, fmtFechaCorta, fmtMoneyExact, fmtNumber, http, Icon, ladoComercial, missingFor, qs, safeUrl, soloMira, useAsync, useMeta, useToast, type CrmRecord, type Stage } from '../lib';
+import { Cargando, esOperaciones, fmtFechaCorta, fmtMoneyExact, fmtNumber, http, ladoComercial, missingFor, qs, safeUrl, soloMira, useAsync, useMeta, useToast, type CrmRecord, type Stage } from '../lib';
 import { CreateRecord, Modal, RecordPicker, userOption } from '../components';
 import { MostrarOcultar } from '../botones';
 import { MenuMas, type AccionMas } from '../MenuMas';

@@ -4,6 +4,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { enLaBase } from './enLaBase.mjs';
 
 const BASE = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -186,8 +187,7 @@ test('negocio y pedido: el N° de PDV los asocia, y los pedidos entran desde Fin
   // un pedido normal; si lo tienen, vale ese y los dos salen en la lista de repetidos.
   // El pedido de Finnegans no se carga por la API (es de solo lectura): se pone directo en la base local, como quedaron.
   const { execFileSync } = await import('node:child_process');
-  const conPedido = (id, pedido) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command',
-    `UPDATE records SET props = json_set(props, '$.pedido_finnegans', '${pedido}') WHERE id = ${Number(id)}`], { stdio: 'pipe' });
+  const conPedido = (id, pedido) => enLaBase(`UPDATE records SET props = json_set(props, '$.pedido_finnegans', '${pedido}') WHERE id = ${Number(id)}`);
   const viejo = async (n) => {
     const r = (await api('POST', '/records/order', { props: { hs_order_name: `PDV ${n} · DEMO · Viejo ${RUN}`, pdv_finnegans: String(n), unidad_de_negocio: 'FP DEMO' } })).data;
     conPedido(r.id, `DEMO PEDVTASTP - ${n}`);

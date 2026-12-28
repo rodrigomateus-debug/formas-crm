@@ -1,12 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Cargando } from '../lib';
 import { achicarImagen, cabecerasVerComo, esDeposito, http, Icon, tienePerfil, unidadDeTexto, useMeta, useToast, verComo } from '../lib';
+import { contarEnvio } from '../sinGuardar';
 import { Rotulos } from '../Rotulos';
 import { useTema } from '../theme';
 import { useInstalar } from '../instalar';
 import { MEDIDAS, textoBultos, textoTotalPdv, totalBultos, type Bultos, type TotalBultosPdv } from '../bultos';
 import { BotonCerrar } from '../botones';
 import { VistaPdf } from '../pages/Bocetos';
+import { AmpliarFoto } from '../FotoProducto';
 import { Avatar, nombreEstado, UnidadBadge } from '../components';
 import './deposito.css';
 
@@ -507,7 +509,7 @@ function ChatInterno({ pedido, onCambio }: { pedido: number; onCambio: () => voi
       (async () => {
         const fd = new FormData();
         fd.append('archivo', await achicarImagen(f, 2000, 1_800_000), f.name || 'foto.jpg');
-        const res = await fetch(`/api/deposito/chat/${pedido}/adjuntos`, { method: 'POST', body: fd, credentials: 'same-origin', headers: cabecerasVerComo() });
+        const res = await contarEnvio(fetch(`/api/deposito/chat/${pedido}/adjuntos`, { method: 'POST', body: fd, credentials: 'same-origin', headers: cabecerasVerComo() }));
         const data = await res.json().catch(() => null) as { id?: number; error?: string } | null;
         if (!res.ok || !data?.id) throw new Error(data?.error ?? `Error ${res.status}`);
         return data.id;
@@ -557,7 +559,7 @@ function ChatInterno({ pedido, onCambio }: { pedido: number; onCambio: () => voi
                 {m.borrado ? <i className="dep-msj-borrado">Mensaje borrado</i> : <>
                   {m.body && <div className="dep-msj-txt">{sinMarcas(m.body)}</div>}
                   {m.adjuntos.length > 0 && <div className="dep-msj-fotos">{m.adjuntos.map((a) => (
-                    a.mime.startsWith('image/') ? <a key={a.id} href={`/api/deposito/adjuntos/${a.id}`} target="_blank" rel="noreferrer"><img src={`/api/deposito/adjuntos/${a.id}`} alt={a.nombre} /></a>
+                    a.mime.startsWith('image/') ? <AmpliarFoto key={a.id} url={`/api/deposito/adjuntos/${a.id}`} nombre={a.nombre} etiqueta={`Ver ${a.nombre}`}><img src={`/api/deposito/adjuntos/${a.id}`} alt="" /></AmpliarFoto>
                       : <a key={a.id} href={`/api/deposito/adjuntos/${a.id}`} target="_blank" rel="noreferrer">{a.nombre}</a>))}</div>}
                 </>}
               </div>
@@ -565,7 +567,7 @@ function ChatInterno({ pedido, onCambio }: { pedido: number; onCambio: () => voi
           );
         })}
       </div>
-      {fotos.length > 0 && <div className="dep-chat-pend">{fotos.map((f) => (
+      {fotos.length > 0 && <div className="dep-chat-pend" data-sin-guardar>{fotos.map((f) => (
         <span key={f.tmp} className={f.error ? 'error' : f.id ? '' : 'subiendo'} title={f.error}>
           <img src={f.url} alt="" /><button type="button" onClick={() => quitar(f.tmp)} aria-label="Sacar la foto"><Icon name="x" size={14} /></button>
         </span>))}</div>}
@@ -614,12 +616,13 @@ function Contador({ valor, onCambio, etiqueta, esperado }: { valor: number | nul
   );
 }
 
-// La foto del producto; si no hay o no carga, el ícono gris de imagen (crítica del 16/12/2026, punto 20).
-function Foto({ src }: { src: string | null }) {
+// La foto del producto, que se abre grande al tocarla; si no hay o no carga, el ícono gris de imagen (crítica del 16/12/2026, punto 20).
+function Foto({ src, nombre }: { src: string | null; nombre: string }) {
   const [rota, setRota] = useState(false);
   useEffect(() => setRota(false), [src]);
   const ok = src && !rota;
-  return <span className={`dep-foto${ok ? '' : ' sin'}`}>{ok ? <img src={src} alt="" loading="lazy" onError={() => setRota(true)} /> : <Icon name="image" size={28} />}</span>;
+  if (!ok) return <span className="dep-foto sin"><Icon name="image" size={28} /></span>;
+  return <AmpliarFoto url={src} nombre={nombre} className="dep-foto"><img src={src} alt="" loading="lazy" onError={() => setRota(true)} /></AmpliarFoto>;
 }
 
 // Lo que se va contando y todavía no se anotó, por tarjeta y producto: si se cambia de tarjeta (o se actualiza la lista),
@@ -664,7 +667,7 @@ function ProductoCtl({ t, p, motivos, verifica, controla, bul, onCambio }: { t: 
       (async () => {
         const fd = new FormData();
         fd.append('archivo', await achicarImagen(f, 2000, 1_800_000), f.name || 'foto.jpg');
-        const res = await fetch(`/api/deposito/chat/${t.pedido_id}/adjuntos`, { method: 'POST', body: fd, credentials: 'same-origin', headers: cabecerasVerComo() });
+        const res = await contarEnvio(fetch(`/api/deposito/chat/${t.pedido_id}/adjuntos`, { method: 'POST', body: fd, credentials: 'same-origin', headers: cabecerasVerComo() }));
         const data = await res.json().catch(() => null) as { id?: number; error?: string } | null;
         if (!res.ok || !data?.id) throw new Error(data?.error ?? `Error ${res.status}`);
         return data.id;
@@ -711,7 +714,7 @@ function ProductoCtl({ t, p, motivos, verifica, controla, bul, onCambio }: { t: 
   return (
     <li className={`dep-producto${c ? ` ctl-${c.verificado === 'devuelto' ? 'devuelto' : c.estado}` : ''}`}>
       <div className="dep-producto-arriba">
-        <Foto src={p.foto} />
+        <Foto src={p.foto} nombre={lindo(p.nombre)} />
         <span className="dep-producto-txt">
           <span className="dep-producto-cant">{entra && <small>Esperan</small>}{p.cantidad != null ? num.format(p.cantidad) : '–'}</span>
           <span className="dep-producto-nombre">{lindo(p.nombre)}</span>
@@ -763,7 +766,7 @@ function ProductoCtl({ t, p, motivos, verifica, controla, bul, onCambio }: { t: 
             <label className="dep-grande foto"><Icon name="camera" size={22} />Foto (opcional)
               <input type="file" accept="image/*" capture="environment" multiple hidden onChange={(e) => { subir([...(e.target.files ?? [])]); e.target.value = ''; }} />
             </label>
-            {fotos.map((f) => <span key={f.tmp} className={`dep-mini${f.id ? '' : ' subiendo'}`}><img src={f.url} alt="" /></span>)}
+            {fotos.map((f) => <span key={f.tmp} data-sin-guardar className={`dep-mini${f.id ? '' : ' subiendo'}`}><img src={f.url} alt="" /></span>)}
           </div> : null}
           <div className="dep-ctl-botones">
             <button type="button" className="dep-grande rojo" disabled={guardando || subiendo || !motivo || (motivo === 'Otro' && !nota.trim())}
@@ -811,7 +814,7 @@ function ProductoCtl({ t, p, motivos, verifica, controla, bul, onCambio }: { t: 
                   <Icon name="camera" size={22} />{sinFoto ? 'Foto (opcional)' : 'Sacar foto'}
                   <input type="file" accept="image/*" capture="environment" multiple hidden onChange={(e) => { subir([...(e.target.files ?? [])]); e.target.value = ''; }} />
                 </label>
-                {fotos.map((f) => <span key={f.tmp} className={`dep-mini${f.id ? '' : ' subiendo'}`}><img src={f.url} alt="" /></span>)}
+                {fotos.map((f) => <span key={f.tmp} data-sin-guardar className={`dep-mini${f.id ? '' : ' subiendo'}`}><img src={f.url} alt="" /></span>)}
               </div>
               <div className="dep-ctl-botones">
                 <button type="button" className="dep-grande rojo" disabled={guardando || subiendo || !motivo || (!sinFoto && !fotos.some((f) => f.id)) || (motivo === 'Otro' && !nota.trim())}
@@ -923,7 +926,7 @@ function FotoRealCtl({ t, p, controla, onCambio }: { t: Tarjeta; p: Producto; co
     try {
       const fd = new FormData();
       fd.append('archivo', await achicarImagen(file, 2000, 1_800_000), file.name || 'foto.jpg');
-      const res = await fetch(`/api/deposito/chat/${t.pedido_id}/adjuntos`, { method: 'POST', body: fd, credentials: 'same-origin', headers: cabecerasVerComo() });
+      const res = await contarEnvio(fetch(`/api/deposito/chat/${t.pedido_id}/adjuntos`, { method: 'POST', body: fd, credentials: 'same-origin', headers: cabecerasVerComo() }));
       const data = await res.json().catch(() => null) as { id?: number; error?: string } | null;
       if (!res.ok || !data?.id) throw new Error(data?.error ?? `Error ${res.status}`);
       await http('POST', '/deposito/foto', { tarjeta: t.clave, producto: p.id, adjunto: data.id });
@@ -942,7 +945,7 @@ function FotoRealCtl({ t, p, controla, onCambio }: { t: Tarjeta; p: Producto; co
     const titulo = `Foto real ${etiqueta}${f.quien ? `, de ${f.quien}` : ''}`;
     return (
       <span className="dep-foto-real">
-        <a href={src} target="_blank" rel="noreferrer" title={titulo}><img src={src} alt={titulo} loading="lazy" /></a>
+        <AmpliarFoto url={src} nombre={titulo} title={titulo} etiqueta={`Ver la ${titulo.replace('Foto', 'foto')}`}><img src={src} alt="" loading="lazy" /></AmpliarFoto>
         <span>Foto real</span>
         {controla && <label className="dep-link">Cambiar{input}</label>}
         {controla && <button type="button" className="dep-link-rojo" onClick={() => void sacar()}>Sacar</button>}
@@ -1066,7 +1069,7 @@ function BultosCtl({ t, bul }: { t: Tarjeta; bul: BultosEstado }) {
   const [rotulos, setRotulos] = useState(false);
   useEffect(() => { setEditando(false); setRotulos(false); }, [t.clave]);
   return (
-    <div className="dep-bultos-ctl">
+    <div className="dep-bultos-ctl" data-sin-guardar={bul.sinGuardar || undefined}>
       <div className="dep-bultos-cab"><Icon name="box" size={22} /><b>{total ? `Bultos totales: ${num.format(total)}` : 'Bultos totales'}</b>
         <span>{total ? textoRenglones(cuentan) : 'Todavía no se anotaron: tocá «+ Bultos» en cada producto'}</span>
         <span className="dep-bultos-estado" role="status">{bul.estado === 'guardando' ? 'Guardando…' : bul.estado === 'guardado' ? '✓ Guardado' : bul.sinGuardar ? 'Sin guardar…' : ''}</span></div>

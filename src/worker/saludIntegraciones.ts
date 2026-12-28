@@ -4,7 +4,7 @@ import { serviceToken } from './google';
 import { suscripcionDarwin } from './darwin';
 import { cuentaSes, leerEnvio } from './envio';
 import { cu } from './clickup';
-import type { Integracion } from './saludBaseCalc';
+import { avisoFinnegans, type Integracion } from './saludBaseCalc';
 
 // Salud del Hub, PR B del plan unificado (pedido de Rodrigo del 17/12/2026: «nunca debería dejar de funcionar»; docs/SALUD.md):
 // una vez por día, con el informe de la base, se prueba cada conexión con otro servicio con la llamada más barata que
@@ -44,7 +44,11 @@ export async function probarIntegraciones(env: Env): Promise<Integracion[]> {
     if (!(await finnegansToken(env))) throw new Error('No devolvió token');
     const st = await finnegansState(env.DB);
     if (st.error) return { ok: false, detalle: `La clave anda, pero la última lectura falló: ${st.error}`.slice(0, 300) };
-    if (st.at && horas(st.at) > 6) return { aviso: `La última lectura de facturas fue hace ${Math.round(horas(st.at))} horas.` };
+    // Las que se siguen intentando (misma condición que syncFacturas), desde cuándo espera la más vieja.
+    const cola = await env.DB.prepare(`SELECT MIN(p.created_at) AS desde FROM facturas_pendientes p JOIN records r ON r.id = p.record_id AND r.archived = 0
+      WHERE p.intentos < 5`).first<{ desde: string | null }>();
+    const aviso = st.at ? avisoFinnegans(horas(st.at), cola?.desde ? horas(cola.desde) : 0) : null;
+    if (aviso) return { aviso };
   });
 
   // Google (Gmail y Calendar, por delegación de dominio): que la cuenta de servicio pueda entrar, y que Gmail se lea.

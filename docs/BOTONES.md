@@ -43,6 +43,21 @@ Basado en las guías públicas de [IBM Carbon](https://carbondesignsystem.com/co
 - El **«Crear» de la barra de arriba** va con borde (secundario): el azul queda para la acción principal de cada
   pantalla (decisión del 16/12/2026).
 
+## Expandir y colapsar todo
+
+El botón de la fila de vista es uno solo, `BotonColapsar` (`vistaControles.tsx`), y **dice lo que va a hacer** (pedido de
+Rodrigo del 24/12/2026): «Colapsar productos» cuando están abiertos, «Expandir productos» cuando están cerrados. El texto lo
+arma el componente a partir de `abierto`; las pantallas no lo escriben. No se pinta de celeste: no es un filtro.
+
+- **Unos abiertos y otros cerrados**: si queda alguno abierto a la vista, dice «Colapsar» y cierra todos; recién con todos
+  cerrados dice «Expandir» (`hayAbiertos`). Vale igual para la flecha del encabezado de la tabla de Producción.
+- **Pedidos entregados y anulados**: «Expandir» los deja cerrados, como siempre, salvo que sean los únicos a la vista.
+- **Columnas vacías**: «Colapsar vacías» y «Expandir vacías» siguen lo elegido en la vista, no una columna abierta a mano.
+- **Lo que se abre de a uno** (un pedido, un PDV, un grupo, los talles, una columna, las direcciones de una empresa) dice lo
+  mismo al pasar el mouse, con `verboColapsar`. Lo que muestra un detalle con texto sigue con `MostrarOcultar`.
+
+Prueba: `test/pantalla-colapsar.test.mjs`.
+
 ## Depósito
 
 El Depósito usa la misma lógica con botones más grandes para el dedo (48 px los de acción, 44 px los livianos). Dos

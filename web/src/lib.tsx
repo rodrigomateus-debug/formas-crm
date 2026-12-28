@@ -1,5 +1,7 @@
+import { LogoCarga } from './LogoCarga';
 import { EMPRESA, tieneSeccion, type ClaveSeccion } from '../../src/empresa';
 import { coordinarLecturas } from './lecturas';
+import { contarEnvio } from './sinGuardar';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ETAPA_ANTICIPO, nombreEtapaPedido } from './etapasPedido';
 
@@ -25,7 +27,7 @@ export interface Pipeline { id: string; label: string; display_order: number; te
 // perfiles: todos sus perfiles (JSON), el primero el principal; profile, por compatibilidad. ve / ve_usuarios / gerencia_team: Qué ve y
 // la gerencia (src/worker/alcance.ts); vienen en el usuario de la sesión (meta.me) y en Configuración → Usuarios.
 export interface User { id: number; email: string; name: string; role: string; profile: string; perfiles?: string | null; team_id: number | null; extra_teams?: string; pipelines?: string | null; active: number; photo_url?: string | null; deleted_at?: string | null; superadmin?: number; direccion?: number; agente_facturacion?: number;
-  ve?: string; ve_usuarios?: string; gerencia_team?: number | null; apodo?: string | null }
+  ve?: string; ve_usuarios?: string; gerencia_team?: number | null; apodo?: string | null; sonido_mensajes?: number }
 // Con qué se saluda a la persona («Hola, …»; pedido de Rodrigo del 17/12/2026): su apodo o, si no tiene, su primer nombre
 // (src/worker/apodo.ts). Solo en los saludos: en fichas, listas e historial cada uno sigue con su nombre.
 export const saludoDe = (u?: { name?: string | null; apodo?: string | null } | null) => (u?.apodo ?? '').trim() || (u?.name ?? '').trim().split(/\s+/)[0] || '';
@@ -102,11 +104,14 @@ export interface Meta {
   // Los Hubs de las otras empresas del grupo (src/worker/otrosHubs.ts).
   otros_hubs?: Array<{ clave: string; empresa: string; nombre: string; icono: string; url: string }>;
   // Lo que está en prueba (src/worker/betaLista.ts): lleva la etiqueta «Beta» (beta.tsx).
-  beta?: string[] }
+  beta?: string[];
+  // Quién está usando el Hub (presencia.ts): el pase de la conexión, quién es uno y si ve a los demás. null: no le toca.
+  presencia?: { pase: string; yo: number; ve: boolean } | null }
 // Por qué no hay «Crear pedido» (el mismo texto que devuelve el servidor).
 export const SIN_CREAR_PEDIDOS = 'Los pedidos vienen de Finnegans: no se crean a mano en el Hub. Cargalo en Finnegans y entra solo (en Producción, «Traer pedidos nuevos» lo trae ya). Acá se pueden mover y editar.';
 // unidad: la unidad de negocio de un contacto (la de su empresa), que manda el servidor en las listas.
-export interface CrmRecord { id: number; type: ObjectType; name: string; props: Record<string, any>; created_at: string; updated_at: string; archived: boolean; created_by?: number | null; tags?: number[]; unidad?: UnidadCalculada }
+export interface CrmRecord { id: number; type: ObjectType; name: string; props: Record<string, any>; created_at: string; updated_at: string; archived: boolean; created_by?: number | null; tags?: number[]; unidad?: UnidadCalculada;
+  coincide?: { palabras: string[]; productos: Array<{ nombre: string; detalle: string | null }> } }   // pedidos: qué producto coincidió con lo buscado (productoBuscado.tsx)
 export interface Activity {
   id: number; type: 'note' | 'email' | 'call' | 'meeting' | 'task' | 'whatsapp'; occurred_at: string; owner_id: number | null; subject: string; body: string;
   direction: string | null; status: string | null; outcome: string | null; due_at: string | null; completed_at: string | null; priority: string | null;
@@ -225,13 +230,15 @@ async function guardar<T>(method: string, path: string, body: unknown, extra: Re
   const clave = extra['x-clave-cambio'] ?? nuevaClave();
   const conClave = { ...extra, 'x-clave-cambio': clave };
   try {
-    return await httpUnaVez<T>(method, path, body, conClave);
+    return await contarEnvio(httpUnaVez<T>(method, path, body, conClave));
   } catch (e) {
     if (!esOcupada(e)) throw e;
   }
   const pendiente: Pendiente = { clave, method, path, body, extra: conClave, at: Date.now(), usuario: usuarioActual };
   if (!(body instanceof FormData)) escribirFila([...leerFila().filter((p) => p.clave !== clave), pendiente]);
-  return reintentarHastaQueEntre<T>(pendiente);
+  const espera = reintentarHastaQueEntre<T>(pendiente);
+  // Lo que quedó en la fila sigue solo aunque se recargue; un archivo no entra en la fila, y hay que esperarlo (sinGuardar.ts).
+  return leerFila().some((p) => p.clave === clave) ? espera : contarEnvio(espera);
 }
 
 async function reintentarHastaQueEntre<T>(p: Pendiente): Promise<T> {
@@ -580,7 +587,10 @@ export async function achicarImagen(file: File, lado = 2000, max = 1_800_000): P
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(bmp.width * escala);
   canvas.height = Math.round(bmp.height * escala);
-  canvas.getContext('2d')!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#fff';   // un PNG con fondo transparente quedaba con fondo negro en el JPEG
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
   bmp.close();
   let blob: Blob | null = null;
   for (const q of [0.85, 0.75, 0.6, 0.5]) {
@@ -785,6 +795,7 @@ const paths: Record<string, string> = {
   reply: 'M9 15l-5-5 5-5M4 10h10a6 6 0 0 1 6 6v3',
   send: 'M4 12l16-8-6 16-2.5-6.5z',
   at: 'M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM16 12v1.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-3.5 7.1',
+  sound: 'M11 5 6.5 9H3v6h3.5l4.5 4zM15 9a4 4 0 0 1 0 6M17.8 6.2a8 8 0 0 1 0 11.6',
   bell: 'M6 16V11a6 6 0 1 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0',
   calendar: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M8 14h2M14 14h2M8 17h2',
   // Un volante: los choferes.
@@ -795,6 +806,8 @@ const paths: Record<string, string> = {
   star: 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z',
   // Una llave: el código de ingreso del perfil Depósito.
   key: 'M8 15a4 4 0 1 1 3.5-6M11.5 9H21l-2 2.5 2 2.5h-3l-1.5-1.5L15 14h-3.5M8 13.5h.01',
+  // La carita de un agente: quien usa el Hub a través de Claude (PresenciaBoton.tsx).
+  agente: 'M7.5 8h9a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3h-9a3 3 0 0 1-3-3v-5a3 3 0 0 1 3-3zM12 8V4.5M12 4.5h.01M9.3 12.6v1.4M14.7 12.6v1.4',
   // Una caja: los bultos.
   box: 'M3 7.5 12 3l9 4.5v9L12 21l-9-4.5zM3 7.5l9 4.5 9-4.5M12 12v9',
   // Flechas de lo que sale y lo que entra del depósito.
@@ -813,46 +826,19 @@ export function Icon({ name, size }: { name: keyof typeof paths | string; size?:
   );
 }
 
-// ---------- Cargando: el logo del Hub («Módulos») animado ----------
-// Los cuatro bucles del logo del Hub (el de la app instalable, web/public/hub-512.png), sin la placa azul: cada bucle se
-// dibuja con una línea, se rellena, aparece el verde y el logo gira de a cuartos de vuelta; después se apaga y vuelve a
-// empezar (opción «C» que eligió Rodrigo el 17/12/2026).
-// «chico» va dentro de un renglón o panel; «pantalla» ocupa toda la ventana (la primera carga del Hub).
+// ---------- Cargando: el logo de la empresa, animado (LogoCarga.tsx) ----------
 export const CINTA = 'M595.71,272.9c-21.44-30.93-47.87-48.56-76.44-50.98-30.49-2.56-62.21,11.97-91.74,42.09-32.04,32.68-54.15,72.92-74.21,113.41-1.31,2.64-5.04,2.63-6.35,0-19.71-39.86-41.64-79.25-72.76-111.79-30.79-32.2-64.09-47.13-96.27-43.3-31.6,3.8-59.71,25.57-81.3,62.95-19.14,33.15-23.2,63.88-12.07,91.33,18.28,45.06,72.87,68.93,115.46,81.01,48.52,13.77,99.38,20.76,149.93,20.76,22.91,0,45.76-1.44,68.28-4.32,59.23-7.6,137.99-25.25,176.82-66.17,35.1-37,35.33-84.94.64-134.99ZM284.99,406.59c-27.92-3.87-56.29-9.12-82.88-18.35-33.03-11.47-51.1-23.78-55.26-37.61-3.33-11.08,1.9-25.73,15.54-43.55,8.97-11.71,17.27-17.96,24.67-18.59.44-.04.89-.05,1.35-.05,7.97,0,18.02,5.73,30.66,17.46,28.16,26.14,48.88,62.27,66.92,99.32.34.69-.24,1.49-1,1.39ZM553.14,350.63c-4.15,13.84-22.23,26.14-55.26,37.61-26.59,9.23-54.96,14.48-82.88,18.35-.76.11-1.34-.69-1-1.39,18.04-37.05,38.76-73.18,66.92-99.32,12.64-11.73,22.7-17.46,30.66-17.46.46,0,.91.02,1.35.05,7.4.63,15.7,6.89,24.67,18.59,13.64,17.82,18.87,32.47,15.54,43.55Z';
-const HUB_BUCLE = 'M-5-5C-49-4-122-9-158-48C-205-98-125-191-69-176C-23-164-4-86-5-5Z';
-const HUB_HUECO = 'M-42-42C-48-84-67-131-86-131C-103-131-132-100-131-86C-129-67-85-48-42-42Z';
-// En el orden en que se dibujan: arriba a la derecha (el verde del logo), abajo a la derecha, abajo a la izquierda y
-// arriba a la izquierda.
-const HUB_GIROS = [90, 180, 270, 0];
 // Es la carga por defecto de todo el Hub (Rodrigo 18/12/2026: «en todas las cargas que ese ícono sea el por defecto»):
 // `pantalla` al abrir, el normal en el lugar de una lista o un panel, `chico` en un renglón (con su texto al lado) e `icono`
 // solo el logo, en línea, donde antes giraba una ruedita (subiendo un archivo, mandando un GIF). Nada de «Cargando…» suelto
 // ni ruedas propias: test/cargando-regla.test.mjs falla si vuelve a aparecer uno.
 export function Cargando({ texto = 'Cargando…', chico, pantalla, icono }: { texto?: string; chico?: boolean; pantalla?: boolean; icono?: boolean }) {
-  if (icono) return <span className="formas-loader icono" role="status" aria-label={texto}><LogoGirando /></span>;
+  if (icono) return <span className="formas-loader icono" role="status" aria-label={texto}><LogoCarga solo /></span>;
   return (
     <div className={`formas-loader${chico ? ' chico' : ''}${pantalla ? ' pantalla' : ''}`} role="status" aria-live="polite">
-      <LogoGirando />
+      <LogoCarga solo={!pantalla} />
       {texto && <span className="t">{texto}</span>}
     </div>
-  );
-}
-function LogoGirando() {
-  return (
-      <svg viewBox="0 0 512 512" aria-hidden="true">
-        <g transform="translate(256 256)">
-          <g className="giro">
-            {HUB_GIROS.map((g, i) => (
-              <g key={g} className={`modulo m${i}`} transform={`rotate(${g})`}>
-                <path className="bucle" fillRule="evenodd" d={HUB_BUCLE + HUB_HUECO} />
-                {i === 0 && <path className="lleno" d={HUB_BUCLE} />}
-                <path className="trazo" d={HUB_BUCLE} pathLength={1} />
-                <path className="trazo" d={HUB_HUECO} pathLength={1} />
-              </g>
-            ))}
-          </g>
-        </g>
-      </svg>
   );
 }
 

@@ -1,3 +1,4 @@
+import { bocetosPorProducto, estadoArchivo, ultimoBoceto } from './bocetoRegla';
 import type { Ctx, Env } from './env';
 import { llamarApi, type Exec } from './mcpPuente';
 
@@ -101,6 +102,7 @@ export const FICHA_TOOLS: Tool[] = [
   {
     name: 'bocetos',
     description: 'Los bocetos de un negocio o pedido (y, en un pedido, los de sus negocios), con estado (aprobado, como arrancan todos; para_aprobar si alguien vio que está mal), tipo y producto. '
+      + 'cliente: espera (se le mandó y no contestó), mandar (versión nueva, falta mandársela), cambios (pidió cambios: cliente_dijo) o aprobado; vacío, no se le mandó para aprobar (bocetos_cliente). '
       + 'nota: qué cambió si repite otro. tiene_datos: se hizo con el Boceteador y se puede volver a abrir. Para ver, bajar o mandar uno, boceto_archivo y boceto_mandar con «boceto:<id>». Se suben desde la pantalla; para hacer o repetir uno, boceto_preparar.',
     readOnly: true,
     inputSchema: { type: 'object', properties: { type: TIPO, id: ID }, required: ['type', 'id'] },
@@ -112,7 +114,7 @@ export const FICHA_TOOLS: Tool[] = [
       + 'registro, como «boceto:12»; tiene que ser PDF) abre «Repetir con cambios»: logo, medida y boceto quedan igual y cambian el PDV (sale del pedido), la cantidad y las '
       + 'observaciones. Sin `repetir`, abre el Boceteador para uno nuevo, con el producto traído de formas.shop por su código (fotos, medidas, color, material y área de '
       + 'impresión) y el logo que ese producto ya tiene elegido (logo_cambiar); con un solo producto no hace falta `producto`. NO lo guarda: el PDF se dibuja en el navegador, así que la persona abre el link, lo mira y toca '
-      + '«Guardar en el pedido». producto: la clave de productos_logo_boceto.',
+      + '«Guardar en el pedido». producto: la clave de productos_logo_boceto; si dos productos comparten la clave (SKU genérico), «clave|nombre».',
     readOnly: true,
     inputSchema: {
       type: 'object',
@@ -150,7 +152,8 @@ export const FICHA_TOOLS: Tool[] = [
     name: 'productos_logo_boceto',
     description: 'Cada producto de un pedido (sin los servicios; una prenda con talles es un producto) con su foto y si ya tiene logo y boceto, '
       + 'como la lista de «Cargar en un producto» de la conversación: logo elegido, sugerido (no se eligió; la empresa tiene logos y logo_id es el primero que se sugiere) o falta; '
-      + 'boceto aprobado, para_aprobar o falta (vale el último cargado; `bocetos` los trae todos). `producto` es la clave para logo_cambiar y boceto_cambiar.',
+      + 'boceto aprobado, esperando_cliente (se le mandó y no contestó), para_aprobar o falta (vale el último cargado; `bocetos` los trae todos). `producto` es la clave para logo_cambiar y boceto_cambiar; `tarea`, la de producto_foto. '
+      + 'Una `foto` que empieza con /api/produccion/ la cargó alguien en el Hub para ese pedido.',
     readOnly: true,
     inputSchema: { type: 'object', properties: { id: { type: 'number', description: 'Id del pedido' } }, required: ['id'] },
     run: async (a, ctx, env, _b, exec) => {
@@ -162,6 +165,23 @@ export const FICHA_TOOLS: Tool[] = [
         llamarApi(env, ctx, exec, 'GET', `/records/order/${id}/logos`),
       ]);
       return { productos: logoYBocetoPorProducto(prods, bocetos, logos) };
+    },
+  },
+  {
+    name: 'producto_foto',
+    description: 'Cambiar la foto de un producto de un pedido, como «Cambiar foto» al agrandarla: vale solo para ese producto en ese pedido, en todas las pantallas '
+      + '(pedido, Producción, Cronograma, Depósito) y en los mails, y ninguna sincronización la pisa. `id`: el pedido; `tarea`: la del producto en productos_logo_boceto '
+      + '(null = el pedido todavía no tiene PDV y no se puede); la imagen, en `base64` con `tipo` o en `url` https (JPG, PNG, WebP, GIF o HEIC, hasta 5 MB). Con '
+      + '`original: true` borra la cargada y vuelve a la de siempre. En una prenda con talles cambia la de todos. Quien ve el pedido y no es de solo lectura.',
+    inputSchema: {
+      type: 'object',
+      properties: { id: ID, tarea: { type: 'string' }, base64: { type: 'string' }, tipo: { type: 'string', enum: ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic'] },
+        url: { type: 'string' }, original: { type: 'boolean' } },
+      required: ['id', 'tarea'],
+    },
+    run: (a, ctx, env, _b, exec) => {
+      const ruta = `/records/order/${Number(a.id)}/productos/${encodeURIComponent(String(a.tarea))}/foto`;
+      return a.original ? llamarApi(env, ctx, exec, 'DELETE', ruta) : llamarApi(env, ctx, exec, 'POST', ruta, { body: { base64: a.base64, tipo: a.tipo, url: a.url } });
     },
   },
   {
@@ -241,26 +261,27 @@ export const FICHA_TOOLS: Tool[] = [
 // Lo de la herramienta productos_logo_boceto, igual que la lista de CargarAdjunto.tsx (productosParaElegir de web/src/talles.ts
 // y estadoArchivos): un producto por grupo de talles, sin servicios; el boceto o logo guardado en cualquiera de sus talles
 // es del producto.
-type Renglon = { code: string | null; name: string; tipo?: string | null; grupo?: string | null; image_url?: string | null };
+type Renglon = { code: string | null; name: string; tipo?: string | null; grupo?: string | null; image_url?: string | null; clickup_task?: string | null };
 type LogoRes = { logos: Array<{ id: number; etiqueta: string | null; nombre: string; principal: number; curvas: string }>; elegidos: Array<{ producto: string; logo_id: number }> };
-type BocetoRes = { bocetos: Array<{ id: number; producto: string | null; estado: string; tipo: string; version: number }> };
+type BocetoRes = { bocetos: Array<{ id: number; producto: string | null; producto_nombre?: string | null; estado: string; cliente?: string | null; tipo: string; version: number }> };
 export function logoYBocetoPorProducto(prods: { items?: Renglon[]; grupos?: Record<string, { nombre: string }> | null }, bocetos: BocetoRes, logos: LogoRes) {
-  const lista: Array<{ producto: string; nombre: string; foto: string | null; claves: string[] }> = [];
+  const lista: Array<{ producto: string; nombre: string; foto: string | null; tarea: string | null; claves: string[] }> = [];
   const deGrupo = new Map<string, (typeof lista)[number]>();
   for (const it of prods.items ?? []) {
     const g = it.grupo ? prods.grupos?.[it.grupo] : undefined;
     const clave = it.code || it.name;
     const ya = g ? deGrupo.get(it.grupo!) : undefined;
-    if (ya) { ya.claves.push(clave); ya.foto ??= it.image_url ?? null; continue; }
+    if (ya) { ya.claves.push(clave); ya.foto ??= it.image_url ?? null; ya.tarea ??= it.clickup_task ?? null; continue; }
     if (!g && it.tipo === 'servicio') continue;
-    const p = { producto: clave, nombre: g?.nombre ?? it.name, foto: it.image_url ?? null, claves: [clave] };
+    const p = { producto: clave, nombre: g?.nombre ?? it.name, foto: it.image_url ?? null, tarea: it.clickup_task ?? null, claves: [clave] };
     if (g) deGrupo.set(it.grupo!, p);
     lista.push(p);
   }
   const nombre = (l: LogoRes['logos'][number]) => l.etiqueta || l.nombre.replace(/\.[a-z0-9]+$/i, '');
   const sugerido = logos.logos.find((l) => l.principal) ?? logos.logos[0] ?? null;
-  return lista.map(({ claves, ...p }) => {
-    const bs = bocetos.bocetos.filter((b) => b.producto != null && claves.includes(b.producto));
+  const deCada = bocetosPorProducto(bocetos.bocetos, lista);
+  return lista.map(({ claves, ...p }, i) => {
+    const bs = deCada[i];
     const idElegido = logos.elegidos.find((e) => claves.includes(e.producto))?.logo_id;
     const elegido = idElegido ? logos.logos.find((l) => l.id === idElegido) ?? null : null;
     const logo = elegido ?? sugerido;
@@ -268,8 +289,8 @@ export function logoYBocetoPorProducto(prods: { items?: Renglon[]; grupos?: Reco
       ...p,
       logo: elegido ? 'elegido' : logo ? 'sugerido' : 'falta',
       logo_id: logo?.id ?? null, logo_nombre: logo ? nombre(logo) : null, logo_curvas: logo?.curvas ?? null,
-      boceto: !bs.length ? 'falta' : bs.reduce((u, b) => (b.id > u.id ? b : u)).estado === 'aprobado' ? 'aprobado' : 'para_aprobar',
-      bocetos: bs.map((b) => ({ id: b.id, estado: b.estado, tipo: b.tipo, version: b.version })),
+      boceto: !bs.length ? 'falta' : estadoArchivo(ultimoBoceto(bs)!),
+      bocetos: bs.map((b) => ({ id: b.id, estado: b.estado, cliente: b.cliente ?? null, tipo: b.tipo, version: b.version })),
     };
   });
 }

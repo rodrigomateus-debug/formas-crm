@@ -17,6 +17,26 @@ artículo en el PDV (ver «Bocetos de producción»); solo se adjunta, no se cam
 Rodrigo del 20/11/2026): al anular el pedido a mano en el CRM, se anulan en ClickUp el PDV y sus artículos no entregados
 (ver «Anulado a mano en el CRM», más abajo).
 
+## Buscar por producto (28/12/2026)
+
+Idea del Buzón de ideas. El buscador de Pedidos es el mismo de
+siempre: además de PDV, nombre y cliente, trae los pedidos que llevan lo que se escribe. En el tablero, la lista y el celular.
+`src/worker/pedidosProducto.ts`:
+
+- Mira el nombre de cada producto (el de la ficha y el que le puso Producción), el SKU y la descripción del renglón de Finnegans, que en
+  un genérico es el producto real. Sin tildes, mayúsculas ni plural. Con varias palabras, tienen que estar todas en el mismo
+  producto, en cualquier orden. No cuentan los servicios (envío, setup de logo) ni los artículos anulados en Producción.
+- Se ve por qué apareció cada pedido: el nombre resaltado o, si los productos están colapsados o coincidió el SKU o la
+  descripción, un renglón «Lleva Mochila urbana y 1 más» (`web/src/productoBuscado.tsx`).
+- Se suma a los filtros, los totales, «Seleccionar los N» y Exportar. Cada perfil ve solo los pedidos que ya veía.
+- Un número solo, un mail o menos de 3 letras no buscan por producto.
+- La API lo hace con `por_producto=1`. La lupa de arriba y los campos para elegir un pedido no lo mandan: ahí se busca uno
+  puntual y salen 6 u 8. El conector (`search_records` de pedidos) lo hace siempre y dice cuál fue en `productos_que_coinciden`.
+- Carga de la base: los productos se recorren una sola vez por búsqueda y los pedidos encontrados van como una lista a las demás consultas del
+  tablero. Con unos 26.000 renglones y 7.300 pedidos inventados lee unas 52.000 filas, en unos 60 ms en local.
+
+Pruebas: `test/pedidos-producto.test.mjs` y `test/pantalla-pedidos-producto.test.mjs`.
+
 ## Nadie crea pedidos a mano (18/12/2026)
 
 Pedido de Rodrigo del 18/12/2026: «deshabilitemos la opción de crear pedidos a los usuarios, por ahora. Ni por API ni por el
@@ -44,13 +64,16 @@ de Finnegans. `src/worker/controlFin.ts`, solo administradores, por ahora sin pa
 
 - **Ver** (`GET /api/pedidos/control?desde&hasta`, `pedidos_control_finnegans`): hasta 31 días por vez, 3 consultas a
   Finnegans. Dice cuántos coinciden, cuáles están en el Hub sin su pedido de Finnegans, cuáles faltan, cuáles tienen otro
-  monto, cuáles están anulados solo en el Hub y cuáles sobran. No cambia nada.
+  monto u otro CUIT, cuáles están anulados solo en el Hub y cuáles sobran. No cambia nada.
 - **Enlazar y traer** (`POST /api/pedidos/control`, `pedidos_control_aplicar`): solo los que se eligen, hasta 40 por vez.
   - Enlazar pone el número, el total, la fecha y la razón social de Finnegans. No cambia la etapa ni la fecha de modificación.
     Si el pedido tiene negocio, el monto del negocio sigue al del pedido, como siempre (`montos.ts`).
   - Traer da de alta un pedido viejo que nunca entró, como «Entregado» y con su fecha: no arma PDV en Producción ni crea
     tareas o avisos. Se ata a un negocio solo si el negocio tiene cargado ese número. Los de los últimos 30 días no se
     traen por acá, porque entran solos. Sus productos los lee después la corrida de cada hora.
+  - Corregir el cliente (`corregir_cliente`) le pone a un pedido ya enlazado la razón social y el CUIT de Finnegans. La empresa
+    que tiene queda, y esa razón social pasa a ser una de las suyas (`razones.ts`). Los cambios nuevos entran solos y con aviso
+    (`aplicarRazones`); esto es para los que cambiaron en Finnegans antes de que el Hub los mirara.
 
 Los pedidos que maneja Soutex y factura Formas por un tema administrativo no son del Hub de Formas (Rodrigo, 23/12/2026): los
 PEDVTAST y los del mismo cliente cargados con otro tipo de pedido (`esDeSoutex`, `scripts/pedidos-totales.mjs`). No entran
@@ -250,10 +273,11 @@ cliente, sin el detalle interno (proveedor, impresor, fechas de ingreso y retiro
   desde «Columnas».
 - **Tablero**, como el de Producción: cada tarjeta con sus productos adentro (hasta 4 y «+ N productos más»), con su
   estado y quién lo tiene; arriba, quién tiene el pedido, cuántos están listos, lo que le toca y, si Producción propuso
-  otra fecha, «Nueva fecha mar 24/11 +4 d» (la pactada ya está en la tarjeta). Con los productos a la vista no van las
-  miniaturas ni el resumen de ClickUp («2 en el impresor…»).
-- **Abrir y cerrar**: la flecha de cada pedido (en la tarjeta, «3 productos»), o «Colapsar productos» / «Expandir
-  productos» para todos: el tablero queda compacto, sin el detalle por producto, o con el detalle. Por defecto,
+  otra fecha, «Nueva fecha mar 24/11 +4 d» (la pactada ya está en la tarjeta). Los productos van **al final de la tarjeta**,
+  en un solo bloque (pedido del 24/12/2026): «6 productos» con sus fotos (hasta 3 y «+3») y, al expandir, el
+  detalle en ese mismo lugar. Con los productos a la vista no van las fotos ni el resumen de ClickUp («2 en el impresor…»).
+- **Abrir y cerrar**: la flecha de cada pedido (en la tarjeta, «3 productos» o sus fotos), o «Colapsar productos» / «Expandir
+  productos» para todos ([cómo se decide qué dice](BOTONES.md#expandir-y-colapsar-todo)): el tablero queda compacto, sin el detalle por producto, o con el detalle. Por defecto,
   abiertos, salvo los entregados y anulados. Un clic en un producto abre la vista previa del pedido.
 - **Dónde queda «expandir o colapsar todos»** (pedido de Rodrigo del 17/11/2026): en una **vista guardada**, es parte de
   la vista, como los filtros o las columnas. Al cambiarlo se prende «Guardar» («Cambios sin guardar en …»), «Descartar»
@@ -321,7 +345,8 @@ los plegados. Cuando el único subtotal coincide con el total, el importe se mue
 
 En «Productos» del pedido, cada producto (no los servicios) muestra su orden de compra de Finnegans como un botón
 («OC 11582 ↗») que abre la OC en Finnegans GO, o «Sin OC» si ninguna OC del pedido tiene ese producto. Se busca por el
-código del producto entre los de las OC del pedido (`ordenes_compra`, `ocsDeCodigo`), así que no depende de que el
+código del producto entre los de las OC del pedido (`ordenes_compra`, `ocsDeProducto`), más las que Producción vinculó a mano
+([PRODUCCION.md](PRODUCCION.md#vincular-una-oc-a-mano-24122026)), así que no depende de que el
 renglón esté atado a su artículo de ClickUp. Pedido de Rodrigo del 17/11/2026. Prueba en `test/produccion.test.mjs`.
 
 ## Miniaturas de los productos en la tarjeta
@@ -379,15 +404,37 @@ opciones (aviso de Rodrigo del 7/11/2026: un cuaderno negro y uno gris, y el cli
 fotos que productos. Los pedidos de NoEstres no pasan por el STP. Una fila sin foto
 borra la que había; `GET /hooks/productos/imagenes` dice qué llegó la última vez.
 
+### Ver la foto grande y cambiarla (28/12/2026)
+
+Tocar la foto de un producto la abre grande encima de la pantalla (`web/src/FotoProducto.tsx`): se cierra con la cruz, Escape o un
+clic afuera, y lo de atrás queda como estaba. Quien puede cargarle el logo o el boceto tiene ahí «Cambiar foto» (o «Agregar foto» si
+no tiene).
+
+- La foto cargada vale **solo para ese producto en ese pedido**, y se ve igual en el pedido, Producción, Cronograma, Depósito y los
+  mails. Le gana a todas las de arriba, que se siguen actualizando abajo sin pisarla. «Volver a la original» borra la cargada.
+- Se guarda por artículo de Producción (`produccion_foto`, `guardarFoto` en `produccion.ts`), así dos genéricos con el mismo SKU
+  tienen cada uno la suya. Una prenda con talles tiene una sola, en todos sus talles. Si el pedido todavía no tiene PDV, la foto se
+  ve grande pero no se cambia.
+- Cambiarla no le mueve la foto a los demás productos: `fotosDeRenglones` reparte las de siempre y recién al final pone las cargadas.
+- API: `POST` (multipart `foto`, o `base64` con `tipo`, o `url`) y `DELETE /api/records/order/:id/productos/:task/foto`. Desde Claude:
+  `producto_foto`. Pruebas en `test/pantalla-foto-producto.test.mjs`.
+
 ## Bocetos de producción
 
 Pedido de Rodrigo del 6/11/2026: los bocetos (PDF, o una foto de referencia) que producción le manda a los impresores.
 Cada boceto es de un producto del pedido. En una primera etapa producción sigue trabajando en ClickUp.
 
 - En **Productos**, el menú **+ Boceto** permite crear uno nuevo o subir archivos. También se pueden soltar
-  sobre el panel. El CRM lee cada PDF y propone el producto a partir del nombre. Cuando hay varios productos,
-  el botón **+ Boceto** de un artículo permite subir un archivo directamente a ese artículo. Con la fila plegada
-  se ve el último boceto. Al desplegarla se ven todas sus versiones y las acciones de logo y notas.
+  sobre el panel. El CRM lee cada PDF y propone el producto a partir del nombre.
+- **«Logo» y «Boceto» de cada producto** (23/12/2026) son dos casilleros iguales, siempre a la vista, también con la fila plegada
+  o con un solo producto (los entregados, al abrirlos; los servicios no llevan). Punteado con «+» si falta; con la miniatura, un
+  check y el estado escrito si ya está («En curvas», «Aprobado»); en ámbar y con un aviso si hay que revisarlo («Para aprobar»,
+  «Sin curvas», «No vectorial»). Todo lo que se puede hacer va en el menú del casillero, no en botones sueltos al lado. El de
+  «Boceto» trae cada versión (el visor deja aprobarla, cambiarla o quitarla), **Modificar boceto** (abre la última en el Boceteador y guarda
+  una versión nueva; solo técnicos en PDF, no fotos ni referencias), descargar la última, **Nuevo boceto**, que abre el
+  Boceteador con ese producto ya elegido, y subir otro. «Solo mira» ve lo que hay, sin agregar. La marca al lado del estado no
+  repite lo que dice el casillero. Las miniaturas de PDF se bajan recién cuando están por verse (`web/src/miniatura.ts`).
+  Si dos productos comparten un SKU genérico, el boceto es del que tiene ese nombre (`bocetosPorProducto`, `bocetoRegla.ts`).
 - **Mientras sube** (aviso de Rodrigo del 13/11/2026: parecía que no hacía nada hasta el «subido»): arriba del recuadro y en
   el renglón del producto se ve qué está haciendo, con una barrita: «Leyendo…» (el PDF, para proponer el producto),
   «Subiendo… 45 %» y «Guardando en Drive…» (lo que más tarda); con varios, «1 de 3». **Al terminar se abre solo el visor**
@@ -411,6 +458,25 @@ Cada boceto es de un producto del pedido. En una primera etapa producción sigue
   se ven aunque no se tenga acceso a la unidad (el CRM los trae de Drive). Quitar un boceto lo saca del CRM; el archivo queda
   en Drive.
 
+### Mandar los bocetos al cliente (Ro, 24/12/2026)
+
+«Pensemos en mandarle los bocetos adjuntos en un mail, también a los clientes». `src/worker/bocetosCliente.ts`,
+`web/src/pages/BocetosCliente.tsx`; en Beta (`bocetos-cliente`).
+
+- **«Mandar al cliente»**, arriba de los productos del pedido y de los bocetos del negocio (y en el menú de cada boceto): abre el mail
+  con todo cargado. Va la última versión de cada producto, adjunta y con su imagen, desde la casilla de quien lo manda. Nada sale solo.
+- **A quién**: se propone el último al que se le mandó o el contacto del pedido o de su negocio. Los demás de la empresa se ofrecen, sin
+  elegir ninguno. Al salir, la persona queda en el pedido; si es nueva, como contacto de la empresa. Avisa si el mail no es del dominio.
+- **Mientras no contesta**, el boceto figura «Esperando al cliente» en el pedido y en Producción, que pregunta antes de imprimir y no
+  bloquea. Lo que no se manda, o se manda sin «Necesito que los apruebe», sigue aprobado.
+- **«Qué contestó»**: el cliente contesta el mail. La ventana muestra lo que escribió (lo trae Gmail, por el hilo) y la comercial marca cada
+  producto: aprobado, pide cambios (con cuáles) o no contestó. Queda qué versión, quién lo anotó y cuándo.
+- **Con cambios**, pasa a «Para aprobar». La versión corregida de algo que ya se mandó no nace aprobada: dice «Falta mandarlo».
+- El mismo mail no sale dos veces. Si Gmail no confirma, lo avisa y no insiste. A una casilla de Formas sale como prueba y no cambia nada.
+- Tablas `boceto_envios` y `boceto_envio_items`, y `bocetos.cliente` (migración 0226). Conector: `bocetos_cliente`,
+  `bocetos_cliente_mandar`, `bocetos_cliente_respuesta` y `bocetos_esperando`. Pruebas: `test/bocetos-cliente.test.mjs` y
+  `test/pantalla-bocetos-cliente.test.mjs`.
+
 ### El Boceteador adentro del Hub (Ro, 21/12/2026)
 
 - **«Nuevo boceto»** (en «Productos» del pedido y en «Bocetos» del negocio) abre el Boceteador con el PDV, el cliente, el
@@ -428,7 +494,10 @@ Cada boceto es de un producto del pedido. En una primera etapa producción sigue
 - **«Repetir con cambios»** (en «Usados antes» de la conversación, al elegir un boceto en PDF): el logo, la medida y el boceto
   quedan igual. El PDV sale del pedido y se cambian la cantidad y las observaciones del producto y del logo, viendo la ficha al
   lado. Si cambió otra cosa, «abrir el Boceteador» sigue ahí con lo ya escrito.
-- **«Cambiar»**, en el visor de un boceto técnico, lo abre entero en el Boceteador. Queda una versión nueva.
+- **«Modificar»**, en el visor de un boceto técnico y en el menú del casillero «Boceto» de cada producto del pedido, lo abre entero en el Boceteador. Queda una versión nueva.
+- **Las fotos al modificar** (Ro, 24/12/2026): al modificar o repetir con el Boceteador entero, el editor vuelve a traer todas las fotos del
+  producto en formas.shop (por su código), con la que tiene el boceto marcada. No cambia nada solo; al tocar otra, el logo sigue con su
+  medida. Si el código no está en el catálogo del Boceteador, el boceto sigue con su foto y lo dice (mensaje `hub-fotos`).
 - **La nota**: el repetido dice de cuál sale y qué cambió («Repite el de PDV 90210. Cambia: cantidad 100 → 250…»), para quien lo
   mira. Queda aprobado, como todos.
 - **Bocetos de antes**: los que se hicieron acá guardan sus datos en un `.json` al lado del PDF en Drive (`bocetos.datos_drive_id`,

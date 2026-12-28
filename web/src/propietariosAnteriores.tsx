@@ -9,7 +9,6 @@ import { Pop } from './pages/QuickFilters';
 
 export const PROP_ANTERIORES = 'propietarios_anteriores';
 export const conAnteriores = (type: ObjectType) => type === 'contact' || type === 'company';
-export const esAnteriores = (type: ObjectType, prop: string) => conAnteriores(type) && prop === PROP_ANTERIORES;
 
 export const idsAnteriores = (v: unknown) => String(v ?? '').split(';').map((x) => x.trim()).filter((x) => /^\d+$/.test(x));
 export const ya = (meta: Meta, id: string) => { const u = meta.users.find((x) => String(x.id) === id); return !u || !!u.deleted_at || !u.active; };

@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Cargando, http, useAsync, useToast, fmtDate, Icon, cabecerasVerComo, type ObjectType } from '../lib';
+import { Cargando, http, useAsync, useToast, fmtFechaCorta, Icon, cabecerasVerComo, type ObjectType } from '../lib';
 import { Modal } from '../components';
-import { VistaPdf } from './Bocetos';
+import { estadoArchivo } from '../../../src/worker/bocetoRegla';
+import { VistaPdf, nombreEstado, type Boceto } from './Bocetos';
 import { Boceteador, usePuedeBocetear } from './Boceteador';
 import { EstadoCurvas, type Curvas } from './Logos';
 
@@ -14,12 +15,22 @@ export interface Usado {
   clave: string; tipo: 'logo' | 'boceto'; id: number; nombre: string; archivo: string; mime: string | null; size: number | null;
   vista: 'pdf' | 'svg' | 'imagen' | null; curvas: Curvas | null; url: string; producto: string | null; fecha: string;
   de: { id: number; type: string; nombre: string } | null; en_este: boolean;
+  en_uso: string[]; estado: Boceto['estado'] | null; con_cliente: Boceto['cliente']; version: number | null;
 }
 export interface UsadosRes { company_id: number | null; empresa: string | null; items: Usado[]; total: number; sugerir: boolean }
 
 export function useUsadosAntes(type: ObjectType, id: number, activo: boolean) {
   return useAsync(() => (activo ? http<UsadosRes>('GET', `/records/${type}/${id}/usados-antes`) : Promise.resolve(null)), [type, id, activo]);
 }
+
+// Los archivos de boceto se llaman casi igual («Boceto - PDV - cliente…»): se reconocen por el producto.
+const titulo = (u: Usado) => (u.tipo === 'boceto' && u.producto) || u.nombre;
+// Cómo está un boceto que todavía no se puede dar por bueno.
+const sinAprobar = (u: Usado) => {
+  if (!u.estado) return null;
+  const b = { estado: u.estado, cliente: u.con_cliente };
+  return estadoArchivo(b) === 'aprobado' ? null : nombreEstado(b);
+};
 
 const extension = (n: string) => (n.match(/\.([a-z0-9]{1,5})$/i)?.[1] ?? 'archivo').toUpperCase();
 
@@ -104,11 +115,11 @@ export function UsadosAntes<M>({ type, recordId, interno, inicial, onClose, onUs
   if (repetir) return <Boceteador type={type} recordId={recordId} repetir={repetir} onClose={() => setRepetir(null)} onGuardado={onClose} />;
   return createPortal(
     <Modal wide title="Usados antes" onClose={() => !usando && onClose()} footer={<>
-      <span className="small muted grow">{elegido ? `«Usar» lo deja tal cual en la conversación.${elegido.tipo === 'boceto' && elegido.vista === 'pdf' && puedeRepetir ? ' «Repetir» le cambia PDV, cantidad y observaciones.' : ' Desde ahí lo asignás a un producto.'}` : 'Elegí un logo o un boceto.'}</span>
+      <span className="small muted grow usados-pie">{elegido ? `«Usar» lo deja tal cual en la conversación.${elegido.tipo === 'boceto' && elegido.vista === 'pdf' && puedeRepetir ? ' «Repetir» le cambia PDV, cantidad y observaciones.' : elegido.en_uso.length ? ' Al asignarlo a otro producto, sigue también donde está.' : ' Desde ahí lo asignás a un producto.'}` : 'Elegí un logo o un boceto.'}</span>
       <button className="btn" onClick={onClose} disabled={usando}>Cancelar</button>
       {elegido?.tipo === 'boceto' && elegido.vista === 'pdf' && puedeRepetir
         && <button className="btn" onClick={() => setRepetir(elegido.clave)} disabled={usando}>Repetir con cambios</button>}
-      <button className="btn primary" onClick={usar} disabled={!elegido || usando}>{usando ? 'Agregando…' : `Usar en ${donde}`}</button>
+      <button className="btn primary" onClick={usar} disabled={!elegido || usando}>{usando ? 'Agregando…' : type === 'order' && elegido?.en_uso.length ? 'Usar en otro producto' : `Usar en ${donde}`}</button>
     </>}>
       <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
         <div className="seg" role="group" aria-label="Qué mostrar">
@@ -121,28 +132,31 @@ export function UsadosAntes<M>({ type, recordId, interno, inicial, onClose, onUs
       {res.loading && !res.data ? <Cargando texto="Buscando logos y bocetos…" />
         : res.error ? <p className="muted">{res.error}</p>
           : !res.data?.company_id ? <p className="muted">{type === 'order' ? 'Este pedido' : 'Este negocio'} no tiene empresa: asociale una para ver lo que se usó antes.</p>
-            : !lista.length ? <p className="muted">{items.length ? `No hay ${filtro === 'logo' ? 'logos' : 'bocetos'} anteriores.` : 'Esta empresa todavía no tiene logos ni bocetos anteriores.'}</p>
+            : !lista.length ? <p className="muted">{items.length ? `Esta empresa todavía no tiene ${filtro === 'logo' ? 'logos' : 'bocetos'}.` : 'Esta empresa todavía no tiene logos ni bocetos.'}</p>
               : (
                 <div className="logo-grilla usados-grilla">
                   {lista.map((u) => (
                     <div key={u.clave} className={`logo-op${u.clave === clave ? ' sel' : ''}`}>
                       <button type="button" className="logo-op-btn" aria-pressed={u.clave === clave} disabled={usando} onClick={() => setClave(u.clave)}>
                         <Mini u={u} grande />
-                        <span className="logo-op-nombre ellipsis" title={u.archivo}>{u.nombre}</span>
-                        <span className="small muted ellipsis">{u.tipo === 'logo' ? 'Logo' : 'Boceto'} · {fmtDate(u.fecha)}</span>
-                        {(u.producto || u.de) && <span className="small muted ellipsis" title={[u.producto, u.de?.nombre].filter(Boolean).join(' · ')}>{[u.producto, u.de?.nombre].filter(Boolean).join(' · ')}</span>}
-                        {(u.en_este || u.curvas) && <span className="row" style={{ gap: 4, justifyContent: 'center' }}>
-                          {u.en_este ? <span className="tag ok logo-tag">Ya está en {donde}</span> : <EstadoCurvas curvas={u.curvas!} corto />}</span>}
+                        <span className="logo-op-nombre ellipsis" title={u.archivo}>{titulo(u)}</span>
+                        <span className="small muted ellipsis">{u.tipo === 'logo' ? 'Logo' : 'Boceto'}{u.version && u.version > 1 ? ` v${u.version}` : ''} · {fmtFechaCorta(u.fecha)}</span>
+                        {u.de && !u.en_uso.length && <span className="small muted ellipsis" title={u.de.nombre}>{u.de.nombre}</span>}
+                        {(u.en_este || u.curvas || sinAprobar(u)) && <span className="row" style={{ gap: 4, justifyContent: 'center', flexWrap: 'wrap' }}>
+                          {sinAprobar(u) && <span className="tag warn logo-tag">{sinAprobar(u)}</span>}
+                          {u.en_uso.length ? <span className="tag ok logo-tag">En uso en {donde}</span> : u.en_este ? <span className="tag logo-tag">Ya está en {donde}</span>
+                            : u.curvas && <EstadoCurvas curvas={u.curvas} corto />}</span>}
+                        {u.en_uso.length > 0 && u.en_uso.join() !== titulo(u) && <span className="small muted usado-en" title={u.en_uso.join('\n')}>{u.en_uso.length > 2 ? `En ${u.en_uso.length} productos` : `En ${u.en_uso.join(' y ')}`}</span>}
                       </button>
                       {u.vista && <span className="logo-op-acciones">
-                        <button type="button" className="btn ghost xs icon" onClick={() => setVer(u)} title="Ver grande" aria-label={`Ver ${u.nombre}`}><Icon name="eye" size={14} /></button>
+                        <button type="button" className="btn ghost xs icon" onClick={() => setVer(u)} title="Ver grande" aria-label={`Ver ${titulo(u)}`}><Icon name="eye" size={14} /></button>
                       </span>}
                     </div>
                   ))}
                 </div>
               )}
       {ver && createPortal(
-        <Modal wide title={ver.nombre} onClose={() => setVer(null)} footer={<button className="btn" onClick={() => setVer(null)}>Cerrar</button>}>
+        <Modal wide title={titulo(ver)} onClose={() => setVer(null)} footer={<button className="btn" onClick={() => setVer(null)}>Cerrar</button>}>
           <div className="boceto-vista logo-vista">
             {ver.vista === 'pdf' ? <VistaPdf url={ver.url} paginas={5} cargando="Cargando el archivo…" ayuda="No se pudo mostrar." /> : <img src={ver.url} alt={ver.nombre} />}
           </div>

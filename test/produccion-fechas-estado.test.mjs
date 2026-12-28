@@ -2,7 +2,7 @@
 // «Entregado el» del pedido. Lo lee el tablero de Formas. Sin pedirlo, no viene. Con el CRM corriendo (npm run dev).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -12,7 +12,7 @@ async function call(method, path, body, headers = {}) {
   const text = await res.text();
   return { status: res.status, data: text ? JSON.parse(text) : null };
 }
-const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+const sql = (command) => enLaBase(command);
 
 test('fechas_estado: el último paso al estado actual y la entrega del pedido', async () => {
   const p = (await call('POST', '/records/order', { props: { hs_order_name: `Fechas ${RUN}`, unidad_de_negocio: 'CORPORATE' } })).data;

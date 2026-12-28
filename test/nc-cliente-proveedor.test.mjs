@@ -2,7 +2,7 @@
 // las parecidas con reabrir (P9) y las alertas por producto (P13); los números por proveedor; el conector. Datos inventados.
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -13,7 +13,7 @@ async function call(method, path, body, headers = {}) {
   try { data = t ? JSON.parse(t) : null; } catch { data = t; }
   return { status: res.status, data };
 }
-const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command', command], { stdio: 'pipe' }).toString();
+const sql = (command) => enLaBase(command);
 const usuario = async (nombre, extra) => (await call('POST', '/users', { email: `${nombre}.${RUN}@formas.ar`, name: `${nombre} ${RUN}`, role: 'member', ...extra })).data;
 const como = (u) => ({ 'x-dev-user': u.email });
 const tokenDe = async (u) => (await call('POST', '/tokens', { name: `MCP ${u.name}`, source: 'mcp', user_id: u.id })).data.token;
@@ -29,7 +29,7 @@ before(async () => {
   st.bea = await usuario('bea-nccp', { profile: 'comercial' });
   st.pia = await usuario('pia-nccp', { profile: 'produccion' });
   st.ma = await usuario('ma-nccp', { perfiles: ['marketing'] });
-  st.npdv = String(70000 + Math.floor(Math.random() * 9999));
+  st.npdv = String(1440000 + Math.floor(Math.random() * 9000));
   st.pedido = (await call('POST', '/records/order', { props: { hs_order_name: `PDV ${st.npdv} · Cliente ${RUN}`, pdv_finnegans: st.npdv, owner_id: st.ana.id } })).data;
   const cargar = async (desc) => (await call('POST', '/no-conformidades', { record_id: st.pedido.id, destino: 'Producción', descripcion: `${desc} ${RUN}`, causa: 'Otro color',
     severidad: 'Moderada' }, como(st.ana))).data;

@@ -9,7 +9,7 @@
   --ui-line: #e3e6ee; --ui-line-strong: #c7cbd8;
   --ui-ink: #12143a; --ui-ink-2: #4b4f6b; --ui-ink-3: #8a8fa8;
   --ui-ink-on-navy: rgba(255, 255, 255, .68); --ui-ink-on-navy-strong: #fff; --ui-line-on-navy: rgba(255, 255, 255, .12);
-  --ui-positive: #399f4a; --ui-positive-soft: #e6f5e9; --ui-positive-ink: #2b7a39;
+  --ui-pending: #d4650a; --ui-positive: #399f4a; --ui-positive-soft: #e6f5e9; --ui-positive-ink: #2b7a39;
   --ui-warning: #c7861a; --ui-warning-soft: #fbf1dc; --ui-warning-ink: #8a5b0f;
   --ui-negative: #c9403a; --ui-negative-soft: #fbe7e5; --ui-negative-ink: #a1312c; --ui-negative-hover: #a83530;
   --ui-info: #2f6fb7; --ui-info-soft: #e4eefa; --ui-info-ink: #24578f;
@@ -44,7 +44,7 @@
   --ui-line: #2a2d4a; --ui-line-strong: #6a6f9c;
   --ui-ink: #eef0ff; --ui-ink-2: #b6badb; --ui-ink-3: #9599bf;
   --ui-ink-on-navy: rgba(255, 255, 255, .72); --ui-line-on-navy: rgba(255, 255, 255, .10);
-  --ui-positive: #6fd07f; --ui-positive-soft: #13301d; --ui-positive-ink: #8fe09c;
+  --ui-pending: #ff9f45; --ui-positive: #6fd07f; --ui-positive-soft: #13301d; --ui-positive-ink: #8fe09c;
   --ui-warning: #f0b45a; --ui-warning-soft: #33260f; --ui-warning-ink: #f6c77f;
   --ui-negative: #ff7d74; --ui-negative-soft: #3a1716; --ui-negative-ink: #ff9c95; --ui-negative-hover: #ff9c95;
   --ui-info: #7fb2f0; --ui-info-soft: #12263f; --ui-info-ink: #9cc4f5;
@@ -70,7 +70,7 @@
   --ui-line: #6e7290; --ui-line-strong: #3d4160;
   --ui-ink: #0b0c24; --ui-ink-2: #272a45; --ui-ink-3: #3d4160;
   --ui-ink-on-navy: #ffffff; --ui-line-on-navy: rgba(255, 255, 255, .5);
-  --ui-positive: #1c6a2a; --ui-positive-ink: #145220; --ui-warning: #7a4f00; --ui-warning-ink: #5c3b00;
+  --ui-pending: #a34600; --ui-positive: #1c6a2a; --ui-positive-ink: #145220; --ui-warning: #7a4f00; --ui-warning-ink: #5c3b00;
   --ui-negative: #a3231d; --ui-negative-ink: #7d1712; --ui-negative-hover: #7d1712; --ui-info: #1a4f8f; --ui-info-ink: #123b6b;
   --viz-1: #000085; --viz-2: #1c6a2a; --viz-3: #1a4f8f; --viz-4: #6e7290; --viz-grid: #c7cbd8;
   --accent: #00006a; --accent-hover: #00004f; --on-accent: #fff; --accent-ink: #00006a; --accent-soft: rgba(0, 0, 106, .12); --seleccion: rgba(0, 0, 106, .3);
@@ -1208,8 +1208,22 @@ table.grid tr:hover td.name .peek { background: var(--ui-surface); box-shadow: -
 /* Cómo está el boceto (bocetoProduccion.tsx): texto solo, sin fondo, para no sumar otra pastilla a la fila. Color solo en lo pendiente. */
 .prod-boceto { flex: none; padding: 0; border: 0; background: none; font: inherit; font-size: 11.5px; line-height: 18px; color: var(--ui-ink-2); white-space: nowrap; }
 .prod-boceto.falta { color: var(--ui-negative-ink); font-weight: 600; }
+.prod-boceto.esperando_cliente { color: var(--ui-warning-ink); font-weight: 600; }
 .prod-boceto.para_aprobar { color: var(--ui-ink); font-weight: 600; }
 .prod-boceto.sin_dato { color: var(--accent-ink); }
+/* El iconito de bocetos (IconoBoceto): verde, el producto tiene uno asignado; naranja, el PDV tiene sin asignar. */
+.icono-boceto { flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; background: var(--ui-positive); color: var(--ui-surface); }
+.icono-boceto.sin_asignar { background: var(--ui-pending); }
+.icono-boceto svg, .prod-art-t .icono-boceto svg { color: inherit; stroke-width: 2.4; }
+button.icono-boceto { cursor: pointer; }
+button.icono-boceto:hover { filter: brightness(1.12); }
+button.icono-boceto:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.icono-y-marca { display: inline-flex; align-items: center; gap: 4px; }
+.icono-y-marca:empty { display: none; }
+.prod-pdv-meta > .icono-boceto { margin-left: 6px; }
+.bocetos-sueltos { list-style: none; margin: 0; padding: 0; }
+.bocetos-sueltos > li { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--ui-line); }
+.bocetos-sueltos > li:last-child { border-bottom: 0; }
 button.prod-boceto { cursor: pointer; }
 button.prod-boceto:hover, button.prod-boceto:focus-visible { text-decoration: underline; }
 /* Se abre también desde la hoja del celular (.m-hoja-fondo, 70): va por encima. */
@@ -1595,7 +1609,7 @@ table.prod-grid td.opcion-cell .input { width: 100%; }
 .prod-foto img { width: 100%; height: 100%; object-fit: contain; }
 .prod-foto.vacia { color: var(--ui-ink-3); background: var(--ui-surface-sunken); }
 .prod-foto.grande { width: 40px; height: 40px; }
-a.prod-foto:hover { border-color: var(--accent-ink); }
+button.prod-foto:hover { border-color: var(--accent-ink); }
 .prod-art-t .ellipsis { min-width: 0; }
 
 /* ---------- Conversación del pedido (Conversacion.tsx): chat con @menciones y la actividad entremezclada ---------- */
@@ -1801,6 +1815,35 @@ a.prod-foto:hover { border-color: var(--accent-ink); }
 .popover.tema-pop { right: 0; top: 46px; min-width: 190px; }
 .tema-pop .opt .check { margin-left: auto; color: var(--accent-ink); }
 
+/* Quién está usando el Hub ahora, al lado del tema (PresenciaBoton.tsx). */
+.presencia { position: relative; flex: none; --aro: var(--ui-surface); }
+.presencia-btn { display: flex; align-items: center; height: 38px; padding: 0 6px; border: 0; border-radius: var(--r-control); background: none; font: inherit; cursor: pointer; }
+.presencia-btn:hover, .presencia-btn[aria-expanded="true"] { background: var(--ui-surface-sunken); }
+.presencia-btn { gap: 10px; }
+.presencia-btn:hover, .presencia-btn[aria-expanded="true"] { --aro: var(--ui-surface-sunken); }
+.presencia-foto { position: relative; display: block; flex: none; width: 26px; height: 26px; }
+.presencia .avatar { display: grid; width: 26px; height: 26px; font-size: 10px; }
+.presencia .presencia-mas { background: var(--ui-surface-sunken); color: var(--ui-ink-2); }
+.presencia-btn:hover .presencia-mas { background: var(--ui-line); }
+/* Con Claude: la carita del agente, y la foto (o al revés, si además lo usa a mano) chiquita abajo a la izquierda. A la derecha va el
+   puntito de estado, como en los chats: verde lleno o, ausente, un aro ámbar. */
+.presencia .presencia-agente { background: var(--accent-soft); color: var(--accent-ink); }
+.presencia-agente svg { width: 18px; height: 18px; }
+.presencia-foto .chiquita { position: absolute; left: -4px; bottom: -4px; }
+.presencia-punto { position: absolute; right: -2px; bottom: -2px; width: 9px; height: 9px; border-radius: 50%; background: var(--ui-positive); box-shadow: 0 0 0 2px var(--aro); }
+.presencia-punto.ausente { border: 2.5px solid var(--ui-warning); background: var(--aro); }
+.presencia .chiquita .avatar { width: 15px; height: 15px; font-size: 6.5px; box-shadow: 0 0 0 1.5px var(--aro); }
+.chiquita .presencia-agente svg { width: 12px; height: 12px; stroke-width: 2.4; }
+.presencia .quieto .avatar { background: var(--ui-surface-sunken); color: var(--ui-ink-3); }
+.presencia .quieto .avatar img { filter: grayscale(1); opacity: .45; }
+.popover.presencia-pop { right: 0; top: 46px; width: 300px; max-height: min(420px, calc(100vh - 80px)); padding: 6px; }
+.presencia-titulo { display: flex; align-items: center; gap: 8px; padding: 6px 8px 8px; font-size: 13px; font-weight: 600; }
+.presencia-fila { display: flex; align-items: center; gap: 10px; padding: 6px 8px; }
+.presencia-fila > span:last-child { display: flex; flex-direction: column; min-width: 0; font-size: 13px; line-height: 1.35; }
+.presencia-fila b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.presencia-fila.quieta b { color: var(--ui-ink-2); }
+@media (max-width: 860px) { .presencia { display: none; } }
+
 /* La campanita (Notificaciones.tsx). */
 .campanita { position: relative; margin-right: 8px; }
 .campanita-btn { position: relative; width: 38px; height: 38px; color: var(--ui-ink-2); }
@@ -1839,6 +1882,8 @@ a.prod-foto:hover { border-color: var(--accent-ink); }
 .notif-punto:hover span { border-color: var(--accent-ink); }
 .notif-vacio { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 36px 20px; text-align: center; color: var(--ui-ink-2); }
 @media (max-width: 640px) { .popover.notif-pop { position: fixed; left: 12px; right: 12px; top: 60px; width: auto; } }
+.notif-sonido { display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 14px; border-top: 1px solid var(--ui-line); font-size: 13px; color: var(--ui-ink-2); }
+.notif-sonido label { display: flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; }
 .notif-pie { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-top: 1px solid var(--ui-line); }
 
 /* Imágenes en la conversación */
@@ -1857,8 +1902,10 @@ a.prod-foto:hover { border-color: var(--accent-ink); }
 .usados-mini { flex: none; padding: 0; border: 0; background: none; border-radius: var(--r-control); cursor: pointer; }
 .usados-mini:hover .logo-mini { border-color: var(--accent-ink); }
 .usados-tira .btn { flex: none; }
+@media (max-width: 640px) { .modal-foot:has(> .usados-pie) { flex-wrap: wrap; } .modal-foot > .usados-pie { flex: 1 0 100%; } }
 .usados-grilla { max-height: min(56vh, 520px); overflow-y: auto; padding: 1px; }
 .usados-grilla .logo-op-btn { width: 100%; }
+.usado-en { line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 @media (max-width: 520px) { .usados-tira .usados-mini:nth-of-type(n + 4) { display: none; } }
 .conv-pendientes { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 0 8px; }
 .conv-pend { position: relative; width: 64px; height: 64px; border-radius: 8px; overflow: hidden; border: 1px solid var(--ui-line); background: var(--ui-surface-sunken); }
@@ -1880,6 +1927,20 @@ a.prod-foto:hover { border-color: var(--accent-ink); }
 .visor { position: fixed; inset: 0; z-index: 200; background: rgba(8, 9, 20, .92); display: flex; align-items: center; justify-content: center; padding: 64px 72px 24px;
   animation: fade-in var(--dur) var(--ease-out); cursor: zoom-out; }
 .visor > img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px; box-shadow: 0 10px 40px rgba(0, 0, 0, .5); cursor: auto; background: #fff; }
+.visor-foto { background: rgba(8, 9, 20, .6); padding: 32px; }
+.visor-foto-caja { width: 100%; max-width: 960px; height: 100%; display: grid; grid-template: "nombre acc x" auto "img img img" minmax(0, 1fr) / minmax(0, 1fr) auto auto; align-items: center; column-gap: 8px;
+  overflow: hidden; border-radius: var(--r-panel); background: var(--ui-surface); color: var(--ui-ink); box-shadow: 0 10px 40px rgba(0, 0, 0, .35); cursor: auto; }
+.visor-foto-caja > h2 { grid-area: nombre; margin: 0; padding-left: 20px; font-size: 16px; font-weight: 600; }
+.visor-foto-caja > .visor-x { grid-area: x; margin: 10px 12px 10px 0; }
+.visor-foto-acc { grid-area: acc; display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.visor-foto-img { grid-area: img; height: 100%; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; border-top: 1px solid var(--ui-line); background: var(--image-well);
+  transition: opacity var(--dur) var(--ease); }
+.visor-foto-img.vacia { background: var(--ui-surface-sunken); color: var(--ui-ink-2); font-size: 14px; }
+.visor-foto-img.ocupada { opacity: .5; }
+.visor-foto-img > img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+/* La miniatura que abre la foto grande: un botón sin pinta de botón (cada pantalla le pone el tamaño). */
+:where(.foto-btn) { appearance: none; padding: 0; margin: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: zoom-in; }
+:where(.foto-btn.none, .foto-btn.vacia) { cursor: pointer; }
 .visor-barra { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 10px; padding: 12px 16px; color: #fff; font-size: 13px; cursor: auto; }
 .visor-barra .btn:not(.ghost) { background: rgba(255, 255, 255, .12); color: #fff; border-color: rgba(255, 255, 255, .2); }
 .visor-barra .visor-x { color: #fff; }
@@ -1889,7 +1950,12 @@ a.prod-foto:hover { border-color: var(--accent-ink); }
 .visor-flecha.izq { left: 14px; }
 .visor-flecha.der { right: 14px; }
 .visor-flecha.der svg { transform: scaleX(-1); }
-@media (max-width: 860px) { .visor { padding: 60px 8px 16px; } .visor-flecha { width: 40px; height: 40px; } }
+@media (max-width: 860px) { .visor { padding: 60px 8px 16px; } .visor-flecha { width: 40px; height: 40px; }
+  /* Las acciones de la foto, abajo y al alcance del pulgar. */
+  .visor-foto { padding: calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom)); }
+  .visor-foto-caja { grid-template: "nombre x" auto "img img" minmax(0, 1fr) "acc acc" auto / minmax(0, 1fr) auto; }
+  .visor-foto-acc { justify-content: center; flex-wrap: wrap; padding: 12px; border-top: 1px solid var(--ui-line); }
+  .visor-foto-acc .btn { min-height: 44px; padding-inline: 16px; } }
 
 /* «Ver como» (superadmin): el cartel de arriba mientras se mira como otro usuario, y el selector. */
 .ver-como-cartel { display: flex; align-items: center; gap: 10px; padding: 8px var(--gutter, 24px); background: var(--ui-warning-soft); color: var(--ui-warning-ink);
@@ -2881,6 +2947,11 @@ table.grid tr.ped-art td { height: 40px; cursor: pointer; }
 table.grid tr.ped-art.sel td { background: var(--row-sel); }
 .ped-art-t { display: flex; align-items: center; gap: 8px; padding-left: 30px; min-width: 0; color: var(--ui-ink); }
 .ped-art-n { min-width: 0; font-size: 13px; }
+/* Pedidos: qué producto coincidió con lo buscado (productoBuscado.tsx). */
+.busca-marca { padding: 0 1px; border-radius: 2px; background: var(--ui-warning-soft); color: inherit; font-weight: 600; }
+.busca-lleva { display: flex; align-items: baseline; gap: 6px; min-width: 0; max-width: 100%; font-size: 12px; font-weight: 400; color: var(--ui-ink-2); }
+.busca-lleva .ellipsis { min-width: 0; }
+.busca-mas { flex: none; }
 .ped-cant { flex: none; }
 .ped-art-t .prod-foto { width: 28px; height: 28px; }
 table.grid tr.ped-art td.name::before { content: ''; position: absolute; left: 26px; top: 0; bottom: 0; border-left: 1.5px solid var(--ui-line-strong); }
@@ -2896,12 +2967,15 @@ table.grid tr.ped-art.entregado .ped-art-n { color: var(--ui-ink-2); }
 .ped-pendiente.tuyo { background: var(--ui-info-soft); color: var(--ui-info-ink); box-shadow: inset 0 0 0 1px currentColor; }
 .ped-sin-arrancar { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: var(--r-pill); font-size: 12px; font-weight: 500;
   color: var(--ui-ink-2); background: var(--ui-surface-sunken); box-shadow: inset 0 0 0 1px var(--ui-line); white-space: nowrap; }
-/* Tablero: los productos adentro de la tarjeta, como los hijos de la tarjeta del PDV en el tablero de Producción. */
-.ped-card-prods { display: flex; flex-direction: column; margin: 2px -12px 0; }
-.ped-card-toggle { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 2px 6px; border: 0; border-radius: var(--r-control);
+/* Tablero: los productos al final de la tarjeta, separados por una línea; al expandir, el detalle llega hasta el borde de
+   abajo. La flecha queda alineada con el resto de la tarjeta. */
+.ped-card-prods { display: flex; flex-direction: column; gap: 4px; margin: 6px -12px 0; padding: 6px 12px 0; border-top: 1px solid var(--ui-line); }
+.ped-card-prods.abierto { margin-bottom: -10px; }
+.ped-card-prods .ped-hijos { margin: 2px -12px 0; }
+.ped-card-toggle { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; margin-left: -4px; padding: 2px 6px 2px 4px; border: 0; border-radius: var(--r-control);
   background: none; color: var(--ui-ink-2); font-size: 12px; font-weight: 500; cursor: pointer; }
 .ped-card-toggle:hover, .ped-card-toggle:focus-visible { background: var(--ui-surface-sunken); color: var(--ui-ink); }
-.ped-hijos { margin-top: 4px; cursor: pointer; }
+.ped-hijos { cursor: pointer; }
 .ped-hijo-sub { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 1px; }
 .card-prod .ped-prod-in { flex-wrap: wrap; row-gap: 4px; }
 .ped-hijos .prod-hijo-pie { flex-wrap: wrap; row-gap: 4px; }
@@ -2918,6 +2992,15 @@ table.grid tr.ped-art.entregado .ped-art-n { color: var(--ui-ink-2); }
 .oc-link { font-size: 12px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--accent-ink); text-decoration: none; }
 a.oc-link:hover { text-decoration: underline; }
 span.oc-link { color: var(--ui-ink-2); }
+.oc-link.manual { text-decoration: underline dotted; text-underline-offset: 3px; }
+/* Elegir a mano la OC de un producto (ocProducto.tsx): entra en el renglón, sin agrandar la fila. */
+.oc-celda { display: inline-flex; align-items: center; gap: 4px; }
+.oc-elegir { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 6px 0 8px; border: 1px solid var(--ui-line-strong); border-radius: var(--r-control);
+  background: var(--ui-surface); color: var(--ui-ink-2); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
+.oc-elegir.chica { width: 22px; height: 22px; padding: 0; justify-content: center; border-color: transparent; background: none; }
+.oc-elegir:hover, .oc-elegir.on { border-color: var(--accent-ink); color: var(--accent-ink); }
+.oc-elegir:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.oc-elegir-pop .opt b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* El «+N» de las OC del pedido y el globo con todas y el de los talles de Producción (MasGlobo, components.tsx). */
 .oc-mas { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px; border: 1px solid var(--ui-line-strong);
   background: var(--ui-surface); color: var(--accent-ink); font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; position: relative; }
@@ -2930,10 +3013,10 @@ span.oc-link { color: var(--ui-ink-2); }
 .oc-globo-lista { display: grid; grid-template-columns: repeat(3, auto); gap: 6px 14px; }
 .oc-globo-lista .oc-link { line-height: 1.6; }
 
-/* ---------- Cargando: el isotipo de Formas animado (Cargando en lib.tsx) ---------- */
+/* ---------- Cargando: el logo animado de cada empresa (Cargando en lib.tsx, LogoCarga.tsx) ---------- */
 .formas-loader { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 40px 20px; color: var(--ui-ink-2); font-size: 13px; --loader-tinta: #000085; }
 .formas-loader svg { width: 56px; height: 56px; overflow: visible; }
-/* El logo del Hub sin placa (lib.tsx, Cargando), en 4,8 s: los bucles se dibujan uno tras otro (0–22 %), se rellenan,
+/* El logo del Hub sin placa (LogoFormas), en 4,8 s: los bucles se dibujan uno tras otro (0–22 %), se rellenan,
    aparece el verde, el logo gira tres cuartos de vuelta con un pequeño rebote en cada frenada y se apaga para empezar de
    nuevo. Los grupos están dentro de translate(256 256): el centro del giro es 0 0. */
 .formas-loader .bucle { fill: var(--loader-tinta); opacity: 0; animation: fl-relleno 4.8s ease-in-out infinite; }
@@ -2974,6 +3057,33 @@ span.oc-link { color: var(--ui-ink-2); }
   .formas-loader .trazo { opacity: 0; }
 }
 .board > .formas-loader { flex: 1; align-self: center; }
+
+/* El de Soutex Hub (LogoSoutex en LogoCarga.tsx), en 4,8 s: la etiqueta se hamaca del cordón, la espiral se dibuja, aparecen las
+   letras y todo eso se apaga para empezar de nuevo. La etiqueta queda siempre. Mismo lugar y mismos tamaños que el de Formas. */
+.formas-loader.pantalla .carga-soutex { width: auto; height: 84px; aspect-ratio: 1194 / 510; }
+.carga-soutex .tela { fill: #02a9f4; }
+.carga-soutex .espiral, .carga-soutex .letra { fill: #fff; }
+.carga-soutex .linea { fill: none; stroke: #fff; stroke-width: 34; stroke-linecap: round; stroke-dasharray: 1 1.2; stroke-dashoffset: 1.1; animation: cs-linea 4.8s ease-in-out infinite; }
+.carga-soutex .hamaca { transform-box: fill-box; transform-origin: 0 21%; animation: cs-hamaca 2.4s ease-in-out infinite; }
+.carga-soutex .letra { opacity: 0; animation: cs-letra 4.8s ease-out infinite; }
+.carga-soutex .l1 { animation-delay: .08s; }
+.carga-soutex .l2 { animation-delay: .16s; }
+.carga-soutex .l3 { animation-delay: .24s; }
+.carga-soutex .l4 { animation-delay: .32s; }
+.carga-soutex .l5 { animation-delay: .4s; }
+/* Sola (todo menos abrir el Hub), la espiral va en celeste. Arranca ya dibujada: una tabla suele tardar menos que el dibujo. */
+.carga-soutex.solo .espiral { fill: #02a9f4; }
+.carga-soutex.solo .linea { animation-duration: 2.4s; animation-delay: -.65s; }
+.carga-soutex.solo .gira { transform-box: fill-box; transform-origin: 50% 50%; animation: cs-gira 2.4s linear infinite; }
+@keyframes cs-linea { 0% { stroke-dashoffset: 1.1; } 26%, 86% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -1.1; } }
+@keyframes cs-hamaca { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
+@keyframes cs-letra { 0%, 16% { opacity: 0; } 24%, 86% { opacity: 1; } 91%, 100% { opacity: 0; } }
+@keyframes cs-gira { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .carga-soutex .hamaca, .carga-soutex .linea, .carga-soutex .letra, .carga-soutex.solo .gira { animation: none; }
+  .carga-soutex .linea { stroke-dashoffset: 0; }
+  .carga-soutex .letra { opacity: 1; }
+}
 .card .meta .logo-empresa { width: 13px; height: 13px; flex: none; border-radius: 3px; object-fit: contain; }
 /* Resultados del buscador para asociar (RecordPicker): ocupan el ancho del panel, el texto en dos renglones que no se pisan
    y los nombres largos cortados con «…». */
@@ -4474,6 +4584,27 @@ button.product-name:hover, button.product-name:focus-visible { color: var(--acce
 .product-item .st-pec { max-width: 100%; height: auto; min-height: 27px; padding-block: 3px; white-space: normal; }
 .producto-compra, .producto-acciones { justify-content: space-between; gap: 2px 5px; }
 .producto-compra { margin-block: -4px; }
+.producto-acciones { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px; }
+.producto-acciones > :is(.nota-prod-mas, .nota-prod-chip) { grid-column: 1 / -1; justify-self: start; }
+/* Los casilleros «Logo» y «Boceto» de cada producto, dos columnas iguales: punteado si falta; con miniatura, check y estado si está. */
+.producto-casillero { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 48px; padding: 5px 8px 5px 6px; border: 1px dashed var(--ui-line-strong, var(--ui-line)); border-radius: var(--r-control);
+  background: none; color: var(--ui-ink-2); font: inherit; text-align: left; }
+button.producto-casillero { cursor: pointer; }
+button.producto-casillero:hover:not(:disabled) { border-color: var(--accent-ink); }
+.producto-casillero:disabled { opacity: .55; cursor: not-allowed; }
+.producto-casillero.esta { border: 1px solid transparent; background: var(--ui-positive-soft); }
+.producto-casillero.revisar { border: 1px solid transparent; background: var(--ui-warning-soft); }
+.producto-casillero.nada { border-color: var(--ui-line); padding-left: 10px; }
+.producto-casillero-mini { position: relative; display: grid; place-items: center; width: 34px; height: 34px; flex: none; color: var(--accent-ink); }
+.producto-casillero-mini .logo-mini { width: 34px; height: 34px; background: #fff; }
+.producto-casillero-marca { position: absolute; right: -5px; bottom: -4px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; color: #fff; background: var(--ui-positive-ink); }
+.revisar .producto-casillero-marca { background: var(--ui-warning-ink); }
+.producto-casillero-texto { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; font-size: 11.5px; }
+.producto-casillero-texto > span { overflow-wrap: anywhere; }
+.producto-casillero-texto b { font-size: 12.5px; font-weight: 600; color: var(--ui-ink); }
+.esta .producto-casillero-texto > span { color: var(--ui-positive-ink); }
+.revisar .producto-casillero-texto > span { color: var(--ui-warning-ink); }
+.product-item.plegado .producto-acciones { border-top: 0; padding-block: 2px 0; margin-bottom: 0; }
 .productos-pedido .producto-compra .btn, .producto-acciones .btn.ghost, .producto-acciones .nota-prod-mas { padding: 0; min-height: 34px; height: auto; border: 0;
   box-shadow: none; color: var(--accent-ink); font-weight: 500; font-size: 12.5px; }
 .producto-acciones .nota-prod-mas { color: var(--ui-ink-2); gap: 6px; }
@@ -4490,6 +4621,7 @@ button.product-name:hover, button.product-name:focus-visible { color: var(--acce
   .producto-titulo .product-name { font-size: 13.5px; }
   .producto-talles .prod-talle { padding-inline: 7px; }
   .producto-acciones .btn.ghost, .producto-acciones .nota-prod-mas { font-size: 12px; }
+  .producto-casillero { gap: 8px; padding-inline: 5px 4px; }
 }
 @media (max-width: 760px), (pointer: coarse) {
   .productos-pedido :is(button, .oc-boton[href]), .productos-pedido .producto-compra .btn,
@@ -4510,7 +4642,7 @@ button.product-name:hover, button.product-name:focus-visible { color: var(--acce
 .chip-fotos-wrap { position: relative; display: inline-flex; }
 .chip-fotos { border: 0; cursor: pointer; font-family: inherit; }
 .chip-fotos-pop { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; display: grid; grid-template-columns: repeat(auto-fill, 120px); gap: 8px; width: max-content; max-width: 400px; padding: 8px; border: 1px solid var(--ui-line); border-radius: var(--r-panel); background: var(--ui-surface); box-shadow: var(--shadow-md, 0 6px 20px rgba(0,0,0,.15)); }
-.chip-fotos-pop a { display: flex; flex-direction: column; gap: 2px; color: var(--ui-ink); text-decoration: none; font-size: 12px; }
+.chip-fotos-pop .foto-btn { display: flex; flex-direction: column; gap: 2px; color: var(--ui-ink); text-decoration: none; font-size: 12px; }
 .chip-fotos-pop img { width: 120px; height: 90px; object-fit: cover; border-radius: 6px; }
 .chip-fotos-pop span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chip-fotos-pop small { color: var(--ui-ink-2); }
@@ -4813,6 +4945,32 @@ textarea.input.sec-texto { min-height: 280px; font-size: 14px; line-height: 1.5;
 .mi-adj li + li { border-top: 1px solid var(--ui-line); }
 .mi-adj li > span:first-child { font-weight: 500; }
 .mi-adj li > span:last-child { color: var(--ui-ink-2); }
+/* Bocetos al cliente (BocetosCliente.tsx): usa la ventana del mail al impresor (.mi) y la lista con casilla. */
+.bc-fila { align-items: center; gap: 8px; flex-wrap: wrap; }
+.bc-fila > span { flex: 1 0 100%; font-size: 12.5px; color: var(--ui-ink-2); }
+.bc-campo { display: grid; grid-template-columns: var(--mi-que) minmax(0, 1fr); align-items: center; gap: 12px; font-size: 12px; font-weight: 500; color: var(--ui-ink-2); }
+.bc-ayuda { padding-left: calc(var(--mi-que) + 12px); }
+.bc-ayuda:empty { display: none; }
+.bc-ayuda strong { font-weight: 500; color: var(--ui-warning-ink); }
+.bc-lista > li { display: flex; align-items: center; gap: 12px; padding: 12px 0; }
+.bc-lista > li + li { border-top: 1px solid var(--ui-line); }
+.bc-lista > li:last-child { padding-bottom: 0; }
+.bc-lista input[type=checkbox], .bc-aprobar input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.bc-mini { flex: none; }
+.bc-mini :is(img, .logo-mini, .mi-sin) { width: 48px; height: 48px; object-fit: contain; }
+.bc-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.bc-texto strong { font-size: 13.5px; line-height: 20px; font-weight: 600; }
+.bc-texto > span { font-size: 12px; line-height: 18px; color: var(--text-3); }
+.bc-aprobar { display: flex; align-items: flex-start; gap: 10px; margin-top: 16px; cursor: pointer; }
+.bc-aprobar > span { display: flex; flex-direction: column; font-size: 12px; line-height: 18px; color: var(--text-3); }
+.bc-aprobar strong { font-size: 13px; font-weight: 500; color: var(--ui-ink); }
+.bc-mail { margin: 0; padding: 12px; border-radius: var(--r-control); background: var(--ui-surface-sunken); line-height: 20px; white-space: pre-line; overflow-wrap: anywhere; }
+.bc-mail > span { display: block; font-size: 12px; color: var(--text-3); }
+.bc-mail.vacio { font-size: 12.5px; color: var(--ui-ink-2); }
+.bc-lista > li.bc-respuesta { flex-wrap: wrap; }
+.bc-respuesta > .input { flex: 1 0 100%; margin-left: 60px; min-width: 0; width: calc(100% - 60px); flex-basis: calc(100% - 60px); }
+@media (max-width: 640px) { .modal-foot:has(> .mi-pie) { flex-wrap: wrap; } .modal-foot > .mi-pie { flex: 1 0 100%; margin-right: 0; } .mi-pie span { overflow-wrap: anywhere; }
+  .bc-respuesta > .bc-texto { flex-basis: 60%; } .bc-respuesta > .seg { flex: 1 0 100%; } .bc-respuesta > .seg button { flex: 1; padding-inline: 4px; justify-content: center; } .bc-respuesta > .input { margin-left: 0; flex-basis: 100%; width: 100%; } }
 .mi-fechas { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .mi-fecha { width: 100%; font-size: 13px; text-align: left; }
 .mi-pie { flex: 1; min-width: 0; align-self: center; display: flex; align-items: center; gap: 8px; margin-right: 8px; }

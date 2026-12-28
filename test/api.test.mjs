@@ -461,6 +461,20 @@ test('API compatible con HubSpot (lo que usan los tableros)', async () => {
     properties: ['hs_task_subject', 'hs_timestamp', 'hs_task_status', 'hubspot_owner_id'],
   }, h);
   assert.equal(tasks.data.total, 1);
+  // Los mails por fecha: el rango, el orden (el último primero) y el total (guardia del 24/12/2026).
+  for (const dia of ['05', '20', '28']) {
+    const m = await call('POST', '/hubspot/crm/v3/objects/emails', { properties: { hs_email_subject: `Fecha ${dia} ${RUN}`, hs_timestamp: `2001-02-${dia}T12:00:00.000Z`, hs_email_direction: 'EMAIL' } }, h);
+    assert.equal(m.status, 201, JSON.stringify(m.data));
+  }
+  const mails = await call('POST', '/hubspot/crm/v3/objects/emails/search', {
+    filterGroups: [{ filters: [
+      { propertyName: 'hs_timestamp', operator: 'GTE', value: '2001-02-01T00:00:00.000Z' }, { propertyName: 'hs_timestamp', operator: 'LT', value: '2001-02-25T00:00:00.000Z' },
+      { propertyName: 'hs_email_direction', operator: 'EQ', value: 'EMAIL' }, { propertyName: 'hs_email_subject', operator: 'CONTAINS_TOKEN', value: RUN }] }],
+    sorts: [{ propertyName: 'hs_timestamp', direction: 'DESCENDING' }], properties: ['hs_email_subject', 'hs_timestamp'], limit: 200,
+  }, h);
+  assert.equal(mails.status, 200, JSON.stringify(mails.data));
+  assert.equal(mails.data.total, 2);
+  assert.deepEqual(mails.data.results.map((r) => r.properties.hs_email_subject), [`Fecha 20 ${RUN}`, `Fecha 05 ${RUN}`]);
   const created = await call('POST', '/hubspot/crm/v3/objects/contacts', { properties: { firstname: 'Refe', lastname: RUN, mobilephone: '1134567890', hubspot_owner_id: '1', tipo_de_origen: 'Referido' } }, h);
   assert.equal(created.status, 201, JSON.stringify(created.data));
   const owners = await call('GET', '/hubspot/crm/v3/owners', undefined, h);

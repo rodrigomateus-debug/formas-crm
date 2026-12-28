@@ -4,9 +4,10 @@ import { http, qs, useMeta, useToast, useAsync, olvidarMemoria, fmtMoney, fmtMon
 import { AREAS_PEDIDO, Avatar, EtapaIcono, MultiPick, QuienProduce, UnidadBadge, UserAvatar, areaPedido, etapaPedidoSlug, type AreaPedido, type PersonaProduccion } from '../components';
 import { BotonVacias, SortPick, useColapso, type CardActions } from './Board';
 import { Select } from '../Select';
-import { BotonColapsar } from '../vistaControles';
+import { BotonColapsar, hayAbiertos } from '../vistaControles';
 import { siFestejaPedido } from '../Chispin';
 import { ChatChip } from './Conversacion';
+import { LlevaProducto } from '../productoBuscado';
 import { hayResumen, PREF_PRODUCTOS, ProductosTarjeta, ResumenProduccion, useEsperaCorta, useProduccionPedidos, useProductosAbiertos, type ProduccionPedido, type ProductosAbiertos } from './PedidosProductos';
 
 // amount: suma del monto de la columna (en pedidos, el total sin IVA); sin_monto: cuántas tarjetas no lo tienen.
@@ -92,7 +93,8 @@ export function Saldo({ r }: { r: CrmRecord }) {
 }
 
 // Miniaturas de los productos del pedido (solo si alguno tiene foto): hasta 3, una al lado de la otra, y «+X» si tiene más
-// productos. Un clic abre la vista previa del pedido, con la lista de productos.
+// productos. Un clic abre la vista previa del pedido, con la lista de productos. Solo si no está el detalle de los productos:
+// con él, las fotos son las de ProductosTarjeta (PedidosProductos.tsx).
 function Fotos({ r, onOpen }: { r: CrmRecord; onOpen: () => void }) {
   const { fotos, productos } = r as CrmRecord & { fotos?: string[]; productos?: number };
   const [rotas, setRotas] = useState<string[]>([]);
@@ -178,13 +180,11 @@ const PropCard = memo(function PropCard({ r, type, cardProps, dragging, on, sel,
         : subtitle && <div className="meta"><span className="ellipsis">{subtitle}</span></div>}
       {type === 'order' && !cardProps?.length && <OrderLine r={r} />}
       {type === 'order' && <Saldo r={r} />}
-      {type === 'order' && !conProductos && <Fotos r={r} onOpen={() => onOpen(r.id)} />}
       <div className="meta">
         <UserAvatar id={r.props.owner_id} />
         <span className="ellipsis grow" title={type === 'order' ? 'Comercial' : 'Propietario'}>{userName(meta, r.props.owner_id) || (type === 'order' ? 'Sin comercial' : 'Sin propietario')}</span>
       </div>
       {type === 'order' && <Produccion r={r} prod={prod} />}
-      {type === 'order' && <ProductosTarjeta p={prod} r={r} abierto={abierto} onToggle={() => acciones.current.productos?.(r.id)} />}
       <div className="card-actions">
         <button className="btn ghost sm icon" title="Registrar una nota" aria-label={`Nota en ${r.name}`} onClick={(e) => act(e, 'note')}><Icon name="note" size={14} /></button>
         <button className="btn ghost sm icon" title="Crear una tarea" aria-label={`Tarea en ${r.name}`} onClick={(e) => act(e, 'task')}><Icon name="task" size={14} /></button>
@@ -193,6 +193,11 @@ const PropCard = memo(function PropCard({ r, type, cardProps, dragging, on, sel,
           {ultima ? fmtRelative(ultima, true) : ''}
         </span>
       </div>
+      {/* Los productos, abajo de todo y en un solo bloque (pedido del 24/12/2026): «6 productos» con sus fotos y, al
+          expandir, el detalle en ese mismo lugar. Sin el detalle (todavía no llegó, o son todos servicios), solo las fotos. */}
+      {type === 'order' && (prod?.articulos.length
+        ? <ProductosTarjeta p={prod} r={r} abierto={abierto} onToggle={() => acciones.current.productos?.(r.id)} />
+        : <><LlevaProducto r={r} /><Fotos r={r} onOpen={() => onOpen(r.id)} /></>)}
     </div>
   );
 });
@@ -202,7 +207,7 @@ export function urlTableroProp(meta: Meta, type: ObjectType, propIn: string | un
   const groupable = propsOf(meta, type).filter((p) => ['enum', 'bool', 'owner'].includes(p.type) && !p.read_only);
   const prop = propIn && groupable.some((p) => p.name === propIn) ? propIn
     : groupable.some((p) => p.name === DEFAULT_BOARD_PROP[type]) ? DEFAULT_BOARD_PROP[type] : groupable[0]?.name ?? 'owner_id';
-  return { prop, groupable, url: `/board-prop/${type}${qs({ prop, q, groups: groups?.length ? groups : undefined, sort, dir })}` };
+  return { prop, groupable, url: `/board-prop/${type}${qs({ prop, q, por_producto: type === 'order' && q ? 1 : undefined, groups: groups?.length ? groups : undefined, sort, dir })}` };
 }
 
 // Por qué propiedad se agrupa cada tablero si la vista no dice otra cosa: los pedidos por su etapa, el resto por ciclo de vida.
@@ -222,7 +227,7 @@ export default function PropBoard({ type, prop: propIn, onProp, cardProps, onCar
   const { meta } = useMeta();
   const toast = useToast();
   const { prop, groupable, url } = urlTableroProp(meta, type, propIn, q, groups, sort, dir);
-  const params = { prop, q, groups: groups?.length ? groups : undefined, sort, dir };
+  const params = { prop, q, por_producto: type === 'order' && q ? 1 : undefined, groups: groups?.length ? groups : undefined, sort, dir };
   const board = useAsync(() => http<{ columns: Column[]; activos: number | null; activos_monto: number | null }>('GET', url), [type, prop, q, JSON.stringify(groups ?? []), sort, dir, reloadKey], url);
   const [cols, setCols] = useState<Column[]>([]);
   const [activos, setActivos] = useState<number | null>(null);
@@ -253,6 +258,9 @@ export default function PropBoard({ type, prop: propIn, onProp, cardProps, onCar
   const [over, setOver] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState<string | null>(null);
   const colapso = useColapso(`crm.board.collapsed.${type}.${prop}`, vacias);
+  // Las tarjetas a la vista que tienen productos: de ellas sale si el botón dice «Colapsar» o «Expandir».
+  const conProds = esPedidos ? cols.filter((c) => !colapso.cerrada(c.value, c.total)).flatMap((c) => c.records).filter((r) => prods[r.id]?.articulos.length) : [];
+  const prodsAbiertos = hayAbiertos(conProds, productos.abierto, !productos.cerrados);
   const def = groupable.find((p) => p.name === prop);
   const total = cols.reduce((n, c) => n + c.total, 0);
   // Pedidos: el total sin IVA abajo de cada columna y, en la barra de abajo, el de los activos (como el monto en el tablero de negocios).
@@ -320,9 +328,9 @@ export default function PropBoard({ type, prop: propIn, onProp, cardProps, onCar
 
   const columna = (c: Column) => (colapso.cerrada(c.value, c.total) ? (
     <div key={c.value || 'vacio'} className={`col collapsed${over === c.value ? ' over' : ''}${etapa(c.value) ? ` etapa-col e-${etapa(c.value)}` : ''}`} {...drop(c)} onClick={() => colapso.alternar(c.value, c.total)}
-      title={`${c.label}: ${c.total}${conMonto ? ` · ${fmtMoneyExact(c.amount, 'ARS')} sin IVA` : ''}. Clic para mostrar.`} role="button" tabIndex={0}
+      title={`${c.label}: ${c.total}${conMonto ? ` · ${fmtMoneyExact(c.amount, 'ARS')} sin IVA` : ''}. Clic para expandir.`} role="button" tabIndex={0}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
-      aria-label={`Mostrar la columna ${c.label}`}>
+      aria-label={`Expandir la columna ${c.label}`}>
       <Icon name="chevron" size={14} />
       {etapa(c.value) && <EtapaIcono value={c.value} size={15} />}
       {def?.type === 'owner' && c.value && <UserAvatar id={c.value} size="xs" />}
@@ -337,7 +345,7 @@ export default function PropBoard({ type, prop: propIn, onProp, cardProps, onCar
           {def?.type === 'owner' && c.value && <UserAvatar id={c.value} size="xs" />}
           <span className="ellipsis">{c.label}</span><span className="n num">{c.total}</span>
           {onCreate && c.value !== '' && def?.type !== 'owner' && <button className="col-fold" title={`Crear en «${c.label}»`} aria-label={`Crear en ${c.label}`} onClick={() => onCreate({ [prop]: c.value })}><Icon name="plus" size={14} /></button>}
-          <button className="col-fold" title="Achicar la columna" aria-label={`Achicar la columna ${c.label}`} onClick={() => colapso.alternar(c.value, c.total)}><Icon name="chevron" size={14} /></button>
+          <button className="col-fold" title="Colapsar la columna" aria-label={`Colapsar la columna ${c.label}`} onClick={() => colapso.alternar(c.value, c.total)}><Icon name="chevron" size={14} /></button>
         </div>
       </div>
       <div className="col-body">
@@ -383,15 +391,15 @@ export default function PropBoard({ type, prop: propIn, onProp, cardProps, onCar
           </Select>
         </label>
         <SortPick type={type} sort={sort} dir={dir} onSort={onSort} />
-        {esPedidos && <BotonColapsar on={productos.cerrados} onChange={(v) => productos.todos(!v)} label="Colapsar productos"
-          title={productos.cerrados ? 'Mostrar en cada tarjeta sus productos, con su estado, quién los tiene y la fecha real' : 'Tarjetas compactas, sin el detalle de cada producto'} />}
+        {esPedidos && <BotonColapsar abierto={prodsAbiertos} onChange={(abrir) => productos.todos(abrir, conProds)} que="productos"
+          title={prodsAbiertos ? 'Tarjetas compactas, sin el detalle de cada producto' : 'Mostrar en cada tarjeta sus productos, con su estado, quién los tiene y la fecha real'} />}
         <BotonVacias value={vacias} onChange={onVacias} />
         <div className="row small bar-label" title="Datos que muestra cada tarjeta (se guarda en la vista)">
           <span>Tarjeta</span>
           <MultiPick small options={propsOf(meta, type).filter((p) => !['name', 'hs_order_name'].includes(p.name)).map((p) => ({ value: p.name, label: p.label }))}
             values={cardProps ?? []} onChange={(v) => onCardProps(v.slice(0, 5))} />
         </div>
-        <div className="search a-la-derecha"><Icon name="search" /><input className="input" placeholder="Buscar…" value={search} onChange={(e) => onSearch(e.target.value)} aria-label="Buscar" /></div>
+        <div className="search a-la-derecha"><Icon name="search" /><input className="input" placeholder={type === 'order' ? 'Buscar PDV, cliente o producto…' : 'Buscar…'} value={search} onChange={(e) => onSearch(e.target.value)} aria-label="Buscar" /></div>
       </div>
       {board.error && <AvisoError mensaje={board.error} reintentar={board.reload} />}
       <div className={`board${!board.data || board.fresh ? '' : ' cargando'}`} aria-busy={board.loading}>

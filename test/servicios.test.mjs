@@ -7,7 +7,7 @@ import http from 'node:http';
 
 const BASE = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
-const PDV = String(20000 + Math.floor(Math.random() * 9000));
+const PDV = String(1310000 + Math.floor(Math.random() * 9000));
 const ARTE = `ARTE_${RUN}`.toUpperCase();   // un código nuevo cuyo rubro en Finnegans es Servicios de Arte
 const ENTREGADO = '1237498998';
 let asUser = null;

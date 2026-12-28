@@ -2,8 +2,8 @@
 // Con datos inventados, contra el Hub local con la réplica a ClickUp apagada (como en producción).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -17,7 +17,7 @@ async function call(method, path, body) {
   const t = await res.text();
   return { status: res.status, data: t ? JSON.parse(t) : null };
 }
-const sql = (command) => JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command', command], { stdio: ['pipe', 'pipe', 'pipe'] }).toString());
+const sql = (command) => JSON.parse(enLaBase(command));
 
 let antes = null, vende = null, n = 0;
 before(async () => {
@@ -27,9 +27,10 @@ before(async () => {
 });
 after(async () => { como = null; if (antes) await call('PUT', '/produccion/config', { replica_clickup: antes.replica_clickup, unidades: antes.unidades }); });
 
+const BASE = 1400000 + Math.floor(Math.random() * 9000);   // seguidos: ninguno se repite dentro de la prueba
 // Un pedido con su PDV cargado a mano en la base: `arts` = [fecha, estado, extra].
 async function armar(fechaPdv, arts) {
-  const npdv = String(70000 + Math.floor(Math.random() * 9000)), k = `ep-${RUN}-${++n}`;
+  const npdv = String(BASE + ++n), k = `ep-${RUN}-${n}`;
   const p = (await call('POST', '/records/order', { props: { hs_order_name: `PDV ${npdv} · Prueba ${RUN}`, pdv_finnegans: npdv, unidad_de_negocio: 'CORPORATE',
     hs_pipeline_stage: CONFIRMADO, fecha_de_entrega: '2027-01-10', owner_id: vende.id } })).data;
   assert.ok(p?.id, JSON.stringify(p));

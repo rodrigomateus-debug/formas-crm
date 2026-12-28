@@ -14,6 +14,8 @@ export interface Env {
   TIEMPOS_API?: AnalyticsEngineDataset;
   // Rastro de quién abre cada ficha (lecturaFichas.ts), en Analytics Engine y no en D1. Sin el binding no se registra.
   LECTURAS_FICHAS?: AnalyticsEngineDataset;
+  // Quién está usando el Hub ahora (presencia.ts): un Durable Object, no D1. Sin el binding, no se muestra nada.
+  PRESENCIA?: DurableObjectNamespace;
   // Cloudflare Access: el equipo (ej. "formas" en formas.cloudflareaccess.com) y el AUD de la aplicación.
   ACCESS_TEAM_DOMAIN?: string;
   ACCESS_AUD?: string;
@@ -118,6 +120,7 @@ export interface User {
   active: number;
   photo_url?: string | null;   // foto de su cuenta de Google (fotos.ts)
   apodo?: string | null;       // con el que lo saluda el Hub (apodo.ts); sin apodo, el primer nombre
+  sonido_mensajes?: number;    // 1: el Hub suena cuando le llega un mensaje (web/src/AvisoMensajes.ts); prendido por defecto
   avisos_mail?: number;        // 1: recibe los avisos por mail (avisos.ts); apagado por defecto
   superadmin?: number;         // 1: puede «Ver como» otro usuario (auth.ts); el de ADMIN_EMAIL lo es siempre
   aprueba_facturas?: number;   // 1: aprueba la emisión de facturas pedidas desde el Hub (facturacion.ts); el de ADMIN_EMAIL siempre
@@ -132,6 +135,9 @@ export interface User {
   deleted_at?: string | null;  // eliminado en Configuración → Usuarios (no entra, no aparece; el historial conserva su nombre)
 }
 
+// Un mensaje de una conversación o el comentario de una tarea: solo qué es y dónde, nunca qué dice ni de quién.
+export interface MensajeNuevo { tipo: 'mensaje' | 'tarea'; id: number; en: number }
+
 export interface Ctx {
   user: User;
   // De dónde viene el cambio: 'crm' (pantalla), 'mcp' (Claude), 'api', 'darwin', 'linkedin', 'gmail', 'form', 'import', 'hubspot'.
@@ -139,6 +145,7 @@ export interface Ctx {
   sourceDetail?: string;
   desdeConector?: boolean; // También si se entró al MCP con un token de integración de otro origen.
   tokenId?: number;   // el token con que entró (integraciones y choferes)
+  claudeConectado?: boolean;   // el token es del «Conectar con Claude» de una persona (conectar.ts), no uno hecho a mano para una integración
   // Quién hizo el cambio afuera, cuando no es el usuario de la sincronización: en ClickUp, quien tiene asignado el PDV.
   // El historial lo guarda a su nombre (userId: su usuario del CRM, si lo tiene). Lo demás sigue siendo de `user`.
   // `via`: por dónde lo hizo, si no es el origen del pedido (el chofer, desde su app): el historial y la conversación lo
@@ -146,6 +153,8 @@ export interface Ctx {
   actor?: { name: string; userId: number | null; via?: 'chofer' };
   // «Ver como» (auth.ts): un superadmin mirando el CRM como `user`. Es solo para mirar: no se puede cambiar nada.
   realUser?: User;
+  // Avisarle en el momento a quien tiene el Hub abierto que le llegó un mensaje (presencia.ts, avisarMensaje). Lo pone api.ts.
+  mensajeNuevo?: (m: MensajeNuevo, para: () => Promise<number[]>) => void;
 }
 
 export type ObjectType = 'contact' | 'company' | 'deal' | 'order';

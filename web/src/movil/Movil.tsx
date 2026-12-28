@@ -5,6 +5,7 @@ import { Avatar, CreateRecord } from '../components';
 import { TEMAS, useTema } from '../theme';
 import { useConectarClaude } from '../ConectarClaude';
 import { Campanita } from '../Notificaciones';
+import { useAvisoMensajes } from '../AvisoMensajes';
 import { GlobalSearch } from '../Buscador';
 import ProductosPage from '../pages/Productos';
 import CharlaPage from '../pages/Charla';
@@ -57,6 +58,7 @@ export default function AppMovil({ perfil }: { perfil: PerfilMovil }) {
   useEffect(() => { document.body.classList.add('movil'); return () => document.body.classList.remove('movil'); }, []);
   useAltoVisible();
   const sinLeer = useNoLeidas();
+  useAvisoMensajes();   // el sonido cuando le llega uno
   // Logística: cuántos remitos hay para revisar (el número de la pestaña Entregas), al moverse por la app.
   const [remitos, setRemitos] = useState(0);
   useEffect(() => { if (logistica) http<{ total: number }>('GET', '/remitos/revisar/cuantos').then((r) => setRemitos(r.total), () => undefined); }, [logistica, loc.pathname]);

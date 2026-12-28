@@ -2,7 +2,7 @@
 // los porqués; «En verificación» con criterio; la bitácora en la conversación del pedido; el costo desglosado; el conector.
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -13,7 +13,7 @@ async function call(method, path, body, headers = {}) {
   try { data = t ? JSON.parse(t) : null; } catch { data = t; }
   return { status: res.status, data };
 }
-const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command', command], { stdio: 'pipe' }).toString();
+const sql = (command) => enLaBase(command);
 const usuario = async (nombre, extra) => (await call('POST', '/users', { email: `${nombre}.${RUN}@formas.ar`, name: `${nombre} ${RUN}`, role: 'member', ...extra })).data;
 const como = (u) => ({ 'x-dev-user': u.email });
 const tokenDe = async (u) => (await call('POST', '/tokens', { name: `MCP ${u.name}`, source: 'mcp', user_id: u.id })).data.token;
@@ -27,7 +27,7 @@ before(async () => {
   st.ana = await usuario('ana-nctr', { profile: 'comercial' });
   st.bea = await usuario('bea-nctr', { profile: 'comercial' });
   st.pia = await usuario('pia-nctr', { profile: 'produccion' });
-  st.npdv = String(60000 + Math.floor(Math.random() * 9999));
+  st.npdv = String(1340000 + Math.floor(Math.random() * 9000));
   st.pedido = (await call('POST', '/records/order', { props: { hs_order_name: `PDV ${st.npdv} · Tratamiento ${RUN}`, pdv_finnegans: st.npdv, owner_id: st.ana.id } })).data;
   st.nc = (await call('POST', '/no-conformidades', { record_id: st.pedido.id, destino: 'Producción', descripcion: `Logo en otro color ${RUN}`, causa: 'Otro color',
     severidad: 'Grave' }, como(st.ana))).data;
@@ -97,7 +97,7 @@ test('bitácora: la nota queda en la NC y en la conversación del pedido, y nomb
 });
 
 test('una que vino de Studio sin pedido: quien gestiona le pone el pedido y después lleva notas', async () => {
-  const numero = 950000 + Math.floor(Math.random() * 40000);
+  const numero = 940000 + Math.floor(Math.random() * 20000);
   const out = JSON.parse(sql(`INSERT INTO no_conformidades (numero, fecha_reclamo, canal, destino, descripcion, estado, origen, studio_id) VALUES (${numero}, '2026-11-01', 'Cliente', 'Producción', 'Sin pedido ${RUN}', 'En proceso', 'studio', 'NC-${numero}') RETURNING id`));
   const id = out[0].results[0].id;
   assert.equal((await call('POST', `/no-conformidades/${id}/notas`, { texto: 'hola' }, como(st.pia))).status, 400);

@@ -122,7 +122,7 @@ export class Meta {
     }
     return type ? this.tagList.filter((t) => t.object_type === type) : this.tagList;
   }
-  constructor(private db: D1Database) {}
+  constructor(readonly db: D1Database) {}
 
   async properties(type?: ObjectType) {
     if (!this.props) {

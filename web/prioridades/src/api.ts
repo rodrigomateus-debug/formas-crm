@@ -1,3 +1,5 @@
+import { contarEnvio } from '../../src/sinGuardar';
+
 // Llamadas al Hub con la cookie de sesión del Hub. Sin sesión (401 con { login }) va a ingresar y vuelve.
 
 export type Semaforo = 'rojo' | 'amarillo' | 'verde';
@@ -53,12 +55,13 @@ export class BaseOcupada extends Error {
 }
 
 export async function http<T>(metodo: 'GET' | 'POST', ruta: string, cuerpo?: unknown): Promise<T> {
-  const res = await fetch(`/api${ruta}`, {
+  const pedido = fetch(`/api${ruta}`, {
     method: metodo,
     credentials: 'same-origin',
     headers: cuerpo ? { 'content-type': 'application/json' } : undefined,
     body: cuerpo ? JSON.stringify(cuerpo) : undefined,
   });
+  const res = await (metodo === 'GET' ? pedido : contarEnvio(pedido));   // no se recarga la página en el medio (sinGuardar.ts)
   const data = await res.json().catch(() => null) as (T & { error?: string; login?: string; reintentar?: boolean }) | null;
   if (res.status === 401 && data?.login) {
     window.location.assign(`${data.login}?volver=${encodeURIComponent(window.location.pathname)}`);

@@ -56,7 +56,6 @@ export async function datosRotulos(env: Env, user: User, clave: unknown) {
   return { tarjeta: t.clave, pdv: limpio(t.pdv).replace(/^0+(?=\d)/, ''), unidad: UNIDAD[limpio(t.unidad).toUpperCase().replace('É', 'E')] ?? limpio(t.unidad), destinos, renglones: varios ? [] : renglones, bultos: anotados,
     avisos: anotados ? [] : [varios ? 'Esta entrega va a varios lugares: elegí uno y poné cuántos bultos van ahí.' : 'Todavía no se anotaron los bultos: poné cuántos son.'] };
 }
-export type RotulosDatos = Awaited<ReturnType<typeof datosRotulos>>;
 
 // La hoja con todos los rótulos, para abrir e imprimir (la que da Claude). Lo que viene en la dirección le gana a lo cargado.
 export async function hojaRotulos(env: Env, user: User, q: Record<string, string>) {

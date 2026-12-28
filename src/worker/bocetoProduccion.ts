@@ -1,7 +1,8 @@
 import { actualizarBoceto, bocetoPorId } from './bocetos';
-import { bocetoDe, EN_IMPRESOR, ESPERA_BOCETO, MARCAS_BOCETO, preguntaBoceto, type Boceto, type EligeBoceto, type MarcaBoceto } from './bocetoRegla';
+import { bocetoDe, esNombreDeBoceto, estadoArchivo, EN_IMPRESOR, ESPERA_BOCETO, MARCAS_BOCETO, preguntaBoceto, type Boceto, type BocetosSueltos, type EligeBoceto, type EstadoArchivo, type MarcaBoceto } from './bocetoRegla';
 import { comercialesYBackoffice } from './entregaReal';
-import type { Ctx, Env } from './env';
+import { equipoInterno, visibleSql } from './alcance';
+import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { pdvVista, produccionConfig, puedeEditarProduccion, type FilaDb } from './produccion';
 import { esGenerico, nombreSinTalle } from './talles';
@@ -12,27 +13,38 @@ import { esGenerico, nombreSinTalle } from './talles';
 // se pide confirmar, y la comercial recibe un aviso si el producto ya está en el impresor.
 
 type Art = Pick<FilaDb, 'task_id' | 'pdv_task' | 'nombre' | 'estado' | 'codigo' | 'impresor' | 'record_id' | 'grupo_talle' | 'kit_task'>;
-export interface BocetoArticulo { boceto: Boceto | null; por: { quien: string | null; at: string } | null; archivos: Array<{ id: number; estado: string; version: number }> }   // el último cargado, primero
+export interface BocetoArticulo { boceto: Boceto | null; por: { quien: string | null; at: string } | null; archivos: Array<{ id: number; estado: EstadoArchivo; version: number }> }   // el último cargado, primero
 
 const norm = (s: string | null | undefined) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 const json = (v: unknown) => JSON.stringify(v);
 
 // El boceto de cada artículo. `arts`: los del PDV completos, para ver los talles y las piezas juntos; con su pedido.
-export async function bocetosDeArticulos(db: D1Database, arts: Art[]): Promise<Map<string, BocetoArticulo>> {
-  const out = new Map<string, BocetoArticulo>();
-  if (!arts.length) return out;
+export const bocetosDeArticulos = async (db: D1Database, arts: Art[]) => (await leerBocetos(db, arts)).articulos;
+
+// Lo mismo y, con `user`, los bocetos de cada pedido que nadie asignó a un producto (`sueltos`, para el iconito naranja; la regla
+// está en bocetoRegla.ts). Va todo en la misma tanda. De la conversación, solo lo que esa persona puede leer: los pedidos que ve
+// y, del chat interno, solo el equipo.
+export async function leerBocetos(db: D1Database, arts: Art[], user?: User): Promise<{ articulos: Map<string, BocetoArticulo>; sueltos: Map<number, BocetosSueltos> }> {
+  const out = new Map<string, BocetoArticulo>(), sueltos = new Map<number, BocetosSueltos>();
+  if (!arts.length) return { articulos: out, sueltos };
   const pedidos = json([...new Set(arts.map((a) => a.record_id).filter((x): x is number => x != null))]);
-  type B = { id: number; record_id: number; producto: string | null; producto_nombre: string | null; estado: string; version: number; created_at: string };
-  type R = { record_id: number; clickup_task: string | null; code: string | null; grupo_talle: string | null };
+  type B = { id: number; record_id: number; nombre: string; producto: string | null; producto_nombre: string | null; estado: string; cliente: string | null; version: number; created_at: string };
+  type R = { record_id: number; clickup_task: string | null; code: string | null; name: string | null; grupo_talle: string | null };
   type M = { task_id: string; marca: MarcaBoceto; at: string; quien: string | null };
-  const [bocs, renglones, marcas, impresores] = await db.batch([
-    db.prepare(`SELECT id, record_id, producto, producto_nombre, estado, version, created_at FROM bocetos
+  type A = { id: number; record_id: number; nombre: string; mime: string; at: string; quien: string | null };
+  const [bocs, renglones, marcas, impresores, adjuntos] = await db.batch([
+    db.prepare(`SELECT id, record_id, nombre, producto, producto_nombre, estado, cliente, version, created_at FROM bocetos
       WHERE archived = 0 AND record_id IN (SELECT value FROM json_each(?)) ORDER BY id DESC`).bind(pedidos),
-    db.prepare('SELECT record_id, clickup_task, code, grupo_talle FROM line_items WHERE record_id IN (SELECT value FROM json_each(?))').bind(pedidos),
+    db.prepare('SELECT record_id, clickup_task, code, name, grupo_talle FROM line_items WHERE record_id IN (SELECT value FROM json_each(?))').bind(pedidos),
     db.prepare(`SELECT m.task_id, m.marca, m.at, u.name AS quien FROM produccion_boceto m LEFT JOIN users u ON u.id = m.user_id
       WHERE m.task_id IN (SELECT value FROM json_each(?))`).bind(json(arts.map((a) => a.task_id))),
     db.prepare("SELECT option_id, nombre FROM produccion_opciones WHERE campo = 'impresor'"),
-  ]) as unknown as [{ results: B[] }, { results: R[] }, { results: M[] }, { results: Array<{ option_id: string; nombre: string }> }];
+    // Se entra por el índice de adjuntos del pedido y se filtra por nombre antes de mirar el mensaje. «boc_to» deja pasar «bocéto».
+    ...(user ? [db.prepare(`SELECT a.id, a.record_id, a.nombre, a.mime, m.created_at AS at, u.name AS quien FROM mensaje_adjuntos a
+        CROSS JOIN mensajes m ON m.id = a.mensaje_id CROSS JOIN records r ON r.id = a.record_id LEFT JOIN users u ON u.id = m.user_id
+      WHERE a.record_id IN (SELECT value FROM json_each(?)) AND a.nombre LIKE '%boc_to%' AND m.borrado_at IS NULL
+        ${equipoInterno(user) ? '' : 'AND COALESCE(m.interno, 0) = 0'} AND ${visibleSql('r', user)} ORDER BY a.id DESC`).bind(pedidos)] : []),
+  ]) as unknown as [{ results: B[] }, { results: R[] }, { results: M[] }, { results: Array<{ option_id: string; nombre: string }> }, { results: A[] } | undefined];
   const de = <T, K>(xs: T[], k: (x: T) => K) => { const m = new Map<K, T[]>(); for (const x of xs) { const l = m.get(k(x)); if (l) l.push(x); else m.set(k(x), [x]); } return m; };
   const bocsDe = de(bocs.results, (b) => b.record_id), rensDe = de(renglones.results, (r) => r.record_id);
   const marcaDe = new Map(marcas.results.map((m) => [m.task_id, m]));
@@ -57,20 +69,35 @@ export async function bocetosDeArticulos(db: D1Database, arts: Art[]): Promise<M
       : (!!b.producto && nombres.includes(b.producto)) || (!(b.producto && delPedido.has(b.producto)) && porNombre(b))));
   };
   const ultima = (xs: Art[]) => xs.map((x) => marcaDe.get(x.task_id)).filter((m): m is M => !!m).sort((x, y) => y.at.localeCompare(x.at))[0] ?? null;
+  const usados = new Set<number>();   // los bocetos que son de algún artículo
   for (const a of arts) {
     // El kit con piezas no se imprime como tal: el boceto es de cada pieza.
-    if (conPiezas.has(a.task_id)) continue;
+    if (conPiezas.has(a.task_id)) { for (const b of archivosDe(a, [a])) usados.add(b.id); continue; }
     const suyos = a.grupo_talle ? grupos.get(`${a.pdv_task}|${a.grupo_talle}`)! : [a];
     const kit = a.kit_task ? porId.get(a.kit_task) : undefined;
     let archivos = archivosDe(a, suyos);
+    for (const b of archivos) usados.add(b.id);
     if (!archivos.length && kit) archivos = archivosDe(kit, [kit]);
     const marca = ultima(suyos) ?? (kit ? ultima([kit]) : null);
     const boceto = bocetoDe({ estado: a.estado, marca, sinLogo: !!a.impresor && sinLogo.has(a.impresor),
-      archivo: archivos.length ? { aprobado: archivos[0].estado === 'aprobado', nuevo: archivos[0].created_at } : null });
-    out.set(a.task_id, { boceto, por: marca && boceto === marca.marca && archivos[0]?.estado !== 'aprobado' ? { quien: marca.quien, at: marca.at } : null,
-      archivos: archivos.map(({ id, estado, version }) => ({ id, estado, version })) });
+      archivo: archivos.length ? { estado: estadoArchivo(archivos[0]), nuevo: archivos[0].created_at } : null });
+    out.set(a.task_id, { boceto, por: marca && boceto === marca.marca && !(archivos[0] && estadoArchivo(archivos[0]) === 'aprobado') ? { quien: marca.quien, at: marca.at } : null,
+      archivos: archivos.map((b) => ({ id: b.id, estado: estadoArchivo(b), version: b.version })) });
   }
-  return out;
+  if (!user) return { articulos: out, sueltos };
+  const poner = (id: number) => { let s = sueltos.get(id); if (!s) sueltos.set(id, s = { total: 0, bocetos: [], conversacion: [] }); s.total++; return s; };
+  for (const b of bocs.results) {
+    if (usados.has(b.id)) continue;
+    // El de un renglón del pedido que no se ve acá (un servicio, otro PDV) tiene producto. Con un SKU genérico en varios
+    // renglones no se sabe de cuál es: falta asignarlo.
+    const suyos = b.producto ? (rensDe.get(b.record_id) ?? []).filter((r) => (r.code || r.name) === b.producto) : [];
+    if (!suyos.length || (suyos.length > 1 && esGenerico(suyos[0].code))) poner(b.record_id).bocetos.push(b.id);
+  }
+  for (const { record_id, ...a } of adjuntos?.results ?? []) {
+    if (!esNombreDeBoceto(a.nombre) || (bocsDe.get(record_id) ?? []).some((b) => norm(b.nombre) === norm(a.nombre))) continue;   // ya cargado
+    poner(record_id).conversacion.push(a);
+  }
+  return { articulos: out, sueltos };
 }
 
 // Los artículos de esos PDV, con el pedido del PDV si el artículo no lo tiene.
@@ -96,7 +123,7 @@ const guardar = (db: D1Database, taskId: string, marca: MarcaBoceto, userId: num
 function choca(x: BocetoArticulo | undefined, marca: MarcaBoceto): string | null {
   if (marca === 'aprobado' || !x) return null;
   if (x.archivos[0]?.estado === 'aprobado') return 'ya tiene un boceto cargado en el pedido. Si está mal, pasalo a «para aprobar»; si no va, quitalo del pedido.';
-  return marca === 'falta' && x.archivos.length ? 'ya tiene un boceto cargado en el pedido, para aprobar.' : null;
+  return marca === 'falta' && x.archivos.length ? `ya tiene un boceto cargado en el pedido, ${x.archivos[0].estado === 'esperando_cliente' ? 'esperando al cliente' : 'para aprobar'}.` : null;
 }
 
 async function cambiarArchivo(db: D1Database, ctx: Ctx, id: number, estado: 'aprobado' | 'para_aprobar') {
@@ -106,7 +133,7 @@ async function cambiarArchivo(db: D1Database, ctx: Ctx, id: number, estado: 'apr
 }
 
 async function ponerMarca(db: D1Database, ctx: Ctx, taskId: string, x: BocetoArticulo | undefined, marca: MarcaBoceto) {
-  // Aprobado con un archivo para aprobar: se aprueba ese archivo (el último), así el pedido y Producción dicen lo mismo.
+  // Aprobado con un archivo sin aprobar (para aprobar o esperando al cliente): se aprueba ese archivo (el último), así el pedido y Producción dicen lo mismo.
   if (marca === 'aprobado' && x?.archivos.length && x.archivos[0].estado !== 'aprobado') await cambiarArchivo(db, ctx, x.archivos[0].id, 'aprobado');
   await guardar(db, taskId, marca, ctx.user.id).run();
 }
@@ -156,7 +183,7 @@ export async function controlarBoceto(db: D1Database, fila: FilaDb, estado: stri
   const x = (opts.bocetos ?? await bocetosDePdvs(db, [fila.pdv_task])).get(fila.task_id);
   const pregunta = preguntaBoceto(fila.estado, estado, x?.boceto);
   if (pregunta === 'imprimir' && !dice && !opts.libre) {
-    throw new HttpError(409, `${fila.nombre} ${x?.boceto === 'para_aprobar' ? 'tiene el boceto para aprobar' : 'no tiene un boceto aprobado'}. Para pasarlo a «${estado}», decí cómo está el boceto (\`boceto\`): aprobado, no_lleva o falta (pasarlo igual).`,
+    throw new HttpError(409, `${fila.nombre} ${x?.boceto === 'para_aprobar' ? 'tiene el boceto para aprobar' : x?.boceto === 'esperando_cliente' ? 'tiene el boceto esperando que lo apruebe el cliente' : 'no tiene un boceto aprobado'}. Para pasarlo a «${estado}», decí cómo está el boceto (\`boceto\`): aprobado, no_lleva o falta (pasarlo igual).`,
       { falta_boceto: true });
   }
   return { x, pregunta };

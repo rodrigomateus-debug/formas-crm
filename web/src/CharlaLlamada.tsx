@@ -312,7 +312,7 @@ export default function LlamadaCharla() {
   if (chica) {
     const ultima = [...lineas].reverse().find((l) => l.rol === 'ia');
     return (
-      <div className="llamada-chica" role="dialog" aria-label="Charla semanal en curso">
+      <div className="llamada-chica" data-no-interrumpir role="dialog" aria-label="Charla semanal en curso">
         <button type="button" className="llamada-chica-cara" onClick={() => setChica(false)} title="Agrandar">
           <Asistente estado={estadoAsis} boca={boca} oye={nivel} chica />
         </button>
@@ -333,7 +333,7 @@ export default function LlamadaCharla() {
 
   // ---------- La ventana grande ----------
   return (
-    <div className="llamada-fondo">
+    <div className="llamada-fondo" data-no-interrumpir={fase === 'hablando' || fase === 'conectando' || undefined}>
       <div className="llamada" role="dialog" aria-modal="true" aria-label="Charla semanal">
         <header className="llamada-cab">
           <Asistente estado={estadoAsis} boca={boca} oye={fase === 'probando' ? nivel : enVivo ? nivel : 0} />

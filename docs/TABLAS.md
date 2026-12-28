@@ -11,7 +11,7 @@ bajar, saber cuántos hay) tiene que estar siempre, sin que nadie lo pida. Va ju
 | # | Qué | Cómo se hace |
 | --- | --- | --- |
 | 1 | **Ordenar por cualquier columna** con un clic en el encabezado; el segundo clic da vuelta el orden | `useOrden` + `ThOrden` de `web/src/tablas.tsx` (abajo). La prueba `test/tablas-regla.test.mjs` falla si una tabla nueva no se puede ordenar |
-| 2 | **Buscador** arriba a la izquierda, que no distingue tildes ni mayúsculas | `input.input` con `placeholder="Buscar …"`. Si la lista viene del servidor, la búsqueda va por la columna `busqueda` (ver buscador-sin-tildes) |
+| 2 | **Buscador** arriba a la derecha ([DISENO.md](DISENO.md#listas-y-filtros)), que no distingue tildes ni mayúsculas | `input.input` con `placeholder="Buscar …"`. Si la lista viene del servidor, la búsqueda va por la columna `busqueda` (ver buscador-sin-tildes) |
 | 3 | **Encabezado fijo** al bajar | `table.grid` dentro de `div.table-wrap` con alto: `list-fixed` en las listas grandes, `tabla-alta` en las demás |
 | 4 | **Total en la barra de abajo**, no en el título | `BarraPie` (o `BarraVista` si tiene vistas) de `web/src/vistas.tsx`: «53 impresores», y «4 de 53» cuando se busca o filtra |
 | 5 | **Vacío con mensaje** que dice por qué no hay nada | Una fila `td.vacio-tabla`: «Ningún impresor con "xx".» si es por la búsqueda o un filtro; «Todavía no hay …» si no hay nada |

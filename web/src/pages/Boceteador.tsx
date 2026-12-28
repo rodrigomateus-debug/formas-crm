@@ -73,6 +73,15 @@ async function bajar(url: string, falla = 'No se pudo leer el boceto anterior.')
   return r;
 }
 
+// La foto que se cargó en el Hub pide la sesión y el editor es de otro sitio: va adentro del mensaje. Si no se puede leer, va sin foto.
+async function fotoParaElEditor(url: string | null | undefined) {
+  if (!url?.startsWith('/api/')) return url;
+  try {
+    const b = await (await bajar(url)).blob();
+    return await new Promise<string>((ok, mal) => { const l = new FileReader(); l.onload = () => ok(String(l.result)); l.onerror = () => mal(l.error); l.readAsDataURL(b); });
+  } catch { return null; }
+}
+
 export interface AbrirBoceteador { repetir?: string; entero?: boolean; producto?: string; cantidad?: string; obs_producto?: string; obs_logo?: string }
 
 // `repetir`: la clave del boceto del que sale (boceto:12 o adjunto:56). `entero`: con todo para cambiar.
@@ -118,21 +127,26 @@ function Cuadro({ type, recordId, repetir, corta, producto: prod0, cantidad: can
   // El producto y su logo, al Boceteador. No frena la pantalla: las fotos se bajan mientras se mira la ficha.
   const autoLogo = useRef(true);   // hasta que la persona elige uno a mano, sigue al producto
   const pedidoLogo = useRef(0);
-  const mandarLogo = async (l: Logo | null, auto: boolean) => {
+  const logoEnCamino = useRef<Promise<boolean>>(Promise.resolve(true));   // guardar lo espera: si no, el boceto salía sin el logo elegido
+  const mandarLogo = (l: Logo | null, auto: boolean) => { logoEnCamino.current = ponerLogo(l, auto); };
+  const ponerLogo = async (l: Logo | null, auto: boolean): Promise<boolean> => {
     const n = ++pedidoLogo.current;
     setLogo(l?.id ?? null);
     try {
       const archivo = l ? await (await bajar(`/api/logos/${l.id}/archivo`, 'No se pudo bajar el logo.')).arrayBuffer() : null;
-      if (n !== pedidoLogo.current) return;   // ya se eligió otro
+      if (n !== pedidoLogo.current) return true;   // ya se eligió otro
       const x = await pedir<{ puesto?: boolean }>('hub-logo', { archivo, auto, nombre: l?.nombre ?? '', mime: l?.mime ?? '' });
       if (n === pedidoLogo.current && x.puesto === false) setLogo(null);   // ya había uno cargado a mano: queda ese
-    } catch (e) { if (n === pedidoLogo.current) setLogo(null); toast((e as Error).message, true); }
+      return true;
+    } catch (e) { if (n === pedidoLogo.current) setLogo(null); toast((e as Error).message, true); return false; }
   };
   const logoDe = (claves: string[]) => {
     const id = logos.data?.elegidos.find((e) => claves.includes(e.producto))?.logo_id;
     return logos.data?.logos.find((l) => l.id === id && l.vista) ?? null;
   };
-  const mandarProducto = (p: (typeof productos)[number], cant: string) => pedir('hub-producto', { claves: p.claves, nombre: p.nombre, foto: p.foto, campos: { f_cantidad: cant } });
+  const mandarProducto = async (p: (typeof productos)[number], cant: string) => pedir('hub-producto', { claves: p.claves, nombre: p.nombre, foto: await fotoParaElEditor(p.foto), campos: { f_cantidad: cant } });
+  // Al modificar o repetir, las fotos del producto quedan en el editor para cambiar la suya: el boceto no se toca. En la pantalla corta no hay editor.
+  const mandarFotos = (claves: string[]) => { if (!corta && sabe.current.includes('fotos')) pedir('hub-fotos', { claves }).catch((e) => toast((e as Error).message, true)); };
 
   // Abrir: los datos del pedido y, si repite, el boceto anterior (sus datos si los tiene; si no, leído de su PDF).
   const cargado = useRef(false);
@@ -176,6 +190,7 @@ function Cuadro({ type, recordId, repetir, corta, producto: prod0, cantidad: can
           const l = logoDe(p?.claves ?? (key ? [key] : []));
           if (l) mandarLogo(l, true);
         }
+        if (de) mandarFotos(p?.claves ?? (de.producto && type === 'order' ? [de.producto] : []));
         setAntes(a.resumen); setAvisos(a.avisos ?? []); setObsLogo(obs);
         setCantidad(cant || a.resumen.cantidad);
         if (obs_producto == null) setObsProd(a.resumen.obsprod);
@@ -195,6 +210,7 @@ function Cuadro({ type, recordId, repetir, corta, producto: prod0, cantidad: can
       if (conLogo && autoLogo.current) { const l = logoDe(p.claves); if ((l?.id ?? null) !== logo) mandarLogo(l, true); }
       return;
     }
+    if (r && p) mandarFotos(p.claves);
     const campos: Campos = {};
     if (c) campos.f_cantidad = c;
     if (!r && key) campos.f_producto = p?.nombre ?? key;
@@ -206,6 +222,12 @@ function Cuadro({ type, recordId, repetir, corta, producto: prod0, cantidad: can
     if (type === 'order' && productos.length > 0 && !producto) { toast('Elegí a qué producto del pedido va.', true); return; }
     setGuardando('Armando el PDF…');
     try {
+      if (!(await logoEnCamino.current)) {   // se avisa una vez; el segundo «Guardar» sale sin logo
+        logoEnCamino.current = Promise.resolve(true);
+        setGuardando(null);
+        toast('El logo no se cargó. Elegilo de nuevo, o volvé a guardar para dejarlo sin logo.', true);
+        return;
+      }
       const x = await pedir<{ nombre: string; pdf: ArrayBuffer; datos: string; resumen: Resumen }>('hub-guardar', {}, 180);
       const falta = x.resumen.sin_aplicar ? 'Lo que hiciste en el editor todavía no está en la ficha (falta «Aplicar a la ficha»).'
         : !r && x.resumen.hojas.some((h) => !h.foto) ? 'La ficha todavía no tiene la foto con el logo.' : '';
@@ -244,7 +266,7 @@ function Cuadro({ type, recordId, repetir, corta, producto: prod0, cantidad: can
     </div>
   );
   return createPortal(
-    <Modal wide title={corta ? 'Repetir con cambios' : r ? 'Cambiar en el Boceteador' : 'Nuevo boceto'} tag={<Beta de="boceteador" />} onClose={cerrar} footer={falla ? <>
+    <Modal wide title={corta ? 'Repetir con cambios' : repetir ? 'Modificar en el Boceteador' : 'Nuevo boceto'} tag={<Beta de="boceteador" />} onClose={cerrar} footer={falla ? <>
       {falla.ilegible && <span className="grow" />}
       <button className="btn" onClick={onClose}>Cerrar</button>
     </> : <>

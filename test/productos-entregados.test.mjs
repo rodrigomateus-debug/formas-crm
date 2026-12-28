@@ -9,7 +9,7 @@ import http from 'node:http';
 
 const BASE = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
-const PDV = String(20000 + Math.floor(Math.random() * 9000));
+const PDV = String(1300000 + Math.floor(Math.random() * 9000));
 const BOTELLA = `BOT_${RUN}`.toUpperCase();
 const KIT = `KIT_${RUN}`.toUpperCase();
 async function api(method, path, body) {

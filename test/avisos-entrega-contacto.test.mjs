@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -22,7 +23,7 @@ async function call(method, path, body, headers = {}) {
   const t = await res.text();
   return { status: res.status, data: t ? JSON.parse(t) : null };
 }
-const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+const sql = (command) => enLaBase(command);
 
 const sent = [];
 let server, antes = null;
@@ -60,7 +61,7 @@ test('aviso de las 16 con dirección, contacto y horario; después, solo lo que 
   sql("DELETE FROM settings WHERE key = 'avisos_entregas_ventana'; DELETE FROM entregas_avisadas");
 
   // Dos pedidos: el de Vende y el de Otra (a quien no le tiene que llegar nada de lo que cambie en el primero).
-  const base = 70000 + Math.floor(Math.random() * 9000);
+  const base = 1380000 + Math.floor(Math.random() * 9000);
   const armar = async (npdv, owner, nombre) => {
     const p = (await call('POST', '/records/order', { props: { hs_order_name: `PDV ${npdv} · ${nombre} ${RUN}`, pdv_finnegans: String(npdv), unidad_de_negocio: 'CORPORATE',
       cliente_clickup: `${nombre} ${RUN}`, hs_pipeline_stage: CONFIRMADO, fecha_de_entrega: DIA, owner_id: owner } })).data;

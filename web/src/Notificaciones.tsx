@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { http, leerDeFondo, qs, useMeta, Icon, recordUrl, fmtDate, fmtRelative, userOf, type ObjectType } from './lib';
+import { http, leerDeFondo, qs, useMeta, useToast, Icon, recordUrl, fmtDate, fmtRelative, userOf, type ObjectType } from './lib';
 import { UserAvatar } from './components';
 import { refrescarNoLeidas } from './pages/Conversacion';
 import { abrirChispin } from './Chispin';
+import { escuchar } from './sonidoMensajes';
 
 // La campanita de arriba a la derecha (pedido de Rodrigo del 13/11/2026; src/worker/notificaciones.ts): lo último que te
 // pasó en el CRM —te mencionaron, te respondieron, te asignaron una tarea o un registro, faltan entregas— con lo no leído
@@ -18,6 +19,7 @@ export interface Notificacion {
   document_id?: number | null;
   nc_id?: number | null;
   muestra_id?: number | null;
+  comentario_id?: number | null;
 }
 interface Res { no_leidas: number; items: Notificacion[] }
 
@@ -31,6 +33,8 @@ export function refrescarNotificaciones() {
   return pidiendo;
 }
 const publicar = (r: Res) => { estado = r; oyentes.forEach((f) => f(r)); };
+// Cada lectura, para quien no la dibuja (AvisoMensajes.ts): no pide nada por su cuenta.
+export const alLeerNotificaciones = (f: (r: Res) => void) => { oyentes.add(f); return () => { oyentes.delete(f); }; };
 let reloj: ReturnType<typeof setInterval> | null = null;
 export function useNotificaciones() {
   const [v, setV] = useState(estado);
@@ -91,6 +95,8 @@ function describir(n: Notificacion, quien: string): { titulo: ReactNode; detalle
     case 'documento_asignar': case 'documento_recordatorio': return {
       titulo: n.kind === 'documento_recordatorio' ? <>Sigue para asignar: {n.name ? reg : <b>alguien que no está en el Hub</b>}</> : <>Para asignar: {n.name ? reg : <b>alguien que no está en el Hub</b>}</>,
       detalle: n.texto, icono: 'alert', destino: n.activity_id ? `/tasks?tarea=${n.activity_id}` : `/documentos?doc=${n.document_id ?? ''}` };
+    // Los interesados de las secuencias (secuenciasSeguir.ts): un aviso por día con los seguimientos nuevos.
+    case 'secuencia_seguir': return { titulo: <>Tenés interesados en tus secuencias</>, detalle: n.texto, icono: 'email', destino: '/tasks' };
     case 'documento_vencido': return { titulo: <>Sin contactar en 48 h: {n.name ? reg : <b>alguien que no está en el Hub</b>}</>, detalle: n.texto, icono: 'alert', destino: n.activity_id ? `/tasks?tarea=${n.activity_id}` : `/documentos?doc=${n.document_id ?? ''}` };
     // «Me gustó esto» en el visor (documentosDerivar.ts, derivarMeGusta): la página que le gustó y que le puede estar mandando.
     case 'documento_megusta': return { titulo: <>❤️ A {n.name ? reg : <b>un cliente</b>} le gustó algo</>, detalle: n.texto, icono: 'clip',
@@ -148,6 +154,30 @@ function resumenFacturacion(items: Notificacion[]) {
   const errores = abiertas.filter((t) => t.startsWith('No se pudo')).length;
   const partes = [aprobar && `${aprobar} para aprobar`, preguntas && `${preguntas} ${preguntas === 1 ? 'pregunta' : 'preguntas'}`, errores && `${errores} con error`].filter(Boolean);
   return partes.length ? partes.join(' · ') : null;
+}
+
+// «Sonido con cada mensaje» (AvisoMensajes.ts): prenderlo o apagarlo, para todas sus pantallas, y escucharlo.
+function SonidoMensajes() {
+  const { meta, reload } = useMeta();
+  const toast = useToast();
+  const guardado = meta.me.sonido_mensajes !== 0;
+  const [cambiando, setCambiando] = useState<boolean | null>(null);
+  const activo = cambiando ?? guardado;
+  const cambiar = async (si: boolean) => {
+    setCambiando(si);
+    if (si) void escuchar();
+    try { await http('PUT', '/me/sonido', { activo: si }); await reload(); } catch (e) { toast((e as Error).message, true); }
+    setCambiando(null);
+  };
+  return (
+    <div className="notif-sonido">
+      <label><input type="checkbox" checked={activo} disabled={cambiando != null || !!meta.real_user} onChange={(e) => void cambiar(e.target.checked)} />
+        <span>Sonido con cada mensaje</span></label>
+      <span className="grow" />
+      <button type="button" className="btn ghost sm" onClick={() => void escuchar().then((ok) => { if (!ok) toast('El navegador no dejó sonar al Hub: revisá que la pestaña no esté silenciada.', true); })}>
+        <Icon name="sound" size={14} />Escuchar</button>
+    </div>
+  );
 }
 
 export function Campanita() {
@@ -234,6 +264,7 @@ export function Campanita() {
               );
             })}
           </div>
+          <SonidoMensajes />
           <div className="notif-pie">
             <button type="button" className="btn ghost sm" disabled={!hay} onClick={() => marcar(null, true)}><Icon name="check" size={14} />Marcar todas como leídas</button>
             <span className="grow" />

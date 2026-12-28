@@ -17,6 +17,7 @@ import { esDia, guardarBultos, hoyBsAs, marcarHecho, vistaCronograma, type Movim
 import { estadoVisible } from './estadoVentas';
 import { bultosDePdvs, type TotalBultos } from './produccion';
 import { esDeposito, tienePerfil } from './alcance';
+import { esNombreDeBoceto } from './bocetoRegla';
 import type { Bultos } from '../../web/src/bultos';
 
 // Quién ve «Hoy en el depósito»: el perfil Depósito, y Logística, Producción y los administradores (para saber qué ve la
@@ -322,7 +323,7 @@ async function conBocetos(db: D1Database, tarjetas: TarjetaDeposito[]) {
   const pedidos = [...new Set(tarjetas.map((t) => t.pedido_id).filter((x): x is number => !!x))];
   if (!pedidos.length) return;
   const [bocs, arts] = await Promise.all([
-    db.prepare(`SELECT id, record_id, producto, producto_nombre, tipo, estado, version, nombre, mime FROM bocetos
+    db.prepare(`SELECT id, record_id, producto, producto_nombre, tipo, CASE WHEN cliente IN ('espera', 'mandar') THEN 'para_aprobar' ELSE estado END AS estado, version, nombre, mime FROM bocetos
         WHERE archived = 0 AND record_id IN (SELECT value FROM json_each(?)) ORDER BY version DESC, id DESC`).bind(JSON.stringify(pedidos))
       .all<{ id: number; record_id: number; producto: string | null; producto_nombre: string | null; tipo: string; estado: string; version: number; nombre: string; mime: string | null }>(),
     db.prepare(`SELECT p.task_id, p.codigo, p.nombre, COALESCE(p.record_id, d.record_id) AS record_id FROM produccion p LEFT JOIN produccion d ON d.task_id = p.pdv_task
@@ -364,7 +365,6 @@ async function conBocetos(db: D1Database, tarjetas: TarjetaDeposito[]) {
 // generales los adjuntos de la conversación del pedido (la de los comerciales y la interna) con la palabra «boceto» en el
 // nombre, sin importar mayúsculas ni tildes. No cuentan los de mensajes borrados (se borran con el mensaje) ni los que
 // todavía no se mandaron, y se saltea el que ya se cargó en un producto (mismo nombre). Los más nuevos primero, hasta 6.
-export const esNombreDeBoceto = (nombre: string | null | undefined) => /\bboceto/.test(normNombre(nombre));
 const MAX_BOCETOS_CONVERSACION = 6;
 async function conBocetosDeLaConversacion(db: D1Database, tarjetas: TarjetaDeposito[], cargados: Array<{ record_id: number; nombre: string }>) {
   const faltan = tarjetas.filter((t) => t.pedido_id && !(t.bocetos ?? []).length && (!t.productos.length || t.productos.some((p) => !(p.bocetos ?? []).length)));

@@ -52,9 +52,10 @@ export function useColapso(key: string, vacias: boolean) {
   return { cerrada, alternar };
 }
 
-// El botón del tablero para prenderlo o apagarlo.
+// El botón del tablero para prenderlo o apagarlo: «Colapsar vacías» o, si ya está prendido, «Expandir vacías». Sigue a lo
+// elegido (se guarda con la vista), no a una columna abierta o cerrada a mano.
 export function BotonVacias({ value, onChange }: { value: boolean; onChange?: (v: boolean) => void }) {
-  return <BotonColapsar on={value} onChange={onChange} label="Colapsar vacías" icon="columns"
+  return <BotonColapsar abierto={!value} onChange={onChange && ((abrir) => onChange(!abrir))} que="vacías" icon="columns"
     title={value ? 'Las columnas con 0 se ven angostas y las que tienen algo, abiertas; se acomodan solas. Clic para volver a como estaban.' : 'Achicar las columnas con 0 y abrir las que tienen algo (se acomodan solas). Se guarda con la vista.'} />;
 }
 
@@ -172,9 +173,9 @@ export default function Board({ pipelineId, q, groups, sort, dir, onSort, tools,
         {!board.data && !board.error && <Cargando />}
         {cols.map((c) => (colapso.cerrada(c.stage.id, c.total) ? (
           <div key={c.stage.id} className={`col collapsed${over === c.stage.id ? ' over' : ''}`} {...drop(c)} onClick={() => colapso.alternar(c.stage.id, c.total)}
-            title={`${c.stage.label}: ${c.total} · ${fmtMoney(c.amount) || '$ 0'}. Clic para mostrar.`} role="button" tabIndex={0}
+            title={`${c.stage.label}: ${c.total} · ${fmtMoney(c.amount) || '$ 0'}. Clic para expandir.`} role="button" tabIndex={0}
             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
-            aria-label={`Mostrar la columna ${c.stage.label}`}>
+            aria-label={`Expandir la columna ${c.stage.label}`}>
             <Icon name="chevron" size={14} />
             <span className="n num">{c.total}</span>
             <span className="vlabel">{c.stage.label}</span>
@@ -185,7 +186,7 @@ export default function Board({ pipelineId, q, groups, sort, dir, onSort, tools,
               <div className="t">
                 <span className="ellipsis">{c.stage.label}</span><span className="n num">{c.total}</span>
                 {onCreate && <button className="col-fold" title={`Crear un negocio en «${c.stage.label}»`} aria-label={`Crear un negocio en ${c.stage.label}`} onClick={() => onCreate({ pipeline: pipelineId, dealstage: c.stage.id })}><Icon name="plus" size={14} /></button>}
-                <button className="col-fold" title="Achicar la columna" aria-label={`Achicar la columna ${c.stage.label}`} onClick={() => colapso.alternar(c.stage.id, c.total)}><Icon name="chevron" size={14} /></button>
+                <button className="col-fold" title="Colapsar la columna" aria-label={`Colapsar la columna ${c.stage.label}`} onClick={() => colapso.alternar(c.stage.id, c.total)}><Icon name="chevron" size={14} /></button>
               </div>
               <div className="prob" title={`Probabilidad ${Math.round(c.stage.probability * 100)}%`}><i style={{ width: `${c.stage.probability * 100}%` }} /></div>
             </div>

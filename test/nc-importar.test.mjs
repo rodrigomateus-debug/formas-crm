@@ -1,7 +1,7 @@
 // No conformidades, parte 3 (src/worker/ncImportar.ts): importar el registro de Formas Studio. Todo con datos inventados.
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -12,7 +12,7 @@ async function call(method, path, body, headers = {}) {
   try { data = t ? JSON.parse(t) : null; } catch { data = t; }
   return { status: res.status, data };
 }
-const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+const sql = (command) => enLaBase(command);
 const usuario = async (nombre, extra) => (await call('POST', '/users', { email: `${nombre}.${RUN}@formas.ar`, name: `${nombre} ${RUN}`, role: 'member', ...extra })).data;
 const como = (u) => ({ 'x-dev-user': u.email });
 const cod = (n) => `NC-${String(n).padStart(4, '0')}`;
@@ -21,7 +21,7 @@ const st = {};
 before(async () => {
   st.ana = await usuario('ana-ncimp', { profile: 'comercial' });
   st.pia = await usuario('pia-ncimp', { profile: 'produccion' });
-  const npdv = String(80000 + Math.floor(Math.random() * 9999));
+  const npdv = String(1490000 + Math.floor(Math.random() * 9000));
   st.npdv = npdv;
   st.pedido = (await call('POST', '/records/order', { props: { hs_order_name: `PDV ${npdv} · Importar ${RUN}`, pdv_finnegans: npdv, owner_id: st.ana.id, unidad_de_negocio: 'CORPORATE' } })).data;
   st.pdvTask = `imp-pdv-${RUN}`; st.art = `imp-a1-${RUN}`;
@@ -29,7 +29,7 @@ before(async () => {
     ('${st.art}', '${st.pdvTask}', 0, ${st.pedido.id}, 'Mochila ${RUN}', '${npdv}', 'pdv', 'CORPORATE')`);
   // Una NC nueva del Hub, para ver qué pasa si Studio trae el mismo número.
   st.delHub = (await call('POST', '/no-conformidades', { record_id: st.pedido.id, destino: 'Producción', descripcion: `Del Hub ${RUN}` }, como(st.ana))).data;
-  st.n = 900000 + Math.floor(Math.random() * 90000);
+  st.n = 900000 + Math.floor(Math.random() * 40000);
 });
 
 const casos = () => [

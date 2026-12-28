@@ -68,6 +68,25 @@ ayuda a que caiga en spam.
 
 Lo que salió antes de esta parte no tiene aperturas; las respuestas y el catálogo sí se cuentan desde que se publica.
 
+## Los interesados: el mail de seguimiento
+
+Al día hábil siguiente, en el horario de envío, quien mandó la secuencia recibe una **tarea con un mail ya escrito** por cada
+interesado que no contestó (`src/worker/secuenciasSeguir.ts`). **No sale solo:** la persona lo lee, lo corrige y toca «Mandar».
+
+- **A quién:** miró el catálogo, o abrió el mail dos veces o más con 30 minutos o más entre la primera y la última (estimado).
+  La señal vale 10 días. Hasta 15 tareas por día y persona, primero quien más miró el catálogo.
+- **A quién no:** ya respondió, ya se habló con esa persona (mail, llamada, WhatsApp o reunión registrados en la ficha), pidió la
+  baja, rebotó o pasó a otro comercial. Si eso pasa después, la tarea se cierra sola.
+- **El mail** lo escribe Claude con la firma de la persona, y sale en el mismo hilo que el primero, con «Re:» y el mismo asunto.
+  Se puede cambiar a mano o con «Cambiar con Claude». Al mandarlo queda en la ficha y la tarea, hecha.
+- **Dónde:** en la tarea, en la columna «Seguimiento» de los resultados y en Prioridades. Un solo aviso por día en la campana.
+- Usa la misma llave que las secuencias: con los envíos apagados se lee y se corrige, pero no se manda.
+- «Contactar» de Documentos no se crea para los enlaces de una secuencia, para no pedir dos veces lo mismo. Si el enlace lo
+  abre otra persona (reenviado), sí.
+- Se apaga, o se cambia el tope, en «Configurar envíos» (administradores).
+
+Si contestaron por WhatsApp y no quedó en la ficha, la tarea sigue: hay que darla por hecha a mano.
+
 ## Rebotes y bajas
 
 - Se leen los avisos de rebote que llegan a la casilla. Si la casilla del cliente no existe, va a la supresión. Un bloqueo o una
@@ -83,6 +102,7 @@ Lo que salió antes de esta parte no tiene aperturas; las respuestas y el catál
 | Armar y mandar | Desde su casilla, a los contactos que pueden editar | No | Desde su casilla | No |
 | Pausar y cancelar | Las suyas | No | Todas | No |
 | Reanudar | Las suyas | No | Las suyas | No |
+| Mandar el seguimiento | El de sus secuencias | No | El de sus secuencias | No |
 | Prender, habilitar, topes | No | No | Sí | No |
 
 Back office manda desde **su** casilla, no desde la de la persona que atiende.
@@ -90,11 +110,11 @@ Back office manda desde **su** casilla, no desde la de la persona que atiende.
 ## Desde Claude
 
 `secuencias`, `secuencia_envios`, `secuencias_por_comercial`, `secuencia_guardar`, `secuencia_copiar`, `secuencia_borrar`, `secuencia_contactos`, `secuencia_vista_previa`,
-`secuencia_prueba` (solo a la propia casilla), `secuencia_programar`, `secuencia_estado`, `secuencia_firma`, `secuencias_config` y
+`secuencia_prueba` (solo a la propia casilla), `secuencia_programar`, `secuencia_estado`, `secuencia_seguimientos`, `secuencia_seguimiento_escribir`, `secuencia_seguimiento_mandar` (mostrar el mail antes), `secuencia_firma`, `secuencias_config` y
 `secuencias_guardar_config` (administradores). Van por las rutas `/api/secuencias…`. «Escribir con Claude» no tiene herramienta: desde
 el conector, el que escribe ya es Claude.
 
 ## Código
 
-`src/worker/secuencias.ts` (todo), `secuenciasMail.ts` (armar el mail y leer rebotes, sin base), `secuenciasResultados.ts`, `secuenciasMcp.ts`, migraciones
-`0214_secuencias_envio.sql` y `0215_secuencias_resultados.sql`, pruebas `test/secuencias.test.mjs` y `test/pantalla-secuencias*.test.mjs`. Usa los permisos de Gmail que el Hub ya tiene (mandar y leer).
+`src/worker/secuencias.ts` (todo), `secuenciasMail.ts` (armar el mail y leer rebotes, sin base), `secuenciasResultados.ts`, `secuenciasSeguir.ts`, `secuenciasMcp.ts`, `web/src/SeguimientoSecuencia.tsx`, migraciones
+`0214_secuencias_envio.sql`, `0215_secuencias_resultados.sql` y `0228_secuencias_seguir.sql`, pruebas `test/secuencias.test.mjs`, `test/secuencias-seguir.test.mjs` y `test/pantalla-secuencias*.test.mjs`. Usa los permisos de Gmail que el Hub ya tiene (mandar y leer).

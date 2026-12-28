@@ -2,6 +2,8 @@ import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { equipoInterno, http, leerDeFondo, qs, useMeta, useToast, Icon, OBJECTS, achicarImagen, formatValue, propOf, fmtDate, fmtRelative, userOf, type Meta, type ObjectType, type User, cabecerasVerComo, Cargando, AvisoError } from '../lib';
+import { useConversacionAbierta } from '../sonidoMensajes';
+import { contarEnvio } from '../sinGuardar';
 import { Avatar, EstadoClickup, UserAvatar } from '../components';
 import { RecordPreview } from './RecordPage';
 import { VistaPdf } from './Bocetos';
@@ -25,7 +27,7 @@ export interface Adjunto { id: number; nombre: string; mime: string; size: numbe
 const urlImagen = (id: number, descargar = false) => `/api/mensaje-adjuntos/${id}${descargar ? '?descargar=1' : ''}`;
 type Evento =
   | { key: string; kind: 'cambio'; at: string; prop: string; antes: string | null; despues: string | null; user_id: number | null; actor: string | null; source: string }
-  | { key: string; kind: 'articulo'; at: string; articulo: string; es_pdv: boolean; antes: string | null; despues: string | null; user_id: number | null; actor: string | null; source: string }
+  | { key: string; kind: 'articulo'; at: string; campo: string; articulo: string; es_pdv: boolean; antes: string | null; despues: string | null; user_id: number | null; actor: string | null; source: string }
   | { key: string; kind: 'boceto'; at: string; accion: 'subido' | 'aprobado'; boceto_id: number; nombre: string; producto: string | null; version: number; tipo: string; mime: string | null; user_id: number | null }
   | { key: string; kind: 'remito'; at: string; remito_id: number; numero: string | null; estado: string; origen: string; chofer: string | null; user_id: number | null }
   | { key: string; kind: 'logo'; at: string; accion: 'subido' | 'elegido'; logo_id: number; nombre: string; archivo: string; formato: string; vista: 'pdf' | 'svg' | 'imagen' | null;
@@ -39,9 +41,9 @@ interface Respuesta { ahora: string; nombre?: string; items: Item[]; participant
 // Archivos de la conversación ya cargados en un producto (src/worker/adjuntosAsignados.ts, pedido de Rodrigo del 18/12/2026):
 // por id del adjunto, en qué productos está y como qué. Llega entero en cada lectura (también en las de «lo nuevo»), porque
 // la marca de un mensaje viejo cambia cuando alguien lo carga.
-export interface Asignacion { como: 'boceto' | 'logo'; producto: string; producto_nombre: string; estado?: 'aprobado' | 'para_aprobar' }
+export interface Asignacion { como: 'boceto' | 'logo'; producto: string; producto_nombre: string; estado?: 'aprobado' | 'para_aprobar' | 'esperando_cliente' }
 const AsignadosCtx = createContext<Record<string, Asignacion[]>>({});
-const detalleAsignacion = (x: Asignacion) => `${x.como === 'logo' ? 'Logo' : x.estado === 'aprobado' ? 'Boceto aprobado' : 'Boceto para aprobar'} en ${x.producto_nombre}`;
+const detalleAsignacion = (x: Asignacion) => `${x.como === 'logo' ? 'Logo' : x.estado === 'aprobado' ? 'Boceto aprobado' : x.estado === 'esperando_cliente' ? 'Boceto esperando al cliente' : 'Boceto para aprobar'} en ${x.producto_nombre}`;
 // La marquita verde: «En <producto>» o «En N productos»; al pasar el mouse, el detalle (boceto o logo, en cuál).
 export function MarcaAsignado({ id, sobreImagen }: { id: number; sobreImagen?: boolean }) {
   const l = useContext(AsignadosCtx)[String(id)];
@@ -73,6 +75,8 @@ export function refrescarNoLeidas() {
     .finally(() => { pidiendo = null; });
   return pidiendo;
 }
+// Cada lectura, para quien no la dibuja (AvisoMensajes.ts): no pide nada por su cuenta.
+export const alLeerNoLeidas = (f: (n: NoLeidas) => void) => { oyentes.add(f); return () => { oyentes.delete(f); }; };
 let reloj: ReturnType<typeof setInterval> | null = null;
 export function useNoLeidas() {
   const [v, setV] = useState(noLeidas);
@@ -241,6 +245,9 @@ function EventoLinea({ e, type, estados }: { e: Evento; type: ObjectType; estado
       const nombre = CAMBIO[e.prop] ?? (propOf(meta, type, e.prop)?.label ?? e.prop).toLowerCase();
       texto = <><Quien meta={meta} id={e.user_id} actor={e.actor} source={e.source} /> cambió {nombre}{e.antes != null && e.antes !== '' ? <> de {val(e.prop, e.antes)}</> : null} a <b>{val(e.prop, e.despues)}</b></>;
     }
+  } else if (e.kind === 'articulo' && e.campo === 'oc') {
+    icono = 'receipt';
+    texto = <><Quien meta={meta} id={e.user_id} actor={e.actor} source={e.source} /> {e.despues ? 'vinculó' : 'sacó'} la <b>{e.despues ?? e.antes}</b> {e.despues ? 'a' : 'de'} «{e.articulo}»</>;
   } else if (e.kind === 'articulo') {
     texto = <><Quien meta={meta} id={e.user_id} actor={e.actor} source={e.source} /> pasó {e.es_pdv ? 'el PDV' : <>«{e.articulo}»</>} {e.antes ? <>de {est(e.antes)} </> : null}a {est(e.despues)}</>;
   } else if (e.kind === 'boceto') {
@@ -297,11 +304,13 @@ function resumenEventos(evs: Evento[], meta: Meta, type: ObjectType) {
   const etapa = [...cambios].reverse().find((e) => e.prop === 'hs_pipeline_stage' || e.prop === 'dealstage');
   if (etapa) chips.push(`Etapa: ${formatValue(meta, type, etapa.prop, etapa.despues) || etapa.despues || '—'}`);
   const otros = cambios.filter((e) => e !== etapa && e.prop !== 'hs_pipeline_stage' && e.prop !== 'dealstage').length;
-  const arts = evs.filter((e): e is Extract<Evento, { kind: 'articulo' }> => e.kind === 'articulo');
+  const deArts = evs.filter((e): e is Extract<Evento, { kind: 'articulo' }> => e.kind === 'articulo');
+  const arts = deArts.filter((e) => e.campo !== 'oc'), deOc = deArts.length - arts.length;
   if (arts.length) {
     const finales = new Set(arts.map((a) => a.despues));
     chips.push(finales.size === 1 && arts[0].despues ? `${plural(arts.length, 'artículo', 'artículos')} → ${arts[0].despues.charAt(0).toUpperCase()}${arts[0].despues.slice(1)}` : plural(arts.length, 'cambio en producción', 'cambios en producción'));
   }
+  if (deOc) chips.push(plural(deOc, 'cambio de OC', 'cambios de OC'));
   const subidos = evs.filter((e) => e.kind === 'boceto' && e.accion === 'subido').length;
   const aprobados = evs.filter((e) => e.kind === 'boceto' && e.accion === 'aprobado').length;
   if (subidos) chips.push(plural(subidos, 'boceto subido', 'bocetos subidos'));
@@ -406,7 +415,7 @@ export function Escribir({ inicial, respondiendo, onCancelarRespuesta, onEnviar,
           const m = await medidas(chica);
           if (m.ancho) { fd.append('ancho', String(m.ancho)); fd.append('alto', String(m.alto)); }
         } else fd.append('archivo', f, f.name || 'archivo');
-        const res = await fetch(`/api${subirA}`, { method: 'POST', body: fd, credentials: 'same-origin', headers: cabecerasVerComo() });
+        const res = await contarEnvio(fetch(`/api${subirA}`, { method: 'POST', body: fd, credentials: 'same-origin', headers: cabecerasVerComo() }));
         const data = await res.json().catch(() => null) as (Adjunto & { error?: string }) | null;
         if (!res.ok) throw new Error(data?.error ?? `Error ${res.status}`);
         return data as Adjunto;
@@ -481,7 +490,7 @@ export function Escribir({ inicial, respondiendo, onCancelarRespuesta, onEnviar,
       {respondiendo && <div className="conv-respondiendo"><Icon name="reply" size={13} /><div className="grow ellipsis">{respondiendo}</div>
         <button className="btn ghost sm icon" onClick={onCancelarRespuesta} aria-label="No responder"><Icon name="x" size={14} /></button></div>}
       {pendientes.length > 0 && (
-        <div className="conv-pendientes">
+        <div className="conv-pendientes" data-sin-guardar>
           {pendientes.map((p) => (
             <div key={p.tmp} className={`conv-pend${p.error ? ' error' : ''}${!p.adj && !p.error ? ' subiendo' : ''}${p.url ? '' : ' archivo'}`}
               title={p.error ?? `${p.nombre}${p.adj ? '' : ' · subiendo…'}`}>
@@ -910,6 +919,7 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
   const [respondiendo, setRespondiendo] = useState<Mensaje | null>(null);
   const [abajoNuevos, setAbajoNuevos] = useState(0);
   const cursor = useRef<string | null>(null);
+  useConversacionAbierta('mensaje', recordId);
   const lista = useRef<HTMLDivElement>(null);
   const pegado = useRef(true);
   const marcado = useRef(0);

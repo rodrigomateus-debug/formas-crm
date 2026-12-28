@@ -1,7 +1,7 @@
 // Salud del Hub, parte 5: las cuentas del semáforo de la base (src/worker/saludBaseCalc.ts), sin servidor.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LIMITE_BYTES, alertasOtras, consultaParaPlan, evaluarBase, frenteDe, pisadas, riesgo, tablasRecorridas } from '../src/worker/saludBaseCalc.ts';
+import { LIMITE_BYTES, alertasOtras, avisoFinnegans, consultaParaPlan, evaluarBase, frenteDe, pisadas, riesgo, tablasRecorridas } from '../src/worker/saludBaseCalc.ts';
 
 const CAMP = '2-59/5 * * * *';
 const AHORA = Date.parse('2026-12-17T08:00:00Z');
@@ -166,4 +166,22 @@ test('un mantenimiento postergado no cuenta como superposición y se avisa si no
   assert.ok(alerta());
   turnos.push({ ...corrida('4-59/10 * * * *', new Date(AHORA).toISOString(), 1), postergada: 0 });
   assert.ok(!alerta());
+});
+
+// Guardia del 24/12/2026: dos avisos que salían todas las mañanas sin que pasara nada.
+test('respaldo: leído a la mañana siguiente no avisa si al hacer el informe estaba al día; si faltó uno, sí', () => {
+  const con = (ultimoBien) => inf({ at: '2026-12-16T15:11:00Z', externo: { health: { status: 200, ms: 100 }, certVence: null, cfTokenVence: null,
+    workflows: [{ nombre: 'Respaldo de la base', at: ultimoBien, conclusion: 'success', ultimoBien }] } });
+  const aviso = (x) => evaluarBase(con(x), [], [], CAMP, Date.parse('2026-12-17T11:17:00Z')).alertas.find((a) => a.clave === 'wf_respaldo');
+  assert.equal(aviso('2026-12-15T15:20:00Z'), undefined);
+  assert.equal(aviso('2026-12-14T15:20:00Z')?.nivel, 'amarillo');
+  assert.equal(aviso('2026-12-13T14:00:00Z')?.nivel, 'rojo');
+  assert.equal(aviso(null)?.nivel, 'rojo');
+});
+
+test('Finnegans: sin facturas nuevas no avisa durante el día; con la cola trabada o sin la lectura de la noche, sí', () => {
+  assert.equal(avisoFinnegans(9, 0), null, 'nadie facturó desde la lectura de la noche');
+  assert.equal(avisoFinnegans(0.2, 20), null, 'se está leyendo: una factura vieja en la cola sola no es una traba');
+  assert.match(avisoFinnegans(9, 8), /sin leer/);
+  assert.match(avisoFinnegans(31, 0), /noche/);
 });

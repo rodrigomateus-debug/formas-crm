@@ -425,6 +425,12 @@ que marcó el chofer. Lo que se pasa a un día después de armar sus recorridos 
   {provincia, localidad}. Diseño (pedido de Ro): «Van por expreso» es un panel blanco como el de los números, con las
   entregas separadas por una línea; en el chofer, cada envío dice su estado con un círculo (con tilde cuando está lista
   la guía), sin tarjetas con borde de color.
+- **Expresos «sin probar»** (24/12/2026). Un expreso nuevo en la libreta, que Formas todavía no usó, se marca **Sin
+  probar** en su ficha (`lugares.sin_probar`, migración `0225_expresos_sin_probar.sql`). Se propone después de todos los
+  conocidos, aunque nombre la localidad y el conocido solo la provincia: con uno conocido va abajo, «También puede ir
+  por …» con «Usar este» (`expreso_sin_probar`); sin ninguno conocido es el propuesto, y dice «Puede ir por». La marca se
+  ve siempre, también en la lista de expresos. No se saca sola: la saca quien edita la libreta cuando salió bien.
+  Conector: `cronograma_ruta` y `recorridos_guardar_destino` `sin_probar` (true o false).
 - **Termina en** (pedido de Rodrigo del 13/11/2026): un recorrido no siempre vuelve a donde salió. Al lado de «Sale de»:
   **Donde sale** (como hasta ahora), uno de los depósitos de Formas, **La última parada** (no vuelve a ningún lado) u
   **Otro lugar**, que se busca en la libreta o se escribe la dirección, como en «Sale de». El último tramo, la hora a la

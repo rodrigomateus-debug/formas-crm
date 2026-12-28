@@ -40,6 +40,9 @@ const MAILS_SECUENCIAS = `sec_tandas t JOIN users u ON u.id = t.user_id AND u.ro
 // Los mails al impresor, sin los de los administradores.
 const MAILS_IMPRESOR = `produccion_mails m JOIN users u ON u.id = m.user_id WHERE u.role <> 'admin'`;
 
+// Los mails de bocetos a clientes, sin los de los administradores ni las pruebas a casillas de la casa.
+const BOCETOS_CLIENTE = `boceto_envios e JOIN users u ON u.id = e.user_id WHERE u.role <> 'admin' AND e.para NOT LIKE '%@formas%'`;
+
 export const BETA: FuncionBeta[] = [
   {
     // Intermediarios de compra (docs/INTERMEDIARIOS.md): sin pantalla propia, la etiqueta va en las tarjetas de la ficha.
@@ -79,7 +82,7 @@ export const BETA: FuncionBeta[] = [
       { texto: 'Mails que rebotaron', pct: true, maximo: true, meta: 3,
         sql: `SELECT CASE WHEN COUNT(*) >= 100 THEN round(100.0 * SUM(e.rebote_at IS NOT NULL) / COUNT(*), 1) END AS n
           FROM ${MAILS_SECUENCIAS}` },
-      { texto: 'La parte de interesados (la tarea para seguir a quien miró el catálogo)', hecho: false },
+      { texto: 'La parte de interesados (la tarea para seguir a quien miró el catálogo)', hecho: true },
       dias('2026-12-23', 14),
       sinErrores('secuencia'),
     ],
@@ -110,6 +113,17 @@ export const BETA: FuncionBeta[] = [
     ],
   },
   {
+    // «Mandar bocetos al cliente» y «Qué contestó el cliente» (bocetosCliente.ts). Se abren desde el pedido y el negocio.
+    clave: 'bocetos-cliente', nombre: 'Bocetos al cliente', desde: '2026-12-24',
+    criterios: [
+      { texto: 'Personas que mandaron bocetos', sql: `SELECT COUNT(DISTINCT e.user_id) AS n FROM ${BOCETOS_CLIENTE} AND e.estado = 'enviado'`, meta: 3 },
+      { texto: 'Mails enviados', sql: `SELECT COUNT(*) AS n FROM ${BOCETOS_CLIENTE} AND e.estado = 'enviado'`, meta: 15 },
+      { texto: 'Mails con la respuesta del cliente anotada', sql: `SELECT COUNT(*) AS n FROM ${BOCETOS_CLIENTE} AND EXISTS (SELECT 1 FROM boceto_envio_items i WHERE i.envio_id = e.id AND i.respuesta IS NOT NULL)`, meta: 10 },
+      dias('2026-12-24', 14),
+      sinErrores('bocetos/cliente'),
+    ],
+  },
+  {
     // Las cotizaciones de formas.shop (docs/STP-API.md): la tienda todavía no tiene su parte.
     clave: 'cotizaciones', nombre: 'Cotizaciones de formas.shop', desde: '2026-12-23',
     criterios: [
@@ -127,6 +141,15 @@ export const BETA: FuncionBeta[] = [
       { texto: 'Impresos en la Zebra de verdad, con el tamaño justo y el QR leído', hecho: false },
       dias('2026-12-23', 14),
       sinErrores('rotulos'),
+    ],
+  },
+  {
+    // Quién está usando el Hub ahora (docs/PRESENCIA.md). No se guarda nada, así que el uso no se mide.
+    clave: 'presencia', nombre: 'Quién está en el Hub', desde: '2026-12-24',
+    criterios: [
+      { texto: 'Mirado un día de trabajo con el equipo: aparecen y desaparecen bien, y la base sigue igual', hecho: false },
+      dias('2026-12-24', 14),
+      sinErrores('presencia'),
     ],
   },
 ];

@@ -187,7 +187,7 @@ async function buscarContacto(db: D1Database, conv: FilaConv) {
     if (r) return r;
   }
   if (conv.email) {
-    const r = await db.prepare("SELECT id, owner_id FROM records WHERE object_type = 'contact' AND archived = 0 AND email = ? LIMIT 1").bind(conv.email).first<{ id: number; owner_id: number | null }>();
+    const r = await db.prepare("SELECT id, owner_id FROM records INDEXED BY records_email WHERE object_type = 'contact' AND archived = 0 AND email = ? ORDER BY updated_at DESC LIMIT 1").bind(conv.email).first<{ id: number; owner_id: number | null }>();
     if (r) return r;
   }
   if (conv.contact_id) {

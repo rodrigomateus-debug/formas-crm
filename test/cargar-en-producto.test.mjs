@@ -3,7 +3,8 @@
 // los permisos de la pantalla.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
+import { bocetosPorProducto } from '../src/worker/bocetoRegla.ts';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -12,7 +13,7 @@ async function call(method, path, body, headers = {}) {
   const t = await res.text();
   return { status: res.status, data: t ? JSON.parse(t) : null };
 }
-const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+const sql = (command) => enLaBase(command);
 const tokenDe = async (id) => (await call('POST', '/tokens', { name: `MCP ${id}`, source: 'mcp', user_id: id })).data.token;
 const herramienta = (tok) => async (name, args = {}) => (await (await fetch(`${CRM}/mcp/${tok}`, { method: 'POST', headers: { 'content-type': 'application/json' },
   body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })).json()).result;
@@ -53,4 +54,12 @@ test('productos_logo_boceto: foto y si cada producto ya tiene logo y boceto', as
   const v = await herramienta(await tokenDe(vera.id))('productos_logo_boceto', { id: ped.id });
   assert.equal(v.isError, true);
   assert.equal(v.content[0].text, `Error: ${pantalla.data.error}`);
+});
+
+// Dos productos distintos con el mismo SKU genérico: el boceto de uno no puede figurar en el otro (docs/BUGS.md, 6).
+test('el boceto de un SKU genérico es solo del producto con ese nombre', () => {
+  const productos = [{ nombre: 'Bolso reforzado', claves: ['X_GE_1'] }, { nombre: 'Mochila plegable', claves: ['X_GE_1'] }, { nombre: 'Remera', claves: ['REM-S', 'REM-M'] }];
+  const b = (id, producto, producto_nombre) => ({ id, producto, producto_nombre });
+  const r = bocetosPorProducto([b(1, 'X_GE_1', 'Mochila plegable'), b(2, 'X_GE_1', null), b(3, 'REM-M', 'otro nombre'), b(4, null, 'Remera')], productos);
+  assert.deepEqual(r.map((l) => l.map((x) => x.id)), [[], [1], [3]]);
 });

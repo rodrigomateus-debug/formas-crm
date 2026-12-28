@@ -81,6 +81,37 @@ test('el logo y el ícono de cada empresa existen', () => {
   }
 });
 
+test('la carga de cada Hub usa el logo de su empresa', async () => {
+  const pagina = fileURLToPath(new URL('../web/src/', import.meta.url));
+  const dibujar = async (nombre, define) => {
+    const salida = path.join(dir, `carga-${nombre}.mjs`);
+    await build({
+      stdin: {
+        contents: `import { renderToStaticMarkup } from 'react-dom/server'; import { LogoCarga } from './LogoCarga';
+          export const entero = renderToStaticMarkup(<LogoCarga solo={false} />); export const solo = renderToStaticMarkup(<LogoCarga solo />);`,
+        resolveDir: pagina, loader: 'tsx',
+      },
+      bundle: true, format: 'esm', platform: 'node', outfile: salida, jsx: 'automatic', logLevel: 'silent', define,
+      banner: { js: `import { createRequire as __cr } from 'node:module'; const require = __cr(${JSON.stringify(import.meta.url)});` },
+    });
+    return import(pathToFileURL(salida).href);
+  };
+  const [f, s] = await Promise.all([dibujar('formas', {}), dibujar('soutex', { __EMPRESA__: '"soutex"' })]);
+  assert.ok(f.entero.includes('class="giro"') && !f.entero.includes('carga-soutex'));
+  assert.equal(f.solo, f.entero, 'el de Formas es el mismo en todos los tamaños');
+  assert.ok(s.entero.includes('carga-soutex') && !s.entero.includes('class="giro"'));
+  assert.equal(s.entero.match(/class="letra /g).length, 6);
+  // En las tablas y los renglones va solo la espiral; la etiqueta entera, al abrir el Hub.
+  assert.ok(s.solo.includes('espiral') && !s.solo.includes('letra') && !s.solo.includes('tela'));
+  assert.match(fs.readFileSync(path.join(pagina, 'lib.tsx'), 'utf8'), /<LogoCarga solo=\{!pantalla\} \/>/);
+});
+
+test('ninguna página del Worker lleva fijo el ícono o el logo de Formas', () => {
+  for (const f of fs.readdirSync(worker).filter((x) => x.endsWith('.ts'))) {
+    assert.ok(!fs.readFileSync(path.join(worker, f), 'utf8').includes('/formas-favicon.svg'), `${f}: usá EMPRESA.faviconHub`);
+  }
+});
+
 test('una empresa mal escrita no arranca', async () => {
   await assert.rejects(compilar('mal', { __EMPRESA__: '"sotex"' }), /No existe la empresa «sotex»/);
 });
@@ -153,7 +184,7 @@ const config = (f) => JSON.parse(leer(f).replace(/^\s*\/\/.*$/gm, ''));
 
 test('los dos Hubs comparten la configuración y no comparten ningún recurso', () => {
   const f = config('wrangler.jsonc'), s = config('wrangler.soutex.jsonc');
-  for (const k of ['main', 'compatibility_date', 'compatibility_flags', 'assets', 'triggers', 'placement', 'observability']) assert.deepEqual(s[k], f[k], k);
+  for (const k of ['main', 'compatibility_date', 'compatibility_flags', 'assets', 'durable_objects', 'exports', 'triggers', 'placement', 'observability']) assert.deepEqual(s[k], f[k], k);
   const enlaces = (c) => ['d1_databases', 'r2_buckets', 'analytics_engine_datasets', 'ratelimits'].flatMap((k) => c[k].map((x) => x.binding ?? x.name));
   assert.deepEqual(enlaces(s), enlaces(f), 'falta un enlace en wrangler.soutex.jsonc');
   const recursos = (c) => [c.name, c.d1_databases[0].database_name, c.r2_buckets[0].bucket_name, ...c.analytics_engine_datasets.map((x) => x.dataset), ...c.ratelimits.map((x) => x.namespace_id), c.vars.APP_URL];

@@ -16,7 +16,7 @@ import { motivoNoBorra, asegurarPuedeBorrar, esAdminBorra } from './borrarPropio
 import { requireRole, canWrite, esDeFormas, esSuperadmin, firmaCodigo, mailInterno, newToken, sha256, SOLO_MIRA_AFUERA } from './auth';
 import { Meta, catalogoInicio, type Property } from './meta';
 import {
-  archiveRecords, buildWhere, createRecord, getRow, mergeRecords, ORDER_ANULADO, restoreRecord, rowToRecord, searchRecords, sqlFor, tagsFor, tagSql, updateRecord,
+  archiveRecords, buildWhere, conCoincidencia, createRecord, getRow, mergeRecords, ORDER_ANULADO, restoreRecord, rowToRecord, searchRecords, sqlFor, tagsFor, tagSql, updateRecord,
   type CrmRecord, type Filter, type RecordRow, type SearchParams, UNIDADES, unidadesDeContactos, ORDER_READY } from './records';
 import { associate, associationsOf, dissociate } from './associations';
 import { createActivity, getActivity, listTasks, timeline, unlinkActivity, updateActivity, type ActivityInput } from './activities';
@@ -39,7 +39,8 @@ import { asignarChofer, esDia, colgarMovimiento, revisarColgados, guardarEnviado
 import { cronogramaVentas, diasVentas, direccionesVentas } from './cronogramaVentas';
 import { resolverCantidad, resolverQuitado } from './cambiosFinnegans';
 import { avisarBocetoMal, avisarFaltaBoceto, marcarBoceto } from './bocetoProduccion';
-import { agregarOpcion, combinarOpciones, guardarMailProduccion, buscarEmpresasParaOpcion, listaOpciones, agregarPieza, borrarPieza, fotoPieza, renombrarPieza, servirFotoPieza, editarProduccion, editarProduccionGrupo, editarProduccionLote, guardarProduccionConfig, produccionConfig, produccionDeEmpresa, produccionDePedido, puedeEditarProduccion, recalcularPorServicios, replicaClickup, sumarPersonasProduccion, vistaProduccion } from './produccion';
+import { vincularOc } from './ocManual';
+import { agregarOpcion, combinarOpciones, guardarMailProduccion, buscarEmpresasParaOpcion, listaOpciones, agregarPieza, borrarPieza, fotoDeProducto, fotoPieza, renombrarPieza, servirFotoPieza, editarProduccion, editarProduccionGrupo, editarProduccionLote, guardarProduccionConfig, produccionConfig, produccionDeEmpresa, produccionDePedido, puedeEditarProduccion, recalcularPorServicios, replicaClickup, sumarPersonasProduccion, vistaProduccion } from './produccion';
 import { adjuntosSql, armarAdjuntos, armarFotos, extrasDePedidos, fotosSql, orderProducts, type Adjuntos } from './productos';
 import { cambiarTipo } from './servicios';
 import { numeroPdv, vincularNegocio } from './vinculos';
@@ -74,16 +75,18 @@ import {
 } from './secuencias';
 import { escribirSecuencia } from './secuenciasIa';
 import { porComercial } from './secuenciasResultados';
+import { escribirSeguimiento, listarSeguimientos, mandarSeguimiento, verSeguimiento as verSeguimientoSecuencia } from './secuenciasSeguir';
 import { cambiarMarketing, cambiarPermisoPorDefecto, darDeBaja, permisoPorDefecto, verPermisoPorDefecto, importarSupresion, listaSupresion, marketingDe, revisarEmails, temasConfig, BASES, TEXTO_CONFIRMACION, type CambioMarketing } from './marketing';
 import { actualizarLogo, elegidosDe, elegirLogo, empresaDe, logoPorId, logosDe, quitarLogo, subirLogo } from './logos';
 import { usarDeAntes, verUsadosAntes } from './usadosAntes';
+import { anotarRespuesta, envioPorId, esperandoCliente, mandarAlCliente, paraElCliente } from './bocetosCliente';
 import { actualizarBoceto, bocetoDesdeAdjunto, bocetoPorId, buscarBocetos, bocetosDe, bocetosDeNegocios, datosDeBoceto, quitarBoceto, subirBoceto, usarEnPedido } from './bocetos';
 import { datosBoceteador } from './boceteador';
 import { bajarArchivo, driveConfig, guardarDriveConfig, probarDrive } from './drive';
 import { proximaSincro, sincronizarPedido } from './sincroPedido';
 import { aplicarControl, controlPedidos } from './controlFin';
 import { dispararPdfPendientes, estadoPdf, pedirPdf } from './facturaPdf';
-import { documentosDestino, fin, finnegansState, finnegansToken, pedidoIds, revisarRemitos, syncFacturas, type Destino } from './finnegans';
+import { documentosDestino, finnegansState, finnegansToken, pedidoIds, revisarRemitos, syncFacturas } from './finnegans';
 import { actualizarFotos, fotosEstado } from './fotos';
 import { agregarFotosNota, borrarFotoNota, borrarNotaProducto, crearNotaProducto, editarNotaProducto, fichaProducto, fotoNotaProducto, primeraFotoNota, productosConNotas, productosVendidos } from './notasproducto';
 import { montosDesdePedidos, tienePedidos } from './montos';
@@ -129,6 +132,7 @@ import { erroresApi } from './errores';
 import { bandejaApi } from './bandeja';
 import { chequeosApi } from './chequeos';
 import { betaApi, enBeta } from './beta';
+import { avisarMensaje, presenciaApi, presenciaPara } from './presencia';
 import { saludBaseApi } from './saludBase';
 import { cambioUnico } from './cambiosUnicos';
 import { limpiarApodo } from './apodo';
@@ -154,11 +158,17 @@ api.use('*', async (c, next) => {
 // una sola vez. Va después de «Ver como» (mirando no se cambia nada) y antes de los permisos, que se controlan igual.
 api.use('*', cambioUnico);
 
+// Quien escribe un mensaje (en cualquier ruta) le avisa en el momento a quien tiene el Hub abierto (presencia.ts).
+api.use('*', async (c, next) => {
+  c.get('ctx').mensajeNuevo = (m, para) => { try { avisarMensaje(c.env, c.executionCtx, m, para); } catch { /* sin dónde esperar: se ve en la próxima lectura */ } };
+  await next();
+});
+
 // Perfil Depósito (deposito.ts, docs/DEPOSITO.md): la API le abre solo lo suyo (una lista cerrada, no una lista de lo que
 // no puede): quién es, «Hoy en el depósito» y salir de «Ver como». Todo lo demás contesta 403, también por Claude (el conector
 // pasa por acá con llamarApi y, además, solo le muestra sus herramientas; mcp.ts).
 const DEPOSITO_PUEDE: Array<[string, RegExp]> = [
-  ['GET', /^(?:\/api)?\/(?:me|meta)$/],
+  ['GET', /^(?:\/api)?\/(?:me|meta|presencia\/pase)$/],
   ['GET', /^(?:\/api)?\/deposito\/(?:dia|buscar)$/],
   // Los rótulos de las cajas de una entrega (rotulos.ts): los datos y la hoja para imprimir.
   ['GET', /^(?:\/api)?\/deposito\/rotulos(?:\/hoja)?$/],
@@ -171,6 +181,8 @@ const DEPOSITO_PUEDE: Array<[string, RegExp]> = [
   // Ver los bocetos de los pedidos de la mesa (Rodrigo 17/12/2026), sin entrar a Drive.
   ['GET', /^(?:\/api)?\/deposito\/bocetos\/\d+$/],
   ['DELETE', /^(?:\/api)?\/mensaje-adjuntos\/\d+$/],
+  // La foto cargada en el Hub para un producto, con la dirección que le da «Hoy en el depósito».
+  ['GET', /^(?:\/api)?\/produccion\/[^/]+\/foto$/],
   // Avisar un error de su pantalla (Salud del Hub, errores.ts).
   ['POST', /^(?:\/api)?\/errores$/],
 ];
@@ -208,11 +220,13 @@ const SIN_MARKETING: Array<[RegExp, string]> = [
 // atar el patrón al final exacto del segmento, para que el control se aplique igual ante cualquier variación de la ruta que
 // conserve el mismo id. El id controlado son esos dígitos (el mismo que resuelve la ruta real).
 const RUTA_REGISTRO = /\/records\/(?:contact|company|deal|order)\/(\d+)/;
+// La foto cargada en el Hub para un producto (produccion.ts, servirFotoPieza): sale en sus pedidos.
+const FOTO_PRODUCTO = /\/produccion\/[^/]+\/foto$/;
 const REMITOS_VENTAS = [/\/records\/order\/\d+\/remitos$/, /\/remitos\/\d+\/archivo$/];
 api.use('*', async (c, next) => {
   const ctx = c.get('ctx');
   if (esVentas(ctx.user)) {
-    const verRemitos = c.req.method === 'GET' && [...REMITOS_VENTAS, ...CRONOGRAMA_VENTAS].some((re) => re.test(c.req.path));
+    const verRemitos = c.req.method === 'GET' && [...REMITOS_VENTAS, ...CRONOGRAMA_VENTAS, FOTO_PRODUCTO].some((re) => re.test(c.req.path));
     const sin = verRemitos ? undefined : SIN_VENTAS.find(([re]) => re.test(c.req.path));
     if (sin) sinVentas(ctx, sin[1]);
   }
@@ -248,6 +262,7 @@ api.use('*', async (c, next) => {
 // Salud del Hub (errores.ts): la pantalla avisa sus errores y un administrador los mira y marca resueltos.
 api.route('/', erroresApi);
 api.route('/', betaApi);   // lo que está en prueba (beta.ts)
+api.route('/', presenciaApi);   // quién está usando el Hub ahora (presencia.ts)
 api.route('/', chequeosApi);   // chequeos de datos (chequeos.ts)
 api.route('/', saludBaseApi);   // solidez de la base (saludBase.ts)
 api.route('/', cotizacionesApi);   // cotizaciones de formas.shop (cotizaciones.ts)
@@ -276,6 +291,7 @@ function parseSearch(q: Record<string, string>): SearchParams {
     limit: num(q.limit),
     offset: num(q.offset),
     includeArchived: q.archived === '1',
+    porProducto: q.por_producto === '1',
   };
 }
 
@@ -291,6 +307,16 @@ api.put('/me/apodo', async (c) => {
   const apodo = limpiarApodo(b.apodo);
   await c.env.DB.prepare('UPDATE users SET apodo = ? WHERE id = ?').bind(apodo, me.id).run();
   return c.json({ ok: true, apodo });
+});
+
+// Si el Hub le suena cuando le llega un mensaje (AvisoMensajes.ts), desde la campanita o el conector: cada uno el suyo, cualquier
+// perfil que tenga la campanita. Vale en todas sus pantallas.
+api.get('/me/sonido', (c) => c.json({ activo: c.get('ctx').user.sonido_mensajes !== 0 }));
+api.put('/me/sonido', async (c) => {
+  const b = await c.req.json<{ activo?: unknown }>().catch(() => ({} as { activo?: unknown }));
+  if (typeof b.activo !== 'boolean') throw new HttpError(400, '`activo` va en true (suena) o false (no suena).');
+  await c.env.DB.prepare('UPDATE users SET sonido_mensajes = ? WHERE id = ?').bind(b.activo ? 1 : 0, c.get('ctx').user.id).run();
+  return c.json({ ok: true, activo: b.activo });
 });
 
 // Quién es superadmin y, si está mirando como otro, quién es en realidad (para el cartel de arriba y el menú).
@@ -314,7 +340,7 @@ api.get('/meta', async (c) => {
   const me = c.get('ctx').user;
   // Perfil Depósito: solo quién es (su pantalla no usa propiedades, pipelines, etiquetas ni la lista de usuarios).
   if (esDeposito(me)) {
-    return c.json({ ...quienSoy(c.env, c.get('ctx')), me: { ...me, codigo_hash: undefined, deal_pipelines: [] }, properties: [], pipelines: [], users: [{ id: me.id, name: me.name, photo_url: me.photo_url ?? null, active: 1 }],
+    return c.json({ ...quienSoy(c.env, c.get('ctx')), presencia: await presenciaPara(c.env, c.get('ctx')), me: { ...me, codigo_hash: undefined, deal_pipelines: [] }, properties: [], pipelines: [], users: [{ id: me.id, name: me.name, photo_url: me.photo_url ?? null, active: 1 }],
       teams: [], tags: [], key_props: {}, orden_vistas: {}, vistas_defecto: {}, menu: {}, crea_pedidos: false });
   }
   const [users, mine, ajustes, ordenVistas, defectos] = await db.batch([
@@ -353,6 +379,8 @@ api.get('/meta', async (c) => {
     menu: prefMenuDe(prefs.menu),
     // Lo que lleva la etiqueta «Beta» (betaLista.ts).
     beta: enBeta(prefs.beta),
+    // El pase para mostrarse conectado y ver quién está (presencia.ts), sin volver a leer la base.
+    presencia: await presenciaPara(c.env, c.get('ctx')),
     // Los pedidos vienen de Finnegans (pedidosAMano.ts): sin la llave nadie ve «Crear pedido».
     crea_pedidos: permiteCrearPedidos(modoPedidos(prefs.pedidos), c.get('ctx')),
     // Los Hubs de las otras empresas del grupo, para pasar de uno a otro.
@@ -1438,7 +1466,7 @@ api.get('/board-prop/:type', async (c) => {
   const filters: Filter[] = [...(extra.filters ?? [])];
   if (q.owner) filters.push({ prop: 'owner_id', op: q.owner === 'none' ? 'unknown' : 'eq', value: q.owner });
   const groups = extra.groups?.length ? extra.groups.map((g) => [...g, ...filters]) : undefined;
-  const { whereSql, binds } = await buildWhere(meta, ctx, type, { q: extra.q, filters, groups });
+  const { whereSql, binds, coincide } = await buildWhere(meta, ctx, type, { q: extra.q, filters, groups, porProducto: extra.porProducto });
   const { expr } = await sqlFor(meta, type, propName);
   const perColumn = Math.min(Number(q.per_column) || 40, 200);
   const order = await boardOrder(meta, type, q);
@@ -1446,7 +1474,7 @@ api.get('/board-prop/:type', async (c) => {
   if (q.value !== undefined) {
     const { results } = await db.prepare(`SELECT r.* FROM records r WHERE ${whereSql} AND COALESCE(CAST(${expr} AS TEXT), '') = ?
       ORDER BY ${order} LIMIT ? OFFSET ?`).bind(...binds, q.value, perColumn, Math.max(0, Number(q.offset) || 0)).all();
-    return c.json({ records: await conFotos(db, type, (results as unknown as RecordRow[]).map(rowToRecord)) });
+    return c.json({ records: await conFotos(db, type, (results as unknown as RecordRow[]).map((r) => conCoincidencia(rowToRecord(r), coincide))) });
   }
   // Pedidos: cuántos siguen activos (ni entregados ni anulados) y cuánto suman sin IVA, agrupe por lo que agrupe el tablero.
   const porEtapa = type === 'order' && propName === 'hs_pipeline_stage';
@@ -1480,7 +1508,7 @@ api.get('/board-prop/:type', async (c) => {
   const known = new Set(options.map((o) => o.value));
   const others = [...counts.keys()].filter((v) => v && !known.has(v)).map((v) => ({ value: v, label: v }));
   const rows = cards.results as unknown as Array<RecordRow & { board_value: string | null }>;
-  const recs = rows.map(rowToRecord).map((r) => (type === 'order' ? sumarExtras(r, fotos, adjuntos) : r));
+  const recs = rows.map(rowToRecord).map((r) => (type === 'order' ? conCoincidencia(sumarExtras(r, fotos, adjuntos), coincide) : r));
   const valueOf = new Map(rows.map((r) => [r.id, r.board_value ?? '']));
   // Pedidos por etapa (pedido de Rodrigo del 17/12/2026): si todos los que se ven son de Corporate, no va la columna del
   // anticipo (salvo que tenga pedidos) y la del boceto se llama «Pendiente de boceto u OC»; si se mezclan, «… / OC».
@@ -1813,6 +1841,15 @@ api.get('/records/order/:id/products', async (c) => {
   const rec = await registroVisible(c, Number(c.req.param('id')));
   if (rec.object_type !== 'order') throw new HttpError(404, 'No es un pedido.');
   return c.json(await orderProducts(c.env, rec.id, JSON.parse(rec.props), { refresh: c.req.query('refresh') === '1' }));
+});
+
+// Cambiar la foto de un producto solo en este pedido (fotoSubida) y volver a la original (DELETE). `task`: el artículo de Producción
+// (`clickup_task` del producto). Los mismos permisos que cargarle el logo o el boceto.
+api.on(['POST', 'DELETE'], '/records/order/:id/productos/:task/foto', async (c) => {
+  const ctx = c.get('ctx');
+  canWrite(ctx);
+  const rec = await registroVisible(c, Number(c.req.param('id')), 'order');
+  return c.json(await fotoDeProducto(c.env, ctx, rec.id, c.req.param('task'), c.req.method === 'POST' ? await fotoSubida(c) : null));
 });
 
 // La lista de Pedidos con sus productos abajo (pedidosprod.ts, pedido de Rodrigo del 17/11/2026): de cada pedido de la
@@ -2249,12 +2286,38 @@ api.get('/records/:type/:id/boceteador', async (c) => {
 api.post('/records/:type/:id/bocetos/desde-adjunto', async (c) => {
   canWrite(c.get('ctx'));
   const rec = await registroVisible(c, Number(c.req.param('id')));
-  const b = await bocetoDesdeAdjunto(c.env.DB, c.get('ctx'), rec, await c.req.json());
+  const datos = await c.req.json<{ adjunto_id?: unknown; producto?: string | null; producto_nombre?: string | null; tipo?: string }>();
+  // Uno que se mandó como archivo no está en Drive: se sube, como desde la pantalla (28/12/2026, para asignarlo desde el conector).
+  const suelto = await c.env.DB.prepare('SELECT id FROM mensaje_adjuntos WHERE id = ? AND record_id = ? AND mensaje_id IS NOT NULL AND drive_id IS NULL').bind(Number(datos.adjunto_id) || 0, rec.id).first<{ id: number }>();
+  const a = suelto && await adjunto(c.env, c.get('ctx'), suelto.id);
+  const b = a ? await subirBoceto(c.env, c.get('ctx'), rec, new File([a.bytes as Uint8Array<ArrayBuffer>], a.nombre, { type: a.mime }), { producto: datos.producto, producto_nombre: datos.producto_nombre, tipo: datos.tipo })
+    : await bocetoDesdeAdjunto(c.env.DB, c.get('ctx'), rec, datos);
   bocetoAClickup(c, rec, b);
   return c.json(b, 201);
 });
-// Buscar entre todos los que ve: ?q= (cliente, PDV, producto o archivo), &estado= y &limite=.
-api.get('/bocetos/buscar', async (c) => c.json(await buscarBocetos(c.env.DB, c.get('ctx').user, { q: c.req.query('q'), estado: c.req.query('estado'), limite: Number(c.req.query('limite')) })));
+// Buscar entre todos los que ve: ?q= (cliente, PDV, producto o archivo), &estado=, &limite= y &todas=1 (también las versiones anteriores).
+api.get('/bocetos/buscar', async (c) => c.json(await buscarBocetos(c.env.DB, c.get('ctx').user, { q: c.req.query('q'), estado: c.req.query('estado'), limite: Number(c.req.query('limite')), todas: c.req.query('todas') === '1' })));
+// Mandárselos al cliente por mail y anotar qué contestó (bocetosCliente.ts): con qué se arma, mandarlo, la respuesta y lo que espera.
+api.get('/records/:type/:id/bocetos/cliente', async (c) => {
+  const rec = await registroVisible(c, Number(c.req.param('id')));
+  const m = await paraElCliente(c.env, c.get('ctx'), rec);
+  // De otra persona: lo ve, pero no lo manda. La ventana dice por qué.
+  const motivo = m.puede_mandar ? await soloLoSuyoVentas(c, rec).then(() => null, (e: Error) => { if (e instanceof HttpError) return e.message; throw e; }) : 'Los mandan las comerciales, su back office y los administradores.';
+  return c.json({ ...m, puede_mandar: !motivo, ...(motivo ? { motivo } : {}) });
+});
+api.post('/records/:type/:id/bocetos/cliente', async (c) => {
+  canWrite(c.get('ctx'));
+  const rec = await registroVisible(c, Number(c.req.param('id')));
+  await soloLoSuyoVentas(c, rec);
+  return c.json(await mandarAlCliente(c.env, c.get('ctx'), rec, await c.req.json()));
+});
+api.get('/bocetos/esperando', async (c) => c.json(await esperandoCliente(c.env.DB, c.get('ctx').user)));
+api.post('/bocetos/envios/:id/respuesta', async (c) => {
+  canWrite(c.get('ctx'));
+  const e = await envioPorId(c.env.DB, Number(c.req.param('id')));
+  await soloLoSuyoVentas(c, await registroVisible(c, e.record_id));
+  return c.json(await anotarRespuesta(c.env.DB, c.get('ctx'), e.id, await c.req.json()));
+});
 api.patch('/bocetos/:id', async (c) => {
   canWrite(c.get('ctx'));
   const b0 = await bocetoPorId(c.env.DB, Number(c.req.param('id')));
@@ -2448,6 +2511,11 @@ api.post('/secuencias/correr', async (c) => {
 api.get('/secuencias/por-comercial', async (c) => c.json(await porComercial(c.env.DB, c.get('ctx'), { dias: Number(c.req.query('dias') || 0) })));
 // «Escribir con Claude»: devuelve un borrador, no guarda.
 api.post('/secuencias/ia', async (c) => c.json(await escribirSecuencia(c.env, c.get('ctx'), await cuerpoDe(c))));
+// El seguimiento de los interesados (secuenciasSeguir.ts): por el número de su tarea.
+api.get('/secuencias/seguimientos', async (c) => c.json(await listarSeguimientos(c.env.DB, c.get('ctx'), { cerrados: c.req.query('cerrados') === '1' })));
+api.get('/secuencias/seguimientos/:id', async (c) => c.json(await verSeguimientoSecuencia(c.env.DB, c.get('ctx'), idc(c))));
+api.post('/secuencias/seguimientos/:id/escribir', async (c) => c.json(await escribirSeguimiento(c.env, c.get('ctx'), idc(c), await cuerpoDe(c))));
+api.post('/secuencias/seguimientos/:id/mandar', async (c) => c.json(await mandarSeguimiento(c.env, c.get('ctx'), idc(c), await cuerpoDe(c))));
 api.get('/secuencias/:id', async (c) => c.json(await verSecuencia(c.env.DB, c.get('ctx'), idc(c))));
 api.put('/secuencias/:id', async (c) => c.json(await cambiarSecuencia(c.env.DB, c.get('ctx'), idc(c), await cuerpoDe<CuerpoSecuencia>(c))));
 api.delete('/secuencias/:id', async (c) => c.json(await borrarSecuencia(c.env.DB, c.get('ctx'), idc(c))));
@@ -2456,6 +2524,8 @@ api.get('/secuencias/:id/envios', async (c) => c.json(await enviosDeSecuencia(c.
   { estado: c.req.query('estado'), limite: Number(c.req.query('limite')) || undefined, despues: Number(c.req.query('despues')) || undefined })));
 api.post('/secuencias/:id/contactos', async (c) => c.json(await sumarContactos(c.env.DB, c.get('ctx'), idc(c), await cuerpoDe<CuerpoContactos>(c))));
 api.post('/secuencias/:id/contactos/sacar', async (c) => c.json(await sacarContactos(c.env.DB, c.get('ctx'), idc(c), await cuerpoDe(c))));
+// Solo lee: va por GET para que ande en «Ver como». El POST queda por las pantallas abiertas de antes.
+api.get('/secuencias/:id/vista-previa', async (c) => c.json(await vistaPreviaSecuencia(c.env, c.get('ctx'), idc(c), { contact_id: c.req.query('contact_id') })));
 api.post('/secuencias/:id/vista-previa', async (c) => c.json(await vistaPreviaSecuencia(c.env, c.get('ctx'), idc(c), await cuerpoDe(c))));
 api.post('/secuencias/:id/prueba', async (c) => c.json(await probarSecuencia(c.env, c.get('ctx'), idc(c))));
 api.post('/secuencias/:id/programar', async (c) => c.json(await programarSecuencia(c.env, c.get('ctx'), idc(c), await cuerpoDe(c))));
@@ -2617,6 +2687,9 @@ api.post('/produccion/lote', async (c) => {
 // Cómo está el boceto de uno o varios artículos: { tareas, boceto: 'aprobado' | 'falta' | 'no_lleva' | null } (null saca lo marcado).
 // Va aparte del estado (bocetoProduccion.ts). Producción y administradores.
 api.post('/produccion/boceto', async (c) => c.json(await marcarBoceto(c.env, c.get('ctx'), await c.req.json())));
+// Vincular a mano una OC suelta del pedido a un producto, o sacarla: { tareas, oc, accion: 'vincular' | 'sacar' } (ocManual.ts).
+// Producción y administradores. No escribe nada en Finnegans.
+api.post('/produccion/oc', async (c) => c.json(await vincularOc(c.env, c.get('ctx'), await c.req.json())));
 // El aviso a las comerciales de lo que ya está en el impresor sin boceto, a mano: para probarlo. Avisa a gente de verdad.
 api.post('/produccion/avisos-boceto', async (c) => { requireRole(c.get('ctx'), 'admin'); return c.json(await avisarFaltaBoceto(c.env, { ya: true })); });
 // Los proveedores e impresores de Producción con su empresa, su uso y los que parecen repetidos. Va antes que «/:task».
@@ -2643,22 +2716,27 @@ api.post('/produccion/:task/piezas', async (c) => {
   const b = await c.req.json<{ nombre?: unknown }>();
   return c.json(await agregarPieza(c.env, c.get('ctx'), c.req.param('task'), b.nombre));
 });
-// Subartículos que creó Producción (piezas de un kit): renombrar { nombre }, borrar y la foto (multipart «foto», o desde
-// Claude JSON { base64, tipo } o { url }; DELETE la saca). Permisos en produccion.ts (subarticulo).
+// Una foto que llega de la pantalla (multipart «foto») o de Claude (JSON { base64, tipo } o { url }).
+async function fotoSubida(c: Context<App>) {
+  const file = (c.req.header('content-type') ?? '').includes('multipart/form-data')
+    ? await c.req.formData().then((f) => f.get('foto')).then((x) => (x instanceof File ? x : null))
+    : await imagenDeJson(await c.req.json<Record<string, unknown>>());
+  if (!file) throw new HttpError(400, 'Elegí una foto.');
+  return file;
+}
+// Subartículos que creó Producción (piezas de un kit): renombrar { nombre } y borrar. La foto (fotoSubida; DELETE la saca), también
+// de los artículos del pedido. Permisos en produccion.ts (subarticulo).
 api.patch('/produccion/:task/pieza', async (c) => {
   const b = await c.req.json<{ nombre?: unknown }>();
   return c.json(await renombrarPieza(c.env, c.get('ctx'), c.req.param('task'), b.nombre));
 });
 api.delete('/produccion/:task/pieza', async (c) => c.json(await borrarPieza(c.env, c.get('ctx'), c.req.param('task'))));
-api.get('/produccion/:task/foto', async (c) => servirFotoPieza(c.env, c.req.param('task')));
-api.post('/produccion/:task/foto', async (c) => {
-  const tipo = c.req.header('content-type') ?? '';
-  const file = tipo.includes('multipart/form-data')
-    ? await c.req.formData().then((f) => f.get('foto')).then((x) => (x instanceof File ? x : null))
-    : await imagenDeJson(await c.req.json<Record<string, unknown>>());
-  if (!file) throw new HttpError(400, 'Elegí una foto.');
-  return c.json(await fotoPieza(c.env, c.get('ctx'), c.req.param('task'), file));
+api.get('/produccion/:task/foto', async (c) => {
+  // Quien no ve Producción la abre solo con la dirección que le dio el Hub (`v`).
+  const u = c.get('ctx').user;
+  return servirFotoPieza(c.env, c.req.param('task'), c.req.query('v') ?? (esVentas(u) || esDeposito(u) ? '' : undefined));
 });
+api.post('/produccion/:task/foto', async (c) => c.json(await fotoPieza(c.env, c.get('ctx'), c.req.param('task'), await fotoSubida(c))));
 api.delete('/produccion/:task/foto', async (c) => c.json(await fotoPieza(c.env, c.get('ctx'), c.req.param('task'), null)));
 // Un artículo marcado «Quitado en Finnegans» (cambiosFinnegans.ts): { accion: 'anular' | 'mantener' }. Producción y administradores.
 api.post('/produccion/:task/quitado-finnegans', async (c) => {

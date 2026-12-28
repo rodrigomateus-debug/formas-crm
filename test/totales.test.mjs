@@ -2,7 +2,7 @@
 // columna del tablero de pedidos.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { enLaBase } from './enLaBase.mjs';
 import * as T from '../scripts/pedidos-totales.mjs';
 const { totalesPorPedido, clavePedido, filasDeSaldo, vendedoresPorPedido, direccionDeEntrega, entregasPorPedido, partesDireccion } = T;
 
@@ -47,7 +47,7 @@ test('el hook de totales pide token de administrador y valida el cuerpo', async 
 test('al combinar el pedido de HubSpot con su PDV de Finnegans quedan el pedido de Finnegans y su fecha', async () => {
   const tok = (await call('POST', '/tokens', { name: `Combinar ${RUN}`, source: 'api' })).data.token;
   const H = { authorization: `Bearer ${tok}` };
-  const n = 600000 + Math.floor(Math.random() * 99999);
+  const n = 1600000 + Math.floor(Math.random() * 9000);
   // El PDV entra por Finnegans (con su pedido, su fecha y la razón social, que son de solo lectura).
   const alta = (await call('POST', '/hooks/pedidos/totales', { totales: {}, pedidos: { [`PEDVTASTP - ${n}`]: { cliente: `Razón ${RUN}`, cuit: '30711111119', fecha: '2026-11-04' } } }, H)).data;
   assert.equal(alta.nuevos?.creados, 1, JSON.stringify(alta));
@@ -214,11 +214,10 @@ test('una dirección por pedido, Formas antes que FP DEMO, sin anulados ni objet
 test('el hook de totales guarda la dirección de Finnegans y la sugiere en la entrega del pedido', async () => {
   const tok = (await call('POST', '/tokens', { name: `Entregas ${RUN}`, source: 'api' })).data.token;
   const H = { authorization: `Bearer ${tok}` };
-  const n = 80000 + Math.floor(Math.random() * 9999);
+  const n = 1530000 + Math.floor(Math.random() * 9000);
   const pedido = (await call('POST', '/records/order', { props: { hs_order_name: `PDV Dir ${RUN}` } })).data;
   // El pedido de Finnegans no se escribe desde la pantalla: lo pone el alta de pedidos.
-  execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command',
-    `UPDATE records SET props = json_set(props, '$.pedido_finnegans', 'PEDVTASTP - ${n}') WHERE id = ${pedido.id}`], { stdio: 'pipe' });
+  enLaBase(`UPDATE records SET props = json_set(props, '$.pedido_finnegans', 'PEDVTASTP - ${n}') WHERE id = ${pedido.id}`);
   const url = `/records/order/${pedido.id}/direcciones`;
   let r = (await call('POST', '/hooks/pedidos/totales', { totales: {}, entregas: { [`PEDVTASTP - ${n}`]: 'Calle Falsa 123, CP: 1428' } }, H)).data;
   assert.ok(r.entregas?.cambiadas >= 1, JSON.stringify(r));

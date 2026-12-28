@@ -5,6 +5,7 @@ import { associate, primaryCompanyId } from './associations';
 import { upsertContact } from './upsert';
 import { emailDomain } from './records';
 import { systemCtx } from './clickup';
+import { visitaDeSecuencia } from './secuenciasSeguir';
 import { comercialDeLaEmpresa, equipoPorTamano, ficha, interesado, jefeDe, sumarHabiles } from './documentosSeguimiento';
 
 // Documentos, fase 2 (pedido de Rodrigo del 01/12/2026; docs/DOCUMENTOS.md): cada visita identificada termina en un comercial.
@@ -131,10 +132,13 @@ export async function derivarVisita(env: Env, visitaId: string) {
   const reenvio = de ? ` (se lo reenvió ${de})` : '';
   const fichaTxt = ficha(info);
 
-  let tarea = abierta?.tarea_id ?? null;
+  // El catálogo de una secuencia: a la comercial le llega el seguimiento al día siguiente, con el mail escrito
+  // (secuenciasSeguir.ts). Al momento, solo se le avisa si la señal es fuerte.
+  const secuencia = comercial && !v.reenviado ? await visitaDeSecuencia(db, v.link_id) : null;
+  let tarea = abierta?.tarea_id ?? secuencia?.tarea ?? null;
   if (tarea) {
     if (fuerte) await db.prepare("UPDATE activities SET priority = 'high', updated_at = ? WHERE id = ? AND status != 'COMPLETED'").bind(new Date().toISOString(), tarea).run();
-  } else {
+  } else if (!secuencia) {
     const ctx = await ctxDocumentos(env);
     const ahora = new Date();
     const url = `${(env.APP_URL ?? '').replace(/\/$/, '')}/documentos?doc=${v.document_id}`;
@@ -159,6 +163,7 @@ export async function derivarVisita(env: Env, visitaId: string) {
   v.tarea_id = tarea;
   if (!comercial && n === 1) await avisar(db, v, 'documento_asignar', `Para asignar (${eq!.equipo}): ${quien} abrió «${v.doc_nombre}». Motivo: ${eq!.motivo}. ${fichaTxt}.`);
   else if (fuerte) await avisar(db, v, 'documento_fuerte', `${quien} abrió «${v.doc_nombre}» por ${n}ª vez${reenvio}: señal fuerte.`);
+  else if (secuencia) return;
   else if (de && n === 1) await avisar(db, v, 'documento_reenviado', `${de} se lo reenvió a ${quien}: abrió «${v.doc_nombre}». ${fichaTxt}. Registralo en el Hub.`);
   else await avisar(db, v, n === 1 ? 'documento' : 'documento_volvio', n === 1 ? `${quien} abrió «${v.doc_nombre}». ${fichaTxt}. Registralo en el Hub.` : `${quien} volvió a abrir «${v.doc_nombre}»${vez}.`);
   await avisarCreador(comercial ?? jefe);

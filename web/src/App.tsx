@@ -2,9 +2,9 @@ import { EMPRESA, tieneOperaciones, tieneSeccion, type ClaveSeccion } from '../.
 import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent as TeclaEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Cargando, useMeta, useDebounced, recordUrl, registrarRuta, OBJECTS, Icon, verComo, esVentas, esOperaciones, esMarketing, soloLogistica, nombresPerfiles, perfilesDe, tienePerfil, PROFILE_LABEL, ROLE_LABEL, SIN_CREAR_PEDIDOS, type CrmRecord, type ObjectType, type User, usaTipo, typeFromPath } from './lib';
+import { Cargando, useMeta, registrarRuta, OBJECTS, Icon, verComo, esVentas, esOperaciones, esMarketing, soloLogistica, nombresPerfiles, perfilesDe, tienePerfil, ROLE_LABEL, SIN_CREAR_PEDIDOS, type ObjectType, type User, usaTipo, typeFromPath } from './lib';
 import { opcionMenu } from './botones';
-import { Avatar, CreateRecord, Modal, UserChip } from './components';
+import { Avatar, CreateRecord, Modal } from './components';
 import Home from './pages/Home';
 import ObjectIndex from './pages/ObjectIndex';
 import RecordPage from './pages/RecordPage';
@@ -22,10 +22,12 @@ import ChoferesPage from './pages/Choferes';
 import NoConformidadesPage from './pages/NoConformidades';
 import CharlaPage from './pages/Charla';
 import ConversacionesPage, { useNoLeidas } from './pages/Conversacion';
+import { PresenciaBoton } from './PresenciaBoton';
 import { TemaBoton } from './TemaBoton';
 import { useConectarClaude } from './ConectarClaude';
 import { useInstalar } from './instalar';
 import { Campanita } from './Notificaciones';
+import { useAvisoMensajes } from './AvisoMensajes';
 import { GlobalSearch } from './Buscador';
 import { usarVersionCompleta } from './movil/modo';
 import { CambiarHub } from './CambiarHub';
@@ -137,6 +139,7 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
   ];
   // Mensajes sin leer en las conversaciones que sigue (y si lo mencionaron).
   const sinLeer = useNoLeidas();
+  useAvisoMensajes();   // el sonido cuando le llega uno
   return (
     <div className="shell">
       <nav className={`sidebar${menu ? ' open' : ''}`} aria-label="Menú principal">
@@ -166,6 +169,8 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
           <button className="btn ghost icon menu-btn" onClick={() => setMenu(!menu)} aria-label="Abrir menú"><Icon name="menu" size={20} /></button>
           <GlobalSearch />
           <span className="grow" />
+          {/* Quién está usando el Hub ahora (PresenciaBoton.tsx, 24/12/2026). */}
+          <PresenciaBoton />
           {/* Notificaciones (Notificaciones.tsx): menciones, respuestas, asignaciones y faltantes de entrega. */}
           {/* El tema (claro, oscuro, alto contraste o automático), chiquito al lado de la campanita (TemaBoton.tsx, 16/12/2026). */}
           <TemaBoton />

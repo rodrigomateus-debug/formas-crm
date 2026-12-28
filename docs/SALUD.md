@@ -195,7 +195,7 @@ regresos rápidos y conserva la última lectura en memoria al recibir el 429 tra
 | hub.formas.ar no contesta 200 / tarda más de 3 s | lento | no contesta |
 | Certificado o token de Cloudflare por vencer | menos de 14 días | menos de 3 |
 | Última publicación fallida | — | sí |
-| Último respaldo bueno | más de 36 h | más de 72 h |
+| Último respaldo bueno, contado desde el informe | más de 36 h | más de 72 h |
 | Informe viejo o algo que no se pudo medir | sí | — |
 
 Cada aviso trae un `arreglo` sugerido. Se ve en Configuración → Salud del Hub → «Solidez de la base» (con el detalle de
@@ -238,9 +238,20 @@ fácil se rompe, así que:
   segunda lleva `-- seguro: <motivo>`. También falla si una migración nueva repite número.
 - **De a una publicación por vez y con reintentos.** «Probar y publicar» no corre dos publicaciones juntas (lo del 10013
   del 15/12) y, si subir el código falla por algo pasajero, reintenta 2 veces.
+- **La suite no se corre dos veces sobre el mismo código.** El PR se prueba ya combinado con main. Si main no se movió en el
+  medio, al mergear queda el mismo árbol de git (el mismo código, letra por letra) y «Probar y publicar» publica directo.
+  Si el árbol es otro, la marca venció (3 días), viene de un fork o GitHub no contesta, main corre la suite entera antes de
+  publicar. Para que sirva: mergear de a un PR y sin que main se mueva después de la última corrida del PR; si se movió,
+  actualizar la rama y esperar el verde. Lo decide `scripts/arbol-probado.mjs`. Relanzada a mano, la suite corre siempre.
+- **La suite corre repartida en 6 partes a la vez**, cada una en su máquina, con su base y su servidor
+  (`scripts/pruebas-por-partes.mjs`). Entre todas corren todos los archivos de `test/`, y si falla una no se publica. Por eso
+  cada archivo de pruebas tiene que andar solo: lo que necesita lo crea él, no el archivo anterior. En la máquina de cada uno,
+  `npm test` corre todo junto como siempre.
 - **Volver a la versión anterior** (`.github/workflows/volver-atras.yml`): GitHub → Actions → «Volver a la versión
   anterior» → Run workflow, con el motivo (y, si se quiere, el id de una versión). En segundos vuelve el Worker anterior;
-  la base no se toca. Después se arregla en un PR y la próxima publicación pone el código nuevo.
+  la base no se toca. Después se arregla en un PR y la próxima publicación pone el código nuevo. Cloudflare no deja volver a
+  una versión anterior a la que estrenó, renombró o borró un Durable Object (`exports` en `wrangler.jsonc`, [PRESENCIA.md](PRESENCIA.md)):
+  esos cambios se publican solos.
 
 ## Freno del conector y prueba de índices (plan unificado, PR E)
 

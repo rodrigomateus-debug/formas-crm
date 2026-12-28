@@ -1266,6 +1266,10 @@ button.prod-boceto:hover, button.prod-boceto:focus-visible { text-decoration: un
 .fallo-carga { display: flex; gap: 10px; align-items: center; justify-content: space-between; overflow-wrap: anywhere; margin-bottom: 12px; }
 .fallo-carga .btn { flex: none; }
 .aviso.info { background: var(--ui-info-soft); color: var(--ui-info-ink); border-color: color-mix(in srgb, var(--ui-info) 30%, transparent); }
+/* Pedido eliminado en Finnegans (EliminadoFinnegans.tsx), arriba de la ficha. */
+.eliminado-fin { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 12px; }
+.eliminado-fin > div:first-child { flex: 1 1 280px; }
+.eliminado-fin-botones { display: flex; flex-wrap: wrap; gap: 8px; }
 .remitos-card .panel-head { gap: 8px; }
 .remitos-card .panel-head h3 { margin-right: auto; }
 .entrega-lineas { display: flex; flex-direction: column; padding: 0 16px 8px; }
@@ -5037,3 +5041,10 @@ textarea.input.sec-texto { min-height: 280px; font-size: 14px; line-height: 1.5;
 .cot-movil .cot-linea.elegible { font-size: 14px; }
 @media (max-width: 640px) { .cot-sin .cot-cab { flex-wrap: wrap; } .cot-sin .cot-cab .grow { flex-basis: 100%; } .cot-linea.elegible { min-height: 44px; } }
 .cot-clave { padding: 8px 0; border-top: 1px solid var(--ui-line); }
+
+/* «Va sin logo» (Ro, 28/12/2026): el producto se entrega liso. */
+.producto-casillero.sin-logo { grid-column: 1 / -1; border: 1px solid transparent; background: var(--ui-surface-sunken); }
+.producto-casillero.sin-logo .producto-casillero-mini { color: var(--ui-ink-2); }
+.chip-sin-logo { display: inline-flex; align-items: center; flex: none; padding: 1px 7px; border: 0; border-radius: var(--r-pill); font: inherit; font-size: 11.5px; line-height: 16px; font-weight: 600; white-space: nowrap; background: var(--ui-ink); color: var(--ui-surface, #fff); }
+button.chip-sin-logo { cursor: pointer; }
+.chip-sin-logo.grande { align-self: flex-start; font-size: 14px; line-height: 20px; padding: 2px 10px; }

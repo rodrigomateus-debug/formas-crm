@@ -83,6 +83,7 @@ import { actualizarBoceto, bocetoDesdeAdjunto, bocetoPorId, buscarBocetos, bocet
 import { datosBoceteador } from './boceteador';
 import { bajarArchivo, driveConfig, guardarDriveConfig, probarDrive } from './drive';
 import { proximaSincro, sincronizarPedido } from './sincroPedido';
+import { eliminadoDe, listaEliminados, resolverEliminado } from './eliminadosFin';
 import { aplicarControl, controlPedidos } from './controlFin';
 import { dispararPdfPendientes, estadoPdf, pedirPdf } from './facturaPdf';
 import { documentosDestino, finnegansState, finnegansToken, pedidoIds, revisarRemitos, syncFacturas } from './finnegans';
@@ -128,6 +129,7 @@ import { crearMuestra, editarMuestra, listarMuestras, moverMuestras, propuestaVi
 import { archivoDeRemito, cambiarTipoRemito, remitoPorId, asignarRenglon, calcularEntrega, finalizarEntrega, recalcularEntrega, guardarRemito, itemsDe, leerPendientes, leerRemito, puedeFinalizar, remitoPublico, remitosDelPedido, remitosParaRevisar, remitosRevisados, revisarRemito } from './remitos';
 import { avisarPedidosNuevos, recordarSinAvanzar } from './produccionAvisos';
 import { asignarAlListo, estadoAsignar, guardarAsignarConfig } from './produccionAsignar';
+import { marcarSinLogo } from './sinLogo';
 import { adjuntoMail, mailCompleto } from './mailVista';
 import { erroresApi } from './errores';
 import { bandejaApi } from './bandeja';
@@ -585,6 +587,8 @@ api.get('/records/:type/:id', async (c) => {
   // de Rodrigo del 17/11/2026).
   const prod = type === 'order' ? await produccionDePedido(c.env.DB, row.id) : null;
   const produccion = prod && (prod.total || prod.asignados.length) ? { asignados: prod.asignados, listos: prod.listos, total: prod.total } : null;
+  // Lo eliminaron en Finnegans, o es el que cargaron en lugar de uno eliminado (eliminadosFin.ts).
+  const eliminado = type === 'order' ? await eliminadoDe(c.env.DB, c.get('ctx'), row.id) : null;
   // Perfil Ventas: lo ve pero no lo puede cambiar (es de otra persona: lo ve por Qué ve o porque está asociado a lo suyo).
   // La ficha lo avisa arriba, en lugar de rebotar recién al guardar.
   const user = c.get('ctx').user;
@@ -593,7 +597,7 @@ api.get('/records/:type/:id', async (c) => {
     || (esMarketing(user) && row.owner_id != null && Number(row.owner_id) !== user.id))
     ? { de: (await c.env.DB.prepare('SELECT name FROM users WHERE id = ?').bind(row.owner_id).first<{ name: string }>())?.name ?? null } : null;
   return c.json({ record: { ...rowToRecord(row), tags }, associations: await associationsOf(c.env.DB, row.id, await hiddenPipelines(c.env.DB, c.get('ctx'), meta), c.get('ctx').user),
-    ...(produccion ? { produccion } : {}), ...(soloVer ? { solo_ver: soloVer } : {}) });
+    ...(produccion ? { produccion } : {}), ...(eliminado ? { eliminado } : {}), ...(soloVer ? { solo_ver: soloVer } : {}) });
 });
 
 // Anular pedidos desde la pantalla (pedido de Rodrigo del 20/11/2026): antes de hacerlo se pide confirmación, con lo que
@@ -1853,6 +1857,17 @@ api.post('/records/order/:id/sincronizar', async (c) => {
   if (rec.object_type !== 'order') throw new HttpError(404, 'No es un pedido.');
   return c.json(await sincronizarPedido(c.env, ctx, rec.id));
 });
+// Los pedidos eliminados en Finnegans que esperan una decisión, y resolver uno: { accion: 'pasar' | 'anular' } (eliminadosFin.ts).
+// Producción y administradores.
+api.get('/pedidos-eliminados', async (c) => c.json(await listaEliminados(c.env.DB, c.get('ctx'))));
+api.post('/records/order/:id/eliminado', async (c) => {
+  const ctx = c.get('ctx');
+  canWrite(ctx);
+  const rec = await registroVisible(c, Number(c.req.param('id')));
+  if (rec.object_type !== 'order') throw new HttpError(404, 'No es un pedido.');
+  const b = await c.req.json<{ accion?: unknown }>();
+  return c.json(await resolverEliminado(c.env, ctx, rec.id, b.accion));
+});
 // La última sincronización del pedido y cuándo se puede de nuevo (para el botón).
 api.get('/records/order/:id/sincronizar', async (c) => {
   const rec = await registroVisible(c, Number(c.req.param('id')));
@@ -2566,18 +2581,26 @@ api.post('/records/:type/:id/logos', async (c) => {
   const logo = await subirLogo(c.env, ctx, company, archivo, { etiqueta: s('etiqueta'), curvas: s('curvas'), recordId: rec.object_type === 'company' ? null : rec.id });
   const producto = s('producto')?.trim();
   if (producto && rec.object_type !== 'company') {
-    await elegirLogo(c.env.DB, ctx, rec, producto, logo.id);
+    await elegirLogo(c.env.DB, ctx, rec, producto, logo.id, s('producto_nombre'));
     if (rec.object_type === 'order') c.executionCtx.waitUntil(procesarSalidaClickup(c.env).catch(() => undefined));
   }
   return c.json(logo, 201);
 });
-// Elegir el logo de un producto ({ producto, logo_id }; logo_id null: ninguno).
+// «Va sin logo»: el producto se entrega liso ({ producto, producto_nombre, sin_logo: true | false }; sinLogo.ts). Quien puede
+// elegirle el logo.
+api.put('/records/:type/:id/sin-logo', async (c) => {
+  const ctx = c.get('ctx');
+  canWrite(ctx);
+  const rec = await registroVisible(c, Number(c.req.param('id')));
+  return c.json(await marcarSinLogo(c.env.DB, ctx, rec, await c.req.json()));
+});
+// Elegir el logo de un producto ({ producto, producto_nombre?, logo_id }; logo_id null: ninguno).
 api.put('/records/:type/:id/logos/producto', async (c) => {
   const ctx = c.get('ctx');
   canWrite(ctx);
   const rec = await registroVisible(c, Number(c.req.param('id')));
-  const body = await c.req.json<{ producto?: string; logo_id?: number | null }>();
-  const logo = await elegirLogo(c.env.DB, ctx, rec, String(body.producto ?? ''), body.logo_id == null ? null : Number(body.logo_id));
+  const body = await c.req.json<{ producto?: string; producto_nombre?: string; logo_id?: number | null }>();
+  const logo = await elegirLogo(c.env.DB, ctx, rec, String(body.producto ?? ''), body.logo_id == null ? null : Number(body.logo_id), body.producto_nombre);
   if (rec.object_type === 'order') c.executionCtx.waitUntil(procesarSalidaClickup(c.env).catch(() => undefined));
   return c.json({ logo });
 });
@@ -2685,7 +2708,7 @@ api.post('/produccion/lote', async (c) => {
   const r = await editarProduccionLote(c.env, ctx, b);
   return c.json({ ...r, ...(r.cambiados ? await entregaRealDesdeProduccion(c.env, ctx, b.campo, r.cambiadas, previos) : {}) });
 });
-// Cómo está el boceto de uno o varios artículos: { tareas, boceto: 'aprobado' | 'falta' | 'no_lleva' | null } (null saca lo marcado).
+// Cómo está el boceto de uno o varios artículos: { tareas, boceto: 'aprobado' | 'falta' | 'no_lleva' | 'para_aprobar' | 'sin_logo' | null } (null saca lo marcado).
 // Va aparte del estado (bocetoProduccion.ts). Producción y administradores.
 api.post('/produccion/boceto', async (c) => c.json(await marcarBoceto(c.env, c.get('ctx'), await c.req.json())));
 // Vincular a mano una OC suelta del pedido a un producto, o sacarla: { tareas, oc, accion: 'vincular' | 'sacar' } (ocManual.ts).

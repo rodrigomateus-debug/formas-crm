@@ -3,14 +3,14 @@ import { createPortal } from 'react-dom';
 import { Modal } from './components';
 import { fmtDate, Icon } from './lib';
 import { importarConRecarga } from './recargaVersion';
-import { ESPERA_BOCETO, iconoBoceto, iconoBocetoPdv, leFaltaBoceto, NOMBRE_BOCETO, preguntaBoceto, type Boceto, type BocetosSueltos, type EligeBoceto, type MarcaBoceto } from '../../src/worker/bocetoRegla';
+import { ESPERA_BOCETO, iconoBoceto, iconoBocetoPdv, leFaltaBoceto, NOMBRE_BOCETO, preguntaBoceto, VA_SIN_LOGO, type Boceto, type BocetosSueltos, type EligeBoceto, type MarcaBoceto } from '../../src/worker/bocetoRegla';
 
 // El boceto de cada producto en Producción, aparte del estado (docs/PRODUCCION.md, «El boceto va aparte del estado»): la marca
 // debajo del nombre y la ventana que pregunta cómo está, al tocar la marca o al cambiar un estado que lo necesita.
 
-export interface ConBoceto { estado: string; piezas?: number; boceto?: Boceto | null; boceto_id?: number; boceto_archivo?: boolean; boceto_por?: { quien: string | null; at: string } }
+export interface ConBoceto { estado: string; piezas?: number; sin_logo?: boolean; boceto?: Boceto | null; boceto_id?: number; boceto_archivo?: boolean; boceto_por?: { quien: string | null; at: string } }
 // `archivo`: el boceto sale de uno cargado en el pedido; 'algunos', en lote.
-interface Pregunta { texto: string; estado?: string; actual?: Boceto | null; archivo?: boolean | 'algunos' }
+interface Pregunta { sinLogo?: boolean; texto: string; estado?: string; actual?: Boceto | null; archivo?: boolean | 'algunos' }
 export type PreguntaDeBoceto = Pregunta & ({ motivo: 'marcar'; responder: (b: EligeBoceto | null) => void } | { motivo: 'avanza' | 'imprimir'; responder: (b: MarcaBoceto) => void })
 
 // Lo primero que hay que preguntar entre los artículos que cambian a `estado` (lo más importante: si se aprueba la impresión).
@@ -27,7 +27,14 @@ const AYUDA: Record<Boceto, string> = {
   no_lleva: 'No lleva boceto', sin_dato: 'Está en el impresor y no se sabe si tiene el boceto',
 };
 // En «boceto pendiente» el estado ya dice que falta: ahí no se repite.
+// Lo que se entrega liso lo dice esta etiqueta, en lugar de la del boceto y en cualquier estado (Ro, 28/12/2026).
+export function ChipSinLogo({ grande, onClick }: { grande?: boolean; onClick?: () => void }) {
+  const cls = `chip-sin-logo${grande ? ' grande' : ''}`, title = 'Se le entrega liso al cliente: no lleva logo ni boceto.';
+  return onClick ? <button type="button" className={cls} title={`${title} Clic para cambiarlo.`} onClick={(e) => { e.stopPropagation(); onClick(); }}>{VA_SIN_LOGO}</button>
+    : <span className={cls} title={title}>{VA_SIN_LOGO}</span>;
+}
 export function ChipBoceto({ a, onClick }: { a: ConBoceto; onClick?: () => void }) {
+  if (a.sin_logo) return <ChipSinLogo onClick={a.piezas ? undefined : onClick} />;
   const b = a.boceto;
   if (!b || (b === 'falta' && a.estado === ESPERA_BOCETO)) return null;
   const quien = a.boceto_por ? `. Lo marcó ${a.boceto_por.quien ?? 'alguien de Producción'} el ${fmtDate(a.boceto_por.at)}` : '';
@@ -99,24 +106,26 @@ export function VentanaBoceto({ p, onCerrar }: { p: PreguntaDeBoceto; onCerrar: 
   const elegir = (b: EligeBoceto | null) => {
     if (enviado) return;
     setEnviado(true);
-    if (p.motivo === 'marcar') p.responder(b); else if (b && b !== 'para_aprobar') p.responder(b);
+    if (p.motivo === 'marcar') p.responder(b); else if (b && b !== 'para_aprobar' && b !== 'sin_logo') p.responder(b);
     onCerrar();
   };
-  const opcion = (b: EligeBoceto, titulo: string, detalle: string) => <button type="button" className={`boceto-op${marcar && p.actual === b ? ' on' : ''}`} onClick={() => elegir(b)}>
+  const opcion = (b: EligeBoceto, titulo: string, detalle: string) => <button type="button" className={`boceto-op${marcar && (p.sinLogo ? b === 'sin_logo' : p.actual === b) ? ' on' : ''}`} onClick={() => elegir(b)}>
     <b>{titulo}</b><span className="small muted">{detalle}</span></button>;
   const sacar = marcar && !!p.actual && p.actual !== 'sin_dato' && (!cargado || p.actual === 'no_lleva');
   return createPortal(<div className="ventana-boceto" onClick={(e) => e.stopPropagation()}>
     <Modal title={imprimir ? '¿Está aprobado el boceto?' : p.motivo === 'avanza' ? '¿Ya está el boceto?' : 'Boceto'} onClose={onCerrar}
-      footer={<>{sacar && <button type="button" className="btn ghost" onClick={() => elegir(null)}>Sacar la marca</button>}
+      footer={<>{sacar && <button type="button" className="btn ghost" onClick={() => elegir(null)}>{p.sinLogo ? 'Ahora lleva logo' : 'Sacar la marca'}</button>}
         <button type="button" className="btn" onClick={onCerrar}>Cancelar</button></>}>
       <p style={{ margin: 0 }}>{marcar ? p.texto : <>{p.texto} pasa a <b>{p.estado?.replace('entergar', 'entregar')}</b>{cargado ? (p.actual === 'esperando_cliente' ? ' y el cliente todavía no aprobó el boceto.' : ' y el boceto cargado está para aprobar.') : imprimir ? ' y no figura un boceto aprobado.' : '.'}</>}</p>
       <div className="boceto-ops">
+        {marcar && p.sinLogo ? opcion('sin_logo', VA_SIN_LOGO, 'Se entrega liso, no lleva boceto') : <>
         {opcion('aprobado', 'Sí, está aprobado', cargado ? 'Vale el último cargado en el pedido' : 'Aunque no esté cargado en el pedido')}
         {marcar && p.archivo && opcion('para_aprobar', 'Está mal, pasarlo a «Para aprobar»', 'Le avisamos a la comercial. Cuando se cargue el corregido, vuelve a aprobado solo')}
         {marcar ? !cargado && opcion('falta', 'Todavía falta', 'Puede avanzar igual. Cuando esté en el impresor le avisamos a la comercial')
           : cargado ? opcion('falta', 'Pasarlo igual', p.actual === 'esperando_cliente' ? 'Sigue a la vista que espera al cliente' : 'Sigue a la vista que está para aprobar')
           : opcion('falta', imprimir ? 'Pasarlo igual, sin boceto' : 'Todavía falta', imprimir ? 'Queda a la vista que falta el boceto' : 'Puede avanzar igual. Cuando esté en el impresor le avisamos a la comercial')}
-        {!(marcar && cargado && p.actual === 'aprobado') && opcion('no_lleva', 'No lleva', 'Este producto no necesita boceto')}
+        {!(marcar && cargado && p.actual === 'aprobado') && opcion('no_lleva', 'No lleva boceto', 'Este producto no necesita boceto')}
+        {marcar && !cargado && opcion('sin_logo', VA_SIN_LOGO, 'Se le entrega liso al cliente')}</>}
       </div>
     </Modal></div>, document.body);
 }

@@ -828,6 +828,7 @@ export interface ArticuloVista {
   generico?: TipoGenerico; sin_detalle?: true;
   logo?: string | null;   // cómo está el logo del producto: ok, textos, no_vectorial, sin_verificar o falta (logos.ts)
   boceto?: Boceto | null;   // falta, para_aprobar, aprobado, no_lleva o sin_dato, aparte del estado (bocetoRegla.ts); null: no hay nada que decir
+  sin_logo?: true;         // se entrega liso (sinLogo.ts), en cualquier estado: no lleva logo ni boceto
   boceto_archivo?: true;   // sale de un boceto cargado en el pedido: si está mal, se pasa a «para aprobar»
   boceto_id?: number;      // el último boceto cargado del producto, en cualquier estado: el iconito verde (iconoBoceto de bocetoRegla.ts)
   boceto_por?: { quien: string | null; at: string };   // si lo marcó alguien en Producción: quién y cuándo
@@ -1205,7 +1206,7 @@ function conBoceto(p: PdvVista, bocetos: Map<string, BocetoArticulo>): PdvVista 
   return { ...p, articulos: p.articulos.map((a) => {
     const b = LISTOS.includes(a.estado) || CERRADOS.includes(a.estado) ? undefined : bocetos.get(a.task_id);
     const id = bocetos.get(a.task_id)?.archivos[0]?.id;   // el iconito queda aunque ya esté producido
-    return { ...a, boceto: b?.boceto ?? null, ...(id ? { boceto_id: id } : {}), ...(b?.archivos.length ? { boceto_archivo: true as const } : {}), ...(b?.por ? { boceto_por: b.por } : {}) };
+    return { ...a, ...(bocetos.get(a.task_id)?.sin_logo ? { sin_logo: true as const, logo: null } : {}), boceto: b?.boceto ?? null, ...(id ? { boceto_id: id } : {}), ...(b?.archivos.length ? { boceto_archivo: true as const } : {}), ...(b?.por ? { boceto_por: b.por } : {}) };
   }) };
 }
 

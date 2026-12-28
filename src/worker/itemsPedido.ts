@@ -1,3 +1,4 @@
+import { sinLogoDe } from './sinLogo';
 import { clavesDeTareas, direccionesDePedidos } from './direcciones';
 import { nombrarGenericos } from './genericos';
 import { compararItems, seMovio, type ItemCambio, type ItemEntrega, type ItemsAntes } from './itemsEntrega';
@@ -97,13 +98,14 @@ export async function ponerItems<T extends FilaAviso>(db: D1Database, rows: T[],
     out.push({ ...r, by_name: quien, datos: texto });
   }
   if (guardar.length) await db.batch(guardar);
+  const { tareas: lisos } = await sinLogoDe(db, actuales.keys());
   // Las fotos de los productos, para los que se nombran.
   const arts = [...actuales].flatMap(([record_id, xs]) => [...new Map(xs.map((x) => [x.task, { task_id: x.task, record_id, nombre: x.nombre, cantidad: x.cantidad }])).values()]);
   const fotos = await fotosDe(db, arts).catch((e) => { console.error('avisos: fotos de items', (e as Error).message); return new Map<string, string>(); });
   const conFotos = out.map((r) => {
     const d = conItems.some((x) => x.id === r.id) ? leer(r) : null;
     if (!d) return r;
-    for (const x of [...(d.items ?? []), ...(d.resto ?? [])] as ItemCambio[]) x.foto = fotos.get(x.task) ?? null;
+    for (const x of [...(d.items ?? []), ...(d.resto ?? [])] as ItemCambio[]) { x.foto = fotos.get(x.task) ?? null; if (lisos.has(x.task)) x.sin_logo = true; else delete x.sin_logo; }
     return { ...r, datos: JSON.stringify(d) };
   });
   return { rows: conFotos, callar };

@@ -228,6 +228,8 @@ Producción trabaja con los pedidos, no con la parte comercial:
 - **Tareas, actividad y conversaciones**: las suyas y las de lo que ve.
 - **Boceto de cada producto** (23/12/2026): lo marcan Producción y los administradores. Logística lo ve en Producción sin
   cambiarlo, y Ventas en los productos de sus pedidos, cuando falta o está para aprobar.
+- **«Va sin logo»** (28/12/2026): lo ve quien ve el pedido, Producción o Depósito. Lo marca y lo saca quien puede cambiar el logo de ese
+  pedido; desde la pantalla de Producción, el perfil Producción y los administradores. «Solo mira» y Depósito, no. Desde Claude, igual.
 - **Iconito de bocetos** (28/12/2026): lo ven en Producción los que ya la ven (Producción, Logística y administradores). Asignar un boceto desde ahí
   usa los permisos de siempre: quien puede cambiar los bocetos del pedido; «Solo mira» no.
 - **OC vinculada a mano a un producto** (24/12/2026): la eligen y la sacan Producción y los administradores. La ven los mismos que ya
@@ -570,6 +572,15 @@ horas, «Sincronizar ahora» o al abrir la ficha del pedido) y no borra nada:
 - Cantidad cambiada (mismo producto, otra cantidad): si el artículo no arrancó, toma la nueva solo; si ya arrancó, sigue
   con la de antes y al lado dice «En Finnegans: N» con «Usar N» y «Mantener» (Producción y administradores,
   `POST /api/produccion/:task/cantidad-finnegans`, conector `produccion_cantidad_finnegans`). En el celular se ve el aviso.
+
+## Pedidos eliminados en Finnegans (28/12/2026)
+
+Un pedido eliminado en Finnegans se anula solo; si lo cargaron de nuevo con otro número, una persona dice qué hacer
+([PEDIDOS.md](PEDIDOS.md#negocio-pedido-y-finnegans)).
+- **Ven** el cartel en la ficha: todos los que ven el pedido. Aviso (`pdv_recarga_fin`): el comercial, quien lo tiene en Producción
+  y, si tiene entrega, Logística.
+- **Deciden** («Pasar todo al nuevo» o «Son distintos») y ven la lista (`GET /api/pedidos-eliminados`): Producción y administradores.
+  Lo controla `resolverEliminado` (`src/worker/eliminadosFin.ts`). Nadie crea ni borra estas marcas a mano.
 
 ## Razón social cambiada en Finnegans (pedido de Rodrigo del 18/12/2026)
 

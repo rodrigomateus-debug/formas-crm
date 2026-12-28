@@ -120,6 +120,14 @@ export const CHEQUEOS: Chequeo[] = [
     },
   },
   {
+    clave: 'pedido_eliminado',
+    titulo: 'Pedidos eliminados en Finnegans que siguen abiertos',
+    explicacion: 'Finnegans ya no los encuentra hace más de un día y el Hub no los anuló solo: hay otro igual y falta decir si es el mismo (en la ficha del pedido), son varios a la vez o el informe no alcanza para estar seguro.',
+    contar: `SELECT COUNT(*) AS n FROM pedidos_eliminados e JOIN records r ON r.id = e.record_id AND r.archived = 0 WHERE e.resuelto IS NULL AND datetime(e.visto_at) < datetime('now', '-1 day')`,
+    ejemplos: `SELECT r.name || CASE WHEN o.id IS NOT NULL THEN ' → ' || o.name ELSE ' — sin confirmar' END AS texto, '/orders/' || r.id AS link FROM pedidos_eliminados e
+      JOIN records r ON r.id = e.record_id AND r.archived = 0 LEFT JOIN records o ON o.id = e.recarga_id WHERE e.resuelto IS NULL AND datetime(e.visto_at) < datetime('now', '-1 day') ORDER BY e.visto_at LIMIT 10`,
+  },
+  {
     clave: 'generico_sin_nombre',
     titulo: 'Artículos de Producción con nombre genérico aunque el pedido dice qué producto es',
     explicacion: 'El artículo se ve como «PRODUCCION SIMPLE … GENERICO» y el renglón de Finnegans ya tiene la descripción (pasó con dos productos del mismo código, 22/12). El Hub los corrige solo al releer el pedido, una vez por día; si alguno queda acá, no pudo saber qué renglón es de qué artículo: se le pone el nombre con el lápiz en Producción.',

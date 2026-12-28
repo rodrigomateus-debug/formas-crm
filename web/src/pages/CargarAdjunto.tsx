@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Cargando } from '../lib';
 import { http, useAsync, useToast, Icon, cabecerasVerComo } from '../lib';
 import { Modal } from '../components';
+import { ChipSinLogo } from '../bocetoProduccion';
 import { Select } from '../Select';
 import { bocetosPorProducto, estadoArchivo, ultimoBoceto } from '../../../src/worker/bocetoRegla';
 import { subir as subirBoceto, useBocetos, type BocetosRes } from './Bocetos';
@@ -33,23 +34,26 @@ export function useCambioArchivos(recordId: number, f: () => void) {
   });
 }
 
-interface Producto { key: string; nombre: string; claves: string[]; foto: string | null }
+interface Producto { key: string; nombre: string; claves: string[]; foto: string | null; sin_logo?: boolean }
 
 // Si el producto ya tiene logo y boceto (pedido de Rodrigo del 07/12/2026: ver en la lista cuál falta). Logo: el elegido para
 // el producto o, si no se eligió, el que se sugiere de la empresa (no se aplica solo; Ro, 21/12/2026).
 // Boceto: el estado del último cargado (arranca aprobado; «para aprobar» si Producción vio que está mal).
 export function estadoArchivos(p: Producto, productos: Producto[], bocetos: BocetosRes | null | undefined, logos: LogosRes | null | undefined) {
+  // Va sin logo (sinLogo.ts): no le falta nada. Cargarle un logo o un boceto le saca la marca.
+  if (p.sin_logo) return { boceto: 'aprobado' as const, bocetos: 0, logo: 'elegido' as const, logoNombre: null, liso: true };
   const bs = bocetosPorProducto(bocetos?.bocetos ?? [], productos)[productos.indexOf(p)] ?? [];
   const boceto = !bs.length ? 'falta' as const : estadoArchivo(ultimoBoceto(bs)!);
   const idElegido = logos?.elegidos.find((e) => p.claves.includes(e.producto))?.logo_id;
   const elegido = idElegido ? logos?.logos.find((l) => l.id === idElegido) ?? null : null;
   const sugerido = logos ? logos.logos.find((l) => l.principal) ?? logos.logos[0] ?? null : null;
   const logo = elegido ?? sugerido;
-  return { boceto, bocetos: bs.length, logo: elegido ? 'elegido' as const : logo ? 'sugerido' as const : 'falta' as const, logoNombre: logo ? nombreLogo(logo) : null };
+  return { boceto, bocetos: bs.length, logo: elegido ? 'elegido' as const : logo ? 'sugerido' as const : 'falta' as const, logoNombre: logo ? nombreLogo(logo) : null, liso: false };
 }
 
 function Estados({ e, cargando }: { e: ReturnType<typeof estadoArchivos> | null; cargando: boolean }) {
   if (!e) return <span className="small muted">{cargando ? 'Viendo logo y boceto…' : ''}</span>;
+  if (e.liso) return <span className="prod-archivos small"><ChipSinLogo /></span>;
   return (
     <span className="prod-archivos small">
       {e.logo === 'falta' ? <span className="falta" title="Ni este producto ni la empresa tienen logo cargado">Falta logo</span>
@@ -92,7 +96,7 @@ export function CargarAdjunto({ recordId, adjunto, onClose }: { recordId: number
       // Uno de antes: se usa el mismo archivo de Drive.
       const logoId = logoDeAntes(adjunto);
       if (como === 'logo' && logoId && lg.data?.logos.some((l) => l.id === logoId)) {
-        await http('PUT', `/records/order/${recordId}/logos/producto`, { producto: p.key, logo_id: logoId });
+        await http('PUT', `/records/order/${recordId}/logos/producto`, { producto: p.key, producto_nombre: p.nombre, logo_id: logoId });
         avisar(); return;
       }
       if (como === 'boceto' && adjunto.drive_id) {
@@ -103,7 +107,7 @@ export function CargarAdjunto({ recordId, adjunto, onClose }: { recordId: number
       if (!r.ok) throw new Error('No se pudo leer el archivo de la conversación.');
       const file = new File([await r.blob()], adjunto.nombre, { type: adjunto.mime });
       if (como === 'boceto') await subirBoceto('order', recordId, { file, producto: p.key, productoNombre: p.nombre, tipo }, () => undefined);
-      else await subirLogo('order', recordId, file, { producto: p.key });
+      else await subirLogo('order', recordId, file, { producto: p.key, productoNombre: p.nombre });
       avisar();
     } catch (e) { toast((e as Error).message, true); setCargando(false); }
   };

@@ -176,6 +176,12 @@ test('el resumen de tareas también; y a quien no ve el pedido no le llegan los 
   assert.deepEqual([it.pdv.npdv, it.pdv.productos.length, it.pdv.mas, it.pdv.productos[0]], [p.npdv, 5, 2, { nombre: 'Bolso trabajo', cantidad: 1200 }]);
   assert.equal((await call('GET', '/notificaciones')).data.items.find((x) => x.record_id === p.id).pdv, undefined);
   como = null;
+  // El que se entrega liso lo dice al lado de la cantidad (sinLogo.ts).
+  const c = filas(`SELECT COALESCE(codigo, nombre) AS clave, nombre FROM produccion WHERE record_id = ${p.id} AND es_pdv = 0 AND nombre LIKE 'Bolso trabajo%'`)[0];
+  assert.equal((await call('PUT', `/records/order/${p.id}/sin-logo`, { producto: c.clave, producto_nombre: c.nombre, sin_logo: true })).status, 200);
+  como = vende.email;
+  assert.deepEqual((await call('GET', '/notificaciones?productos=1')).data.items.find((x) => x.record_id === p.id).pdv.productos[0], { nombre: 'Bolso trabajo', cantidad: 1200, nota: 'va sin logo' });
+  como = null;
 });
 
 // Un mail a alguien de Formas sale por avisos.ts, que pone el PDV y sus productos. El que se manda por otro lado se suma acá con

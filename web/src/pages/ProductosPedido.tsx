@@ -10,9 +10,9 @@ import { MenuMas, type AccionMas } from '../MenuMas';
 import { Select } from '../Select';
 import { AmpliarFoto, cambiarFotoDelPedido, FotoProducto, type CambiarFoto } from '../FotoProducto';
 import { NotasDelProducto, useCambioNotas, type ResumenNotas } from '../notasProducto';
-import { LogoProducto, logoDe, useLogos } from './Logos';
+import { LogoProducto, logoDe, marcarSinLogo, useLogos } from './Logos';
 import { Boceteador, useBoceteadorDeLink, usePuedeBocetear, type AbrirBoceteador } from './Boceteador';
-import { AvisoSubida, BocetoChips, BocetoVisor, BotonArchivos, BotonBocetoProducto, FilaCliente, SoltarBocetos, usePuedeMandarCliente, VentanaCliente, type AbrirCliente, useBocetos, useSubirBocetos, type Boceto, type ProductoRef } from './Bocetos';
+import { CasillaSinLogo, AvisoSubida, BocetoChips, BocetoVisor, BotonArchivos, BotonBocetoProducto, FilaCliente, SoltarBocetos, usePuedeMandarCliente, VentanaCliente, type AbrirCliente, useBocetos, useSubirBocetos, type Boceto, type ProductoRef } from './Bocetos';
 import { useCambioArchivos } from './CargarAdjunto';
 import { BotonNp, ChipNpProducto, ModalNp, useNp } from './NpProveedor';
 
@@ -35,6 +35,7 @@ interface ProductRow { code: string | null; name: string; description: string | 
   sku?: string | null; notas?: ResumenNotas | null;   // las notas de Producción del SKU (notasProducto.tsx); los genéricos no tienen
   talle?: string | null; grupo?: string | null       // una prenda en varios talles (talles.ts): los talles de un producto comparten `grupo`
   sin_renglon?: boolean                               // un artículo de Producción que no está en el pedido de Finnegans: va sin precio
+  sin_logo?: boolean;                                 // se entrega liso: ni logo ni boceto (sinLogo.ts)
   quitado_fin?: string | null;                        // se sacó del pedido en Finnegans y Producción todavía no lo anuló (cambiosFinnegans.ts)
   generico?: TipoGenerico | null }                     // SKU genérico: el nombre es la descripción del renglón y va el tipo corto (genericos.tsx)
 export interface OrderProducts { pedido: string | null; configured: boolean; clickup?: boolean; source?: 'finnegans' | 'clickup' | null; error: string | null; items: ProductRow[]; total: number; currency: string; tax_included: boolean; cotizacion_fotos?: string[];
@@ -182,6 +183,11 @@ export function ProductosPedido({ recordId, max, onCambio, empresas = '', res }:
     const it = filas[0];
     const nombre = x.k === 'item' ? it.name : x.nombre;
     const clave = claveProducto(it);
+    const liso = filas.some((t) => t.sin_logo);
+    const llevaLogo = async () => {
+      try { await marcarSinLogo(recordId, clave, nombre, false); toast('Listo: ahora lleva logo'); lg.reload(); cambio(); }
+      catch (e) { toast((e as Error).message, true); }
+    };
     const nota = filas.find((t) => t.notas) ?? it;
     const ocs = [...new Map(filas.flatMap((t) => t.oc ?? []).map((o) => [o.nombre ?? o.numero, o])).values()];
     const k = x.key;
@@ -219,8 +225,9 @@ export function ProductosPedido({ recordId, max, onCambio, empresas = '', res }:
             {notas}
           </div>}
           {/* «Logo» y «Boceto» siempre a la vista, también plegado, con lo que ya está en verde (23/12/2026). En los entregados, al abrir. */}
-          {(abierto || !entradaEntregada(x)) && <div className="producto-acciones">
-            <LogoProducto compacto puede={edita} type="order" recordId={recordId} producto={claveLogo} productoNombre={nombre} res={lg.data} onCambio={() => lg.reload()} />
+          {(abierto || !entradaEntregada(x)) && liso && <div className="producto-acciones"><CasillaSinLogo nombre={nombre} onLleva={edita ? llevaLogo : undefined} />{abierto && notas}</div>}
+          {(abierto || !entradaEntregada(x)) && !liso && <div className="producto-acciones">
+            <LogoProducto compacto puede={edita} type="order" recordId={recordId} producto={claveLogo} productoNombre={nombre} res={lg.data} onCambio={() => { lg.reload(); cambio(); }} />
             {progreso ? <span className="boceto-subiendo" aria-hidden><span className="spinner"><Cargando icono /></span>{progreso.fase === 'subiendo' ? `Subiendo… ${Math.round(progreso.pct * 100)} %` : 'Guardando en Drive…'}</span>
               : bo.data && <BotonBocetoProducto nombre={nombre} lista={archivos} talles={x.k === 'grupo'} puede={edita && puedeSubir} subiendo={sub.subiendo}
                   motivo={edita && !puedeSubir ? 'Falta elegir la carpeta de Drive (Configuración → Integraciones)' : undefined}

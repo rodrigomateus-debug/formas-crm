@@ -12,6 +12,7 @@ import { clavePedido } from './totales';
 import { HttpError } from './env';
 import { esSobrecargaD1, Sobrecarga } from './sobrecarga';
 import { bocetosDePdvs } from './bocetoProduccion';
+import { claveRenglon, sinLogoDe } from './sinLogo';
 import { sinBoceto, type Boceto } from './bocetoRegla';
 import { estadosSinServicios, TIPO_SQL, tipoPorDefecto } from './servicios';
 import { admiteNotas, avisarNotasDelPedido, resumenNotas, skuDe } from './notasproducto';
@@ -290,13 +291,13 @@ export async function orderProducts(env: Env, recordId: number, props: Record<st
   if (sync && (sync.talles_v ?? 0) < TALLES_VERSION) await recalcularTallesPedidos(db, [recordId]).catch((e) => console.error('productos: talles', recordId, (e as Error).message));
   const clave = clavePedido(props.pedido_finnegans);
   const [renglones, cot] = await db.batch([
-    db.prepare(`SELECT li.code, li.description, li.quantity, li.unit_price, li.discount, li.tax_included, li.currency,
+    db.prepare(`SELECT li.position, li.code, li.description, li.quantity, li.unit_price, li.discount, li.tax_included, li.currency,
         li.name AS li_name, li.status, li.clickup_task, li.talle, li.grupo_talle, p.name, p.description AS product_description, ${TIPO_SQL()} AS tipo,
         so.image_url AS foto_cot, p.image_url AS foto_fin, sk.image_url AS foto_sku, pf.at AS foto_propia
       FROM line_items li LEFT JOIN products p ON p.code = li.code ${FOTO_STP('?')} ${FOTO_PROPIA} WHERE li.record_id = ? ORDER BY li.position`).bind(clave, recordId),
     db.prepare('SELECT sku, nombre, cantidades, image_url FROM stp_items WHERE pedido = ? ORDER BY pos').bind(clave ?? ''),
   ]);
-  const results = renglones.results as Array<{ code: string | null; description: string | null; quantity: number | null; unit_price: number | null; discount: number; tax_included: number; currency: string | null;
+  const results = renglones.results as Array<{ position: number; code: string | null; description: string | null; quantity: number | null; unit_price: number | null; discount: number; tax_included: number; currency: string | null;
     li_name: string | null; status: string | null; clickup_task: string | null; name: string | null; product_description: string | null; tipo: 'producto' | 'servicio';
     foto_cot: string | null; foto_fin: string | null; foto_sku: string | null; foto_propia: string | null; talle: string | null; grupo_talle: string | null }>;
   const { fotos, sueltas } = fotosDeRenglones(results, cot.results as StpItem[]);
@@ -309,6 +310,7 @@ export async function orderProducts(env: Env, recordId: number, props: Record<st
   // Las órdenes de compra de Finnegans de cada producto, por su código o elegidas a mano en Producción (ordenescompra.ts).
   const ocs = (await ocsDePedidos(db, [recordId])).get(recordId);
   // Un servicio (envío, setup, un adicional) no se produce: va sin estado de producción ni asignados (servicios.ts).
+  const { tareas: sinLogo, renglones: renglonesSinLogo } = await sinLogoDe(db, [recordId]);
   const generico = (r: { code: string | null }) => esGenericoSku(r.code);
   const items = results.map((r, i) => ({
     // En un SKU genérico el nombre es lo que escribió la vendedora en el renglón (si no escribió nada, el de la ficha) y, en vez
@@ -327,6 +329,8 @@ export async function orderProducts(env: Env, recordId: number, props: Record<st
     subtotal: r.quantity != null && r.unit_price != null ? Math.round(r.quantity * r.unit_price * (1 - r.discount / 100) * 100) / 100 : null,
     // Una prenda en varios talles (talles.ts): su talle y la clave que comparten los talles del mismo producto.
     talle: r.tipo !== 'servicio' ? r.talle : null, grupo: r.tipo !== 'servicio' ? r.grupo_talle : null,
+    // Se entrega liso (sinLogo.ts).
+    sin_logo: r.tipo !== 'servicio' && renglonesSinLogo.has(claveRenglon(recordId, r.position)),
     // Un artículo de Producción que no está en el pedido de Finnegans (abajo).
     sin_renglon: false,
     quitado_fin: null as string | null,
@@ -362,7 +366,7 @@ export async function orderProducts(env: Env, recordId: number, props: Record<st
       status: a.estado || null, clickup_task: a.task_id, sku: admiteNotas(a.codigo) ? skuDe(a.codigo) : null, notas: notasSueltas.get(skuDe(a.codigo)) ?? null,
       asignados: prod?.porTarea.get(a.task_id) ?? [], oc: ocsDeProducto(ocs, a.codigo, a.task_id), status_color: await colorDe(a.estado),
       quantity: a.cantidad, unit_price: null, discount: 0, tax_included: false, currency: items[0]?.currency ?? 'ARS', subtotal: null,
-      talle: null, grupo: null, sin_renglon: true,
+      talle: null, grupo: null, sin_logo: sinLogo.has(a.task_id), sin_renglon: true,
       // Se sacó del pedido en Finnegans y Producción todavía no lo anuló (cambiosFinnegans.ts).
       quitado_fin: a.quitado_fin ?? null, boceto: null,
     });

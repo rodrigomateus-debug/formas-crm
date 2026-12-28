@@ -53,7 +53,7 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   quedan en Configuración.
 - **Ficha extendida** (`fichaMcp.ts`): `propietarios_anteriores` ([PROPIETARIOS_ANTERIORES.md](PROPIETARIOS_ANTERIORES.md)), `referidos`, `cargar_referido`, `grupo_empresas`, `grupo_empresas_cambiar`, `grupos_lista`,
   `grupo_razon_social`,
-  `bocetos`, `boceto_preparar` (el link para hacer o repetir uno), `boceto_cambiar`, `logos`, `logo_cambiar`, `productos_logo_boceto`, `producto_foto` (cambiar la foto de un producto en un pedido, o volver a la original), `notas_de_producto`, `nota_de_producto`, `clonar_registro`,
+  `bocetos`, `boceto_preparar` (el link para hacer o repetir uno), `boceto_cambiar`, `logos`, `logo_cambiar` (también «Va sin logo»), `productos_logo_boceto`, `producto_foto` (cambiar la foto de un producto en un pedido, o volver a la original), `notas_de_producto`, `nota_de_producto`, `clonar_registro`,
   `editar_en_lote` y `archivar_registro` (administradores y managers). Subir archivos (bocetos, logos, fotos), quitar
   bocetos y logos y borrar notas quedan en pantalla.
 - **Bocetos desde Claude** (`bocetosClaude.ts`, 23/12/2026): `bocetos_buscar` (por cliente, PDV, producto o archivo, entre lo que cada
@@ -106,7 +106,7 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   proveedor, impresor, fechas, cantidad controlada; un artículo o todos sus talles; sale a ClickUp),
   `produccion_editar_lote` (editar en lote: el mismo cambio en varios artículos o PDV, como la barra de selección de la
   tabla; asignados con sumar o sacar; devuelve cuáles no y por qué),
-  `produccion_boceto` (cómo está el boceto de uno o varios artículos, aparte del estado: falta, aprobado o no lleva; al aprobar la
+  `produccion_boceto` (cómo está el boceto de uno o varios artículos, aparte del estado: falta, aprobado, no lleva o va sin logo; al aprobar la
   impresión, `produccion_editar` y `produccion_editar_lote` lo piden en `boceto`; `produccion` filtra con `sin_boceto` y, los que tienen bocetos del PDV sin asignar, con `bocetos_sin_asignar`; uno de la conversación se asigna con `cargar_usado_antes`),
   `produccion_oc` (vincular a mano una OC suelta del pedido a un producto, o sacarla),
   `produccion_avisos_boceto` (administradores: manda ya los avisos de «falta el boceto» a las comerciales),
@@ -151,7 +151,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   `pedido_detalle` partes `np_proveedor` y en `produccion`, `cronograma_semana` y `deposito_dia`) y
   `pedido_sincronizar` («Sincronizar ahora» con Finnegans: si está pago, saldo, facturas y remito; mismo límite de 5 minutos) y
   `factura_pdf` (vuelve a buscar en Finnegans el PDF de la factura cuando no llegó). `pedidos_control_finnegans` (control
-  1 a 1 contra Finnegans, solo mira) y `pedidos_control_aplicar` (enlazar o traer los elegidos), solo administradores. Mismos
+  1 a 1 contra Finnegans, solo mira) y `pedidos_control_aplicar` (enlazar o traer los elegidos), solo administradores.
+  `pedidos_eliminados` y `pedido_eliminado_resolver` (los que se eliminaron en Finnegans), Producción y administradores. Mismos
   permisos que la ficha del pedido: pide facturas quien puede pedirlas en la pantalla; Marketing solo mira.
 - **Secuencias** (`secuenciasMcp.ts`, 22/12/2026, [SECUENCIAS.md](SECUENCIAS.md)): `secuencias`, `secuencia_envios`, `secuencias_por_comercial`,
   `secuencia_guardar`, `secuencia_copiar`, `secuencia_borrar`, `secuencia_contactos`, `secuencia_vista_previa`, `secuencia_prueba`,

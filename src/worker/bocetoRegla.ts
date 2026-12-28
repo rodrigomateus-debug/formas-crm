@@ -7,7 +7,9 @@
 export type Boceto = 'falta' | 'para_aprobar' | 'esperando_cliente' | 'aprobado' | 'no_lleva' | 'sin_dato';
 export type MarcaBoceto = 'falta' | 'aprobado' | 'no_lleva';
 // Lo que se elige en la ventana: una marca o, si hay un archivo cargado que está mal, pasarlo a «para aprobar».
-export type EligeBoceto = MarcaBoceto | 'para_aprobar';
+// sin_logo: se entrega liso (sinLogo.ts); se guarda en el producto del pedido, no como marca del boceto.
+export type EligeBoceto = MarcaBoceto | 'para_aprobar' | 'sin_logo';
+export const VA_SIN_LOGO = 'Va sin logo';
 export const MARCAS_BOCETO: readonly MarcaBoceto[] = ['aprobado', 'falta', 'no_lleva'];
 export const NOMBRE_BOCETO: Record<Boceto, string> = { falta: 'Falta boceto', para_aprobar: 'Boceto para aprobar', esperando_cliente: 'Esperando al cliente', aprobado: 'Boceto aprobado', no_lleva: 'No lleva boceto', sin_dato: '¿Boceto?' };
 
@@ -91,7 +93,7 @@ export const estadoArchivo = (b: { estado: string; cliente?: string | null }): E
 export function bocetoDe(x: { estado: string; archivo: { estado: EstadoArchivo; nuevo: string } | null; marca: { marca: MarcaBoceto; at: string } | null; sinLogo: boolean }): Boceto | null {
   if (x.archivo?.estado === 'aprobado') return 'aprobado';
   if (x.archivo) return x.marca?.marca === 'no_lleva' && x.marca.at >= x.archivo.nuevo ? 'no_lleva' : x.archivo.estado;
-  if (x.marca) return x.marca.marca;
   if (x.sinLogo) return 'no_lleva';
+  if (x.marca) return x.marca.marca;
   return x.estado === ESPERA_BOCETO ? 'falta' : x.estado === EN_IMPRESOR ? 'sin_dato' : null;
 }

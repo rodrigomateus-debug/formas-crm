@@ -1,3 +1,4 @@
+import { VA_SIN_LOGO } from './bocetoRegla';
 import { EMPRESA } from '../empresa';
 import { saludoDe } from './apodo';
 import type { Ctx, Env, User } from './env';
@@ -201,7 +202,7 @@ function productosMail(e: Pick<DatosEntrega, 'productos'>, fotos: Map<string, st
 }
 // Los productos de un cambio, con su nota (el día en que quedó cada uno).
 const itemsMail = (xs: ItemCambio[], nota: (x: ItemCambio) => string | undefined, fotos: Map<string, string>) =>
-  productosMail({ productos: xs.map((x) => ({ nombre: `${x.nombre}${x.sitio ? ` · ${x.sitio}` : ''}`, cantidad: x.cantidad, foto: x.foto ?? null, nota: nota(x) })) }, fotos);
+  productosMail({ productos: xs.map((x) => ({ nombre: `${x.nombre}${x.sitio ? ` · ${x.sitio}` : ''}`, cantidad: x.cantidad, foto: x.foto ?? null, nota: [x.sin_logo && VA_SIN_LOGO.toLowerCase(), nota(x)].filter(Boolean).join(' · ') || undefined })) }, fotos);
 // Los mismos en la versión de texto, uno por renglón.
 const itemsTexto = (xs: ItemCambio[], linea: (x: ItemCambio) => string, sangria = '    ') => { const { ver, mas } = primeros(xs); return [...ver.map((x) => `${sangria}${linea(x)}`), ...(mas ? [`${sangria}${masProductos(mas)}`] : [])]; };
 const subtituloMail = (t: string) => `<p style="margin:18px 0 0;font-weight:600">${esc(t)}</p>`;
@@ -566,7 +567,7 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
       : r.kind === 'entrega_parte' || r.kind === 'entrega_colgada' || r.kind === 'entrega_colgada_sigue'
       ? { titulo: r.rec_name || 'Pedido', detalle: `${r.detalle ?? ''}${r.by_name ? ` · ${r.by_name}` : ''}`, url: `${APP_URL(env)}/orders/${r.record_id}` }
       // Producción (avisarVendedoresPdv): artículos completos o entregado completo.
-      : r.kind === 'pdv_completo' || r.kind === 'pdv_entregado' || r.kind === 'pdv_vence' || r.kind === 'pdv_cambio_fin' || r.kind === 'pdv_razon_fin' || r.kind === 'pdv_anulado_fin'
+      : r.kind === 'pdv_completo' || r.kind === 'pdv_entregado' || r.kind === 'pdv_vence' || r.kind === 'pdv_cambio_fin' || r.kind === 'pdv_razon_fin' || r.kind === 'pdv_anulado_fin' || r.kind === 'pdv_recarga_fin'
       ? { titulo: r.rec_name || 'Pedido', detalle: r.detalle ?? '', url: `${APP_URL(env)}/orders/${r.record_id}` }
       // A Producción (produccionAvisos.ts): un pedido nuevo listo para producción, o que sigue sin avanzar.
       : r.kind === 'pdv_nuevo' || r.kind === 'pdv_sin_avanzar' || r.kind === 'pdv_sin_boceto' || r.kind === 'pdv_boceto_mal'
@@ -610,7 +611,7 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
       : charlas.length === rows.length
       ? (rows[0].detalle ?? 'Tu charla de la semana').slice(0, 120)
       : pdvs.length === rows.length
-      ? (rows.length === 1 ? `${rows[0].kind === 'pdv_entregado' ? 'Entrega completada' : rows[0].kind === 'pdv_vence' ? 'Vence mañana' : rows[0].kind === 'pdv_cambio_fin' ? 'Cambió el pedido en Finnegans' : rows[0].kind === 'pdv_anulado_fin' ? 'Se anuló en Finnegans' : rows[0].kind === 'pdv_razon_fin' ? 'Cambió la razón social en Finnegans' : rows[0].kind === 'pdv_nuevo' ? 'Pedido nuevo para producción'
+      ? (rows.length === 1 ? `${rows[0].kind === 'pdv_entregado' ? 'Entrega completada' : rows[0].kind === 'pdv_vence' ? 'Vence mañana' : rows[0].kind === 'pdv_cambio_fin' ? 'Cambió el pedido en Finnegans' : rows[0].kind === 'pdv_anulado_fin' ? 'Se anuló en Finnegans' : rows[0].kind === 'pdv_recarga_fin' ? 'Lo eliminaron en Finnegans y hay otro igual' : rows[0].kind === 'pdv_razon_fin' ? 'Cambió la razón social en Finnegans' : rows[0].kind === 'pdv_nuevo' ? 'Pedido nuevo para producción'
         : rows[0].kind === 'pdv_sin_boceto' ? 'Falta el boceto' : rows[0].kind === 'pdv_boceto_mal' ? 'Hay que corregir el boceto' : rows[0].kind === 'pdv_sin_avanzar' ? 'Sigue sin avanzar' : 'Artículos completos'}: ${rows[0].rec_name ?? 'un pedido'}`
         : `${rows.length} novedades de Producción`)
       : facturados.length === rows.length
@@ -646,6 +647,7 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
       ['Entregas completadas', lineas.filter((_, i) => rows[i].kind === 'pdv_entregado')],
       ['Vencen mañana y todavía no están listos', lineas.filter((_, i) => rows[i].kind === 'pdv_vence')],
       ['Pedidos anulados en Finnegans (también quedaron anulados en el Hub)', lineas.filter((_, i) => rows[i].kind === 'pdv_anulado_fin')],
+      ['Eliminados en Finnegans y cargados de nuevo (falta decir si es el mismo)', lineas.filter((_, i) => rows[i].kind === 'pdv_recarga_fin')],
       ['Cambiaron productos del pedido en Finnegans', lineas.filter((_, i) => rows[i].kind === 'pdv_cambio_fin')],
       ['Cambió la razón social del pedido en Finnegans', lineas.filter((_, i) => rows[i].kind === 'pdv_razon_fin')],
       ['Pedidos nuevos listos para producción', lineas.filter((_, i) => rows[i].kind === 'pdv_nuevo')],

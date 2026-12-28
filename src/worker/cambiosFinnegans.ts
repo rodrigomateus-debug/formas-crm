@@ -93,7 +93,8 @@ export async function revisarCambiosFinnegans(env: Env, recordId: number, antes:
     const unico = arts.filter((x) => mismo(x.nombre, viejo)).length === 1;
     await db.batch([
       db.prepare('UPDATE produccion SET nombre = ?, leido_at = ? WHERE task_id = ? AND nombre = ?').bind(nuevo, now(), a.task_id, viejo),
-      ...(unico ? [db.prepare('UPDATE bocetos SET producto_nombre = ? WHERE record_id = ? AND producto_nombre = ?').bind(nuevo, recordId, viejo)] : []),
+      ...(unico ? [db.prepare('UPDATE bocetos SET producto_nombre = ? WHERE record_id = ? AND producto_nombre = ?').bind(nuevo, recordId, viejo),
+        db.prepare('UPDATE OR IGNORE producto_sin_logo SET producto_nombre = ? WHERE record_id = ? AND producto_nombre = ?').bind(nuevo, recordId, viejo)] : []),
     ]);
     a.nombre = nuevo;
     if (!eraGenerico) nombresNuevos.push(`${viejo} ahora es ${nuevo}`);

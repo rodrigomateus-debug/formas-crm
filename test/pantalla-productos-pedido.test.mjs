@@ -242,7 +242,7 @@ test('Logo y Boceto de cada producto: siempre a la vista, con su estado, y «+ B
   await p.getByRole('dialog', { name: 'Logo de Botella' }).getByRole('button', { name: 'Cerrar' }).last().click();
   await boton('Taza', 'Logo').click();
   await menu.getByRole('menuitem', { name: 'Cambiar o sacar' }).click();
-  await p.getByRole('dialog', { name: 'Logo de Taza de cerámica' }).getByRole('button', { name: 'Sacar el logo de este producto' }).waitFor();
+  await p.getByRole('dialog', { name: 'Logo de Taza de cerámica' }).getByRole('button', { name: 'Sacar el logo elegido' }).waitFor();
 
   // «Solo mira»: ve lo que hay, sin agregar nada.
   await abrir(1440, 'viewer');

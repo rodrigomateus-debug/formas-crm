@@ -216,6 +216,22 @@ export const PEDIDOS_TOOLS: Tool[] = [
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, a.solo_ver ? 'GET' : 'POST', `/records/order/${Number(a.id)}/sincronizar`, a.solo_ver ? {} : { body: {} }),
   },
   {
+    name: 'pedidos_eliminados',
+    description: 'Los pedidos que se eliminaron en Finnegans (no «anularon»: ya no existen allá) y siguen abiertos en el Hub. `confirmado: false`: el Hub todavía lo está comprobando y, si se confirma, '
+      + 'lo anula solo. Con `recarga`: parece que lo cargaron de nuevo con otro número (mismo cliente e importe) y espera que una persona diga si es el mismo: pedido_eliminado_resolver. Solo Producción y administradores.',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: {} },
+    run: (_a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/pedidos-eliminados'),
+  },
+  {
+    name: 'pedido_eliminado_resolver',
+    description: 'Decide qué hacer con un pedido eliminado en Finnegans que tiene otro igual en su lugar (pedidos_eliminados), como los botones de la ficha. `accion` "pasar": todo lo del viejo (Producción, OC, '
+      + 'conversación, archivos, negocio) pasa al nuevo, que conserva su número, fechas, importes y productos de Finnegans; NO SE DESHACE: mostrale los dos pedidos a la persona y pedile el OK antes. '
+      + '"anular": no es el mismo; el viejo queda anulado. `ocs`: las órdenes de compra a las que hay que cargarles el pedido nuevo en Finnegans. Solo Producción y administradores.',
+    inputSchema: { type: 'object', properties: { id: { type: 'integer', description: 'id del pedido eliminado (el viejo).' }, accion: { type: 'string', enum: ['pasar', 'anular'] } }, required: ['id', 'accion'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', `/records/order/${Number(a.id)}/eliminado`, { body: { accion: a.accion } }),
+  },
+  {
     name: 'pedidos_control_finnegans',
     description: 'Solo administradores. Control 1 a 1 de los pedidos del Hub contra los de Finnegans (Formas Publicitarias y FP DEMO) de un período de hasta 31 días, por '
       + 'fecha del pedido. Solo mira. Devuelve `en_finnegans` y `enlazados` (cuántos), `sin_enlace` (están en el Hub sin su pedido de Finnegans, con los dos totales), `faltan` '

@@ -9,6 +9,7 @@ import { VersionNueva } from './VersionNueva';
 import { ErrorPantalla } from './ErrorPantalla';
 import './instalar'; // service worker y «Instalar el Hub en la compu» (docs/ESCRITORIO.md)
 import './styles.css';
+import './pantallaChica.css'; // notebooks de 14 pulgadas o menos
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

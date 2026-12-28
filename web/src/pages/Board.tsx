@@ -66,7 +66,7 @@ export function SortPick({ type, sort, dir, onSort }: { type: 'deal' | 'contact'
   const all = opts.some(([k]) => k === cur) ? opts : [...opts, [cur, propOf(meta, type, cur)?.label ?? cur] as [string, string]];
   return (
     <div className="row" style={{ gap: 4 }}>
-      <Select className="input sm" style={{ width: 220 }} value={cur} aria-label="Ordenar por" onChange={(e) => onSort(e.target.value, dir ?? 'desc')}>
+      <Select className="input sm orden-select" style={{ width: 220 }} value={cur} aria-label="Ordenar por" onChange={(e) => onSort(e.target.value, dir ?? 'desc')}>
         {all.map(([k, l]) => <option key={k} value={k}>Ordenar: {l}</option>)}
       </Select>
       <button className="btn sm icon" style={{ width: 32 }} title={dir === 'asc' ? 'De menor a mayor' : 'De mayor a menor'} aria-label="Cambiar el sentido del orden"

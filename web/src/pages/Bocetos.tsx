@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Cargando } from '../lib';
 import { http, ladoComercial, soloMira, tienePerfil, useAsync, useMeta, useToast, fmtDate, Icon, type ObjectType, cabecerasVerComo } from '../lib';
+import { contarEnvio } from '../sinGuardar';
 import { Modal, teclasAlSalir } from '../components';
 import { Select } from '../Select';
 import { MenuMas, type AccionMas } from '../MenuMas';
@@ -96,7 +97,7 @@ export async function detectar(file: File, productos: ProductoRef[]) {
 // Con XMLHttpRequest y no con fetch: es lo único que avisa cuánto se mandó del archivo, para mostrar el avance.
 // También la usa «Cargar en un producto» de la conversación (CargarAdjunto.tsx).
 export function subir(type: ObjectType, recordId: number, p: Pendiente, onAvance: (pct: number) => void) {
-  return new Promise<Boceto>((resolve, reject) => {
+  return contarEnvio(new Promise<Boceto>((resolve, reject) => {
     const fd = new FormData();
     fd.append('archivo', p.file);
     if (p.producto) fd.append('producto', p.producto);
@@ -118,7 +119,7 @@ export function subir(type: ObjectType, recordId: number, p: Pendiente, onAvance
     };
     xhr.onerror = () => reject(new Error('Se cortó la conexión. Probá de nuevo.'));
     xhr.send(fd);
-  });
+  }));
 }
 
 // ---------- Subir (uno o varios, con su producto) ----------

@@ -116,7 +116,7 @@ test('dos personas se ven; varias pestañas cuentan una vez; activo e inactivo; 
   const { token } = await ok('POST', '/tokens', { name: 'MCP', source: 'mcp', user_id: caro.id });
   const mcp = async (t, method, params) => (await (await fetch(`${CRM}/mcp/${t}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) })).json()).result;
   const r = JSON.parse((await mcp(token, 'tools/call', { name: 'quien_esta_en_el_hub', arguments: {} })).content[0].text);
-  assert.deepEqual(r.personas.find((x) => x.id === ana.id), { id: ana.id, nombre: ana.name, abierto: true, activo: true });
+  assert.deepEqual(r.personas.find((x) => x.id === ana.id), { id: ana.id, nombre: ana.name, abierto: true, activo: true, version_vieja: true });   // esta conexión no dice su versión (docs/VERSION.md)
   assert.ok(!r.personas.some((x) => x.id === caro.id));
   assert.equal((await fetch(`${CRM}/api/meta`, { headers: { authorization: `Bearer ${token}` } }).then((x) => x.json())).presencia, null);
 
@@ -241,7 +241,7 @@ test('pantalla: si el servicio se cae, no se ve nada, sin errores ni reintentos 
   let intentos = 0;
   const pag = await abrirHub(flor, '/tasks', async (p) => {
     await p.clock.install();
-    await p.routeWebSocket('**/api/presencia/vivo', (ws) => { intentos++; ws.close({ code: 1011 }); });
+    await p.routeWebSocket(/\/api\/presencia\/vivo/, (ws) => { intentos++; ws.close({ code: 1011 }); });
   });
   await pag.locator('.tema-btn').waitFor();
   await pag.clock.runFor(3000);

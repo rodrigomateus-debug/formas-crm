@@ -1,0 +1,17 @@
+/* Versión nueva (VersionNueva.tsx): el aviso chico y la pantalla que obliga a actualizar. Aparte de styles.css porque también la usa
+   Prioridades, que tiene los mismos tokens. El aviso va abajo, por encima de la barra de totales y del menú del celular: ahí la lista se
+   desplaza y nada queda tapado para siempre. */
+.version-aviso { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 104px); transform: translateX(-50%); z-index: 210; display: flex; align-items: center; gap: 12px;
+  width: max-content; max-width: calc(100vw - 24px); box-sizing: border-box; padding: 8px 8px 8px 16px; border-radius: var(--r-panel);
+  background: var(--ui-surface); color: var(--ui-ink); border: 1px solid var(--ui-line-strong); box-shadow: var(--shadow-float); font-size: 14px; line-height: 1.35; }
+.version-aviso > span:only-child { padding: 4px 8px 4px 0; }
+.version-aviso .btn { flex: none; }
+
+.version-obliga { position: fixed; inset: 0; width: 100vw; max-width: none; height: 100vh; height: 100dvh; max-height: none; margin: 0; box-sizing: border-box; border: 0;
+  padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom)); background: var(--ui-canvas); color: var(--ui-ink); font-family: var(--font); overflow: auto; }
+.version-obliga[open] { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.version-obliga h1 { margin: 0; max-width: 18em; font-size: clamp(26px, 4vw, 38px); line-height: 1.2; font-weight: 600; text-wrap: balance; }
+.version-obliga p { margin: 16px 0 28px; max-width: 34em; font-size: 17px; line-height: 1.5; color: var(--ui-ink-2); text-wrap: pretty; }
+.version-botones { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.version-botones .btn { height: 48px; padding: 0 24px; font-size: 16px; }
+@media (max-width: 520px) { .version-botones { flex-direction: column; align-self: stretch; } .version-botones .btn { width: 100%; justify-content: center; } }

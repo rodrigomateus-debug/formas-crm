@@ -1,6 +1,7 @@
 import { LogoCarga } from './LogoCarga';
 import { EMPRESA, tieneSeccion, type ClaveSeccion } from '../../src/empresa';
 import { coordinarLecturas } from './lecturas';
+import { contarEnvio } from './sinGuardar';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ETAPA_ANTICIPO, nombreEtapaPedido } from './etapasPedido';
 
@@ -229,13 +230,15 @@ async function guardar<T>(method: string, path: string, body: unknown, extra: Re
   const clave = extra['x-clave-cambio'] ?? nuevaClave();
   const conClave = { ...extra, 'x-clave-cambio': clave };
   try {
-    return await httpUnaVez<T>(method, path, body, conClave);
+    return await contarEnvio(httpUnaVez<T>(method, path, body, conClave));
   } catch (e) {
     if (!esOcupada(e)) throw e;
   }
   const pendiente: Pendiente = { clave, method, path, body, extra: conClave, at: Date.now(), usuario: usuarioActual };
   if (!(body instanceof FormData)) escribirFila([...leerFila().filter((p) => p.clave !== clave), pendiente]);
-  return reintentarHastaQueEntre<T>(pendiente);
+  const espera = reintentarHastaQueEntre<T>(pendiente);
+  // Lo que quedó en la fila sigue solo aunque se recargue; un archivo no entra en la fila, y hay que esperarlo (sinGuardar.ts).
+  return leerFila().some((p) => p.clave === clave) ? espera : contarEnvio(espera);
 }
 
 async function reintentarHastaQueEntre<T>(p: Pendiente): Promise<T> {

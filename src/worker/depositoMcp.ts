@@ -90,6 +90,29 @@ export const DEPOSITO_TOOLS: Tool[] = [
     },
   },
   {
+    name: 'deposito_direccion',
+    description: 'Completar la dirección de un rótulo con Google Maps. Con `buscar` (calle y altura) devuelve las que encuentra, cada una con su `place_id`; con '
+      + '`place_id`, la calle y la localidad con código postal y provincia, como van en deposito_rotulador. No guarda nada.',
+    readOnly: true,
+    ver: veDeposito,
+    inputSchema: { type: 'object', properties: { buscar: { type: 'string' }, place_id: { type: 'string' } } },
+    run: (a, ctx, env, _base, exec) => (a.place_id
+      ? llamarApi(env, ctx, exec, 'GET', '/deposito/rotulador/direccion', { query: { place_id: String(a.place_id) } })
+      : llamarApi(env, ctx, exec, 'GET', '/deposito/rotulador/direcciones', { query: { q: String(a.buscar ?? '') } })),
+  },
+  {
+    name: 'deposito_expresos',
+    description: 'Los expresos de la libreta del Hub, para elegir el de un rótulo: con `buscar`, por nombre o localidad. Con `nuevo` carga uno que no está (nombre y '
+      + 'dirección, o el `place_id` de deposito_direccion); queda «sin probar». Si contesta `parecido`, preguntá si es ese antes de repetir con `es_otro: true`.',
+    readOnly: false,
+    ver: veDeposito,
+    inputSchema: { type: 'object', properties: { buscar: { type: 'string' }, nuevo: { type: 'object', properties: {
+      nombre: { type: 'string' }, direccion: { type: 'string' }, place_id: { type: 'string' }, telefono: { type: 'string' }, es_otro: { type: 'boolean' } }, required: ['nombre'] } } },
+    run: (a, ctx, env, _base, exec) => (a.nuevo
+      ? llamarApi(env, ctx, exec, 'POST', '/deposito/rotulador/expresos', { body: a.nuevo as Record<string, unknown> })
+      : llamarApi(env, ctx, exec, 'GET', '/deposito/rotulador/expresos', { query: { q: String(a.buscar ?? '') } })),
+  },
+  {
     name: 'deposito_boceto',
     description: 'El archivo de un boceto de un pedido de «Hoy en el depósito» (`id` del boceto en deposito_dia; con `conversacion: true` si ahí dice origen «conversacion»): lo muestra y da un `link` para bajarlo, que '
       + 'vence a las 2 horas y abre solo ese archivo.',

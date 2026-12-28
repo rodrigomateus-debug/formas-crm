@@ -21,4 +21,7 @@ test('el nombre completo va sin el proveedor ni lo repetido', () => {
   assert.equal(nombreParaImpresor('Mochila Stadt Negro - Negro - Nylon - Zecat'), 'Mochila Stadt Negro - Nylon');
   assert.equal(nombreParaImpresor('Taza Roma - Importadora Sur', ['IMPORTADORA SUR']), 'Taza Roma');
   assert.equal(nombreParaImpresor('Zecat'), 'Zecat');
+  assert.equal(nombreParaImpresor('Chomba Lisa - Azul - Zecat - Talle S'), 'Chomba Lisa - Azul - Talle S');
+  assert.equal(nombreParaImpresor('Taza Roma (Stocksur)'), 'Taza Roma');
+  assert.equal(nombreParaImpresor('Taza Roma (350 cc) - X-Trade'), 'Taza Roma (350 cc)');
 });

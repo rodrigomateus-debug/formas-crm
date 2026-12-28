@@ -2,13 +2,16 @@
 // hacer los rótulos eligiendo solo el PDV, tenga o no fecha de entrega. Acá se arma lo que viene cargado: cada entrega con
 // su dirección, quién recibe, el expreso, los productos y los bultos, resueltos igual que en la ruta del día.
 //
-// No guarda nada: lo que la persona divide o corrige queda en su navegador y no toca el pedido, el Cronograma ni los bultos.
-import type { Env, User } from './env';
+// Lo único que guarda es un expreso nuevo, en la libreta (nuevoExpreso). Lo que la persona divide o corrige queda en su navegador y no toca el pedido, el Cronograma ni los bultos.
+import type { Ctx, Env, User } from './env';
 import { HttpError } from './env';
+import { nombreParaImpresor } from './articuloCorto';
 import { entregasDePdv, expresosDeLibreta, hoyBsAs, rutaDelDia, SIN_FECHA, sumarDias } from './cronograma';
 import { conRenglones, tarjetasDeposito, veDeposito } from './deposito';
+import { lugar, mapsConfigurado, sugerencias } from './direcciones';
 import { likeContiene, likeEmpieza, sinTildesSql } from './like';
-import { destinoDe, limpio, pdvRotulo, sinParada, unidadRotulo, type DestinoRotulo } from './rotulos';
+import { guardarDestino } from './recorridos';
+import { destinoDe, limpio, pdvRotulo, proveedoresDe, sinParada, unidadRotulo, type DestinoRotulo } from './rotulos';
 import { armarBultos, faltaRotulo, htmlEntregas, MAX_ROTULOS, medidaRotulo, totalRenglones, type DatosRotulo, type ProductoRotulo, type RenglonRotulo } from '../../web/src/rotulo';
 import { totalBultos } from '../../web/src/bultos';
 
@@ -58,7 +61,7 @@ export async function pdvParaRotular(env: Env, user: User, q: unknown) {
     .bind(pdv, pdv.replace(/^0+/, '')).first<{ task_id: string; npdv: string; cliente: string | null; unidad: string | null }>();
   if (!cab) throw new HttpError(404, `No está el PDV ${pdv} en Producción.`);
   const movs = await entregasDePdv(db, cab.task_id);
-  const [ruta, expresos] = await Promise.all([rutaDelDia(env, user, hoyBsAs(), { buscar: false, movs }), expresosDeLibreta(db)]);
+  const [ruta, proveedores] = await Promise.all([rutaDelDia(env, user, hoyBsAs(), { buscar: false, movs }), proveedoresDe(db)]);
   const retira = new Set(ruta.retiran.filter((m) => !m.parcial).map((m) => m.id));
   const tarjetas = tarjetasDeposito(movs);
   await conRenglones(db, tarjetas);
@@ -67,17 +70,18 @@ export async function pdvParaRotular(env: Env, user: User, q: unknown) {
     const ids = new Set(t.productos.flatMap((p) => p.ids));
     const paradas = ruta.paradas.filter((p) => p.movimientos.some((m) => ids.has(m.id)));
     const destinos = paradas.map((p) => {
-      const d = destinoDe(t, p);
+      const d = destinoDe(t, p, proveedores);
       if (p.interior && !p.expreso) d.avisos.push(p.expreso_propuesto ? `Va al interior y no tiene expreso cargado. Puede ir por ${p.expreso_propuesto.nombre}.` : 'Va al interior y no tiene expreso cargado.');
       return { d, hecha: p.movimientos.filter((m) => ids.has(m.id)).every((m) => m.hecho) };
     });
-    if (!destinos.length) destinos.push({ d: sinParada(t, t.productos.every((p) => p.ids.every((id) => retira.has(id)))), hecha: t.hecho });
+    if (!destinos.length) destinos.push({ d: sinParada(t, t.productos.every((p) => p.ids.every((id) => retira.has(id))), proveedores), hecha: t.hecho });
     // Con varios lugares el mismo día, los bultos anotados son de todos juntos: no se sabe cuántos van a cada uno.
     const uno = destinos.length === 1;
     const renglones = uno ? (t.renglones ?? []).map((r) => ({ cantidad: r.cantidad, productos: r.productos })) : [];
     for (const { d, hecha } of destinos) entregas.push({ ...d, fecha: t.fecha === SIN_FECHA ? null : t.fecha, hecha, renglones, bultos: uno ? totalBultos(t.bultos) || totalRenglones(renglones) || null : null });
   }
-  return { pdv: pdvRotulo(cab.npdv), cliente: limpio(cab.cliente), unidad: unidadRotulo(cab.unidad), hoy: hoyBsAs(), entregas, expresos: expresos.map((e) => e.nombre) };
+  return { pdv: pdvRotulo(cab.npdv), cliente: limpio(cab.cliente), unidad: unidadRotulo(cab.unidad), hoy: hoyBsAs(), entregas,
+    expresos: [] as string[] };   // la página de antes del 28/12/2026 a la tarde lo lee; ahora la lista se pide aparte (expresosRotulador)
 }
 
 // La hoja de una o varias entregas de un PDV, para abrir e imprimir (la que da Claude). `entregas` es un JSON: cada una dice de
@@ -95,7 +99,7 @@ export async function hojaRotulador(env: Env, user: User, q: Record<string, stri
     const campo = (k: typeof CAMPOS[number]) => (x?.[k] == null ? de?.[k] ?? '' : limpio(x[k]));
     const d: DatosRotulo = { destinatario: campo('destinatario'), contacto: campo('contacto'), calle: campo('calle'), localidad: campo('localidad'), expreso: campo('expreso'), pdv: r.pdv, unidad: r.unidad, fragil: x?.fragil === true };
     const propios = Array.isArray(x?.productos);
-    const productos: ProductoRotulo[] = propios ? (x!.productos as Array<Record<string, unknown> | null>).slice(0, 200).map((p, j) => ({ id: String(j), nombre: limpio(p?.nombre), cantidad: p?.cantidad == null || !Number.isFinite(Number(p.cantidad)) ? null : Number(p.cantidad) })).filter((p) => p.nombre) : de?.productos ?? [];
+    const productos: ProductoRotulo[] = propios ? (x!.productos as Array<Record<string, unknown> | null>).slice(0, 200).map((p, j) => ({ id: String(j), nombre: nombreParaImpresor(limpio(p?.nombre)), cantidad: p?.cantidad == null || !Number.isFinite(Number(p.cantidad)) ? null : Number(p.cantidad) })).filter((p) => p.nombre) : de?.productos ?? [];
     const n = x?.bultos == null ? de?.bultos ?? 0 : Number(x.bultos);
     const falta = faltaRotulo(d, n);
     if (falta) throw new HttpError(400, pedidas.length > 1 ? `Entrega ${i + 1}: ${falta}` : falta);
@@ -104,4 +108,51 @@ export async function hojaRotulador(env: Env, user: User, q: Record<string, stri
   });
   if (total > MAX_ROTULOS) throw new HttpError(400, `Son hasta ${MAX_ROTULOS} rótulos por vez.`);
   return htmlEntregas(hojas, medidaRotulo(q.medida).id, { barra: true });
+}
+
+// ---------- Completar la dirección con Google y elegir el expreso (pedido de Rodrigo del 28/12/2026) ----------
+
+// Lo que sugiere Google mientras se escribe la dirección. Aparte de /maps/sugerencias, que el perfil Depósito no tiene.
+export async function direccionesRotulador(env: Env, user: User, q: unknown, sesion?: string) {
+  exigir(user);
+  if (!mapsConfigurado(env)) return { maps: false, sugerencias: [] };
+  return { maps: true, sugerencias: await sugerencias(env, limpio(q), sesion) };
+}
+
+// La dirección elegida, en los dos renglones del rótulo. `precisa`: Google ubicó la altura; `cp`: trajo el código postal.
+export async function direccionRotulador(env: Env, user: User, placeId: unknown, sesion?: string) {
+  exigir(user);
+  const l = await lugar(env, String(placeId ?? ''), sesion);
+  const provincia = limpio(l.provincia).replace(/^provincia de(?:l)? /i, '');
+  const caba = /^(?:ciudad|cdad\.?) aut/i.test(provincia) || /^caba$/i.test(provincia);
+  const localidad = caba ? 'CABA' : [...new Set([limpio(l.localidad), provincia].filter(Boolean))].join(', ');
+  return { calle: l.calle ?? '', localidad: [l.codigo_postal, localidad].filter(Boolean).join(' '), precisa: l.precisa, cp: !!l.codigo_postal };
+}
+
+const plano = (s: string) => limpio(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+// Lo que distingue a un expreso de otro: «Expreso Sur SRL» y «Transportes Sur» se parecen.
+const propio = (s: string) => plano(s).replace(/\b(?:expresos?|transportes?|transp|cargas?|encomiendas?|logistica|s ?r ?l|s ?a|de|del|la|el)\b/g, ' ').replace(/\s+/g, ' ').trim();
+
+export async function expresosRotulador(db: D1Database, user: User, q?: unknown) {
+  exigir(user);
+  const palabras = plano(String(q ?? '')).split(' ').filter(Boolean);
+  const todos = (await expresosDeLibreta(db)).map((e) => ({ id: e.id, nombre: e.nombre, direccion: e.direccion }));
+  return { expresos: todos.filter((e) => { const t = plano(`${e.nombre} ${e.direccion ?? ''}`); return palabras.every((p) => t.includes(p)); }) };
+}
+
+// Un expreso que no está en la libreta. Queda «sin probar»: el Cronograma lo propone después de los conocidos. Si ya hay uno con
+// ese nombre, es ese; si hay uno parecido, no lo carga hasta que digan que es otro (`es_otro`).
+export async function nuevoExpreso(env: Env, ctx: Ctx, b: Record<string, unknown>) {
+  exigir(ctx.user);
+  const nombre = limpio(b.nombre, 80);
+  if (nombre.length < 2) throw new HttpError(400, 'Escribí el nombre del expreso.');
+  const libreta = await expresosDeLibreta(env.DB);
+  const ya = libreta.find((e) => plano(e.nombre) === plano(nombre));
+  if (ya) return { id: ya.id, nombre: ya.nombre, ya_estaba: true };
+  const clave = propio(nombre);
+  const parecido = b.es_otro === true || !clave ? undefined : libreta.find((e) => propio(e.nombre) === clave);
+  if (parecido) return { parecido: { id: parecido.id, nombre: parecido.nombre, direccion: parecido.direccion } };
+  if (!limpio(b.direccion) && !b.place_id) throw new HttpError(400, 'Falta la dirección del expreso.');
+  const { id } = await guardarDestino(env, ctx, null, { nombre, direccion: b.direccion, place_id: b.place_id, sesion: b.sesion, telefono: b.telefono, tipo: 'expreso', sin_probar: true });
+  return { id, nombre, ya_estaba: false };
 }

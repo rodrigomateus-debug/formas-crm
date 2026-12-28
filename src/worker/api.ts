@@ -113,7 +113,7 @@ import { assertActividadVisible, assertVisible, atiende, profileDeLista, esDeSuE
 import { origenDePedido } from './sobrecargaCuenta';
 import { anotarLectura, type OrigenLectura } from './lecturaFichas';
 import { datosRotulos, hojaRotulos } from './rotulos';
-import { buscarParaRotular, hojaRotulador, pdvParaRotular } from './rotulador';
+import { buscarParaRotular, direccionesRotulador, direccionRotulador, expresosRotulador, hojaRotulador, nuevoExpreso, pdvParaRotular } from './rotulador';
 import { adjuntoDeposito, bocetoDeLaMesa, bultosDeposito, buscarPdv, chatDeposito, controlar, diaDeposito, fotoReal, escribirDeposito, leidoDeposito, MOTIVOS, paraVerificar, verAdjuntoDeposito, verificar } from './deposito';
 import { numeroWhatsapp } from './documentos';
 import { agenda, buscarDestinos, crearEncargo, diasDelDestino, editarEncargo, encargoPorId, guardarDestino, guardarRecorridosConfig, importarHistorial, listarEncargos,
@@ -173,7 +173,8 @@ const DEPOSITO_PUEDE: Array<[string, RegExp]> = [
   // Los rótulos de las cajas de una entrega (rotulos.ts): los datos y la hoja para imprimir.
   ['GET', /^(?:\/api)?\/deposito\/rotulos(?:\/hoja)?$/],
   // El Rotulador (web/rotulador): buscar un PDV, sus entregas ya cargadas y la hoja de varias.
-  ['GET', /^(?:\/api)?\/deposito\/rotulador(?:\/pdv|\/hoja)?$/],
+  ['GET', /^(?:\/api)?\/deposito\/rotulador(?:\/pdv|\/hoja|\/direcciones|\/direccion|\/expresos)?$/],
+  ['POST', /^(?:\/api)?\/deposito\/rotulador\/expresos$/],
   // Parte 2: marcar cada producto (OK o problema, cuántos llegaron) y los bultos de la tarjeta.
   ['POST', /^(?:\/api)?\/deposito\/(?:control|bultos|foto)$/],
   // El chat interno de los pedidos de la mesa (deposito.ts): leer, escribir, marcar leído, subir y ver fotos.
@@ -2938,6 +2939,11 @@ api.get('/deposito/rotulos/hoja', async (c) => c.html(await hojaRotulos(c.env, c
 api.get('/deposito/rotulador', async (c) => c.json(await buscarParaRotular(c.env.DB, c.get('ctx').user, c.req.query('q'))));
 api.get('/deposito/rotulador/pdv', async (c) => c.json(await pdvParaRotular(c.env, c.get('ctx').user, c.req.query('pdv'))));
 api.get('/deposito/rotulador/hoja', async (c) => c.html(await hojaRotulador(c.env, c.get('ctx').user, c.req.query()), 200, { 'cache-control': 'private, no-store' }));
+// La dirección con Google y el expreso de la libreta (o uno nuevo), también en la ventana «Rótulos» del Hub.
+api.get('/deposito/rotulador/direcciones', async (c) => c.json(await direccionesRotulador(c.env, c.get('ctx').user, c.req.query('q'), c.req.query('sesion'))));
+api.get('/deposito/rotulador/direccion', async (c) => c.json(await direccionRotulador(c.env, c.get('ctx').user, c.req.query('place_id'), c.req.query('sesion'))));
+api.get('/deposito/rotulador/expresos', async (c) => c.json(await expresosRotulador(c.env.DB, c.get('ctx').user, c.req.query('q'))));
+api.post('/deposito/rotulador/expresos', async (c) => { canWrite(c.get('ctx')); return c.json(await nuevoExpreso(c.env, c.get('ctx'), await c.req.json())); });
 api.post('/deposito/control', async (c) => { canWrite(c.get('ctx')); return c.json(await controlar(c.env, c.get('ctx'), await c.req.json())); });
 api.post('/deposito/bultos', async (c) => { canWrite(c.get('ctx')); return c.json(await bultosDeposito(c.env, c.get('ctx'), await c.req.json())); });
 // La «Foto real» de cada producto al salir o al entrar (opcional; deposito.ts).

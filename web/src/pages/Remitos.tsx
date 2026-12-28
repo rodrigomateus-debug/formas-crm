@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { achicarImagen, fmtDate, http, qs, recordUrl, useAsync, useMeta, esVentas, useToast, userName, Icon, type CrmRecord, cabecerasVerComo, Cargando } from '../lib';
+import { contarEnvio } from '../sinGuardar';
 import { EstadoEntrega, Modal, alEsc } from '../components';
 import { BotonArchivos } from './Bocetos';
 import { DireccionesEntrega } from './Direcciones';
@@ -60,7 +61,7 @@ async function subirRemito(orderId: number, f: File, tipo: 'entrega' | 'interno'
   const fd = new FormData();
   fd.append('archivo', await achicarImagen(f));
   fd.append('tipo', tipo);
-  const res = await fetch(`/api/records/order/${orderId}/remitos`, { method: 'POST', body: fd, credentials: 'same-origin', headers: cabecerasVerComo() });
+  const res = await contarEnvio(fetch(`/api/records/order/${orderId}/remitos`, { method: 'POST', body: fd, credentials: 'same-origin', headers: cabecerasVerComo() }));
   const data = await res.json().catch(() => ({})) as { error?: string };
   if (!res.ok) throw new Error(data?.error ?? `Error ${res.status}`);
   return data as unknown as { remito: Remito; entrega: Entrega };

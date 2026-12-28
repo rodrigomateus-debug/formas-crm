@@ -16,7 +16,7 @@ import { motivoNoBorra, asegurarPuedeBorrar, esAdminBorra } from './borrarPropio
 import { requireRole, canWrite, esDeFormas, esSuperadmin, firmaCodigo, mailInterno, newToken, sha256, SOLO_MIRA_AFUERA } from './auth';
 import { Meta, catalogoInicio, type Property } from './meta';
 import {
-  archiveRecords, buildWhere, createRecord, getRow, mergeRecords, ORDER_ANULADO, restoreRecord, rowToRecord, searchRecords, sqlFor, tagsFor, tagSql, updateRecord,
+  archiveRecords, buildWhere, conCoincidencia, createRecord, getRow, mergeRecords, ORDER_ANULADO, restoreRecord, rowToRecord, searchRecords, sqlFor, tagsFor, tagSql, updateRecord,
   type CrmRecord, type Filter, type RecordRow, type SearchParams, UNIDADES, unidadesDeContactos, ORDER_READY } from './records';
 import { associate, associationsOf, dissociate } from './associations';
 import { createActivity, getActivity, listTasks, timeline, unlinkActivity, updateActivity, type ActivityInput } from './activities';
@@ -131,7 +131,7 @@ import { erroresApi } from './errores';
 import { bandejaApi } from './bandeja';
 import { chequeosApi } from './chequeos';
 import { betaApi, enBeta } from './beta';
-import { presenciaApi, presenciaPara } from './presencia';
+import { avisarMensaje, presenciaApi, presenciaPara } from './presencia';
 import { saludBaseApi } from './saludBase';
 import { cambioUnico } from './cambiosUnicos';
 import { limpiarApodo } from './apodo';
@@ -156,6 +156,12 @@ api.use('*', async (c, next) => {
 // Guardar aunque la base esté ocupada (cambiosUnicos.ts): un cambio que la pantalla reintenta con la misma clave se hace
 // una sola vez. Va después de «Ver como» (mirando no se cambia nada) y antes de los permisos, que se controlan igual.
 api.use('*', cambioUnico);
+
+// Quien escribe un mensaje (en cualquier ruta) le avisa en el momento a quien tiene el Hub abierto (presencia.ts).
+api.use('*', async (c, next) => {
+  c.get('ctx').mensajeNuevo = (m, para) => { try { avisarMensaje(c.env, c.executionCtx, m, para); } catch { /* sin dónde esperar: se ve en la próxima lectura */ } };
+  await next();
+});
 
 // Perfil Depósito (deposito.ts, docs/DEPOSITO.md): la API le abre solo lo suyo (una lista cerrada, no una lista de lo que
 // no puede): quién es, «Hoy en el depósito» y salir de «Ver como». Todo lo demás contesta 403, también por Claude (el conector
@@ -280,6 +286,7 @@ function parseSearch(q: Record<string, string>): SearchParams {
     limit: num(q.limit),
     offset: num(q.offset),
     includeArchived: q.archived === '1',
+    porProducto: q.por_producto === '1',
   };
 }
 
@@ -295,6 +302,16 @@ api.put('/me/apodo', async (c) => {
   const apodo = limpiarApodo(b.apodo);
   await c.env.DB.prepare('UPDATE users SET apodo = ? WHERE id = ?').bind(apodo, me.id).run();
   return c.json({ ok: true, apodo });
+});
+
+// Si el Hub le suena cuando le llega un mensaje (AvisoMensajes.ts), desde la campanita o el conector: cada uno el suyo, cualquier
+// perfil que tenga la campanita. Vale en todas sus pantallas.
+api.get('/me/sonido', (c) => c.json({ activo: c.get('ctx').user.sonido_mensajes !== 0 }));
+api.put('/me/sonido', async (c) => {
+  const b = await c.req.json<{ activo?: unknown }>().catch(() => ({} as { activo?: unknown }));
+  if (typeof b.activo !== 'boolean') throw new HttpError(400, '`activo` va en true (suena) o false (no suena).');
+  await c.env.DB.prepare('UPDATE users SET sonido_mensajes = ? WHERE id = ?').bind(b.activo ? 1 : 0, c.get('ctx').user.id).run();
+  return c.json({ ok: true, activo: b.activo });
 });
 
 // Quién es superadmin y, si está mirando como otro, quién es en realidad (para el cartel de arriba y el menú).
@@ -1381,7 +1398,7 @@ api.get('/board-prop/:type', async (c) => {
   const filters: Filter[] = [...(extra.filters ?? [])];
   if (q.owner) filters.push({ prop: 'owner_id', op: q.owner === 'none' ? 'unknown' : 'eq', value: q.owner });
   const groups = extra.groups?.length ? extra.groups.map((g) => [...g, ...filters]) : undefined;
-  const { whereSql, binds } = await buildWhere(meta, ctx, type, { q: extra.q, filters, groups });
+  const { whereSql, binds, coincide } = await buildWhere(meta, ctx, type, { q: extra.q, filters, groups, porProducto: extra.porProducto });
   const { expr } = await sqlFor(meta, type, propName);
   const perColumn = Math.min(Number(q.per_column) || 40, 200);
   const order = await boardOrder(meta, type, q);
@@ -1389,7 +1406,7 @@ api.get('/board-prop/:type', async (c) => {
   if (q.value !== undefined) {
     const { results } = await db.prepare(`SELECT r.* FROM records r WHERE ${whereSql} AND COALESCE(CAST(${expr} AS TEXT), '') = ?
       ORDER BY ${order} LIMIT ? OFFSET ?`).bind(...binds, q.value, perColumn, Math.max(0, Number(q.offset) || 0)).all();
-    return c.json({ records: await conFotos(db, type, (results as unknown as RecordRow[]).map(rowToRecord)) });
+    return c.json({ records: await conFotos(db, type, (results as unknown as RecordRow[]).map((r) => conCoincidencia(rowToRecord(r), coincide))) });
   }
   // Pedidos: cuántos siguen activos (ni entregados ni anulados) y cuánto suman sin IVA, agrupe por lo que agrupe el tablero.
   const porEtapa = type === 'order' && propName === 'hs_pipeline_stage';
@@ -1423,7 +1440,7 @@ api.get('/board-prop/:type', async (c) => {
   const known = new Set(options.map((o) => o.value));
   const others = [...counts.keys()].filter((v) => v && !known.has(v)).map((v) => ({ value: v, label: v }));
   const rows = cards.results as unknown as Array<RecordRow & { board_value: string | null }>;
-  const recs = rows.map(rowToRecord).map((r) => (type === 'order' ? sumarExtras(r, fotos, adjuntos) : r));
+  const recs = rows.map(rowToRecord).map((r) => (type === 'order' ? conCoincidencia(sumarExtras(r, fotos, adjuntos), coincide) : r));
   const valueOf = new Map(rows.map((r) => [r.id, r.board_value ?? '']));
   // Pedidos por etapa (pedido de Rodrigo del 17/12/2026): si todos los que se ven son de Corporate, no va la columna del
   // anticipo (salvo que tenga pedidos) y la del boceto se llama «Pendiente de boceto u OC»; si se mezclan, «… / OC».
@@ -2192,7 +2209,12 @@ api.get('/records/:type/:id/boceteador', async (c) => {
 api.post('/records/:type/:id/bocetos/desde-adjunto', async (c) => {
   canWrite(c.get('ctx'));
   const rec = await registroVisible(c, Number(c.req.param('id')));
-  const b = await bocetoDesdeAdjunto(c.env.DB, c.get('ctx'), rec, await c.req.json());
+  const datos = await c.req.json<{ adjunto_id?: unknown; producto?: string | null; producto_nombre?: string | null; tipo?: string }>();
+  // Uno que se mandó como archivo no está en Drive: se sube, como desde la pantalla (28/12/2026, para asignarlo desde el conector).
+  const suelto = await c.env.DB.prepare('SELECT id FROM mensaje_adjuntos WHERE id = ? AND record_id = ? AND mensaje_id IS NOT NULL AND drive_id IS NULL').bind(Number(datos.adjunto_id) || 0, rec.id).first<{ id: number }>();
+  const a = suelto && await adjunto(c.env, c.get('ctx'), suelto.id);
+  const b = a ? await subirBoceto(c.env, c.get('ctx'), rec, new File([a.bytes as Uint8Array<ArrayBuffer>], a.nombre, { type: a.mime }), { producto: datos.producto, producto_nombre: datos.producto_nombre, tipo: datos.tipo })
+    : await bocetoDesdeAdjunto(c.env.DB, c.get('ctx'), rec, datos);
   bocetoAClickup(c, rec, b);
   return c.json(b, 201);
 });

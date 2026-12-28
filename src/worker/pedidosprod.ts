@@ -1,6 +1,7 @@
 import { generalStage, STAGE } from './clickup';
 import { CERRADOS, contarProductos, fotosConPropias, lista } from './produccion';
 import { compararTalles, nombreSinTalle, talleCanonico } from './talles';
+import { nombreDeRenglon } from './genericos';
 import { fotosDeRenglones, fotosSql, type StpItem } from './productos';
 import { TIPO_SQL, tareasServicio } from './servicios';
 import { calcularEntrega } from './remitos';
@@ -107,7 +108,7 @@ export async function produccionDePedidos(db: D1Database, ids: number[]): Promis
       const items: StpItem[] = fs.filter((f) => f.k === 'it').map((f) => ({ sku: f.code ?? '', nombre: f.name ?? '', cantidades: f.cantidades ?? '[]', image_url: f.foto_cot ?? '' }));
       const { fotos: fl } = fotosDeRenglones(lineas, items);
       const articulos = lineas.map((l, i) => ({ l, foto: fl[i] })).filter(({ l }) => !servicio.has(`${rid}:${l.pos}`)).map(({ l, foto }): ArticuloArmado => ({
-        id: `li-${l.pos}`, nombre: (l.name ?? l.li_name ?? l.description ?? l.code ?? 'Producto').trim(), cantidad: l.quantity, foto: foto ?? null,
+        id: `li-${l.pos}`, nombre: nombreDeRenglon({ code: l.code, ficha: l.name, li_name: l.li_name, description: l.description }).trim(), cantidad: l.quantity, foto: foto ?? null,
         etapa: null, produccion: false, asignados: [], entrega_real: null, oc: ocsDeProducto(ocs.get(rid), l.code),
         _talle: talleDe.get(`${rid}:${l.pos}`)?.talle ?? null, _grupo: talleDe.get(`${rid}:${l.pos}`)?.grupo_talle ?? null,
       }));

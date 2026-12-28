@@ -9,7 +9,7 @@
   --ui-line: #e3e6ee; --ui-line-strong: #c7cbd8;
   --ui-ink: #12143a; --ui-ink-2: #4b4f6b; --ui-ink-3: #8a8fa8;
   --ui-ink-on-navy: rgba(255, 255, 255, .68); --ui-ink-on-navy-strong: #fff; --ui-line-on-navy: rgba(255, 255, 255, .12);
-  --ui-positive: #399f4a; --ui-positive-soft: #e6f5e9; --ui-positive-ink: #2b7a39;
+  --ui-pending: #d4650a; --ui-positive: #399f4a; --ui-positive-soft: #e6f5e9; --ui-positive-ink: #2b7a39;
   --ui-warning: #c7861a; --ui-warning-soft: #fbf1dc; --ui-warning-ink: #8a5b0f;
   --ui-negative: #c9403a; --ui-negative-soft: #fbe7e5; --ui-negative-ink: #a1312c; --ui-negative-hover: #a83530;
   --ui-info: #2f6fb7; --ui-info-soft: #e4eefa; --ui-info-ink: #24578f;
@@ -44,7 +44,7 @@
   --ui-line: #2a2d4a; --ui-line-strong: #6a6f9c;
   --ui-ink: #eef0ff; --ui-ink-2: #b6badb; --ui-ink-3: #9599bf;
   --ui-ink-on-navy: rgba(255, 255, 255, .72); --ui-line-on-navy: rgba(255, 255, 255, .10);
-  --ui-positive: #6fd07f; --ui-positive-soft: #13301d; --ui-positive-ink: #8fe09c;
+  --ui-pending: #ff9f45; --ui-positive: #6fd07f; --ui-positive-soft: #13301d; --ui-positive-ink: #8fe09c;
   --ui-warning: #f0b45a; --ui-warning-soft: #33260f; --ui-warning-ink: #f6c77f;
   --ui-negative: #ff7d74; --ui-negative-soft: #3a1716; --ui-negative-ink: #ff9c95; --ui-negative-hover: #ff9c95;
   --ui-info: #7fb2f0; --ui-info-soft: #12263f; --ui-info-ink: #9cc4f5;
@@ -70,7 +70,7 @@
   --ui-line: #6e7290; --ui-line-strong: #3d4160;
   --ui-ink: #0b0c24; --ui-ink-2: #272a45; --ui-ink-3: #3d4160;
   --ui-ink-on-navy: #ffffff; --ui-line-on-navy: rgba(255, 255, 255, .5);
-  --ui-positive: #1c6a2a; --ui-positive-ink: #145220; --ui-warning: #7a4f00; --ui-warning-ink: #5c3b00;
+  --ui-pending: #a34600; --ui-positive: #1c6a2a; --ui-positive-ink: #145220; --ui-warning: #7a4f00; --ui-warning-ink: #5c3b00;
   --ui-negative: #a3231d; --ui-negative-ink: #7d1712; --ui-negative-hover: #7d1712; --ui-info: #1a4f8f; --ui-info-ink: #123b6b;
   --viz-1: #000085; --viz-2: #1c6a2a; --viz-3: #1a4f8f; --viz-4: #6e7290; --viz-grid: #c7cbd8;
   --accent: #00006a; --accent-hover: #00004f; --on-accent: #fff; --accent-ink: #00006a; --accent-soft: rgba(0, 0, 106, .12); --seleccion: rgba(0, 0, 106, .3);
@@ -1209,6 +1209,19 @@ table.grid tr:hover td.name .peek { background: var(--ui-surface); box-shadow: -
 .prod-boceto.esperando_cliente { color: var(--ui-warning-ink); font-weight: 600; }
 .prod-boceto.para_aprobar { color: var(--ui-ink); font-weight: 600; }
 .prod-boceto.sin_dato { color: var(--accent-ink); }
+/* El iconito de bocetos (IconoBoceto): verde, el producto tiene uno asignado; naranja, el PDV tiene sin asignar. */
+.icono-boceto { flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; background: var(--ui-positive); color: var(--ui-surface); }
+.icono-boceto.sin_asignar { background: var(--ui-pending); }
+.icono-boceto svg, .prod-art-t .icono-boceto svg { color: inherit; stroke-width: 2.4; }
+button.icono-boceto { cursor: pointer; }
+button.icono-boceto:hover { filter: brightness(1.12); }
+button.icono-boceto:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.icono-y-marca { display: inline-flex; align-items: center; gap: 4px; }
+.icono-y-marca:empty { display: none; }
+.prod-pdv-meta > .icono-boceto { margin-left: 6px; }
+.bocetos-sueltos { list-style: none; margin: 0; padding: 0; }
+.bocetos-sueltos > li { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--ui-line); }
+.bocetos-sueltos > li:last-child { border-bottom: 0; }
 button.prod-boceto { cursor: pointer; }
 button.prod-boceto:hover, button.prod-boceto:focus-visible { text-decoration: underline; }
 /* Se abre también desde la hoja del celular (.m-hoja-fondo, 70): va por encima. */
@@ -1867,6 +1880,8 @@ a.prod-foto:hover { border-color: var(--accent-ink); }
 .notif-punto:hover span { border-color: var(--accent-ink); }
 .notif-vacio { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 36px 20px; text-align: center; color: var(--ui-ink-2); }
 @media (max-width: 640px) { .popover.notif-pop { position: fixed; left: 12px; right: 12px; top: 60px; width: auto; } }
+.notif-sonido { display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 14px; border-top: 1px solid var(--ui-line); font-size: 13px; color: var(--ui-ink-2); }
+.notif-sonido label { display: flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; }
 .notif-pie { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-top: 1px solid var(--ui-line); }
 
 /* Imágenes en la conversación */
@@ -2911,6 +2926,11 @@ table.grid tr.ped-art td { height: 40px; cursor: pointer; }
 table.grid tr.ped-art.sel td { background: var(--row-sel); }
 .ped-art-t { display: flex; align-items: center; gap: 8px; padding-left: 30px; min-width: 0; color: var(--ui-ink); }
 .ped-art-n { min-width: 0; font-size: 13px; }
+/* Pedidos: qué producto coincidió con lo buscado (productoBuscado.tsx). */
+.busca-marca { padding: 0 1px; border-radius: 2px; background: var(--ui-warning-soft); color: inherit; font-weight: 600; }
+.busca-lleva { display: flex; align-items: baseline; gap: 6px; min-width: 0; max-width: 100%; font-size: 12px; font-weight: 400; color: var(--ui-ink-2); }
+.busca-lleva .ellipsis { min-width: 0; }
+.busca-mas { flex: none; }
 .ped-cant { flex: none; }
 .ped-art-t .prod-foto { width: 28px; height: 28px; }
 table.grid tr.ped-art td.name::before { content: ''; position: absolute; left: 26px; top: 0; bottom: 0; border-left: 1.5px solid var(--ui-line-strong); }

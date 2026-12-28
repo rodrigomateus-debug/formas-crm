@@ -27,6 +27,7 @@ import { TemaBoton } from './TemaBoton';
 import { useConectarClaude } from './ConectarClaude';
 import { useInstalar } from './instalar';
 import { Campanita } from './Notificaciones';
+import { useAvisoMensajes } from './AvisoMensajes';
 import { GlobalSearch } from './Buscador';
 import { usarVersionCompleta } from './movil/modo';
 import { CambiarHub } from './CambiarHub';
@@ -138,6 +139,7 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
   ];
   // Mensajes sin leer en las conversaciones que sigue (y si lo mencionaron).
   const sinLeer = useNoLeidas();
+  useAvisoMensajes();   // el sonido cuando le llega uno
   return (
     <div className="shell">
       <nav className={`sidebar${menu ? ' open' : ''}`} aria-label="Menú principal">

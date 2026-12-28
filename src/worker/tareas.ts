@@ -133,6 +133,8 @@ export async function comentar(db: D1Database, ctx: Ctx, activityId: number, inp
       .bind(id, activityId, ctx.user.id, c.id, ts));
   }
   await db.batch(stmts);
+  const para = [...vivos].filter((x) => x !== ctx.user.id);
+  ctx.mensajeNuevo?.({ tipo: 'tarea', id: c.id, en: activityId }, async () => para);
   return c;
 }
 

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { http, cabecerasVerComo, useToast, Icon, recordUrl, fmtDate, fmtRelative, Cargando } from './lib';
+import { contarEnvio } from './sinGuardar';
 import { MostrarOcultar } from './botones';
 import { Modal, UserAvatar, alEsc } from './components';
 import { Select } from './Select';
@@ -60,7 +61,7 @@ const esFoto = (f: File) => TIPOS_FOTO.split(',').includes(f.type);
 
 // Las fotos van en un formulario (`foto` repetido, una vez por foto); http() manda JSON.
 async function enviarFormulario<T>(url: string, fd: FormData): Promise<T> {
-  const res = await fetch(`/api${url}`, { method: 'POST', body: fd, credentials: 'same-origin', headers: cabecerasVerComo() });
+  const res = await contarEnvio(fetch(`/api${url}`, { method: 'POST', body: fd, credentials: 'same-origin', headers: cabecerasVerComo() }));
   const data = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
   if (!res.ok) throw new Error(data?.error ?? `Error ${res.status}`);
   return data as T;

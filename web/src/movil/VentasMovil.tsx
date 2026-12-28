@@ -6,6 +6,7 @@ import {
   missingFor, faltaDato, keyPropsFor, puedeIntentarBorrar, OBJECTS, type CrmRecord, type ObjectType, type Pipeline, type Property, type Stage,
 } from '../lib';
 import { EtapaPedido } from '../components';
+import { LlevaProducto } from '../productoBuscado';
 import { useNoLeidosDe } from '../pages/Conversacion';
 import { CotizacionesCard } from '../pages/Cotizaciones';
 import { LogosCard } from '../pages/Logos';
@@ -389,14 +390,14 @@ export function PedidosLista() {
   useEffect(() => { setHasta(PAGINA); }, [q, mios]);
   const carga = useCarga(() => {
     const filters = mios ? [{ prop: 'owner_id', op: 'eq', value: meta.me.id }] : [];
-    return http<{ results: Con[]; total: number }>('GET', `/records/order${qs({ q: q || undefined, filters, sort: 'hs_lastmodifieddate', dir: 'desc', limit: hasta, with: 'company' })}`);
+    return http<{ results: Con[]; total: number }>('GET', `/records/order${qs({ q: q || undefined, por_producto: q ? 1 : undefined, filters, sort: 'hs_lastmodifieddate', dir: 'desc', limit: hasta, with: 'company' })}`);
   }, [q, mios, hasta, meta.me.id]);
   const lista = carga.datos?.results ?? null;
   const total = carga.datos?.total ?? 0;
   return (
     <div className="m-pag">
       <Segmento />
-      <div className="search"><Icon name="search" /><input className="input" type="search" value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="PDV, cliente…" aria-label="Buscar pedido" enterKeyHint="search" /></div>
+      <div className="search"><Icon name="search" /><input className="input" type="search" value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="PDV, cliente o producto…" aria-label="Buscar pedido" enterKeyHint="search" /></div>
       {!operaciones && (
         <div className="m-chips" role="group" aria-label="De quién">
           <button type="button" className={`chip${mios ? ' on' : ''}`} aria-pressed={mios} onClick={() => cambiar('todos', null)}>Míos</button>
@@ -426,6 +427,7 @@ function TarjetaPedido({ r }: { r: Con }) {
         <b>{r.name}{sin ? <span className="m-pill nuevo" aria-label={`${sin.no_leidos} mensajes sin leer`}>{sin.menciones ? '@' : ''}{sin.no_leidos}</span> : null}</b>
         {/* La fecha de creación (la del pedido en Finnegans) también en el celular (Rodrigo 18/12/2026). */}
         <small className="muted">{[r.company?.name, r.props.fecha_pedido ? `Creado ${fmtDate(r.props.fecha_pedido)}` : null, r.props.fecha_de_entrega ? `Entrega ${fmtDate(r.props.fecha_de_entrega)}` : null].filter(Boolean).join(' · ') || 'Sin datos'}</small>
+        <LlevaProducto r={r} />
       </div>
       {etapa && <span className="m-etapa-chip"><EtapaPedido value={r.props.hs_pipeline_stage} label={etapa} /></span>}
     </Link>

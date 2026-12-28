@@ -22,8 +22,8 @@ import { relacionesDe } from './relacion';
 import { likeContiene } from './like';
 import { calcularEntregaPdv, ENTREGA_PDV_CALCULADA, fijarSinFecha, paraEntregaPdv } from './entregaPdv';
 import { actualizarEntregaReal } from './entregaReal';
-import { anotarBoceto, bocetosDeArticulos, bocetosDePdvs, controlarBoceto, leerMarca, type BocetoArticulo } from './bocetoProduccion';
-import type { Boceto, MarcaBoceto } from './bocetoRegla';
+import { anotarBoceto, bocetosDePdvs, controlarBoceto, leerBocetos, leerMarca, type BocetoArticulo } from './bocetoProduccion';
+import type { Boceto, BocetosSueltos, MarcaBoceto } from './bocetoRegla';
 
 // Producción en el CRM (pedido de Rodrigo del 12/11/2026). Producción (Ceci y Sole) trabaja en ClickUp con la vista «Estado
 // PDV CECI»: cada PDV con sus artículos abiertos abajo, y en cada artículo su estado, proveedor, impresor y las fechas de
@@ -829,6 +829,7 @@ export interface ArticuloVista {
   logo?: string | null;   // cómo está el logo del producto: ok, textos, no_vectorial, sin_verificar o falta (logos.ts)
   boceto?: Boceto | null;   // falta, para_aprobar, aprobado, no_lleva o sin_dato, aparte del estado (bocetoRegla.ts); null: no hay nada que decir
   boceto_archivo?: true;   // sale de un boceto cargado en el pedido: si está mal, se pasa a «para aprobar»
+  boceto_id?: number;      // el último boceto cargado del producto, en cualquier estado: el iconito verde (iconoBoceto de bocetoRegla.ts)
   boceto_por?: { quien: string | null; at: string };   // si lo marcó alguien en Producción: quién y cuándo
   proveedor_sku: string | null;   // el SKU, si el proveedor lo puso el CRM por el SKU y sigue ese (completarProveedores)
   sku?: string | null;             // el SKU del artículo, si puede llevar notas de producto (no los genéricos)
@@ -870,6 +871,7 @@ export interface PdvVista extends ArticuloVista {
   // lo que sale al cliente (sus entregas) y lo que entra (ingresos y retiros), de cronograma_bultos. Sin nada, null.
   bultos?: TotalBultos | null;
   fotos_reales?: FotoRealPdv[];   // las «Foto real» que sacó el depósito a sus productos al salir o al entrar (deposito_foto)
+  bocetos_sin_asignar?: BocetosSueltos | null;   // los del pedido que no son de ningún producto: el iconito naranja; sin ninguno, null
   mensajes?: MensajesPdv | null;   // cuántos mensajes tiene el pedido (mensajesDePedidos); sin ninguno, null
   grupos: Record<string, GrupoVista>;   // los productos con talles de sus artículos, por la clave del grupo
   entregado_el?: string | null;   // «Entregado el» del pedido, si se pidió (fechasDeEstado)
@@ -1123,7 +1125,7 @@ export async function vistaProduccion(db: D1Database, user: User, q: { unidades?
   const [fotos, logos, servicios, notas, costos, ocs, nps, totales, fotosReales, charlas, mails, bocetos, [cfg, estados, refs]] = await Promise.all([
     fotosConPropias(db, conPedido), logosDeArticulos(db, conPedido), tareasServicio(db, pedidos), notasP,
     notasP.then((n) => costosDe(db, conPedido, n)), ocsDePedidos(db, pedidos), npsDe(db, conPedido), bultosDePdvs(db, tareas),
-    fotosRealesDePdvs(db, tareas), mensajesDePedidos(db, user, pedidos), mailsDe(db, arts), bocetosDe(db, conPedido), fijos]);
+    fotosRealesDePdvs(db, tareas), mensajesDePedidos(db, user, pedidos), mailsDe(db, arts), bocetosDe(db, conPedido, user), fijos]);
   // Un PDV al que solo le queda abierto un servicio (o que es todo servicios) no tiene nada para producir: no se ve.
   const conTrabajo = (p: FilaDb) => {
     const suyos = dePdv.get(p.task_id) ?? [];
@@ -1132,8 +1134,8 @@ export async function vistaProduccion(db: D1Database, user: User, q: { unidades?
   };
   const orden = estados.map((e) => e.status);
   const desdeCuando = q.fechas_estado ? await fechasDeEstado(db, pdvs, arts) : null;
-  const out = pdvs.filter(conTrabajo).map((p) => ({ ...conBoceto(conMails(conNp(armarPdv(p, dePdv.get(p.task_id) ?? [], cfg.unidades, !!q.cerrados, fotos, logos, servicios, notas, costos, ocs, orden), nps), mails), bocetos), bultos: totales.get(p.task_id) ?? null, fotos_reales: fotosReales.get(p.task_id) ?? [],
-    mensajes: (p.record_id && charlas.get(p.record_id)) || null }))
+  const out = pdvs.filter(conTrabajo).map((p) => ({ ...conBoceto(conMails(conNp(armarPdv(p, dePdv.get(p.task_id) ?? [], cfg.unidades, !!q.cerrados, fotos, logos, servicios, notas, costos, ocs, orden), nps), mails), bocetos.articulos), bultos: totales.get(p.task_id) ?? null, fotos_reales: fotosReales.get(p.task_id) ?? [],
+    bocetos_sin_asignar: (p.record_id && bocetos.sueltos.get(p.record_id)) || null, mensajes: (p.record_id && charlas.get(p.record_id)) || null }))
     .map((p) => (desdeCuando ? desdeCuando(p) : p))
     .sort((a, b) => (a.entrega_real ?? a.entrega_prometida ?? '9999').localeCompare(b.entrega_real ?? b.entrega_prometida ?? '9999') || Number(a.npdv) - Number(b.npdv));
   return { pdvs: out, ...refs, config: cfg, unidades, puede_editar: puedeEditarProduccion(user) };
@@ -1193,16 +1195,17 @@ export async function pdvVista(db: D1Database, pdvTask: string) {
   const [fotos, logos, servicios, notas] = await Promise.all([fotosConPropias(db, conPedido), logosDeArticulos(db, conPedido), tareasServicio(db, [p.record_id]),
     notasDeArticulos(db, arts), cargarFichasGenericas(db, arts.map((a) => a.codigo))]);
   return conBoceto(conMails(conNp(armarPdv(p, arts, cfg.unidades, false, fotos, logos, servicios, notas, await costosDe(db, conPedido, notas), await ocsDePedidos(db, [p.record_id]),
-    (await estadosPec(db)).map((e) => e.status)), await npsDe(db, conPedido)), await mailsDe(db, arts)), await bocetosDe(db, conPedido));
+    (await estadosPec(db)).map((e) => e.status)), await npsDe(db, conPedido)), await mailsDe(db, arts)), (await bocetosDe(db, conPedido)).articulos);
 }
 
 // El boceto de cada artículo (bocetoProduccion.ts), mientras falta producirlo: ya listo, entregado o anulado no importa.
-const bocetosDe = (db: D1Database, arts: Array<FilaDb & { record_id: number | null }>) =>
-  bocetosDeArticulos(db, arts).catch((e) => { console.error('produccion: bocetos', (e as Error).message); return new Map<string, BocetoArticulo>(); });
+const bocetosDe = (db: D1Database, arts: Array<FilaDb & { record_id: number | null }>, user?: User) =>
+  leerBocetos(db, arts, user).catch((e): Awaited<ReturnType<typeof leerBocetos>> => { console.error('produccion: bocetos', (e as Error).message); return { articulos: new Map(), sueltos: new Map() }; });
 function conBoceto(p: PdvVista, bocetos: Map<string, BocetoArticulo>): PdvVista {
   return { ...p, articulos: p.articulos.map((a) => {
     const b = LISTOS.includes(a.estado) || CERRADOS.includes(a.estado) ? undefined : bocetos.get(a.task_id);
-    return { ...a, boceto: b?.boceto ?? null, ...(b?.archivos.length ? { boceto_archivo: true as const } : {}), ...(b?.por ? { boceto_por: b.por } : {}) };
+    const id = bocetos.get(a.task_id)?.archivos[0]?.id;   // el iconito queda aunque ya esté producido
+    return { ...a, boceto: b?.boceto ?? null, ...(id ? { boceto_id: id } : {}), ...(b?.archivos.length ? { boceto_archivo: true as const } : {}), ...(b?.por ? { boceto_por: b.por } : {}) };
   }) };
 }
 

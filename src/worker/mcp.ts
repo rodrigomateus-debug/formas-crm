@@ -113,6 +113,8 @@ const TODAS: Tool[] = [
       + 'Perfiles Producción y Logística: en empresas ven solo proveedores e impresores. '
       + 'Cada pedido trae `facturacion`: "sin_facturar" (Finnegans dice que falta facturarlo entero), "en_parte" (tiene factura y queda algo por facturar) o null '
       + '(facturado, anulado o sin dato de Finnegans). Para listar los que tienen algo sin facturar: { prop: "importe_por_facturar", op: "gt", value: 0 }. '
+      + 'En pedidos, query busca también por lo que llevan: el nombre del producto, su SKU o la descripción («mochila», «mochila negra»), con todas las palabras en el mismo producto. '
+      + 'Los que aparecen por eso traen `productos_que_coinciden`. Sirve para «qué pedidos llevan X», y se combina con filters (etapa, comercial, fechas). '
       + 'Perfil Logística (sin Producción): no tiene la lista de pedidos; busca un pedido puntual por texto (limit hasta 10, sin filtros ni offset) o los de una empresa (associated_with).',
     readOnly: true,
     inputSchema: {
@@ -132,9 +134,9 @@ const TODAS: Tool[] = [
     },
     run: async (a, ctx, env, base) => {
       const res = await searchRecords(env.DB, ctx, assertType(a.object_type), {
-        q: a.query, filters: a.filters, associatedWith: a.associated_with, sort: a.sort, dir: a.direction, limit: Math.min(a.limit ?? 20, 200), offset: a.offset,
+        q: a.query, filters: a.filters, associatedWith: a.associated_with, sort: a.sort, dir: a.direction, limit: Math.min(a.limit ?? 20, 200), offset: a.offset, porProducto: true,
       });
-      return { total: res.total, offset: res.offset, results: res.results.map((r) => slim(base, r, a.properties)) };
+      return { total: res.total, offset: res.offset, results: res.results.map((r) => ({ ...slim(base, r, a.properties), ...(r.coincide ? { productos_que_coinciden: r.coincide.productos } : {}) })) };
     },
   },
   {
@@ -1045,6 +1047,7 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
           + 'Documentos (PDF con seguimiento de lectura): documentos, crear_enlace_documento, quien_vio, documento_vistas y vistas_sin_comercial. '
           + 'Vistas de las listas (pestañas, «Todos», «Míos»): vistas y vista_guardar. '
           + 'Menú lateral de cada uno (orden y secciones ocultas de CRM, Marketing, Operaciones, Recursos y Reportes): menu_lateral y menu_lateral_guardar. Apodo con el que el Hub saluda a cada uno: apodo_guardar (el propio; el de otros, administradores). Mail con el que entra una persona: usuario_mail_cambiar (administradores). '
+          + 'Sonido del Hub cuando le llega un mensaje: sonido_mensajes (el propio). '
           + 'Qué está en prueba (beta) y puede cambiar o fallar: funciones_beta. '
           + 'Email marketing (perfil Marketing y administradores): herramientas marketing_*; empezá por marketing_opciones. '
           + 'Secuencias (un mail con catálogo a muchos contactos propios, desde la casilla de cada comercial): herramientas secuencia*; antes de programar, mostrá siempre el mail y a cuántos sale. Los interesados que no contestaron: secuencia_seguimientos. '

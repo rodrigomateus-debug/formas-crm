@@ -1,11 +1,13 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import { VersionNueva } from '../../src/VersionNueva';
 import './estilos.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />
+    <VersionNueva archivo={`${import.meta.env.BASE_URL}version.json`} nombre="Prioridades" />
   </StrictMode>,
 );
 

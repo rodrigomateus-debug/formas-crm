@@ -17,6 +17,7 @@ import { esDia, guardarBultos, hoyBsAs, marcarHecho, vistaCronograma, type Movim
 import { estadoVisible } from './estadoVentas';
 import { bultosDePdvs, type TotalBultos } from './produccion';
 import { esDeposito, tienePerfil } from './alcance';
+import { esNombreDeBoceto } from './bocetoRegla';
 import type { Bultos } from '../../web/src/bultos';
 
 // Quién ve «Hoy en el depósito»: el perfil Depósito, y Logística, Producción y los administradores (para saber qué ve la
@@ -364,7 +365,6 @@ async function conBocetos(db: D1Database, tarjetas: TarjetaDeposito[]) {
 // generales los adjuntos de la conversación del pedido (la de los comerciales y la interna) con la palabra «boceto» en el
 // nombre, sin importar mayúsculas ni tildes. No cuentan los de mensajes borrados (se borran con el mensaje) ni los que
 // todavía no se mandaron, y se saltea el que ya se cargó en un producto (mismo nombre). Los más nuevos primero, hasta 6.
-export const esNombreDeBoceto = (nombre: string | null | undefined) => /\bboceto/.test(normNombre(nombre));
 const MAX_BOCETOS_CONVERSACION = 6;
 async function conBocetosDeLaConversacion(db: D1Database, tarjetas: TarjetaDeposito[], cargados: Array<{ record_id: number; nombre: string }>) {
   const faltan = tarjetas.filter((t) => t.pedido_id && !(t.bocetos ?? []).length && (!t.productos.length || t.productos.some((p) => !(p.bocetos ?? []).length)));

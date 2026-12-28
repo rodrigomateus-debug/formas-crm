@@ -13,6 +13,7 @@ import { Avatar, CreateRecord, Drawer, FilterRow, Modal, PropertyInput, StageSel
 import Board from './Board';
 import { Adjuntos, Saldo, SinFacturar } from './PropBoard';
 import PropBoard from './PropBoard';
+import { LlevaProducto } from '../productoBuscado';
 import ImportModal from './Import';
 import { RecordPreview } from './RecordPage';
 import { ColumnWidths, EstadoCliente, EstadoEntrega, EtapaPedido, UnidadBadge, UserChip, WhatsAppLink, useColumnResize } from '../components';
@@ -112,8 +113,10 @@ export function gruposDeVista(v: ViewConfig, type: ObjectType) {
   const quick = quickFilters(c.owners, c.dates, c.tags, c.unidades, relacionDe(type, c.relacion));
   return (c.groups?.length ? c.groups : [[]]).map((g) => [...g, ...quick]).filter((g) => g.length);
 }
+// Pedidos: el buscador también mira los productos de cada pedido (idea de Lara, 23/12/2026).
+const porProducto = (type: ObjectType, q: string) => (type === 'order' && q ? 1 : undefined);
 const urlLista = (type: ObjectType, q: string, groups: Filter[][], c: ViewConfig, limit: number, offset: number) => `/records/${type}${qs({
-  q, groups: groups.length ? groups : undefined, sort: c.sort, dir: c.dir, limit, offset, with: c.columns.includes('__company') ? 'company' : undefined,
+  q, por_producto: porProducto(type, q), groups: groups.length ? groups : undefined, sort: c.sort, dir: c.dir, limit, offset, with: c.columns.includes('__company') ? 'company' : undefined,
 })}`;
 function loadLocal(t: ObjectType): ViewConfig {
   try {
@@ -619,7 +622,7 @@ function IndexFor({ type }: { type: ObjectType }) {
     </div>
   );
   const exportCsv = () => {
-    const url = `/api/export/${type}${qs({ q: dq, groups: groups.length ? groups : undefined, sort: cfg.sort, dir: cfg.dir, columns: columns.filter((c) => !c.startsWith('__') || c === '__company').join(',') })}`;
+    const url = `/api/export/${type}${qs({ q: dq, por_producto: porProducto(type, dq), groups: groups.length ? groups : undefined, sort: cfg.sort, dir: cfg.dir, columns: columns.filter((c) => !c.startsWith('__') || c === '__company').join(',') })}`;
     window.location.href = url;
   };
 
@@ -708,7 +711,7 @@ function IndexFor({ type }: { type: ObjectType }) {
             {type === 'order' && <BotonColapsar abierto={prodsAbiertos} onChange={(abrir) => productos.todos(abrir, conProds)} que="productos"
               title={prodsAbiertos ? 'Ver solo los pedidos, sin sus productos' : 'Mostrar los productos de cada pedido'} />}
             <button type="button" className="btn qf-btn" onClick={() => setShow('columns')} title="Agregar o sacar columnas de la tabla"><Icon name="columns" size={14} />Columnas</button>
-            <div className="search a-la-derecha"><Icon name="search" /><input className="input" placeholder="Buscar nombre, mail, teléfono…" aria-label="Buscar" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+            <div className="search a-la-derecha"><Icon name="search" /><input className="input" placeholder={type === 'order' ? 'Buscar PDV, cliente o producto…' : 'Buscar nombre, mail, teléfono…'} aria-label="Buscar" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         </div>
 
         <div className={`table-wrap${list.fresh && !esperaProductos ? '' : ' cargando'}`} aria-busy={list.loading || esperaProductos}>
@@ -785,7 +788,8 @@ const FilaLista = memo(function FilaLista({ type, r, columns, seleccionada, enVi
           ? <Link to={recordUrl(type, r.id)} className="with-logo" title={r.name}><Avatar name={r.name} type={type} domain={r.props.domain} email={r.props.email} /><span className="ellipsis">{r.name}</span><MarcasRelacion props={r.props} small sinSoloCliente /></Link>
           : esPedidos ? <span className="ped-nombre"><FlechaPedido p={p} abierto={abierto} onToggle={() => alternar(r.id)} nombre={r.name} /><Link to={recordUrl(type, r.id)} title={r.name} className="ellipsis">{r.name}</Link><SinFacturar r={r} /></span>
           : <Link to={recordUrl(type, r.id)} title={r.name}>{r.name}</Link>}
-          <button className="btn sm peek" onClick={() => setPreview(r.id)}>Vista previa</button></td>
+          <button className="btn sm peek" onClick={() => setPreview(r.id)}>Vista previa</button>
+          {esPedidos && <LlevaProducto r={r} aLaVista={abierto ? p?.articulos.map((a) => a.nombre) : undefined} />}</td>
         {columns.map((col) => (col === '__company'
           ? <td key={col}>{r.company ? <Link to={recordUrl('company', r.company.id)}>{r.company.name}</Link> : <span className="muted">—</span>}</td>
           : col === '__tags' ? <td key={col}><TagChips meta={meta} ids={r.tags} small />{!r.tags?.length && <span className="muted">—</span>}</td>

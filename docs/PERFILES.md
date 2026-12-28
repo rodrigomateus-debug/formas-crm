@@ -228,6 +228,8 @@ Producción trabaja con los pedidos, no con la parte comercial:
 - **Tareas, actividad y conversaciones**: las suyas y las de lo que ve.
 - **Boceto de cada producto** (23/12/2026): lo marcan Producción y los administradores. Logística lo ve en Producción sin
   cambiarlo, y Ventas en los productos de sus pedidos, cuando falta o está para aprobar.
+- **Iconito de bocetos** (28/12/2026): lo ven en Producción los que ya la ven (Producción, Logística y administradores). Asignar un boceto desde ahí
+  usa los permisos de siempre: quien puede cambiar los bocetos del pedido; «Solo mira» no.
 - **OC vinculada a mano a un producto** (24/12/2026): la eligen y la sacan Producción y los administradores. La ven los mismos que ya
   ven las OC en Producción, en Pedidos y en el pedido.
 
@@ -457,6 +459,13 @@ grupo como siempre (`MenuLateral.tsx`, `src/worker/menu.ts`, tabla `menu_usuario
 - **El de otros**: solo administradores, columna «Apodo» de Configuración → Usuarios (`PATCH /api/users/:id`).
 - Hasta 30 letras, sin `< > { }`. Los apodos son datos de cada persona: se cargan desde el Hub o el conector, nunca en una migración.
 - **Claude**: `apodo_guardar` (sin `user_id`, el propio) y `list_users` trae `apodo`.
+
+### Sonido con cada mensaje (28/12/2026)
+
+- Todos los perfiles con campanita, en la compu y en el celular; prendido de entrada ([CONVERSACION.md](CONVERSACION.md)). El Depósito no: su
+  pantalla no tiene campanita y la usan varios.
+- **Cada uno el suyo**, también «Solo mira» (`PUT /api/me/sonido`). Nadie cambia el de otro. Mirando «Ver como» no suena ni se puede cambiar.
+- **Claude**: `sonido_mensajes`, con esa misma regla (con «Solo mira», desde la pantalla).
 
 ### Cambiar de empresa (23/12/2026)
 

@@ -31,7 +31,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   campañas) para Marketing y los administradores, con los mismos permisos y validaciones que la pantalla
   ([EMAIL-MARKETING.md](EMAIL-MARKETING.md#desde-claude-srcworkermarketingmcpts)). Las herramientas que no le
   corresponden a alguien no le aparecen en Claude.
-- **Notificaciones** (`notificacionesMcp.ts`): la campanita propia; verla y marcarla leída.
+- **Notificaciones** (`notificacionesMcp.ts`): la campanita propia; verla y marcarla leída. `sonido_mensajes`: si el Hub le suena cuando le
+  llega un mensaje.
 - **Tableros** (`analiticasMcp.ts`): `tablero` (Inicio, Inicio de la vendedora, Dirección, Inicio de Producción y
   Rendimiento), con los mismos números que cada uno ve en su pantalla: Ventas lo suyo, Dirección solo con esa marca,
   Rendimiento Logística y admin.
@@ -106,7 +107,7 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   `produccion_editar_lote` (editar en lote: el mismo cambio en varios artículos o PDV, como la barra de selección de la
   tabla; asignados con sumar o sacar; devuelve cuáles no y por qué),
   `produccion_boceto` (cómo está el boceto de uno o varios artículos, aparte del estado: falta, aprobado o no lleva; al aprobar la
-  impresión, `produccion_editar` y `produccion_editar_lote` lo piden en `boceto`; `produccion` filtra con `sin_boceto`),
+  impresión, `produccion_editar` y `produccion_editar_lote` lo piden en `boceto`; `produccion` filtra con `sin_boceto` y, los que tienen bocetos del PDV sin asignar, con `bocetos_sin_asignar`; uno de la conversación se asigna con `cargar_usado_antes`),
   `produccion_oc` (vincular a mano una OC suelta del pedido a un producto, o sacarla),
   `produccion_avisos_boceto` (administradores: manda ya los avisos de «falta el boceto» a las comerciales),
   `produccion_avisos_nuevos` (administradores: manda ya el aviso a Producción de los pedidos listos para avanzar y el recordatorio),
@@ -140,6 +141,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   Chat interno de los pedidos: `escribir_en_ficha` y `marcar_conversacion` con `interno`, y `chat_interno_pedidos`
   (los pedidos con chat interno y cuántos sin leer). Solo Producción, Logística, Depósito (por `deposito_chat`) y admin: al Claude de un comercial o de
   Back office no le llega nada de eso (las mismas rutas lo filtran).
+- **Pedidos por producto**: `search_records` de pedidos con `query` «mochila» o un SKU trae los que lo llevan, con el producto en
+  `productos_que_coinciden` ([PEDIDOS.md](PEDIDOS.md#buscar-por-producto-28122026)).
 - **Pedidos y Facturación** (`pedidosMcp.ts`): `pedido_detalle` (productos, razón social, direcciones, archivos y el
   recuadro Facturación), `negocio_datos_para_facturar`, `facturar_pedido` (pedir, responder al agente, pedir cambios,
   urgente, aprobar, cancelar), `razon_social_pedido`, `direcciones_pedido`,

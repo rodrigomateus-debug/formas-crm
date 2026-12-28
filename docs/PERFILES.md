@@ -372,6 +372,12 @@ interno de un pedido no se manda por mail.
 **Bocetos al cliente** (24/12/2026): los mandan y anotan qué contestó las comerciales y su back office, en lo suyo, y los administradores.
 Producción y Logística ven cómo está cada uno, sin mandarlos. «Solo mira», Marketing y Depósito, no. Desde Claude, igual.
 
+## Orden de compra del cliente en el pedido (28/12/2026)
+
+La ve quien ve el pedido. La carga, le cambia el número, la reemplaza o la quita quien puede cambiar ese pedido: Ventas, los
+suyos; Marketing y «Solo mira», no. Vale igual en la ficha, la vista previa, la conversación y el conector
+(`pedido_oc_cliente`). Cómo funciona: [PEDIDOS.md](PEDIDOS.md).
+
 ## NP del proveedor (pedido de Rodrigo del 16/12/2026)
 
 El número de pedido o de retiro que da el proveedor (`npproveedor.ts`, `NpProveedor.tsx`). Se carga en los productos del

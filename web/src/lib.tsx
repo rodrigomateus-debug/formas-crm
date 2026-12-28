@@ -26,7 +26,7 @@ export interface Pipeline { id: string; label: string; display_order: number; te
 // perfiles: todos sus perfiles (JSON), el primero el principal; profile, por compatibilidad. ve / ve_usuarios / gerencia_team: Qué ve y
 // la gerencia (src/worker/alcance.ts); vienen en el usuario de la sesión (meta.me) y en Configuración → Usuarios.
 export interface User { id: number; email: string; name: string; role: string; profile: string; perfiles?: string | null; team_id: number | null; extra_teams?: string; pipelines?: string | null; active: number; photo_url?: string | null; deleted_at?: string | null; superadmin?: number; direccion?: number; agente_facturacion?: number;
-  ve?: string; ve_usuarios?: string; gerencia_team?: number | null; apodo?: string | null }
+  ve?: string; ve_usuarios?: string; gerencia_team?: number | null; apodo?: string | null; sonido_mensajes?: number }
 // Con qué se saluda a la persona («Hola, …»; pedido de Rodrigo del 17/12/2026): su apodo o, si no tiene, su primer nombre
 // (src/worker/apodo.ts). Solo en los saludos: en fichas, listas e historial cada uno sigue con su nombre.
 export const saludoDe = (u?: { name?: string | null; apodo?: string | null } | null) => (u?.apodo ?? '').trim() || (u?.name ?? '').trim().split(/\s+/)[0] || '';
@@ -788,6 +788,7 @@ const paths: Record<string, string> = {
   reply: 'M9 15l-5-5 5-5M4 10h10a6 6 0 0 1 6 6v3',
   send: 'M4 12l16-8-6 16-2.5-6.5z',
   at: 'M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM16 12v1.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-3.5 7.1',
+  sound: 'M11 5 6.5 9H3v6h3.5l4.5 4zM15 9a4 4 0 0 1 0 6M17.8 6.2a8 8 0 0 1 0 11.6',
   bell: 'M6 16V11a6 6 0 1 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0',
   calendar: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M8 14h2M14 14h2M8 17h2',
   // Un volante: los choferes.

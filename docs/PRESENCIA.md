@@ -33,6 +33,8 @@ Todo el equipo, cualquier perfil (también «Solo mira»), ve lo mismo. Los invi
   se duerme o se queda sin internet, en 3 a 5 minutos.
 - Cada herramienta usada por el conector es una señal (`senalClaude`), como mucho una por minuto por persona, que se apaga a los 5 a 7
   minutos. Va aparte: la llamada no espera y no falla por esto. La última señal se guarda en el objeto, no en D1, y se borra al apagarse.
+- Por la misma conexión llega, en el momento, que a la persona le escribieron ([sonido](CONVERSACION.md)): solo el número del mensaje y
+  dónde está, y solo a quien le llega.
 - Si el servicio no responde, no se ve nada y el Hub sigue igual. La pantalla reintenta a los 10 s, 20 s, 40 s… y deja a los 8 intentos.
 
 **Lo que no se puede distinguir.** Las tareas programadas y los hilos de Claude de una persona entran con la misma conexión que cuando

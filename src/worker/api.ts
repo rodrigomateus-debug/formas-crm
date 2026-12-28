@@ -131,7 +131,7 @@ import { erroresApi } from './errores';
 import { bandejaApi } from './bandeja';
 import { chequeosApi } from './chequeos';
 import { betaApi, enBeta } from './beta';
-import { presenciaApi, presenciaPara } from './presencia';
+import { avisarMensaje, presenciaApi, presenciaPara } from './presencia';
 import { saludBaseApi } from './saludBase';
 import { cambioUnico } from './cambiosUnicos';
 import { limpiarApodo } from './apodo';
@@ -156,6 +156,12 @@ api.use('*', async (c, next) => {
 // Guardar aunque la base esté ocupada (cambiosUnicos.ts): un cambio que la pantalla reintenta con la misma clave se hace
 // una sola vez. Va después de «Ver como» (mirando no se cambia nada) y antes de los permisos, que se controlan igual.
 api.use('*', cambioUnico);
+
+// Quien escribe un mensaje (en cualquier ruta) le avisa en el momento a quien tiene el Hub abierto (presencia.ts).
+api.use('*', async (c, next) => {
+  c.get('ctx').mensajeNuevo = (m, para) => { try { avisarMensaje(c.env, c.executionCtx, m, para); } catch { /* sin dónde esperar: se ve en la próxima lectura */ } };
+  await next();
+});
 
 // Perfil Depósito (deposito.ts, docs/DEPOSITO.md): la API le abre solo lo suyo (una lista cerrada, no una lista de lo que
 // no puede): quién es, «Hoy en el depósito» y salir de «Ver como». Todo lo demás contesta 403, también por Claude (el conector
@@ -295,6 +301,16 @@ api.put('/me/apodo', async (c) => {
   const apodo = limpiarApodo(b.apodo);
   await c.env.DB.prepare('UPDATE users SET apodo = ? WHERE id = ?').bind(apodo, me.id).run();
   return c.json({ ok: true, apodo });
+});
+
+// Si el Hub le suena cuando le llega un mensaje (AvisoMensajes.ts), desde la campanita o el conector: cada uno el suyo, cualquier
+// perfil que tenga la campanita. Vale en todas sus pantallas.
+api.get('/me/sonido', (c) => c.json({ activo: c.get('ctx').user.sonido_mensajes !== 0 }));
+api.put('/me/sonido', async (c) => {
+  const b = await c.req.json<{ activo?: unknown }>().catch(() => ({} as { activo?: unknown }));
+  if (typeof b.activo !== 'boolean') throw new HttpError(400, '`activo` va en true (suena) o false (no suena).');
+  await c.env.DB.prepare('UPDATE users SET sonido_mensajes = ? WHERE id = ?').bind(b.activo ? 1 : 0, c.get('ctx').user.id).run();
+  return c.json({ ok: true, activo: b.activo });
 });
 
 // Quién es superadmin y, si está mirando como otro, quién es en realidad (para el cartel de arriba y el menú).

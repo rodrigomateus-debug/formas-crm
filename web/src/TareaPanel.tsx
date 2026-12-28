@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { http, qs, useMeta, useToast, fmtDate, fmtRelative, recordUrl, userOf, Icon, OBJECTS, Cargando, type Activity, type ObjectType, type Meta } from './lib';
+import { useConversacionAbierta } from './sonidoMensajes';
 import { Avatar, Drawer, Modal, MultiPick, useCierreAlta, RecordPicker, UserAvatar, toLocalInput, userOption } from './components';
 import { Cuerpo, Escribir, gifDe, textoPlano } from './pages/Conversacion';
 import { Select } from './Select';
@@ -127,6 +128,7 @@ function ConversacionTarea({ id, onLeido }: { id: number; onLeido: () => void })
   const desde = useRef('');
   const fin = useRef<HTMLDivElement>(null);
   const leido = useRef(0);
+  useConversacionAbierta('tarea', id);
   const traer = useCallback(async () => {
     const r = await http<{ comentarios: Comentario[]; at: string }>('GET', `/tasks/${id}/comentarios${qs({ desde: desde.current || undefined })}`);
     desde.current = r.at;

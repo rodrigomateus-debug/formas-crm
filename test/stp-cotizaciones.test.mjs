@@ -1,6 +1,6 @@
 // Cotizaciones de formas.shop (STP) en el Hub: qué ve y qué puede hacer la clave de STP, que una cotización entre una sola
 // vez, qué cambia (y qué no) en el negocio, su PDF, el monto que se elige, las que llegan sin negocio y el conector. Datos inventados.
-import { test, before } from 'node:test';
+import { test, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatoMalo, leerCotizacion, montoElegido, rangoDe, sinContacto } from '../src/worker/cotizacionesCalc.ts';
 
@@ -13,14 +13,18 @@ const call = async (method, path, body, headers = {}) => {
 };
 const api = (method, path, body, user) => call(method, `/api${path}`, body, user ? { 'x-dev-user': user } : {});
 const st = {};
-const stp = (method, path, body, clave = st.clave) => call(method, `/hooks/stp${path}`, body, clave ? { authorization: `Bearer ${clave}` } : {});
+// El freno es de 120 pedidos por minuto por conexión, y la prueba entera hace más: cada caso entra desde otra dirección.
+let ip = '';
+const otraIp = () => { ip = `10.${[1, 2, 3].map(() => Math.floor(Math.random() * 250)).join('.')}`; };
+beforeEach(otraIp);
+const stp = (method, path, body, clave = st.clave) => call(method, `/hooks/stp${path}`, body, { 'cf-connecting-ip': ip, ...(clave ? { authorization: `Bearer ${clave}` } : {}) });
 let n = 0;
 const cot = (extra = {}) => ({
   id: `${RUN}-${++n}`, numero: `C${n}`, comercial: st.ana?.email, negocio: null, cliente: 'Café del Puerto', link: `https://formas.shop/app/order-cotization/detail/${n}`, moneda: 'ARS',
   productos: [{ sku: 'BOT1', nombre: 'Botella térmica', opciones: [{ cantidad: 100, precio_unitario: 900 }, { cantidad: 30, precio_unitario: 1000 }] }, { nombre: 'Cuaderno A5', opciones: [{ cantidad: 50, precio_unitario: 200.5 }] }],
   ...extra,
 });
-const pdf = (id, contenido, clave = st.clave) => fetch(`${BASE}/hooks/stp/cotizaciones/${encodeURIComponent(id)}/pdf`, { method: 'POST', headers: { 'content-type': 'application/pdf', authorization: `Bearer ${clave}` }, body: contenido })
+const pdf = (id, contenido, clave = st.clave) => fetch(`${BASE}/hooks/stp/cotizaciones/${encodeURIComponent(id)}/pdf`, { method: 'POST', headers: { 'content-type': 'application/pdf', 'cf-connecting-ip': ip, authorization: `Bearer ${clave}` }, body: contenido })
   .then(async (r) => ({ status: r.status, data: await r.json() }));
 const deal = async (nombre, user, props = {}) => {
   const r = await api('POST', '/records/deal', { props: { dealname: `${nombre} ${RUN}`, ...props } }, user);
@@ -95,9 +99,24 @@ test('negocios: solo los abiertos de ella, con lo mínimo y sin teléfonos ni ma
   const r = await stp('GET', `/negocios?comercial=${encodeURIComponent(st.ana.email.toUpperCase())}`);
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.deepEqual(r.data.negocios.map((x) => x.numero).sort(), [st.uno.id, st.dos.id].sort());
-  for (const x of r.data.negocios) assert.deepEqual(Object.keys(x).sort(), ['cliente', 'nombre', 'numero', 'url']);
+  for (const x of r.data.negocios) assert.deepEqual(Object.keys(x).sort(), ['cliente', 'empresa', 'nombre', 'numero', 'url']);
   assert.ok(r.data.negocios.every((x) => x.url.endsWith(`/deals/${x.numero}`)));
   assert.ok(!/5555-|1234567|@/.test(JSON.stringify(r.data)), JSON.stringify(r.data));
+  // La empresa: su nombre, o la razón social si está cargada. Un contacto no es una empresa, y sin ninguna va null.
+  const empresa = async (id) => (await stp('GET', `/negocios?comercial=${st.ana.email}&buscar=${id}`)).data.negocios.find((x) => x.numero === id);
+  assert.equal((await empresa(st.uno.id)).empresa, `Estudio Álamos ${RUN}`);
+  assert.equal((await api('PATCH', `/records/company/${emp.id}`, { props: { razon_social: ` Álamos ${RUN} S.A. ` } }, st.ana.email)).status, 200);
+  const conRazon = await empresa(st.uno.id);
+  assert.deepEqual([conRazon.cliente, conRazon.empresa], [`Estudio Álamos ${RUN}`, `Álamos ${RUN} S.A.`]);
+  await api('PATCH', `/records/company/${emp.id}`, { props: { razon_social: 'Compras 11 5555-1234' } }, st.ana.email);
+  assert.equal((await empresa(st.uno.id)).empresa, null, 'con un teléfono adentro no se manda');
+  await api('PATCH', `/records/company/${emp.id}`, { props: { razon_social: '' } }, st.ana.email);
+  assert.equal((await empresa(st.dos.id)).empresa, null);
+  const persona = (await api('POST', '/records/contact', { props: { firstname: `Marina${RUN}`, email: `marina.${RUN}@cliente.com`, origen_del_contacto: 'Contacto por email' } }, st.ana.email)).data;
+  assert.ok(persona.id, JSON.stringify(persona));
+  await api('POST', '/associations', { from_id: st.dos.id, to_id: persona.id }, st.ana.email);
+  const conPersona = await empresa(st.dos.id);
+  assert.deepEqual([/Marina/.test(conPersona.cliente), conPersona.empresa], [true, null], JSON.stringify(conPersona));
   // Buscar: por nombre, por cliente sin tildes y por número. El mail del otro dominio de Formas es la misma persona.
   const buscar = async (q, mail = st.ana.email) => (await stp('GET', `/negocios?comercial=${mail}&buscar=${encodeURIComponent(q)}`)).data.negocios.map((x) => x.numero);
   assert.deepEqual(await buscar('mochilas'), [st.dos.id]);
@@ -340,6 +359,7 @@ test('clave de prueba: negocios inventados y no guarda nada; apagada, no entra',
   assert.match(k.clave, /^fstp_prueba_/);
   const g = await stp('GET', `/negocios?comercial=${st.ana.email}&buscar=mochilas`, undefined, k.clave);
   assert.deepEqual([g.data.prueba, g.data.negocios.map((x) => x.numero)], [true, [900000002]]);
+  assert.equal(g.data.negocios[0].empresa, 'Estudio Los Álamos');
   const c = cot({ negocio: 900000002, numero: `PRUEBA${RUN}` });
   assert.equal((await stp('POST', '/cotizaciones', c, k.clave)).data.vinculada, true);
   assert.ok(!JSON.stringify((await api('GET', '/cotizaciones?sin_negocio=1&todas=1')).data).includes(`PRUEBA${RUN}`));

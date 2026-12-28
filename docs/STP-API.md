@@ -27,8 +27,8 @@ GET /hooks/stp/negocios?comercial=ana@formas.ar&buscar=botellas
 {
   "ok": true,
   "negocios": [
-    { "numero": 900000001, "nombre": "Botellas para fin de año", "cliente": "Café del Puerto", "url": "https://hub.formas.ar/deals/900000001" },
-    { "numero": 900000004, "nombre": "Cuadernos y lapiceras", "cliente": null, "url": "https://hub.formas.ar/deals/900000004" }
+    { "numero": 900000001, "nombre": "Botellas para fin de año", "cliente": "Café del Puerto", "empresa": "Café del Puerto S.R.L.", "url": "https://hub.formas.ar/deals/900000001" },
+    { "numero": 900000004, "nombre": "Cuadernos y lapiceras", "cliente": null, "empresa": null, "url": "https://hub.formas.ar/deals/900000004" }
   ],
   "pagina": 1,
   "hay_mas": false
@@ -36,6 +36,20 @@ GET /hooks/stp/negocios?comercial=ana@formas.ar&buscar=botellas
 ```
 
 Vienen solo los negocios abiertos de esa comercial. `url` abre el negocio en el Hub: es para mostrar «Ver negocio en el Hub». Si el mail no es de nadie del Hub: `404` con `comercial_desconocida`.
+
+**Completar «Razón Social» con `empresa`.** Es la razón social de la empresa del negocio o, si el Hub no la tiene, su nombre. Viene
+`null` si el negocio no tiene empresa. `cliente` es para mostrar en la lista: puede ser el nombre de una persona, no usarlo para
+este campo. Al elegir un negocio:
+
+| `empresa` | «Razón Social» en la cotización | Qué hacer |
+|---|---|---|
+| Tiene dato | Vacía | Completarla sola. |
+| Tiene dato | Con otro texto | Preguntar si la reemplaza, mostrando las dos. Si dice que no, queda como estaba. |
+| Tiene dato | Con el mismo texto | Nada. |
+| `null` | Cualquiera | Nada: no borrar lo que haya. |
+
+El campo sigue siendo de texto libre: después se puede editar. Lo que quede escrito es lo que va en `cliente` al mandar la
+cotización.
 
 **El selector no tiene que trabar la cotización.** Si el Hub no contesta en 5 segundos o da error, la comercial sigue sin
 elegir y la cotización se manda con `negocio: null`: después elige el negocio en el Hub.
@@ -79,7 +93,7 @@ Content-Type: application/json
 | `numero` | El que ve la comercial. Si no viene, se usa el `id`. |
 | `comercial` | Obligatorio. El mismo mail del pedido anterior. |
 | `negocio` | El `numero` que eligió, o `null`. |
-| `cliente` | El nombre del cliente en la cotización. |
+| `cliente` | La «Razón Social» de la cotización, como quedó escrita, o `null` si está vacía. |
 | `link` | Obligatorio. El que abre directo **esa** cotización en la tienda, también si primero hay que iniciar sesión. `https`, de formas.shop o stpo.com.ar. |
 | `moneda` | `ARS` (si no viene) o `USD`. |
 | `estado` | `vigente` (si no viene) o `anulada`. |

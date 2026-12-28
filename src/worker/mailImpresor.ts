@@ -1,3 +1,4 @@
+import { sinLogoDe } from './sinLogo';
 import { miles, nombreParaImpresor, resumenArticulos } from './articuloCorto';
 import { SEND_SCOPE } from './avisos';
 import { fotosParaMail } from './avisosEntrega';
@@ -202,6 +203,8 @@ async function armar(env: Env, user: User, artTask: string) {
     else if (x.retiro < hoy) avisos.push(`La fecha de retiro de ${x.nombre} ya pasó (${fecha(x.retiro)}).`);
     if (x.retiro && !x.egreso) avisos.push(`${x.nombre} no tiene fecha de egreso: el mail no dice cuándo se lo enviamos.`);
   }
+  const { tareas: lisos } = await sinLogoDe(db, [recordId]);
+  for (const x of items) if (x.tareas.some((t) => lisos.has(t))) avisos.push(`${x.nombre} está marcado «Va sin logo»: fijate si tiene que ir al impresor.`);
   const rotas = productos.filter((p, i) => !p.foto && candidatas[i].length).map((p) => p.nombre);
   if (rotas.length) avisos.push(`${rotas.length === 1 ? 'La foto guardada' : 'Las fotos guardadas'} de ${rotas.join(', ')} ya no ${rotas.length === 1 ? 'anda: va' : 'andan: van'} sin foto.`);
   // Las fechas que faltan o están al revés: la ventana deja cargarlas ahí mismo.
@@ -252,7 +255,7 @@ export async function asociarArchivo(env: Env, ctx: Ctx, artTask: string, b: { c
       if (!empresa) throw new HttpError(400, 'El pedido no tiene empresa: asociale una para guardar el logo.');
       id = (await subirLogo(env, ctx, empresa, await archivo(), { curvas: b.curvas, recordId: rec.id })).id;
     }
-    for (const d of destinos) await elegirLogo(db, ctx, rec, d.clave, id);
+    for (const d of destinos) await elegirLogo(db, ctx, rec, d.clave, id, d.nombre);
     return { elegidos: Object.fromEntries(destinos.map((d) => [d.tarea, `logo:${id}`])) };
   }
   const elegidos: Record<string, string> = {};

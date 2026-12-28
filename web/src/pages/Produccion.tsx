@@ -48,6 +48,7 @@ interface Articulo {
   foto?: string | null;
   logo?: string | null;   // ok, textos, no_vectorial, sin_verificar o falta (logos.ts)
   boceto?: Boceto | null;          // cómo está el boceto, aparte del estado (bocetoProduccion.tsx)
+  sin_logo?: boolean;              // se entrega liso (ChipSinLogo): sin logo ni boceto
   boceto_id?: number;              // el último cargado del producto: el iconito verde (IconoBoceto)
   boceto_archivo?: boolean;        // sale de uno cargado en el pedido
   boceto_por?: { quien: string | null; at: string };   // quién lo marcó en Producción, si no sale de un archivo
@@ -417,7 +418,7 @@ export default function ProduccionPage() {
   const preguntar = (pdv: Pdv, tareas: string[], campo: Campo, valor: unknown, seguir: (b: MarcaBoceto) => void) => {
     const arts = pdv.articulos.filter((a) => tareas.includes(a.task_id));
     const texto = arts.length > 1 ? pdv.grupos?.[arts[0].grupo ?? '']?.nombre ?? `${arts.length} productos` : arts[0]?.nombre ?? '';
-    if (campo === 'boceto') { setPregunta({ motivo: 'marcar', texto, actual: arts[0]?.boceto, archivo: conArchivo(arts), responder: (b) => marcarBoceto(pdv, tareas, b) }); return true; }
+    if (campo === 'boceto') { setPregunta({ motivo: 'marcar', texto, actual: arts[0]?.boceto, sinLogo: arts[0]?.sin_logo, archivo: conArchivo(arts), responder: (b) => marcarBoceto(pdv, tareas, b) }); return true; }
     const motivo = campo === 'estado' ? quePreguntar(arts, String(valor)) : null;
     if (motivo) setPregunta({ motivo, texto, estado: String(valor), archivo: conArchivo(arts), responder: seguir });
     return !!motivo;
@@ -1628,7 +1629,7 @@ function FilaGrupoTalles({ casilla, marcada, g, p, v, ed, editarGrupo, provs, im
         <div className="prod-art-txt"><span className="ellipsis" title={g.nombre}>{g.nombre}</span>
           {/* Un solo renglón (Rodrigo 22/12/2026: ninguna fila de más de dos): el logo, los avisos y, al final, los talles que entran. */}
           <div className="prod-art-linea2">
-            <div className="prod-art-chips"><IconoBoceto arts={ts} p={p} /><ChipBoceto a={ts.find((a) => a.boceto) ?? ts[0]} onClick={ed ? () => editarGrupo(p, ts.map((a) => a.task_id), 'boceto', null) : undefined} /><CostoLogoChip c={g.costo} cantidad={cant} talles={ts.length} /><AvisoLogo estado={ts.map((a) => a.logo).find(Boolean)} />
+            <div className="prod-art-chips"><IconoBoceto arts={ts} p={p} /><ChipBoceto a={ts.find((a) => a.sin_logo || a.boceto) ?? ts[0]} onClick={ed ? () => editarGrupo(p, ts.map((a) => a.task_id), 'boceto', null) : undefined} /><CostoLogoChip c={g.costo} cantidad={cant} talles={ts.length} /><AvisoLogo estado={ts.map((a) => a.logo).find(Boolean)} />
               <ChipNp np={ts.map((a) => a.np).find(Boolean)} /><ChipMail m={ts.map((a) => a.mail_impresor).find(Boolean)} />{conNotas.notas && <Notas a={conNotas} p={p} v={v} />}<TallesEnLinea ts={ts} v={v} nombre={g.nombre} /></div>
             <div className="prod-art-acc" onClick={(e) => e.stopPropagation()}>{!conNotas.notas && <Notas a={conNotas} p={p} v={v} icono />}
               {ts.some((a) => llevaBoceto(a, ed)) && <BotonBoceto nombre={g.nombre} onClick={() => editarGrupo(p, ts.map((a) => a.task_id), 'boceto', null)} />}
@@ -1745,7 +1746,7 @@ function CostoLogoChip({ c, cantidad, talles }: { c?: CostoLogo | null; cantidad
 // De las notas, solo el aviso de las cargadas: agregar una va en las acciones de la fila o, en la tarjeta del tablero, en la
 // esquina del producto (las dos, solo al pasar el mouse).
 function ChipsArticulo({ a, p, v, onBoceto }: { a: Articulo; p: Pdv; v: Vista; onBoceto?: () => void }) {
-  return <div className="prod-art-chips"><IconoBoceto arts={[a]} p={p} /><ChipBoceto a={a} onClick={onBoceto} /><ChipGenerico g={a.generico} sinDetalle={a.sin_detalle} /><KitChip a={a} /><ChipNc nombre={a.nombre} /><ChipNp np={a.np} /><AvisoLogo estado={a.logo} /><CostoLogoChip c={a.costo_logo} cantidad={a.cantidad} /><ChipMail m={a.mail_impresor} />{a.notas && <Notas a={a} p={p} v={v} />}</div>;
+  return <div className="prod-art-chips"><IconoBoceto arts={[a]} p={p} /><ChipBoceto a={a} onClick={onBoceto} /><ChipGenerico g={a.generico} sinDetalle={a.sin_detalle} /><KitChip a={a} /><ChipNc nombre={a.nombre} /><ChipNp np={a.np} />{!a.sin_logo && <AvisoLogo estado={a.logo} />}<CostoLogoChip c={a.sin_logo ? null : a.costo_logo} cantidad={a.cantidad} /><ChipMail m={a.mail_impresor} />{a.notas && <Notas a={a} p={p} v={v} />}</div>;
 }
 
 // Se sacó del pedido en Finnegans después de armado el PDV (pedido de Rodrigo del 18/12/2026, cambiosFinnegans.ts). El Hub
@@ -2190,7 +2191,7 @@ function HijoTalles({ g, p, v, ed, editarGrupo }: { g: Extract<Producto, { k: 'g
         <FotoProducto url={ts.find((a) => a.foto)?.foto} nombre={g.nombre} cambiar={ed ? (f) => editarGrupo(p, ts.map((a) => a.task_id), 'pieza_foto', f) : undefined} />
         <div style={{ minWidth: 0, flex: 1 }}>
           <div className="prod-hijo-t" title={g.nombre}>{g.nombre}</div>
-          <div className="prod-art-chips"><IconoBoceto arts={ts} p={p} /><ChipBoceto a={ts.find((a) => a.boceto) ?? ts[0]} onClick={ed ? () => editarGrupo(p, ts.map((a) => a.task_id), 'boceto', null) : undefined} /><ChipNp np={ts.map((a) => a.np).find(Boolean)} /><AvisoLogo estado={ts.map((a) => a.logo).find(Boolean)} /><CostoLogoChip c={g.costo} cantidad={cant} talles={ts.length} />
+          <div className="prod-art-chips"><IconoBoceto arts={ts} p={p} /><ChipBoceto a={ts.find((a) => a.sin_logo || a.boceto) ?? ts[0]} onClick={ed ? () => editarGrupo(p, ts.map((a) => a.task_id), 'boceto', null) : undefined} /><ChipNp np={ts.map((a) => a.np).find(Boolean)} /><AvisoLogo estado={ts.map((a) => a.logo).find(Boolean)} /><CostoLogoChip c={g.costo} cantidad={cant} talles={ts.length} />
             {conNotas.notas && <Notas a={conNotas} p={p} v={v} />}</div>
           <TallesResumen ts={ts} v={v} />
           <div className="small muted ellipsis prod-card-provs">

@@ -1,3 +1,5 @@
+import { VA_SIN_LOGO } from './bocetoRegla';
+import { sinLogoDe } from './sinLogo';
 import { revisarFotos } from './fotosMail';
 import type { Env, User } from './env';
 import { HttpError, now } from './env';
@@ -44,13 +46,14 @@ export const enLista = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).joi
 
 const itemDe = (m: Pick<Movimiento, 'cantidad' | 'articulo' | 'talle'>) => [m.cantidad, m.articulo, m.talle].filter(Boolean).join(' ');
 // Los productos de una entrega, uno por renglón: el mismo artículo dos veces suma.
-function productosDe(movs: Movimiento[]): ProductoEntrega[] {
+// `lisos`: las tareas que van sin logo (sinLogo.ts); se dice al lado de la cantidad.
+function productosDe(movs: Movimiento[], lisos: Set<string>): ProductoEntrega[] {
   const out = new Map<string, ProductoEntrega>();
   for (const m of movs) {
-    const nombre = [m.articulo, m.talle].filter(Boolean).join(' ') || 'Producto', k = `${nombre}|${m.foto ?? ''}`;
+    const nombre = [m.articulo, m.talle].filter(Boolean).join(' ') || 'Producto', liso = lisos.has(m.task_id), k = `${nombre}|${m.foto ?? ''}|${liso}`;
     const x = out.get(k);
     if (x) x.cantidad = x.cantidad == null && m.cantidad == null ? null : (x.cantidad ?? 0) + (m.cantidad ?? 0);
-    else out.set(k, { nombre, cantidad: m.cantidad, foto: m.foto ?? null });
+    else out.set(k, { nombre, cantidad: m.cantidad, foto: m.foto ?? null, ...(liso ? { nota: VA_SIN_LOGO.toLowerCase() } : {}) });
   }
   return [...out.values()];
 }
@@ -71,6 +74,7 @@ export async function entregasDelDia(env: Env, fecha: string): Promise<Map<numbe
     const van = ms.filter((m) => { const x = pieza.get(m.task_id); return !x || (!x.quitado_fin && !(x.kit_task && hay.has(x.kit_task))); });
     return van.length ? van : ms;
   };
+  const { tareas: lisos } = await sinLogoDe(env.DB, [...r.paradas.flatMap((p) => p.movimientos), ...r.retiran].filter((m) => m.tipo === 'entrega' && !m.hecho).map((m) => m.record_id));
   const out = new Map<number, DatosEntrega[]>();
   const sumar = (id: number, d: DatosEntrega) => out.set(id, [...(out.get(id) ?? []), d]);
   const limpio = (xs: Array<string | null | undefined>) => [...new Set(xs.map((x) => String(x ?? '').trim()).filter(Boolean))].join(' · ') || null;
@@ -78,7 +82,7 @@ export async function entregasDelDia(env: Env, fecha: string): Promise<Map<numbe
     const movs = p.movimientos.filter((m) => m.tipo === 'entrega' && !m.hecho && m.record_id);
     if (!movs.length) continue;
     sumar(movs[0].record_id!, {
-      fecha, items: paraContar(movs).map(itemDe).filter(Boolean), productos: productosDe(paraContar(movs)), sitio: p.sitio ?? movs[0].sitio ?? null,
+      fecha, items: paraContar(movs).map(itemDe).filter(Boolean), productos: productosDe(paraContar(movs), lisos), sitio: p.sitio ?? movs[0].sitio ?? null,
       direccion: (p.expreso ? p.destino : p.direccion) ?? null, origen: p.expreso ? null : ORIGENES[p.origen ?? ''] ?? null,
       contacto: p.recibe?.contacto ?? (p.expreso ? null : limpio([p.lugar?.contacto, p.lugar?.telefono])),
       horario: p.recibe?.horario ?? (p.expreso ? null : p.horario_texto || p.lugar?.horario || null),
@@ -88,7 +92,7 @@ export async function entregasDelDia(env: Env, fecha: string): Promise<Map<numbe
   const retiran = new Map<number, typeof r.retiran>();
   for (const m of r.retiran) if (!m.hecho && m.record_id) retiran.set(m.record_id, [...(retiran.get(m.record_id) ?? []), m]);
   for (const [id, ms] of retiran) {
-    sumar(id, { fecha, items: paraContar(ms).map(itemDe).filter(Boolean), productos: productosDe(paraContar(ms)), sitio: null, direccion: null, origen: null, contacto: null, horario: null, aclaraciones: null, hora: null, retira: ms[0].retira_en, expreso: null });
+    sumar(id, { fecha, items: paraContar(ms).map(itemDe).filter(Boolean), productos: productosDe(paraContar(ms), lisos), sitio: null, direccion: null, origen: null, contacto: null, horario: null, aclaraciones: null, hora: null, retira: ms[0].retira_en, expreso: null });
   }
   return out;
 }

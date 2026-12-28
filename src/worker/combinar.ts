@@ -51,6 +51,7 @@ export const PASA: Regla[] = [
   { tabla: 'clickup_salida', col: 'record_id', tipos: TODOS, que: 'Pendientes para ClickUp' },
   { tabla: 'producto_notas', col: 'record_id', tipos: TODOS, que: 'Notas de producto' },
   { tabla: 'producto_logos', col: 'record_id', tipos: TODOS, que: 'Logos elegidos por producto', unica: ['producto'] },
+  { tabla: 'producto_sin_logo', col: 'record_id', tipos: PEDIDO, que: 'Productos que van sin logo', unica: ['producto', 'producto_nombre'] },
   { tabla: 'pedido_np', col: 'record_id', tipos: TODOS, que: 'NP de proveedor', unica: ['producto'] },
   { tabla: 'oc_cliente', col: 'record_id', tipos: TODOS, que: 'Órdenes de compra del cliente' },
   { tabla: 'line_item_tipos', col: 'record_id', tipos: TODOS, que: 'Tipo de los productos', unica: ['code'] },

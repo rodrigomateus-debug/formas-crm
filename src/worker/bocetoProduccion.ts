@@ -5,6 +5,7 @@ import { equipoInterno, visibleSql } from './alcance';
 import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { pdvVista, produccionConfig, puedeEditarProduccion, type FilaDb } from './produccion';
+import { marcarArticuloSinLogo, sinLogoDe } from './sinLogo';
 import { esGenerico, nombreSinTalle } from './talles';
 
 // El boceto de cada artículo de Producción, aparte de su estado (Producción, 23/12/2026; la regla está en bocetoRegla.ts).
@@ -13,7 +14,7 @@ import { esGenerico, nombreSinTalle } from './talles';
 // se pide confirmar, y la comercial recibe un aviso si el producto ya está en el impresor.
 
 type Art = Pick<FilaDb, 'task_id' | 'pdv_task' | 'nombre' | 'estado' | 'codigo' | 'impresor' | 'record_id' | 'grupo_talle' | 'kit_task'>;
-export interface BocetoArticulo { boceto: Boceto | null; por: { quien: string | null; at: string } | null; archivos: Array<{ id: number; estado: EstadoArchivo; version: number }> }   // el último cargado, primero
+export interface BocetoArticulo { boceto: Boceto | null; sin_logo: boolean; por: { quien: string | null; at: string } | null; archivos: Array<{ id: number; estado: EstadoArchivo; version: number }> }   // el último cargado, primero
 
 const norm = (s: string | null | undefined) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 const json = (v: unknown) => JSON.stringify(v);
@@ -32,23 +33,22 @@ export async function leerBocetos(db: D1Database, arts: Art[], user?: User): Pro
   type R = { record_id: number; clickup_task: string | null; code: string | null; name: string | null; grupo_talle: string | null };
   type M = { task_id: string; marca: MarcaBoceto; at: string; quien: string | null };
   type A = { id: number; record_id: number; nombre: string; mime: string; at: string; quien: string | null };
-  const [bocs, renglones, marcas, impresores, adjuntos] = await db.batch([
+  const [tandas, { tareas: sinLogo }] = await Promise.all([db.batch([
     db.prepare(`SELECT id, record_id, nombre, producto, producto_nombre, estado, cliente, version, created_at FROM bocetos
       WHERE archived = 0 AND record_id IN (SELECT value FROM json_each(?)) ORDER BY id DESC`).bind(pedidos),
     db.prepare('SELECT record_id, clickup_task, code, name, grupo_talle FROM line_items WHERE record_id IN (SELECT value FROM json_each(?))').bind(pedidos),
     db.prepare(`SELECT m.task_id, m.marca, m.at, u.name AS quien FROM produccion_boceto m LEFT JOIN users u ON u.id = m.user_id
       WHERE m.task_id IN (SELECT value FROM json_each(?))`).bind(json(arts.map((a) => a.task_id))),
-    db.prepare("SELECT option_id, nombre FROM produccion_opciones WHERE campo = 'impresor'"),
     // Se entra por el índice de adjuntos del pedido y se filtra por nombre antes de mirar el mensaje. «boc_to» deja pasar «bocéto».
     ...(user ? [db.prepare(`SELECT a.id, a.record_id, a.nombre, a.mime, m.created_at AS at, u.name AS quien FROM mensaje_adjuntos a
         CROSS JOIN mensajes m ON m.id = a.mensaje_id CROSS JOIN records r ON r.id = a.record_id LEFT JOIN users u ON u.id = m.user_id
       WHERE a.record_id IN (SELECT value FROM json_each(?)) AND a.nombre LIKE '%boc_to%' AND m.borrado_at IS NULL
         ${equipoInterno(user) ? '' : 'AND COALESCE(m.interno, 0) = 0'} AND ${visibleSql('r', user)} ORDER BY a.id DESC`).bind(pedidos)] : []),
-  ]) as unknown as [{ results: B[] }, { results: R[] }, { results: M[] }, { results: Array<{ option_id: string; nombre: string }> }, { results: A[] } | undefined];
+  ]), sinLogoDe(db, arts.map((a) => a.record_id))]);
+  const [bocs, renglones, marcas, adjuntos] = tandas as unknown as [{ results: B[] }, { results: R[] }, { results: M[] }, { results: A[] } | undefined];
   const de = <T, K>(xs: T[], k: (x: T) => K) => { const m = new Map<K, T[]>(); for (const x of xs) { const l = m.get(k(x)); if (l) l.push(x); else m.set(k(x), [x]); } return m; };
   const bocsDe = de(bocs.results, (b) => b.record_id), rensDe = de(renglones.results, (r) => r.record_id);
   const marcaDe = new Map(marcas.results.map((m) => [m.task_id, m]));
-  const sinLogo = new Set(impresores.results.filter((o) => norm(o.nombre) === 'sin logo').map((o) => o.option_id));
   const porId = new Map(arts.map((a) => [a.task_id, a]));
   const grupos = de(arts.filter((a) => a.grupo_talle), (a) => `${a.pdv_task}|${a.grupo_talle}`);
   const conPiezas = new Set(arts.map((a) => a.kit_task).filter((k): k is string => !!k && porId.has(k)));
@@ -79,9 +79,9 @@ export async function leerBocetos(db: D1Database, arts: Art[], user?: User): Pro
     for (const b of archivos) usados.add(b.id);
     if (!archivos.length && kit) archivos = archivosDe(kit, [kit]);
     const marca = ultima(suyos) ?? (kit ? ultima([kit]) : null);
-    const boceto = bocetoDe({ estado: a.estado, marca, sinLogo: !!a.impresor && sinLogo.has(a.impresor),
+    const boceto = bocetoDe({ estado: a.estado, marca, sinLogo: sinLogo.has(a.task_id),
       archivo: archivos.length ? { estado: estadoArchivo(archivos[0]), nuevo: archivos[0].created_at } : null });
-    out.set(a.task_id, { boceto, por: marca && boceto === marca.marca && !(archivos[0] && estadoArchivo(archivos[0]) === 'aprobado') ? { quien: marca.quien, at: marca.at } : null,
+    out.set(a.task_id, { boceto, sin_logo: sinLogo.has(a.task_id), por: marca && boceto === marca.marca && !(archivos[0] && estadoArchivo(archivos[0]) === 'aprobado') ? { quien: marca.quien, at: marca.at } : null,
       archivos: archivos.map((b) => ({ id: b.id, estado: estadoArchivo(b), version: b.version })) });
   }
   if (!user) return { articulos: out, sueltos };
@@ -121,6 +121,7 @@ const guardar = (db: D1Database, taskId: string, marca: MarcaBoceto, userId: num
 
 // Por qué no se puede marcar así, o null. Lo cargado en el pedido manda: decir otra cosa acá sería contradecirlo.
 function choca(x: BocetoArticulo | undefined, marca: MarcaBoceto): string | null {
+  if (x?.sin_logo) return 'va sin logo: no lleva boceto. Si ahora lleva, sacá primero esa marca.';
   if (marca === 'aprobado' || !x) return null;
   if (x.archivos[0]?.estado === 'aprobado') return 'ya tiene un boceto cargado en el pedido. Si está mal, pasalo a «para aprobar»; si no va, quitalo del pedido.';
   return marca === 'falta' && x.archivos.length ? `ya tiene un boceto cargado en el pedido, ${x.archivos[0].estado === 'esperando_cliente' ? 'esperando al cliente' : 'para aprobar'}.` : null;
@@ -139,11 +140,11 @@ async function ponerMarca(db: D1Database, ctx: Ctx, taskId: string, x: BocetoArt
 }
 
 // Marcar el boceto de uno o varios artículos: aprobado, falta, no lleva, para aprobar (el último cargado está mal: hace falta que
-// haya uno) o nada (saca lo marcado y queda lo que digan los archivos). En una prenda vale para todos sus talles; en un kit, para sus piezas. Producción y administradores.
+// haya uno), sin logo (se entrega liso, sinLogo.ts) o nada (saca lo marcado y queda lo que digan los archivos). En una prenda vale para todos sus talles; en un kit, para sus piezas. Producción y administradores.
 export async function marcarBoceto(env: Env, ctx: Ctx, b: { tareas?: unknown; boceto?: unknown }) {
   const db = env.DB;
   if (!puedeEditarProduccion(ctx.user)) throw new HttpError(403, 'El boceto lo marcan las usuarias con perfil Producción y los administradores.');
-  const elige: EligeBoceto | null = b.boceto === 'para_aprobar' ? 'para_aprobar' : leerMarca(b.boceto) ?? null;
+  const elige: EligeBoceto | null = b.boceto === 'para_aprobar' || b.boceto === 'sin_logo' ? b.boceto : leerMarca(b.boceto) ?? null;
   const ids = [...new Set((Array.isArray(b.tareas) ? b.tareas : []).map((t) => String(t ?? '').trim()).filter(Boolean))];
   if (!ids.length) throw new HttpError(400, 'Elegí al menos un artículo.');
   if (ids.length > 300) throw new HttpError(400, 'Son demasiados juntos: hasta 300 por vez.');
@@ -160,14 +161,25 @@ export async function marcarBoceto(env: Env, ctx: Ctx, b: { tareas?: unknown; bo
   }
   const bocetos = await bocetosDeArticulos(db, arts);
   const fallas: Array<{ task_id: string; nombre: string; error: string }> = [];
+  const vistos = new Set<string>();
   let cambiados = 0;
   for (const a of arts.filter((x) => van.has(x.task_id))) {
     const x = bocetos.get(a.task_id);
     const error = !cfg.unidades.includes(a.unidad ?? '') ? `los PDV de ${a.unidad ?? 'esta unidad'} no se editan desde el Hub.`
-      : elige === 'para_aprobar' ? (x?.archivos.length ? null : 'no tiene un boceto cargado en el pedido. Si falta, marcá que falta.') : elige ? choca(x, elige) : null;
+      : elige === 'para_aprobar' ? (x?.archivos.length ? null : 'no tiene un boceto cargado en el pedido. Si falta, marcá que falta.') : elige && elige !== 'sin_logo' ? choca(x, elige) : null;
     if (error) { fallas.push({ task_id: a.task_id, nombre: a.nombre, error: `${a.nombre}: ${error}` }); continue; }
+    // «Va sin logo», o sacarlo: el producto entero de una vez, y los talles que siguen ya lo tienen.
+    if (elige === 'sin_logo' || (!elige && x?.sin_logo)) {
+      const k = `${a.pdv_task}|${a.grupo_talle ?? a.task_id}`;
+      if (!vistos.has(k)) {
+        vistos.add(k);
+        const falla = await marcarArticuloSinLogo(db, ctx, a, elige === 'sin_logo').then(() => null, (e) => { if (e instanceof HttpError) return e.message; throw e; });
+        if (falla) { fallas.push({ task_id: a.task_id, nombre: a.nombre, error: `${a.nombre}: ${falla}` }); continue; }
+      }
+      if (elige) { await db.prepare('DELETE FROM produccion_boceto WHERE task_id = ?').bind(a.task_id).run(); cambiados++; continue; }
+    }
     if (elige === 'para_aprobar') await cambiarArchivo(db, ctx, x!.archivos[0].id, 'para_aprobar');
-    if (elige && elige !== 'para_aprobar') await ponerMarca(db, ctx, a.task_id, x, elige);
+    if (elige && elige !== 'para_aprobar') await ponerMarca(db, ctx, a.task_id, x, elige as MarcaBoceto);
     else await db.prepare('DELETE FROM produccion_boceto WHERE task_id = ?').bind(a.task_id).run();
     cambiados++;
   }

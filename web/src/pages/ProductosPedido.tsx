@@ -12,7 +12,7 @@ import { AmpliarFoto, cambiarFotoDelPedido, FotoProducto, type CambiarFoto } fro
 import { NotasDelProducto, useCambioNotas, type ResumenNotas } from '../notasProducto';
 import { LogoProducto, logoDe, useLogos } from './Logos';
 import { Boceteador, useBoceteadorDeLink, usePuedeBocetear, type AbrirBoceteador } from './Boceteador';
-import { AvisoSubida, BocetoChips, BocetoVisor, BotonArchivos, BotonBocetoProducto, FilaCliente, SoltarBocetos, usePuedeMandarCliente, VentanaCliente, type AbrirCliente, useBocetos, useSubirBocetos, type Boceto, type ProductoRef } from './Bocetos';
+import { CasillaSinLogo, AvisoSubida, BocetoChips, BocetoVisor, BotonArchivos, BotonBocetoProducto, FilaCliente, SoltarBocetos, usePuedeMandarCliente, VentanaCliente, type AbrirCliente, useBocetos, useSubirBocetos, type Boceto, type ProductoRef } from './Bocetos';
 import { useCambioArchivos } from './CargarAdjunto';
 import { BotonNp, ChipNpProducto, ModalNp, useNp } from './NpProveedor';
 
@@ -219,7 +219,8 @@ export function ProductosPedido({ recordId, max, onCambio, empresas = '', res }:
             {notas}
           </div>}
           {/* «Logo» y «Boceto» siempre a la vista, también plegado, con lo que ya está en verde (23/12/2026). En los entregados, al abrir. */}
-          {(abierto || !entradaEntregada(x)) && <div className="producto-acciones">
+          {(abierto || !entradaEntregada(x)) && (filas as any)[0].sin_logo && <div className="producto-acciones"><CasillaSinLogo nombre={nombre} puede={edita} />{abierto && notas}</div>}
+          {(abierto || !entradaEntregada(x)) && !(filas as any)[0].sin_logo && <div className="producto-acciones">
             <LogoProducto compacto puede={edita} type="order" recordId={recordId} producto={claveLogo} productoNombre={nombre} res={lg.data} onCambio={() => lg.reload()} />
             {progreso ? <span className="boceto-subiendo" aria-hidden><span className="spinner"><Cargando icono /></span>{progreso.fase === 'subiendo' ? `Subiendo… ${Math.round(progreso.pct * 100)} %` : 'Guardando en Drive…'}</span>
               : bo.data && <BotonBocetoProducto nombre={nombre} lista={archivos} talles={x.k === 'grupo'} puede={edita && puedeSubir} subiendo={sub.subiendo}

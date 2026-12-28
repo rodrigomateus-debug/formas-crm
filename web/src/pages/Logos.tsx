@@ -294,7 +294,7 @@ function ElegirLogo({ type, recordId, producto, productoNombre, res, onClose, on
       <button className="btn" onClick={onClose} disabled={subiendo}>Cerrar</button>
     </>}>
       {!res.company_id ? <p className="muted" style={{ margin: 0 }}>Este {type === 'order' ? 'pedido' : 'negocio'} no tiene empresa: asociale una para guardar sus logos.</p> : <>
-        <p className="small muted" style={{ margin: 0 }}>{res.logos.length ? 'Los que ya se usaron para esta empresa. Elegí cuál va en este producto; si no elegís ninguno, queda sin logo.' : 'Esta empresa todavía no tiene logos: subí el original en curvas.'}</p>
+        <p className="small muted" style={{ margin: 0 }}>{res.logos.length ? 'Los que ya se usaron para esta empresa. Elegí cuál va en este producto. Si se entrega liso, elegí «Va sin logo»; si no elegís nada, queda pendiente.' : 'Esta empresa todavía no tiene logos: subí el original en curvas.'}</p>
         <SoltarBocetos className="logo-grilla soltar" onArchivos={(f) => puede && subir(f.slice(0, 1))} aviso="Soltá el logo acá">
           {res.logos.map((l) => {
             const sel = elegidoId === l.id;
@@ -319,6 +319,7 @@ function ElegirLogo({ type, recordId, producto, productoNombre, res, onClose, on
               <span className="small muted">Queda guardado en la empresa</span>
             </BotonArchivos>
           )}
+          {puede && <button type="button" className="logo-op logo-op-nuevo logo-op-sin" onClick={onClose}><Icon name="box" size={18} />Va sin logo<span className="small muted">Se entrega liso, no lleva boceto</span></button>}
         </SoltarBocetos>
         {!res.configurado && <p className="small muted" style={{ margin: 0 }}>Para subir logos falta elegir la carpeta de Drive (Configuración → Integraciones).</p>}
         {elegidoId && puede && <button className="btn sm ghost" style={{ alignSelf: 'flex-start' }} onClick={() => elegir(null)}>Sacar el logo de este producto</button>}

@@ -1745,7 +1745,8 @@ function CostoLogoChip({ c, cantidad, talles }: { c?: CostoLogo | null; cantidad
 // De las notas, solo el aviso de las cargadas: agregar una va en las acciones de la fila o, en la tarjeta del tablero, en la
 // esquina del producto (las dos, solo al pasar el mouse).
 function ChipsArticulo({ a, p, v, onBoceto }: { a: Articulo; p: Pdv; v: Vista; onBoceto?: () => void }) {
-  return <div className="prod-art-chips"><IconoBoceto arts={[a]} p={p} /><ChipBoceto a={a} onClick={onBoceto} /><ChipGenerico g={a.generico} sinDetalle={a.sin_detalle} /><KitChip a={a} /><ChipNc nombre={a.nombre} /><ChipNp np={a.np} /><AvisoLogo estado={a.logo} /><CostoLogoChip c={a.costo_logo} cantidad={a.cantidad} /><ChipMail m={a.mail_impresor} />{a.notas && <Notas a={a} p={p} v={v} />}</div>;
+  const sl = (a as any).sin_logo;
+  return <div className="prod-art-chips">{sl ? <span className="chip-sin-logo">Va sin logo</span> : <><IconoBoceto arts={[a]} p={p} /><ChipBoceto a={a} onClick={onBoceto} /></>}<ChipGenerico g={a.generico} sinDetalle={a.sin_detalle} /><KitChip a={a} /><ChipNc nombre={a.nombre} /><ChipNp np={a.np} />{!sl && <AvisoLogo estado={a.logo} />}<CostoLogoChip c={sl ? null : a.costo_logo} cantidad={a.cantidad} /><ChipMail m={a.mail_impresor} />{a.notas && <Notas a={a} p={p} v={v} />}</div>;
 }
 
 // Se sacó del pedido en Finnegans después de armado el PDV (pedido de Rodrigo del 18/12/2026, cambiosFinnegans.ts). El Hub

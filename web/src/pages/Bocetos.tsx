@@ -328,6 +328,13 @@ export function CasillaVacia({ titulo }: { titulo: string }) {
   return <span className="producto-casillero nada"><span className="producto-casillero-texto"><b>{titulo}</b><span>Sin cargar</span></span></span>;
 }
 
+export function CasillaSinLogo({ nombre, puede }: { nombre: string; puede: boolean }) {
+  const dentro = <><span className="producto-casillero-mini"><Icon name="box" size={18} /></span>
+    <span className="producto-casillero-texto"><b>Va sin logo</b><span>Se entrega liso, no lleva boceto</span></span></>;
+  if (!puede) return <span className="producto-casillero sin-logo">{dentro}</span>;
+  return <MenuMas label={`${nombre} va sin logo`} ancho={230} items={[{ label: 'Ahora lleva logo', icon: 'edit', onClick: () => {} }]} boton={{ className: 'producto-casillero sin-logo', title: `${nombre} va sin logo`, contenido: dentro }} />;
+}
+
 export function BocetoMini({ b }: { b: Pick<Boceto, 'id' | 'nombre' | 'mime'> }) {
   const ref = useRef<HTMLSpanElement>(null);
   const hoja = usePrimeraHoja(esPdf(b) ? urlArchivo(b) : null, ref);

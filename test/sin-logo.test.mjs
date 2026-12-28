@@ -10,7 +10,7 @@ const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
 const CONFIRMADO = '4b27b500-f031-4927-9811-68a0b525cbae', ANTICIPO = '937ea84d-0a4f-4dcf-9028-3f9c2aafbf03';
 const BOCETO = 'aa99e8d0-c1d5-4071-b915-d240bbb1aed9', LISTO = '3725360f-519b-4b18-a593-494d60a29c9f';
-let n = 1730000 + Math.floor(Math.random() * 3000) * 3;   // rango propio de esta prueba
+let n = 1910000 + Math.floor(Math.random() * 3000) * 3;   // rango propio de esta prueba
 async function call(method, path, body, headers = {}) {
   const res = await fetch(`${CRM}/api${path}`, { method, headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
   const t = await res.text();

@@ -10,7 +10,7 @@ const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const CAPTURAS = process.env.CAPTURAS;
 const RUN = Date.now().toString(36);
 const CONFIRMADO = '4b27b500-f031-4927-9811-68a0b525cbae';
-const NPDV = String(1740000 + Math.floor(Math.random() * 9000));   // rango propio de esta prueba
+const NPDV = String(1920000 + Math.floor(Math.random() * 9000));   // rango propio de esta prueba
 const PRODUCTOS = [['BOT', 'Botella térmica 500 ml', 120, '<rect x="24" y="6" width="12" height="8" rx="2" fill="#334"/><rect x="19" y="14" width="22" height="42" rx="6" fill="#3d7ea6"/>'],
   ['CAJ', 'Caja de cartón microcorrugado', 120, '<path d="M10 24l20-9 20 9v22l-20 9-20-9z" fill="#c49a6c"/><path d="M10 24l20 9 20-9M30 33v22" stroke="#8a6238" fill="none"/>'],
   ['TAZ', 'Taza de cerámica blanca', 60, '<rect x="14" y="18" width="26" height="28" rx="4" fill="#fff" stroke="#99a"/><path d="M40 24c10 0 10 14 0 14" fill="none" stroke="#99a" stroke-width="3"/>']];

@@ -17,7 +17,9 @@ export const login = new Hono<App>();
 const configurado = (env: Env) => !!(env.GOOGLE_OAUTH_CLIENT_ID && env.GOOGLE_OAUTH_CLIENT_SECRET && env.SESSION_SECRET);
 const COOKIE_IDA = 'crm_login';   // el estado del ida y vuelta a Google (10 minutos)
 // Solo se vuelve a una página del mismo CRM («/pedidos/123»), nunca a otro sitio.
-const volverSeguro = (v: string | null | undefined) => (v && /^\/(?!\/)/.test(v) && !v.startsWith('/auth/') && !v.startsWith('/login') ? v : '/');
+// Solo una ruta interna del Hub: arranca con una barra y no con algo que el navegador pueda tomar como otro origen, y nunca
+// el propio login. Así `volver` no lleva a una página de afuera.
+const volverSeguro = (v: string | null | undefined) => (v && /^\/(?![/\\])/.test(v) && !v.startsWith('/auth/') && !v.startsWith('/login') ? v : '/');
 const seguro = (req: Request) => new URL(req.url).protocol === 'https:';
 const cookie = (req: Request, nombre: string, valor: string, maxAge: number, path = '/') =>
   `${nombre}=${encodeURIComponent(valor)}; Path=${path}; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${seguro(req) ? '; Secure' : ''}`;

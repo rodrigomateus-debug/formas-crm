@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { http, useAsync, useMeta, formatValue, type CrmRecord } from '../lib';
 import { EtapaPedido, OcLinks, PersonaProd, TallesProducto, type OcRef, type PersonaProduccion } from '../components';
-import { dia, Flecha, FotoProducto, hoyIso } from './Produccion';
+import { FotoProducto } from '../FotoProducto';
+import { dia, Flecha, hoyIso } from './Produccion';
 import { verboColapsar } from '../vistaControles';
 import { LlevaProducto, Resaltado } from '../productoBuscado';
 import { ETAPA_BOCETO, esCorporate } from '../etapasPedido';

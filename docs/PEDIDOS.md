@@ -404,6 +404,21 @@ opciones (aviso de Rodrigo del 7/11/2026: un cuaderno negro y uno gris, y el cli
 fotos que productos. Los pedidos de NoEstres no pasan por el STP. Una fila sin foto
 borra la que había; `GET /hooks/productos/imagenes` dice qué llegó la última vez.
 
+### Ver la foto grande y cambiarla (28/12/2026)
+
+Tocar la foto de un producto la abre grande encima de la pantalla (`web/src/FotoProducto.tsx`): se cierra con la cruz, Escape o un
+clic afuera, y lo de atrás queda como estaba. Quien puede cargarle el logo o el boceto tiene ahí «Cambiar foto» (o «Agregar foto» si
+no tiene).
+
+- La foto cargada vale **solo para ese producto en ese pedido**, y se ve igual en el pedido, Producción, Cronograma, Depósito y los
+  mails. Le gana a todas las de arriba, que se siguen actualizando abajo sin pisarla. «Volver a la original» borra la cargada.
+- Se guarda por artículo de Producción (`produccion_foto`, `guardarFoto` en `produccion.ts`), así dos genéricos con el mismo SKU
+  tienen cada uno la suya. Una prenda con talles tiene una sola, en todos sus talles. Si el pedido todavía no tiene PDV, la foto se
+  ve grande pero no se cambia.
+- Cambiarla no le mueve la foto a los demás productos: `fotosDeRenglones` reparte las de siempre y recién al final pone las cargadas.
+- API: `POST` (multipart `foto`, o `base64` con `tipo`, o `url`) y `DELETE /api/records/order/:id/productos/:task/foto`. Desde Claude:
+  `producto_foto`. Pruebas en `test/pantalla-foto-producto.test.mjs`.
+
 ## Bocetos de producción
 
 Pedido de Rodrigo del 6/11/2026: los bocetos (PDF, o una foto de referencia) que producción le manda a los impresores.

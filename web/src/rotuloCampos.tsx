@@ -10,7 +10,7 @@ import { sinTildes } from './tablas';
 // Rotulador (web/rotulador) y la ventana «Rótulos». En los dos se puede escribir a mano lo que haga falta.
 
 interface Opcion { key: string; titulo: string; detalle?: string | null; icono?: string; elegir: () => void }
-function CampoLista({ etiqueta, valor, onTexto, opciones, alAbrir, placeholder, nota }: { etiqueta: string; valor: string; onTexto: (t: string) => void; opciones: Opcion[]; alAbrir?: () => void; placeholder?: string; nota?: ReactNode }) {
+function CampoLista({ etiqueta, valor, onTexto, opciones, alAbrir, placeholder, nota, campo }: { etiqueta: string; valor: string; onTexto: (t: string) => void; opciones: Opcion[]; alAbrir?: () => void; placeholder?: string; nota?: ReactNode; campo?: string }) {
   const [abierto, setAbierto] = useState(false);
   const [activa, setActiva] = useState(-1);
   const caja = useRef<HTMLInputElement>(null);
@@ -24,7 +24,7 @@ function CampoLista({ etiqueta, valor, onTexto, opciones, alAbrir, placeholder, 
   const elegir = (o: Opcion) => { setAbierto(false); o.elegir(); };
   const abrir = () => { setAbierto(true); alAbrir?.(); };
   return (
-    <div className="field">
+    <div className="field" data-campo={campo}>
       <label className="field">{etiqueta}
         <input ref={caja} className="input" value={valor} maxLength={200} placeholder={placeholder} autoComplete="off" role="combobox" aria-expanded={mostrar} aria-autocomplete="list" aria-controls={mostrar ? id : undefined}
           aria-activedescendant={mostrar && activa >= 0 ? `${id}-${activa}` : undefined}
@@ -56,7 +56,7 @@ const UNIDAD = /,\s*((?:piso|p\.?\s?b|depto|dto|dpto|departamento|oficina|of|loc
 interface SugerenciaDir { place_id: string; texto: string; principal: string; secundario: string }
 export interface DireccionElegida { calle: string; localidad: string; place_id: string; sesion: string }
 
-export function CampoDireccion({ etiqueta, valor, onTexto, onElegir, placeholder }: { etiqueta: string; valor: string; onTexto: (t: string) => void; onElegir: (d: DireccionElegida) => void; placeholder?: string }) {
+export function CampoDireccion({ etiqueta, valor, onTexto, onElegir, placeholder, campo }: { etiqueta: string; valor: string; onTexto: (t: string) => void; onElegir: (d: DireccionElegida) => void; placeholder?: string; campo?: string }) {
   const sesion = useRef(sesionNueva());
   const [escribio, setEscribio] = useState(false);   // solo se le pregunta a Google por lo que la persona escribe
   const [lista, setLista] = useState<SugerenciaDir[]>([]);
@@ -88,7 +88,7 @@ export function CampoDireccion({ etiqueta, valor, onTexto, onElegir, placeholder
     } catch { if (mio === pedido.current) setNota('Google no responde: completala a mano.'); }
     sesion.current = sesionNueva();   // cada elección cierra la sesión que cobra Google
   };
-  return <CampoLista etiqueta={etiqueta} valor={valor} placeholder={placeholder} nota={nota} onTexto={(t) => { pedido.current++; setEscribio(true); setNota(''); onTexto(t); }}
+  return <CampoLista etiqueta={etiqueta} valor={valor} placeholder={placeholder} nota={nota} campo={campo} onTexto={(t) => { pedido.current++; setEscribio(true); setNota(''); onTexto(t); }}
     opciones={lista.map((s) => ({ key: s.place_id, titulo: s.principal, detalle: s.secundario, icono: 'pin', elegir: () => void elegir(s) }))} />;
 }
 

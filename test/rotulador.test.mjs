@@ -155,6 +155,16 @@ test('rotulador: la pantalla, en la compu y en el celular', { skip: navegador ? 
     assert.equal(await una.getByLabel('Dirección, piso o depto').inputValue(), 'Calle Inventada 742');
     assert.equal(new URL(q.url()).search, `?pdv=${p.n}`);
     assert.equal(await q.getByRole('button', { name: 'Imprimir', exact: true }).isDisabled(), true, 'sin bultos no imprime');
+    // Lo que falta lleva al campo, y el botón de imprimir está a la vista sin bajar.
+    await q.getByRole('button', { name: 'Falta decir cuántos bultos son.' }).click();
+    assert.equal(await una.getByLabel('Bultos').evaluate((e) => e === document.activeElement), true, 'el cursor va a Bultos');
+    await q.evaluate(() => window.scrollTo(0, 0));
+    const imprimir = await q.getByRole('button', { name: 'Imprimir', exact: true }).boundingBox();
+    assert.ok(imprimir.y >= 0 && imprimir.y + imprimir.height <= viewport.height, `${donde}: Imprimir a la vista`);
+    if (donde === 'celular') {
+      const chicos = await q.evaluate(() => [...document.querySelectorAll('main .btn, main .input')].filter((e) => e.offsetParent && e.getBoundingClientRect().height < 44).map((e) => e.getAttribute('aria-label') || e.textContent));
+      assert.deepEqual(chicos, [], 'con el dedo, 44 px o más');
+    }
 
     // Dividir: 40 tazas a otra dirección, por expreso.
     await una.getByRole('button', { name: 'Dividir entrega' }).click();
@@ -168,6 +178,7 @@ test('rotulador: la pantalla, en la compu y en el celular', { skip: navegador ? 
     assert.equal(await una.getByLabel('Cantidad de Taza inventada').inputValue(), '80');
     assert.equal(await dos.getByLabel('Cantidad de Taza inventada').inputValue(), '40');
     assert.equal(await dos.getByLabel('Cantidad de Gorra inventada').count(), 0);
+    assert.equal(await dos.getByLabel('Bultos').evaluate((e) => e === document.activeElement), true, 'la entrega nueva queda lista para completar');
     await una.getByLabel('Bultos').fill('2');
     await dos.getByLabel('Dirección, piso o depto').fill('Otra Inventada 15');
     await dos.getByLabel('Localidad, código postal y provincia').fill('X5000 Córdoba, Córdoba');

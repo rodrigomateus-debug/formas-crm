@@ -65,6 +65,7 @@ function Elegir({ onElegir, onAMano }: { onElegir: (pdv: string) => void; onAMan
         <label className="rtl-buscar"><Icon name="search" size={20} />
           <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Número de PDV o cliente" aria-label="Número de PDV o cliente" autoComplete="off" /></label>
       </form>
+      <button type="button" className="btn" onClick={onAMano}><Icon name="plus" size={16} />Hacer un rótulo en blanco</button>
       {error ? <AvisoError mensaje={error} reintentar={() => setVez(vez + 1)} /> : !r || !listo ? <Cargando chico texto="Buscando los PDV…" /> : <>
         <h2>{r.proximas ? 'Salen en estos días' : 'Resultados'}</h2>
         {r.pdvs.length ? <ul className="rtl-pdvs">{r.pdvs.map((p) => (
@@ -73,7 +74,6 @@ function Elegir({ onElegir, onAMano }: { onElegir: (pdv: string) => void; onAMan
             <span className="rtl-fecha">{p.entregado ? 'Entregado' : p.fecha ? dia(p.fecha) : 'Sin fecha'}</span></button></li>))}</ul>
           : <p className="rtl-nota">{r.proximas ? 'No hay entregas con fecha en estos días. Buscá el PDV por número o por cliente.' : texto.length < 2 ? 'Seguí escribiendo.' : 'No hay ningún PDV con eso.'}</p>}
       </>}
-      <button type="button" className="btn" onClick={onAMano}><Icon name="plus" size={16} />Hacer un rótulo en blanco</button>
     </section>
   );
 }
@@ -87,8 +87,8 @@ function CargarPdv({ pdv, onVolver, onAMano }: { pdv: string; onVolver: () => vo
   }, [pdv]);
   useEffect(pedir, [pedir]);
   if (error) return <section className="rtl-elegir">
-    {error.noEsta ? <p role="alert">{error.mensaje}</p> : <AvisoError mensaje={error.mensaje} reintentar={pedir} />}
-    <div className="rtl-botones"><button type="button" className="btn" onClick={onVolver}>Elegir otro PDV</button>
+    {error.noEsta ? <div role="alert"><h1>{error.mensaje.replace(/\.$/, '')}</h1><p className="rtl-nota">Revisá el número. Si todavía no se cargó, podés armar el rótulo a mano.</p></div> : <AvisoError mensaje={error.mensaje} reintentar={pedir} />}
+    <div className="rtl-botones"><button type="button" className="btn primary" onClick={onVolver}>Elegir otro PDV</button>
       {error.noEsta && <button type="button" className="btn" onClick={onAMano}>Armar el rótulo a mano</button>}</div>
   </section>;
   if (!datos) return <Cargando texto={`Cargando el PDV ${pdv}…`} />;

@@ -31,6 +31,9 @@ depósito» hay un enlace arriba. Los perfiles son los mismos que ven los rótul
   nuevo** pide nombre y dirección y lo guarda ahí, «sin probar» (el Cronograma lo propone después de los conocidos). Si ya hay uno
   igual usa ese, y si hay uno parecido pregunta. Lo puede cargar cualquiera que ve los rótulos, también el Depósito; corregirlo o
   borrarlo sigue siendo de Logística. También se puede escribir uno a mano, solo para ese rótulo.
+- **Imprimir está siempre a la vista**: arriba del rótulo en la compu y fijo abajo en la tablet y el celular, donde todo mide 44 px o
+  más. Si algo falta, el mensaje lleva al campo. Una entrega nueva queda con el cursor donde hay que seguir.
+- Si va al interior y el Hub propone un expreso, «Usar este» lo carga.
 - La dirección y el expreso funcionan igual en la ventana «Rótulos» del Depósito y del Cronograma (`web/src/rotuloCampos.tsx`).
 - **Nada de eso toca el pedido, el Cronograma ni los bultos anotados.** Los cambios se recuerdan 30 días en ese navegador, y
   «Volver a lo del Hub» los descarta. Si el pedido cambió después, lo avisa.

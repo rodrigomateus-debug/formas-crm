@@ -47,7 +47,7 @@ export async function buscarParaRotular(db: D1Database, user: User, q: unknown):
 }
 
 export interface EntregaRotulador extends Omit<DestinoRotulo, 'nombre'> {
-  nombre: string; fecha: string | null; hecha: boolean; bultos: number | null; renglones: RenglonRotulo[];
+  nombre: string; propuesto?: string; fecha: string | null; hecha: boolean; bultos: number | null; renglones: RenglonRotulo[];
 }
 
 // Un PDV con todas sus entregas: una por día y por lugar. Las que no tienen fecha, también (`fecha: null`).
@@ -69,10 +69,10 @@ export async function pdvParaRotular(env: Env, user: User, q: unknown) {
   for (const t of tarjetas) {
     const ids = new Set(t.productos.flatMap((p) => p.ids));
     const paradas = ruta.paradas.filter((p) => p.movimientos.some((m) => ids.has(m.id)));
-    const destinos = paradas.map((p) => {
+    const destinos: Array<{ d: DestinoRotulo & { propuesto?: string }; hecha: boolean }> = paradas.map((p) => {
       const d = destinoDe(t, p, proveedores);
       if (p.interior && !p.expreso) d.avisos.push(p.expreso_propuesto ? `Va al interior y no tiene expreso cargado. Puede ir por ${p.expreso_propuesto.nombre}.` : 'Va al interior y no tiene expreso cargado.');
-      return { d, hecha: p.movimientos.filter((m) => ids.has(m.id)).every((m) => m.hecho) };
+      return { d: { ...d, propuesto: p.interior && !p.expreso ? p.expreso_propuesto?.nombre : undefined }, hecha: p.movimientos.filter((m) => ids.has(m.id)).every((m) => m.hecho) };
     });
     if (!destinos.length) destinos.push({ d: sinParada(t, t.productos.every((p) => p.ids.every((id) => retira.has(id))), proveedores), hecha: t.hecho });
     // Con varios lugares el mismo día, los bultos anotados son de todos juntos: no se sabe cuántos van a cada uno.

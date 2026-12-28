@@ -4,11 +4,12 @@ import { armarBultos, type DatosRotulo, type ProductoRotulo, type RenglonRotulo 
 // Las entregas del Rotulador: lo que llega del Hub (src/worker/rotulador.ts) y lo que la persona cambia encima. Los cambios se
 // recuerdan solo en este navegador, por PDV; no tocan el pedido ni el Cronograma.
 export type Campos = Pick<DatosRotulo, 'destinatario' | 'contacto' | 'calle' | 'localidad' | 'expreso'>;
-export interface EntregaHub extends Campos { nombre: string; fecha: string | null; hecha: boolean; bultos: number | null; renglones: RenglonRotulo[]; productos: ProductoRotulo[]; avisos: string[] }
+export interface EntregaHub extends Campos { nombre: string; fecha: string | null; hecha: boolean; bultos: number | null; renglones: RenglonRotulo[]; productos: ProductoRotulo[]; avisos: string[]; propuesto?: string }
 export interface DatosPdv { pdv: string; cliente: string; unidad: string; hoy: string; entregas: EntregaHub[] }
 export interface Producto { id: string; nombre: string; cantidad: string }
 export interface Entrega extends Campos {
   id: string; fecha: string | null; hecha: boolean; imprime: boolean; fragil: boolean; bultos: string; productos: Producto[]; renglones: RenglonRotulo[]; avisos: string[];
+  propuesto?: string;   // el expreso que propone el Hub si va al interior
   calleHub: string;   // la dirección que trajo el Hub: si se cambió, el aviso de «no está confirmada» ya no va
 }
 
@@ -18,7 +19,7 @@ export const aTexto = (n: number | null) => (n == null ? '' : String(n).replace(
 
 export const delHub = (d: DatosPdv): Entrega[] => d.entregas.map((e, i) => ({
   id: `h${i}`, destinatario: e.destinatario, contacto: e.contacto, calle: e.calle, localidad: e.localidad, expreso: e.expreso, calleHub: e.calle, fecha: e.fecha, hecha: e.hecha, imprime: !e.hecha,
-  fragil: false, bultos: e.bultos ? String(e.bultos) : '', renglones: e.renglones, avisos: e.avisos, productos: e.productos.map((p) => ({ id: p.id, nombre: p.nombre, cantidad: aTexto(p.cantidad) })),
+  fragil: false, bultos: e.bultos ? String(e.bultos) : '', renglones: e.renglones, avisos: e.avisos, propuesto: e.propuesto, productos: e.productos.map((p) => ({ id: p.id, nombre: p.nombre, cantidad: aTexto(p.cantidad) })),
 }));
 export const enBlanco = (): Entrega => ({ id: nuevoId(), destinatario: '', contacto: '', calle: '', localidad: '', expreso: '', calleHub: '', fecha: null, hecha: false, imprime: true, fragil: false, bultos: '', renglones: [], avisos: [],
   productos: [{ id: nuevoId(), nombre: '', cantidad: '' }] });

@@ -10,14 +10,14 @@
 
   /* Menú compacto: el ícono con su nombre siempre a la vista abajo. */
   .shell:not(.menu-entero) { --sidebar-w: 92px; }
-  .shell:not(.menu-entero) .sidebar { overflow: visible; min-height: 0; padding: 0 4px; position: relative; z-index: 46; }
-  .shell:not(.menu-entero) .sidebar .brand { margin: 0 -4px 4px; padding: 0 12px; justify-content: center; overflow: hidden; }
+  .shell:not(.menu-entero) .sidebar { overflow: visible; min-height: 0; padding: 0 2px; position: relative; z-index: 46; }
+  .shell:not(.menu-entero) .sidebar .brand { margin: 0 -2px 4px; padding: 0 12px; justify-content: center; overflow: hidden; }
   .shell:not(.menu-entero) .sidebar .brand img { width: 68px; }
   .shell:not(.menu-entero) .sidebar .brand span { display: none; }
-  .shell:not(.menu-entero) .sidebar-nav { margin: 0 -4px; padding: 0 4px 8px; scrollbar-width: none; }
+  .shell:not(.menu-entero) .sidebar-nav { margin: 0 -2px; padding: 0 2px 8px; scrollbar-width: none; }
   .shell:not(.menu-entero) .nav-link { flex-direction: column; justify-content: center; gap: 3px; height: auto; min-height: 46px; padding: 5px 0;
     font-size: 11px; line-height: 1.15; letter-spacing: -.035em; text-align: center; }
-  .shell:not(.menu-entero) .nav-link.active::before { left: -4px; top: 13px; }
+  .shell:not(.menu-entero) .nav-link.active::before { left: -2px; top: 13px; }
   .shell:not(.menu-entero) .nav-link .count { position: absolute; top: 2px; left: calc(50% + 8px); margin: 0; padding: 1px 5px; border-radius: var(--r-pill);
     background: var(--ui-surface-navy-2); color: #fff; font-size: 10px; letter-spacing: 0; }
   .shell:not(.menu-entero) .nav-link .count.badge { background: var(--ui-negative); color: var(--ui-surface); }
@@ -27,7 +27,7 @@
   .shell:not(.menu-entero) .nav-group { height: 0; margin: 5px 8px; padding: 0; overflow: hidden; }
   .shell:not(.menu-entero) .nav-group-btn { visibility: hidden; }
   .shell:not(.menu-entero) .nav-vacio { display: none; }
-  .shell:not(.menu-entero) .me-wrap { margin: 0 -4px; padding: 6px; }
+  .shell:not(.menu-entero) .me-wrap { margin: 0 -2px; padding: 6px; }
   .shell:not(.menu-entero) .me { justify-content: center; padding: 4px; }
   .shell:not(.menu-entero) .me > div, .shell:not(.menu-entero) .me > svg { display: none; }
   .shell:not(.menu-entero) .me-menu { left: 8px; right: auto; width: 250px; }

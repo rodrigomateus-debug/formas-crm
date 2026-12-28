@@ -4,6 +4,7 @@ import { primaryCompanyId } from './associations';
 import { bajarArchivo, subirArchivo } from './drive';
 import { normArchivo } from './adjuntosAsignados';
 import { tocarActividad } from './records';
+import { llevaLogo } from './sinLogo';
 
 // Logos del cliente (pedido de Rodrigo del 13/11/2026): el original «en curvas» (AI, EPS, CDR, SVG, PDF…) se sube una vez a
 // la empresa (Drive: <empresa>/Logos) y se usa en todos sus pedidos y negocios. En cada producto (y su boceto) se elige cuál
@@ -173,7 +174,7 @@ export async function quitarLogo(db: D1Database, id: number) {
 
 // Elegir el logo de un producto del pedido o negocio (null: ninguno). Tiene que ser de la empresa del registro.
 // Si el boceto de ese producto ya está en ClickUp, el logo nuevo se manda también.
-export async function elegirLogo(db: D1Database, ctx: Ctx, rec: { id: number; object_type: string }, producto: string, logoId: number | null) {
+export async function elegirLogo(db: D1Database, ctx: Ctx, rec: { id: number; object_type: string }, producto: string, logoId: number | null, nombre?: string | null) {
   if (!['order', 'deal'].includes(rec.object_type)) throw new HttpError(400, 'El logo se elige en los productos de un pedido o negocio.');
   const p = producto.trim();
   if (!p) throw new HttpError(400, 'Falta el producto.');
@@ -185,6 +186,7 @@ export async function elegirLogo(db: D1Database, ctx: Ctx, rec: { id: number; ob
     await db.prepare(`INSERT INTO producto_logos (record_id, producto, logo_id, user_id, updated_at) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT (record_id, producto) DO UPDATE SET logo_id = excluded.logo_id, user_id = excluded.user_id, updated_at = excluded.updated_at`)
       .bind(rec.id, p, logoId, ctx.user.id, new Date().toISOString()).run();
+    await llevaLogo(db, rec.id, p, nombre);   // si iba sin logo, ya no
   }
   if (rec.object_type === 'order') await encolarLogo(db, rec.id, p, ctx.user.id);
   return logoDelProducto(db, rec.id, p);

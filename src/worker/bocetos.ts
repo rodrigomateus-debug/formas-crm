@@ -1,3 +1,4 @@
+import { llevaLogo } from './sinLogo';
 import { estadoArchivo } from './bocetoRegla';
 import type { Ctx, Env, User } from './env';
 import { HttpError } from './env';
@@ -152,6 +153,7 @@ export async function subirBoceto(env: Env, ctx: Ctx, rec: { id: number; object_
     VALUES (?, ?, ?, ?, '${AL_CARGAR}', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`).bind(rec.id, producto, datos.producto_nombre?.trim() || producto, tipo, version, archivo.name || 'boceto',
     mime, archivo.size, f.id, f.link, ctx.user.id, editable?.id ?? null, datos.nota?.trim().slice(0, 500) || null, datos.origen_id ?? null).first<{ id: number }>();
   await alCliente(db, rec.id, row!.id);
+  await llevaLogo(db, rec.id, producto, datos.producto_nombre);   // si iba sin logo, ya no
   await tocarActividad(db, rec.id).run();   // subir un boceto cuenta como actividad
   return (await db.prepare(`SELECT ${COLS} FROM bocetos b WHERE b.id = ?`).bind(row!.id).first<Boceto>())!;
 }
@@ -178,6 +180,7 @@ export async function bocetoDesdeAdjunto(db: D1Database, ctx: Ctx, rec: { id: nu
     a.nombre, a.mime, a.size, a.drive_id, `https://drive.google.com/file/d/${a.drive_id}/view`, deBoceto ? Number(deBoceto) : null, ctx.user.id,
     sinAprobar ? original!.estado : AL_CARGAR, sinAprobar || original?.record_id === rec.id ? original!.cliente : null).first<{ id: number }>();
   await alCliente(db, rec.id, row!.id);
+  await llevaLogo(db, rec.id, producto, datos.producto_nombre);   // si iba sin logo, ya no
   await tocarActividad(db, rec.id).run();
   return bocetoPorId(db, row!.id);
 }
@@ -205,6 +208,7 @@ export async function actualizarBoceto(db: D1Database, id: number, cambios: { es
     .bind(cambios.estado ?? b.estado, cambios.tipo ?? b.tipo, producto,
       cambios.producto_nombre === undefined ? (otroProducto ? producto : b.producto_nombre) : cambios.producto_nombre?.trim() || producto,
       otroProducto ? await siguienteVersion(db, b.record_id, producto) : b.version, otroProducto ? 1 : 0, otroProducto ? 1 : 0, id).run();
+  if (otroProducto) await llevaLogo(db, b.record_id, producto, cambios.producto_nombre);
   // Aprobarlo a mano (alguien ya sabe que está bien) cierra lo que se esperaba del cliente.
   if (cambios.estado === 'aprobado' && b.cliente && b.cliente !== 'aprobado') await aprobarDelCliente(db, b, userId);
   // Quién lo aprobó y cuándo (la conversación del pedido lo muestra); al volverlo a «para aprobar», se borra, y deja de
@@ -240,6 +244,7 @@ export async function copiarBoceto(db: D1Database, ctx: Ctx, b: Boceto, orderId:
     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, (SELECT datos_drive_id FROM bocetos WHERE id = ?12), ?14) RETURNING id`).bind(orderId, producto, productoNombre || producto || b.producto_nombre, b.tipo, b.cliente === 'cambios' ? b.estado : estado, version,
     b.nombre, b.mime, b.size, b.drive_id, b.drive_link, b.id, ctx.user.id, b.cliente).first<{ id: number }>();
   await alCliente(db, orderId, row!.id);
+  await llevaLogo(db, orderId, producto, productoNombre);
   await tocarActividad(db, orderId).run();
   return bocetoPorId(db, row!.id);
 }

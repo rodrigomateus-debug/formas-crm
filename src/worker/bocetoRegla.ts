@@ -7,7 +7,9 @@
 export type Boceto = 'falta' | 'para_aprobar' | 'esperando_cliente' | 'aprobado' | 'no_lleva' | 'sin_dato';
 export type MarcaBoceto = 'falta' | 'aprobado' | 'no_lleva';
 // Lo que se elige en la ventana: una marca o, si hay un archivo cargado que está mal, pasarlo a «para aprobar».
-export type EligeBoceto = MarcaBoceto | 'para_aprobar';
+// sin_logo: se entrega liso (sinLogo.ts); se guarda en el producto del pedido, no como marca del boceto.
+export type EligeBoceto = MarcaBoceto | 'para_aprobar' | 'sin_logo';
+export const VA_SIN_LOGO = 'Va sin logo';
 export const MARCAS_BOCETO: readonly MarcaBoceto[] = ['aprobado', 'falta', 'no_lleva'];
 export const NOMBRE_BOCETO: Record<Boceto, string> = { falta: 'Falta boceto', para_aprobar: 'Boceto para aprobar', esperando_cliente: 'Esperando al cliente', aprobado: 'Boceto aprobado', no_lleva: 'No lleva boceto', sin_dato: '¿Boceto?' };
 
@@ -54,9 +56,30 @@ export interface BocetosSueltos { total: number; bocetos: number[]; conversacion
 export type IconoBoceto = 'asignado' | 'sin_asignar';
 const YA_PRODUCIDO = ['listo para entergar', 'listo para entregar', 'entregados', 'anulado', 'anulada', 'cancelado'];
 // `piezas`: un kit que se desglosa; el boceto es de cada pieza. Lo que no lleva boceto o ya se produjo no espera ninguno.
+export const leFaltaBoceto = (a: { estado: string; boceto?: Boceto | null; boceto_id?: number | null; piezas?: number }) =>
+  !a.boceto_id && !a.piezas && a.boceto !== 'no_lleva' && !YA_PRODUCIDO.includes(a.estado);
 export function iconoBoceto(a: { estado: string; boceto?: Boceto | null; boceto_id?: number | null; piezas?: number }, sueltos: BocetosSueltos | null | undefined): IconoBoceto | null {
   if (a.boceto_id) return 'asignado';
-  return sueltos?.total && !a.piezas && a.boceto !== 'no_lleva' && !YA_PRODUCIDO.includes(a.estado) ? 'sin_asignar' : null;
+  return sueltos?.total && leFaltaBoceto(a) ? 'sin_asignar' : null;
+}
+// El de la fila del PDV (Ro, 28/12/2026): verde solo si todos sus productos tienen boceto; naranja con la cuenta («2/3») si a
+// alguno le falta; naranja sin cuenta si ninguno tiene y hay sin asignar; si no hay ninguno, nada. Los talles de una prenda son un
+// solo producto. No cuentan los anulados, los que no llevan boceto ni los que ya se produjeron sin uno: a esos no les falta.
+export interface IconoPdv { icono: IconoBoceto; con: number; de: number }
+const ANULADOS = ['anulado', 'anulada', 'cancelado'];
+export function iconoBocetoPdv(arts: Array<Parameters<typeof iconoBoceto>[0] & { grupo?: string | null }>, sueltos: BocetosSueltos | null | undefined): IconoPdv | null {
+  const productos = new Map<unknown, { con: boolean; falta: boolean }>();
+  for (const a of arts) {
+    if (ANULADOS.includes(a.estado)) continue;
+    const x = productos.get(a.grupo ?? a) ?? { con: false, falta: false };
+    if (a.boceto_id) x.con = true;
+    else if (leFaltaBoceto(a)) x.falta = true;
+    productos.set(a.grupo ?? a, x);
+  }
+  const con = [...productos.values()].filter((x) => x.con).length;
+  const falta = [...productos.values()].filter((x) => !x.con && x.falta).length;
+  if (!con && !(falta && sueltos?.total)) return null;
+  return { icono: falta ? 'sin_asignar' : 'asignado', con, de: con + falta };
 }
 export const esNombreDeBoceto = (nombre: string | null | undefined) => /\bboceto/.test(llano(nombre));
 
@@ -70,7 +93,7 @@ export const estadoArchivo = (b: { estado: string; cliente?: string | null }): E
 export function bocetoDe(x: { estado: string; archivo: { estado: EstadoArchivo; nuevo: string } | null; marca: { marca: MarcaBoceto; at: string } | null; sinLogo: boolean }): Boceto | null {
   if (x.archivo?.estado === 'aprobado') return 'aprobado';
   if (x.archivo) return x.marca?.marca === 'no_lleva' && x.marca.at >= x.archivo.nuevo ? 'no_lleva' : x.archivo.estado;
-  if (x.marca) return x.marca.marca;
   if (x.sinLogo) return 'no_lleva';
+  if (x.marca) return x.marca.marca;
   return x.estado === ESPERA_BOCETO ? 'falta' : x.estado === EN_IMPRESOR ? 'sin_dato' : null;
 }

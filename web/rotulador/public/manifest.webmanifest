@@ -1,0 +1,18 @@
+{
+  "name": "Rotulador · Formas Hub",
+  "short_name": "Rotulador",
+  "description": "Los rótulos de las cajas de cada PDV.",
+  "lang": "es-AR",
+  "dir": "ltr",
+  "id": "/rotulador/",
+  "start_url": "/rotulador/",
+  "scope": "/rotulador/",
+  "display": "standalone",
+  "background_color": "#f4f5f9",
+  "theme_color": "#000085",
+  "icons": [
+    { "src": "/hub-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/hub-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/hub-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

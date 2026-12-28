@@ -39,7 +39,7 @@ pasa por el Worker ni por la base.
 
 ## Dónde y quién
 
-Todos los perfiles, en la compu, el celular, la app instalada, el Depósito y Prioridades. No va en la app de los choferes: tiene que andar
+Todos los perfiles, en la compu, el celular, la app instalada, el Depósito, Prioridades y el Rotulador. No va en la app de los choferes: tiene que andar
 sin señal y no se la puede tapar en la calle; ya busca la versión nueva cada vez que se abre.
 
 Desde Claude: `quien_esta_en_el_hub` marca `version_vieja` a quien tiene abierta una pestaña anterior.

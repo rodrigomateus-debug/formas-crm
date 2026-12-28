@@ -29,13 +29,16 @@ const BUSCAR = TIPOS.flatMap(([uno, varios]) => [...new Set([plano(uno), plano(v
   .sort((a, b) => b.clave.length - a.clave.length);
 const mayuscula = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-// El nombre sin el proveedor (« - Zecat») ni lo repetido («Negro - Negro»), que al impresor no le sirven. `proveedores`: los nombres a sacar.
-const DE_CATALOGO = ['zecat', 'cdo', 'formas', 'nuevas formas', 'improm', 'promoproductos'];
+// El nombre sin el proveedor (« - Zecat») ni lo repetido («Negro - Negro»): al impresor no le sirven, y en el rótulo de una caja
+// el cliente no tiene que ver de qué importador es. `proveedores`: los nombres a sacar, además de los de los catálogos.
+const DE_CATALOGO = ['zecat', 'articulos promocionales', 'cdo', 'stocksur', 'cdo stocksur', 'stocksur cdo', 'formas', 'nuevas formas', 'improm', 'promoproductos', 'irion', 'zom', 'x trade', 'xtrade', 'maya', 'bello'];
 export function nombreParaImpresor(nombre: string, proveedores: string[] = []) {
   const partes = nombre.replace(/\s+/g, ' ').trim().split(/\s+-\s+/).filter((x) => plano(x));
   const saca = new Set([...DE_CATALOGO, ...proveedores.map(plano)].filter(Boolean));
-  if (partes.length > 1 && saca.has(plano(partes[partes.length - 1]))) partes.pop();
-  return partes.filter((x, i) => !i || !plano(partes[i - 1]).endsWith(plano(x))).join(' - ') || nombre.trim();
+  // En cualquier parte menos la primera, que es el producto («… - Zecat - Talle S»), o entre paréntesis («Taza (Zecat)»).
+  const quedan = partes.filter((x, i) => !i || !saca.has(plano(x)))
+    .map((x) => x.replace(/\s*\(([^()]*)\)/g, (todo, adentro: string) => (saca.has(plano(adentro)) ? '' : todo)).trim()).filter(Boolean);
+  return quedan.filter((x, i) => !i || !plano(quedan[i - 1]).endsWith(plano(x))).join(' - ') || nombre.trim();
 }
 
 export interface Corto { uno: string; varios: string }

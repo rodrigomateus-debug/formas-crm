@@ -1,6 +1,6 @@
 import type { Ctx, Env } from './env';
 import { HttpError } from './env';
-import { iconoBoceto, sinBoceto, type Boceto, type BocetosSueltos } from './bocetoRegla';
+import { iconoBoceto, iconoBocetoPdv, sinBoceto, type Boceto, type BocetosSueltos } from './bocetoRegla';
 import { llamarApi, type Exec } from './mcpPuente';
 
 // Producción desde Claude (produccion.ts). Pasa por las mismas rutas que la pantalla (mcpPuente.ts), así que valen los
@@ -34,10 +34,11 @@ export const PRODUCCION_TOOLS: Tool[] = [
       + '`para_avanzar` (true si el comercial lo pasó a «Listo para producción» y Producción todavía no movió ningún producto: la etiqueta «Para avanzar» de la pantalla; '
       + 'deja de serlo cuando un producto pasa a otro estado, asignarse no alcanza), `listo_desde` (desde cuándo espera) y `mensajes` (el «💬 N» de la pantalla: `total`, `conversacion`, `interno` y `ultimo`, la fecha del último; '
       + 'el chat interno solo se cuenta para Producción, Logística, Depósito y admin; sin mensajes, null). Los listos para avanzar vienen primero. '
+      + '`sin_logo: true` en un artículo: se entrega liso al cliente («Va sin logo»), no le falta logo ni boceto. Que falte el logo no quiere decir que vaya sin logo. '
       + 'Cada artículo trae `boceto`, aparte del estado: falta, para_aprobar (el último cargado en el pedido está mal y hay que corregirlo), esperando_cliente (se le mandó al cliente y todavía no lo aprobó), aprobado (así arranca todo boceto que se carga), no_lleva, sin_dato (ya está en el impresor y nadie dijo nada) '
       + 'o null (todavía no importa); con `boceto_por` si lo marcó alguien en Producción. Un producto puede avanzar sin boceto; `sin_boceto: true` deja solo los que no lo tienen aprobado. Se marca con produccion_boceto. '
       + '`boceto_id` es el último boceto cargado de ese producto (el iconito verde de la pantalla). `bocetos_sin_asignar` del PDV (null si no hay) son los que nadie asignó a un producto: `bocetos` (ids, los del pedido) y '
-      + '`conversacion` (adjuntos mandados por la conversación con «boceto» en el nombre); un producto sin `boceto_id` en un PDV que los tiene lleva el iconito naranja. Se ven con boceto_archivo («boceto:<id>» o «adjunto:<id>») y se asignan con '
+      + '`conversacion` (adjuntos mandados por la conversación con «boceto» en el nombre); un producto sin `boceto_id` en un PDV que los tiene lleva el iconito naranja. `bocetos_pdv` es el iconito de la fila del PDV: `icono` asignado (verde: todos sus productos tienen boceto) o sin_asignar (naranja: a alguno le falta, o ninguno tiene y hay sin asignar), `con` de `de` productos con boceto, sin contar anulados ni los que no llevan; null si no hay ninguno. Se ven con boceto_archivo («boceto:<id>» o «adjunto:<id>») y se asignan con '
       + 'boceto_cambiar (`producto`, la clave de productos_logo_boceto); los de la conversación, con cargar_usado_antes. '
       + '`oc` son las órdenes de compra de cada artículo (con `manual` si la vinculó una persona) y, en el PDV, `ocs_libres` las del pedido que no tiene ningún producto: se vinculan con produccion_oc. '
       + 'Con `agrupar: "estado_producto"` devuelve en cambio `grupos`: los productos por su estado (como el tablero «Agrupar por: Estado del producto»), '
@@ -64,7 +65,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
       const v = await llamarApi(env, ctx, exec, 'GET', '/produccion', { query: { unidades: Array.isArray(a.unidades) ? a.unidades.join(',') : undefined, cerrados: a.cerrados ? 1 : undefined,
         creado_desde: desde, creado_hasta: hasta, fechas_estado: a.fechas_estado ? 1 : undefined } });
       const texto = String(a.buscar ?? '').toLowerCase();
-      let pdvs: Array<Record<string, unknown>> = v.pdvs ?? [];
+      let pdvs: Array<Record<string, unknown>> = ((v.pdvs ?? []) as PdvMcp[]).map((p) => ({ ...p, bocetos_pdv: iconoBocetoPdv(p.articulos, p.bocetos_sin_asignar) }));
       if (a.pedido != null) pdvs = pdvs.filter((p) => Number(p.record_id) === Number(a.pedido));
       if (texto) pdvs = pdvs.filter((p) => JSON.stringify(p).toLowerCase().includes(texto));
       if (a.eventos) pdvs = pdvs.filter((p) => p.evento === true);
@@ -145,12 +146,12 @@ export const PRODUCCION_TOOLS: Tool[] = [
   {
     name: 'produccion_boceto',
     description: 'Dice cómo está el boceto de uno o varios productos de Producción, sin cambiar su estado (como tocar la marca del boceto en la tabla): `tareas` (task_id de artículos; en una prenda vale '
-      + 'para todos sus talles y en un kit para sus piezas) y `boceto`: aprobado (aunque el archivo no esté cargado; si hay uno para aprobar o esperando al cliente en el pedido, lo aprueba), para_aprobar (el último cargado en el pedido está mal; tiene que haber uno), falta, no_lleva o null (saca lo marcado y '
+      + 'para todos sus talles y en un kit para sus piezas) y `boceto`: aprobado (aunque el archivo no esté cargado; si hay uno para aprobar o esperando al cliente en el pedido, lo aprueba), para_aprobar (el último cargado en el pedido está mal; tiene que haber uno), falta, no_lleva, sin_logo («Va sin logo»: se entrega liso; no lleva logo ni boceto, y no se puede si ya tiene un boceto cargado) o null (saca lo marcado y '
       + 'queda lo que digan los archivos). Con «falta», cuando el producto está en el impresor le llega un aviso a la comercial. Lo cargado en el pedido manda: con un boceto aprobado ahí no se puede marcar falta: si está mal, para_aprobar. Eso le avisa a la comercial; al cargar el corregido, queda aprobado solo. '
       + 'Devuelve `cambiados`, `fallas` y cómo quedaron los PDV. Solo Producción y administradores.',
-    inputSchema: { type: 'object', properties: { tareas: { type: 'array', items: { type: 'string' } }, boceto: { type: ['string', 'null'], enum: ['aprobado', 'para_aprobar', 'falta', 'no_lleva', null] } }, required: ['tareas', 'boceto'] },
+    inputSchema: { type: 'object', properties: { tareas: { type: 'array', items: { type: 'string' } }, boceto: { type: ['string', 'null'], enum: ['aprobado', 'para_aprobar', 'falta', 'no_lleva', 'sin_logo', null] } }, required: ['tareas', 'boceto'] },
     run: (a, ctx, env, _base, exec) => {
-      if (a.boceto === undefined) throw new HttpError(400, 'Falta `boceto`: aprobado, para_aprobar, falta, no_lleva o null.');
+      if (a.boceto === undefined) throw new HttpError(400, 'Falta `boceto`: aprobado, para_aprobar, falta, no_lleva, sin_logo o null.');
       return llamarApi(env, ctx, exec, 'POST', '/produccion/boceto', { body: { tareas: a.tareas, boceto: a.boceto } });
     },
   },

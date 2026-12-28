@@ -9,12 +9,14 @@ import { MarcasRelacion, esProveedor, marcasDe } from '../relacionMarcas';
 import { MostrarOcultar } from '../botones';
 import { AnterioresFicha, PROP_ANTERIORES } from '../propietariosAnteriores';
 import { BotonSincronizar, UltimaSincro } from '../SincronizarPedido';
+import { AvisoEliminado, type PedidoEliminado } from '../EliminadoFinnegans';
 import { Avatar, EditarEnLinea, alEsc, useCierreAlta, ChatDarwin, ChatWhatsApp, telDeDarwin, CreateRecord, Drawer, EstadoCliente, EtapaPedido, Modal, PropertyInput, QuienProduce, MultiPick, RecordPicker, StageSelect, toLocalInput, UserChip, userOption, ValorEditable, NombreEditable, WhatsAppLink, type PersonaProduccion } from '../components';
 import { StageProps } from './Board';
 import { LogosCard } from './Logos';
 import { MarketingCard } from './EmailMarketing';
 import { BocetosNegocioCard, claveEmpresas } from './Bocetos';
 import { Select, useFloating } from '../Select';
+import { OcClienteCard, OcClienteFila } from './OcCliente';
 import { RemitosCard } from './Remitos';
 import { ClienteFinalCard, IntermediarioCard, esIntermediario } from './Intermediarios';
 import { NcDePedido } from './NoConformidades';
@@ -31,6 +33,7 @@ import { CampanaActividad, conCampanas, type CampanaEnActividad } from '../Campa
 
 type Assoc = Record<ObjectType, Array<CrmRecord & { label: string | null; primary: boolean }>>;
 interface Loaded { record: CrmRecord; associations: Assoc; redirect?: number; produccion?: { asignados: PersonaProduccion[]; listos: number; total: number };
+  eliminado?: PedidoEliminado;   // lo eliminaron en Finnegans, o reemplaza a uno eliminado (EliminadoFinnegans.tsx)
   solo_ver?: { de: string | null } }   // perfil Ventas: lo ve pero es de otra persona (no lo puede cambiar)
 
 const RELATED: Record<ObjectType, ObjectType[]> = {
@@ -66,6 +69,7 @@ export default function RecordPage() {
         <aside className="left"><LeftPanel type={type} record={record} associations={associations} onChange={refresh} produccion={data.data.produccion} soloVer={data.data.solo_ver} /></aside>
         <section className="center">
           {record.archived && <div className="panel panel-body" style={{ marginBottom: 12, background: 'var(--warn-soft)' }}>Este registro está borrado. {!real_user && puedeIntentarBorrar(yo, type, record) && <RestoreButton type={type} id={record.id} onDone={refresh} />}</div>}
+          {type === 'order' && data.data.eliminado && <AvisoEliminado key={record.id} id={record.id} e={data.data.eliminado} onListo={refresh} />}
           {type === 'deal' && <StageBar record={record} onChange={refresh} />}
           {/* En pantallas angostas (menos de 1200 px) la columna derecha baja al final de la página, debajo de toda la
               historia, y el recuadro de Facturación no se veía (07/12/2026: a una admin con notebook no le aparecía
@@ -97,6 +101,7 @@ export default function RecordPage() {
           {/* Encargos al recorrido atados a este negocio o pedido (Recorridos.tsx): verlos y pedir uno nuevo ya atado. */}
           {(type === 'deal' || type === 'order') && !esMarketing(yo) && <EncargosCard tipo={type} record={record} />}
           {type === 'order' && <PagoFinnegansCard record={record} onChange={refresh} />}
+          {type === 'order' && <OcClienteCard key={`oc${record.id}`} recordId={record.id} />}
           {(type === 'order' || type === 'deal' || type === 'company') && <RazonSocialCard type={type} recordId={record.id} clave={claveEmpresas(associations)} onCambio={refresh} />}
           {type === 'order' && <ProductsCard key={record.id} recordId={record.id} max={5} empresas={claveEmpresas(associations)} />}
           {type === 'order' && !facturaPendiente && <div className="solo-ancho"><FacturacionCard record={record} /></div>}
@@ -257,7 +262,7 @@ function LeftPanel({ type, record, associations, onChange, produccion, soloVer }
           <div className="grow"><NombreEditable type={type} record={record} onSaved={onChange} edit={editNombre} onEdit={setEditNombre} />
             {type === 'deal'
               ? <div className="muted small rec-valor"><ValorEditable record={record} onSaved={onChange} />{stageOf(meta, record.props.dealstage) ? <span className="rec-etapa">{` · ${stageOf(meta, record.props.dealstage)!.stage.label}`}</span> : ''}</div>
-              : <div className="muted small">{subtitle(meta, type, record)}</div>}
+              : <div className={`muted small${type === 'order' && record.name.includes(subtitle(meta, type, record)) ? ' rec-sub-pdv' : ''}`}>{subtitle(meta, type, record)}</div>}
             {/* Pedidos: la etapa y quién lo tiene en producción, igual que en la vista previa y en la tarjeta del tablero. */}
             {type === 'order' && (record.props.hs_pipeline_stage || produccion) && (
               <div className="rec-prod">
@@ -493,7 +498,7 @@ function StageBar({ record, onChange }: { record: CrmRecord; onChange: () => voi
 const FILTERS: Array<[string, string]> = [['', 'Actividad'], ['note', 'Notas'], ['email', 'Emails'], ['campana', 'Campañas'], ['call', 'Llamadas'], ['task', 'Tareas'], ['meeting', 'Reuniones'], ['whatsapp', 'WhatsApp']];
 // De dónde vino un cambio, como se lee en el historial.
 const SOURCE_LABEL: Record<string, string> = { clickup: 'ClickUp', finnegans: 'Finnegans', mcp: 'Claude', hubspot: 'HubSpot', api: 'API', chofer: 'app del chofer', stp: 'formas.shop' };
-const CHANGE_LABEL: Record<string, string> = { dealstage: 'Etapa', pipeline: 'Pipeline', owner_id: 'Propietario', lifecyclestage: 'Ciclo de vida', amount: 'Monto', archived: 'Borrado', merged: 'Combinado con', hs_pipeline_stage: 'Estado del pedido', factura_numero: 'Factura' };
+const CHANGE_LABEL: Record<string, string> = { dealstage: 'Etapa', pipeline: 'Pipeline', owner_id: 'Propietario', lifecyclestage: 'Ciclo de vida', amount: 'Monto', archived: 'Borrado', merged: 'Combinado con', hs_pipeline_stage: 'Estado del pedido', factura_numero: 'Factura', oc_cliente: 'Orden de compra del cliente' };
 
 function Timeline({ type, record, associations, onChange }: { type: ObjectType; record: CrmRecord; associations: Assoc; onChange: () => void }) {
   const { meta } = useMeta();
@@ -528,6 +533,7 @@ function Timeline({ type, record, associations, onChange }: { type: ObjectType; 
           <button key={k} className={`tab ${filter === k ? 'on' : ''}`} onClick={() => setFilter(k)}>{l}{k && tl.data?.counts[k] ? <span className="count">{tl.data.counts[k]}</span> : null}</button>
         ))}
       </div>
+      <div className="tl-barra">
       <div className="row wrap" style={{ marginBottom: 8 }}>
         <div className="search grow" style={{ minWidth: 180 }}><Icon name="search" /><input className="input sm" placeholder="Buscar en la actividad…" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
         <Select className="input sm" style={{ width: 200 }} value={owner} onChange={(e) => setOwner(e.target.value)} aria-label="Responsable">
@@ -541,9 +547,10 @@ function Timeline({ type, record, associations, onChange }: { type: ObjectType; 
           Incluir la actividad de {type === 'company' ? 'sus contactos y negocios' : 'sus contactos'}
         </label>
       )}
+      </div>
       {compose && <Composer type={compose} record={record} associations={associations} onClose={() => setCompose(null)} onSaved={() => { setCompose(null); reload(); }} />}
       {!compose && (
-        <div className="row wrap" style={{ marginBottom: 8 }}>
+        <div className="row wrap tl-acciones" style={{ marginBottom: 8 }}>
           {(['note', 'email', 'call', 'task', 'meeting', 'whatsapp'] as const).map((t) => <button key={t} className="btn sm" onClick={() => setCompose(t)}><Icon name={t} size={14} />{ACTIVITY_LABEL[t]}</button>)}
         </div>
       )}
@@ -1407,6 +1414,7 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
   ] : [
     ['Total sin IVA', <b key="total" className="num">{fmtMoney(record.props.hs_total_price, record.props.hs_currency_code) || '—'}</b>],
     entregaPedido(record.props),
+    ['OC del cliente', <OcClienteFila key="oc" recordId={id} />],
     // Quién lo tiene en producción (asignados en ClickUp), como en la tarjeta del tablero y en la ficha.
     ...(data.data?.produccion ? [['Producción', <QuienProduce key="prod" {...data.data.produccion} />] as [string, ReactNode]] : []),
     // «Evento» va como marca al lado de la etapa y el pedido normal no lleva nada; cualquier otro tipo, acá.

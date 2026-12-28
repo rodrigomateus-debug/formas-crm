@@ -3,6 +3,7 @@ import { Cargando } from '../lib';
 import { achicarImagen, cabecerasVerComo, esDeposito, http, Icon, tienePerfil, unidadDeTexto, useMeta, useToast, verComo } from '../lib';
 import { contarEnvio } from '../sinGuardar';
 import { Rotulos } from '../Rotulos';
+import { ChipSinLogo } from '../bocetoProduccion';
 import { useTema } from '../theme';
 import { useInstalar } from '../instalar';
 import { MEDIDAS, textoBultos, textoTotalPdv, totalBultos, type Bultos, type TotalBultosPdv } from '../bultos';
@@ -29,6 +30,7 @@ interface Control {
 interface Producto {
   id: string; ids: string[]; nombre: string; cantidad: number | null; talles: Array<{ id: string; talle: string; cantidad: number | null }> | null; foto: string | null;
   listo: boolean | null; hecho: boolean; control: Control | null; falta: string | null;
+  sin_logo?: boolean;            // se entrega liso: sin logo ni boceto (ChipSinLogo)
   np: string | null;   // lo que llega del proveedor o se le va a buscar: el número de pedido que hay que pedir allá
   foto_real?: FotoReal | null;   // la foto que le sacó la mesa al salir o al entrar (opcional; Rodrigo 16/12/2026)
   bocetos?: Boceto[];            // los bocetos del pedido atados a este producto (Rodrigo 17/12/2026)
@@ -221,6 +223,7 @@ export default function Deposito({ embebido = false }: { embebido?: boolean }) {
             aria-label="Alto contraste" title={tema === 'contrast' ? 'Volver a los colores de siempre' : 'Alto contraste (para cuando hay mucha luz)'}><Icon name="theme" size={20} /></button>
           {instalarApp.modo && <button type="button" className="dep-salir" onClick={() => void instalarApp.instalar()}
             title="Abrir «Hoy en el depósito» en su propia ventana, con ícono en la barra de tareas o el Dock"><Icon name="download" size={18} /><span>Instalar en la compu</span></button>}
+          <a className="dep-salir" href="/rotulador/" title="Rotulador: los rótulos de las cajas de cualquier PDV"><Icon name="printer" size={18} /><span>Rotulador</span></a>
           <span className="dep-nombre">{meta.me.name}</span>
           <a className="dep-salir" href="/auth/salir" title="Salir (en una tablet compartida, para que entre otra persona)"><Icon name="logout" size={18} /><span>Salir</span></a>
         </div>
@@ -718,6 +721,7 @@ function ProductoCtl({ t, p, motivos, verifica, controla, bul, onCambio }: { t: 
         <span className="dep-producto-txt">
           <span className="dep-producto-cant">{entra && <small>Esperan</small>}{p.cantidad != null ? num.format(p.cantidad) : '–'}</span>
           <span className="dep-producto-nombre">{lindo(p.nombre)}</span>
+          {p.sin_logo && <ChipSinLogo grande />}
           {p.np && <span className="dep-np" title="NP del proveedor: el número de pedido que hay que pedir allá">NP proveedor <b>{p.np}</b></span>}
           {p.talles && <span className="dep-talles">{p.talles.map((x) => <span key={x.id}><b>{x.talle}</b> {x.cantidad != null ? num.format(x.cantidad) : '–'}</span>)}</span>}
           {p.listo === false && !p.hecho && <span className="dep-chip amarillo"><span aria-hidden="true">◐</span>{p.falta ?? 'En producción'}</span>}

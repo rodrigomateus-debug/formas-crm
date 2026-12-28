@@ -12,8 +12,8 @@ import { Fallo, useCarga, usePuedeEscribir } from './base';
 import { revisarFestejos } from '../Chispin';
 import { FotoProducto, type CambiarFoto } from '../FotoProducto';
 import { juntarTalles, textoTalles } from '../talles';
-import { ChipBoceto, conArchivo, IconoBoceto, quePreguntar, VentanaBoceto, type PreguntaDeBoceto } from '../bocetoProduccion';
-import { NOMBRE_BOCETO, type Boceto, type BocetosSueltos, type EligeBoceto, type MarcaBoceto } from '../../../src/worker/bocetoRegla';
+import { ChipBoceto, conArchivo, IconoBoceto, IconoBocetoPdv, quePreguntar, VentanaBoceto, type PreguntaDeBoceto } from '../bocetoProduccion';
+import { NOMBRE_BOCETO, VA_SIN_LOGO, type Boceto, type BocetosSueltos, type EligeBoceto, type MarcaBoceto } from '../../../src/worker/bocetoRegla';
 import { DatosEmpresa, buscarEmpresasElegibles, type EmpresaElegible } from '../proveedores';
 
 // Producción en el celular (versión celular, docs/MOVIL.md): lo que hacen Ceci y Sole con el producto en la mano, en el
@@ -27,7 +27,7 @@ interface Articulo {
   ingreso_proveedor: string | null; retiro_proveedor: string | null; egreso_impresor: string | null; retiro_impresor: string | null; ingreso_impresor: string | null; asignados: number[];
   url: string | null; foto?: string | null; logo?: string | null; kit?: unknown;   // kit: subartículo (sin foto original a la que volver)
   talle?: string | null; grupo?: string | null;   // una prenda en varios talles es un producto (talles.ts)
-  piezas?: number; boceto?: Boceto | null; boceto_id?: number; boceto_archivo?: boolean; boceto_por?: { quien: string | null; at: string };   // cómo está el boceto, aparte del estado (bocetoProduccion.tsx)
+  piezas?: number; sin_logo?: boolean; boceto?: Boceto | null; boceto_id?: number; boceto_archivo?: boolean; boceto_por?: { quien: string | null; at: string };   // cómo está el boceto, aparte del estado (bocetoProduccion.tsx)
   quitado_fin?: string | null;   // se sacó del pedido en Finnegans (cambiosFinnegans.ts): en el celular se anula eligiendo «Anulado»
   cantidad_fin?: number | null;  // cambió la cantidad en Finnegans con el artículo ya arrancado: se usa o se mantiene en la computadora
 }
@@ -95,7 +95,7 @@ function useProduccion() {
     const arts = pdv.articulos.filter((a) => tareas.includes(a.task_id));
     const texto = arts.length > 1 ? pdv.grupos?.[arts[0].grupo ?? '']?.nombre ?? `${arts.length} productos` : arts[0]?.nombre ?? '';
     const motivo = campo === 'boceto' ? 'marcar' : campo === 'estado' ? quePreguntar(arts, String(valor)) : null;
-    const base = { texto, estado: String(valor), actual: arts[0]?.boceto, archivo: conArchivo(arts) };
+    const base = { texto, estado: String(valor), actual: arts[0]?.boceto, sinLogo: arts[0]?.sin_logo, archivo: conArchivo(arts) };
     if (motivo) setPregunta(motivo === 'marcar' ? { ...base, motivo, responder: (b) => { marcar(tareas, b); } } : { ...base, motivo, responder: seguir });
     return !!motivo;
   };
@@ -185,7 +185,7 @@ function TarjetaPdv({ p, v, hoy }: { p: Pdv; v: Vista; hoy: string }) {
         <span className="m-pdv-pie">
           {etapa ? <EtapaPedido sobria value={p.etapa} label={etapa} /> : <span className="small muted">Sin arrancar</span>}
           <span className="small muted">{p.listos}/{p.total} listos</span>
-          <IconoBoceto fijo delPdv arts={p.articulos} p={p} />
+          <IconoBocetoPdv fijo p={p} />
         </span>
         <span className="m-barra" aria-hidden="true"><i style={{ width: `${p.total ? (p.listos / p.total) * 100 : 0}%` }} /></span>
       </div>
@@ -417,7 +417,7 @@ export function FichaPdv() {
                   <small className="m-art-talles">{textoTalles(ts)}</small>
                   <span className="m-art-pie">
                     {est ? <EstadoClickup estado={a.estado} color={est.color} /> : <span className="small muted">Varios estados</span>}
-                    <span className="icono-y-marca"><IconoBoceto fijo arts={ts} p={p} /><ChipBoceto a={ts.find((x) => x.boceto) ?? a} /></span>
+                    <span className="icono-y-marca"><IconoBoceto fijo arts={ts} p={p} /><ChipBoceto a={ts.find((x) => x.sin_logo || x.boceto) ?? a} /></span>
                     {real && <span className="small muted">Real {dia(real)}</span>}
                   </span>
                 </span>
@@ -544,7 +544,7 @@ function HojaArticulo({ a, v, ed, puedeAsignar, editar, onClose, talles, onTalle
             </button>
           ))}
           {!a.piezas && !LISTOS.includes(a.estado) && !CERRADOS.includes(a.estado) && <button type="button" className="m-dato" disabled={!ed} onClick={() => editar('boceto', null)}>
-            <span className="m-dato-et">Boceto</span><span className={`m-dato-val${a.boceto ? '' : ' vacio'}`}>{a.boceto ? a.boceto === 'sin_dato' ? 'No se sabe' : NOMBRE_BOCETO[a.boceto] : ed ? 'Decir cómo está' : '—'}</span>
+            <span className="m-dato-et">Boceto</span><span className={`m-dato-val${a.boceto ? '' : ' vacio'}`}>{a.sin_logo ? VA_SIN_LOGO : a.boceto ? a.boceto === 'sin_dato' ? 'No se sabe' : NOMBRE_BOCETO[a.boceto] : ed ? 'Decir cómo está' : '—'}</span>
           </button>}
           <button type="button" className="m-dato" disabled={!puedeAsignar} onClick={() => setSub('asignados')}>
             <span className="m-dato-et">Lo tiene</span><span className="m-dato-val"><Personas ids={a.asignados} v={v} /></span>

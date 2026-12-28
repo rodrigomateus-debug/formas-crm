@@ -9,6 +9,7 @@ import { numeroPdv, vincularPedido, vincularPendientes } from './vinculos';
 import { finnegansToken, type PedidoVenta } from './finnegans';
 import { Budget } from './budget';
 import { anularPedidos } from './anuladosFin';
+import { anotarFalta } from './eliminadosFin';
 import { esDeSoutex } from '../../scripts/pedidos-totales.mjs';
 import { EMPRESA } from '../empresa';
 
@@ -202,12 +203,19 @@ export async function avisoDeFinnegans(env: Env, cuerpo: string) {
   if (!UNIDAD[tipo] || !ie) return { evento: o.event ?? null, pedido: null, hecho: 'no es un pedido de venta del CRM' };
   const evento = String(o.event ?? '');
   const anulacion = /nul/i.test(evento);   // «nullify» (o «anular»)
-  if (evento !== 'create' && !anulacion) return { evento, pedido: ie, hecho: 'solo registrado' };
+  const eliminacion = /delet|elimin|remov/i.test(evento);   // sin confirmar que Finnegans lo mande
+  if (evento !== 'create' && !anulacion && !eliminacion) return { evento, pedido: ie, hecho: 'solo registrado' };
   const b = Budget.of(env);
   const token = await finnegansToken(env, b);
   if (!token) return { evento, pedido: ie, hecho: 'falta conectar Finnegans' };
   const leer = async <T>(path: string) => { b.take(); const r = await fetch(`${FIN_API(env)}/${path}?ACCESS_TOKEN=${encodeURIComponent(token)}`); return r.ok ? (await r.json()) as T : null; };
   const p = await leer<PedidoVenta & { EmpresaCodigo?: string; NumeroInterno?: number }>(`pedidoVenta/${encodeURIComponent(ie)}`);
+  // Eliminado: queda anotado que falta, y el control de cada hora lo confirma (eliminadosFin.ts).
+  if (eliminacion) {
+    const suyo = p ? null : await env.DB.prepare("SELECT id FROM records WHERE object_type = 'order' AND archived = 0 AND json_extract(props, '$.pedido_finnegans') = ?").bind(clavePedido(ie)).first<{ id: number }>();
+    if (suyo) await anotarFalta(env.DB, suyo.id);
+    return { evento, pedido: ie, hecho: p ? 'solo registrado: el pedido sigue estando' : suyo ? 'eliminado: se confirma en el control de cada hora' : 'eliminado: no está en el Hub' };
+  }
   if (!p?.NumeroInterno) return { evento, pedido: ie, hecho: 'Finnegans no devolvió el pedido' };
   // Formas Publicitarias y FP DEMO (lo que no lleva IVA; el mismo negocio y la misma numeración). Soutex usa los mismos
   // tipos de documento: no entra.

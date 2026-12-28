@@ -11,10 +11,11 @@ export interface ItemEntrega {
   sitio: string | null;      // a qué lugar va, si el pedido va a varios
   fecha: string | null;
   entregado: boolean; colgado: boolean;
+  kit?: string | null;       // la pieza de un kit: el artículo del kit
 }
 // Cómo estaba cada artículo de esos pedidos antes de un cambio y, después, cómo quedó (itemsPedido.ts, itemsAntesDe).
 export interface ItemsAntes { antes: Map<number, ItemEntrega[]>; ahora: (recordId: number) => Promise<ItemEntrega[]> }
-export interface ItemCambio extends Omit<ItemEntrega, 'fecha'> { antes: string | null; ahora: string | null; foto?: string | null }
+export interface ItemCambio extends Omit<ItemEntrega, 'fecha'> { antes: string | null; ahora: string | null; foto?: string | null; sin_logo?: boolean }
 
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const dia = (d: string) => `${DIAS[new Date(`${d}T12:00:00Z`).getUTCDay()]} ${Number(d.slice(8, 10))}/${Number(d.slice(5, 7))}`;
@@ -27,10 +28,24 @@ export const compararItems = (antes: ItemEntrega[], ahora: ItemEntrega[]): ItemC
 };
 export const seMovio = (x: ItemCambio) => !x.entregado && x.antes !== x.ahora;
 
+// En los avisos se nombran los primeros cinco productos y se cuenta el resto (Ro, 28/12/2026).
+export const MAX_PRODUCTOS = 5;
+export const primeros = <T>(xs: T[]) => ({ ver: xs.slice(0, MAX_PRODUCTOS), mas: Math.max(xs.length - MAX_PRODUCTOS, 0) });
+export const masProductos = (n: number) => `y ${n} ${n === 1 ? 'producto' : 'productos'} más`;
+export const enLinea = (xs: string[]) => { const { ver, mas } = primeros(xs); return `${ver.join(', ')}${mas ? ` ${masProductos(mas)}` : ''}`; };
+
+// Las piezas de un kit que hicieron lo mismo que el kit no se cuentan aparte.
+const mismoPaso = (x: ItemCambio) => [x.sitio, x.antes, x.ahora, x.entregado, x.colgado].join('|');
+export function sinPiezas(items: ItemCambio[]): ItemCambio[] {
+  if (!items.some((x) => x.kit)) return items;
+  const hay = new Set(items.map((x) => `${x.task}|${mismoPaso(x)}`));
+  return items.filter((x) => !x.kit || !hay.has(`${x.kit}|${mismoPaso(x)}`));
+}
+
 // Los talles de una prenda, y un artículo repartido, que hicieron lo mismo: un solo renglón.
 export function agruparItems(items: ItemCambio[]): ItemCambio[] {
   const grupos = new Map<string, ItemCambio[]>();
-  for (const x of items) {
+  for (const x of sinPiezas(items)) {
     const k = [x.grupo || x.task, x.sitio, x.antes, x.ahora, x.entregado, x.colgado].join('|');
     grupos.set(k, [...(grupos.get(k) ?? []), x]);
   }
@@ -60,6 +75,7 @@ export interface ResumenCambio {
 // null: ningún artículo cambió de día (o el aviso es de antes de este cambio): se avisa como antes, por el pedido.
 export function resumirCambio(items: ItemCambio[] | null | undefined): ResumenCambio | null {
   if (!items?.some(seMovio)) return null;
+  items = sinPiezas(items);
   const movidos = agruparItems(items.filter(seMovio)), resto = agruparItems(items.filter((x) => !seMovio(x)));
   const parcial = resto.some((x) => !x.entregado);
   const [m] = movidos;
@@ -83,7 +99,7 @@ export function resumirCambio(items: ItemCambio[] | null | undefined): ResumenCa
   return { movidos, resto, parcial, juntos, titulo, productos, restoTitulo: parcial ? 'El resto del pedido sigue igual' : 'Lo que ya se entregó' };
 }
 const nombrado = (x: ItemCambio) => `${x.cantidad == null ? '' : `${cuantos(x.cantidad)} `}${x.nombre}${x.sitio ? ` (${x.sitio})` : ''}`;
-export const lineaItem = (x: ItemCambio) => `${nombrado(x)}: ${estadoItem(x)}`;
+export const lineaItem = (x: ItemCambio) => `${nombrado(x)}${x.sin_logo ? ' (va sin logo)' : ''}: ${estadoItem(x)}`;
 export const lineaMovido = (x: ItemCambio) => `${nombrado(x)}: ${pasoDe(x.antes, x.ahora)}`;
 // Lo mismo en una frase, para la campanita: qué cambió y cómo quedó lo demás.
 export function textoResumen(r: ResumenCambio): string {

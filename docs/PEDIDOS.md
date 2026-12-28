@@ -100,7 +100,7 @@ El estado sale de los **artículos**, no del PDV (regla de Rodrigo: el del PDV n
 | Estado en el CRM | Cuándo | Lo mueve |
 |---|---|---|
 | Pedido confirmado | Al crearse desde ClickUp | — |
-| $ Pendiente de Anticipo | Falta que el cliente pague el anticipo. Solo Formas Shop y No Estrés | **La vendedora o el backoffice**; cuando Finnegans registra el pago, pasa solo a «Pendiente Boceto Digital» |
+| $ Pendiente de Anticipo | Falta que el cliente pague el anticipo. Solo Formas Shop y No Estrés | **La vendedora o el backoffice**; cuando Finnegans registra el pago, pasa solo a «Pendiente Boceto Digital» (o a «Listo para producción», si todo va sin logo) |
 | Pendiente Boceto Digital | Falta que el cliente apruebe el boceto digital. Formas Shop, No Estrés y Corporate | **La vendedora o el backoffice** |
 | Listo para producción | La vendedora confirmó que puede arrancar | **La vendedora o el backoffice** |
 | Esperando boceto o confirmación | Algún artículo en `boceto pendiente` o `en espera de confirmación` | ClickUp |
@@ -223,12 +223,30 @@ ahora» traen un cobro, el pedido que está en «$ Pendiente de Anticipo» pasa 
 (`aplicarSaldos` en `src/worker/totales.ts`), con origen «finnegans» en el historial. La comercial lo sigue pasando a «Listo
 para producción».
 
+- **Si todos sus productos van sin logo** (Ro, 28/12/2026; [LOGOS.md](LOGOS.md)), no hay boceto que esperar: pasa derecho a «Listo para
+  producción» y entra a Producción como si lo hubiera pasado la vendedora. Los servicios no cuentan. Marcarlos después de que pasó a
+  «Pendiente Boceto Digital» no lo mueve.
 - **Solo si sigue en «$ Pendiente de Anticipo».** En cualquier otra etapa no hace nada: ni avanza ni retrocede.
 - Cuenta como pago lo mismo que se ve como «Pagó una parte» o «Pagó»: más del 1 % del total.
 - Se mueve cuando lo cobrado **sube**. Si la comercial vuelve el pedido a «$ Pendiente de Anticipo» porque falta más plata,
   queda ahí hasta que entre otro pago.
 - Una cobranza sin aplicar a la factura no cuenta, porque Finnegans no dice de qué pedido es.
 - Los productos no se escriben: Producción los sigue manejando.
+
+## La orden de compra del cliente (28/12/2026)
+
+El archivo que manda el cliente para confirmar la compra (`src/worker/ocCliente.ts`, tabla `oc_cliente`). No es la OC a
+proveedores de cada producto: en pantalla dice siempre «del cliente».
+
+- **Ficha del pedido**: recuadro «Orden de compra del cliente», después de Pago. Se adjunta, se arrastra o se pega; muestra
+  número, archivo, quién y cuándo, y en «⋯» se cambia el número, se reemplaza, se descarga o se quita. También en el celular.
+- **Vista previa**: renglón «OC del cliente», con lo mismo en chico.
+- **Conversación**: cada archivo tiene «Es la orden de compra del cliente». Si por el nombre lo parece y el pedido todavía no
+  tiene ninguna, se pregunta debajo del archivo; nunca se marca sola. El marcado lleva la marca verde «Orden de compra».
+- El número sale del nombre del archivo si lo trae («OC 4500123.pdf»); se puede corregir (`ocClienteRegla.ts`).
+- Un pedido puede tener varias (hasta 10). Se guarda una copia en R2: borrar el mensaje no borra la orden. Quitarla la archiva.
+- Un archivo del chat interno no se puede marcar: lo verían todos los que ven el pedido.
+- Desde Claude: `pedido_oc_cliente` y `pedido_detalle` (parte `oc_cliente`). Permisos en [PERFILES.md](PERFILES.md).
 
 ## «Sincronizar ahora» un pedido
 
@@ -586,8 +604,21 @@ Finnegans.
   - *Respaldo.* Los anulados **no salen en los informes** de Finnegans (no salen como «Anulada»: no están). La corrida de cada
     hora, «Traer pedidos nuevos» y «Sincronizar ahora» consultan los del Hub sin entregar que no vinieron en el informe (hasta 8
     por corrida, cada uno una vez por día) y anulan solo si Finnegans devuelve el documento con su número y sin renglones ni conceptos.
-    Un error o un 404 no anula nada, y si faltan más de 40 de golpe se toma como un informe cortado. Lo que un administrador
+    Un error no anula nada (un 404, solo con los controles de abajo), y si faltan más de 40 de golpe se toma como un informe cortado. Lo que un administrador
     desanuló en el Hub no se vuelve a anular solo.
+  - *Eliminados* (`src/worker/eliminadosFin.ts`, 28/12/2026). Eliminar no es anular: Finnegans **borra** el pedido, contesta 404 y no
+    lo informa más. Como hay pedidos activos que también dan 404, se anula solo si: Finnegans lo había informado antes y ahora no
+    está en el informe; da 404 con las dos formas de su número en dos corridas separadas por 30 minutos o más; la mayoría de los
+    pedidos de sus mismos días sí está en el informe; y no son más de 3 a la vez. Tarda entre una y dos horas en horario de
+    trabajo. Lo que no se pudo confirmar en un día sale en Salud del Hub (`pedido_eliminado`). Se guarda en `pedidos_eliminados`.
+  - *Eliminado y cargado de nuevo.* Si hay otro pedido del mismo CUIT, unidad e importe, con número mayor y sin arrancar en
+    Producción, no se anula solo: se avisa (`pdv_recarga_fin`, a los mismos que una anulación) y la ficha de los dos muestra el
+    cartel. **Pasar todo al nuevo** lleva Producción, OC, conversación, archivos y negocio al nuevo, que conserva su número, fechas,
+    importes y productos de Finnegans; es una combinación y no se deshace. **Son distintos** anula solo el eliminado. Si lo cargan
+    hasta 30 días después de anulado, se ofrece igual. Con factura o facturación en curso no se pasa: se revisa a mano.
+  - Al eliminar un pedido, Finnegans deja sus OC **sin pedido**. El Hub las conserva, y dice a cuáles hay que cargarles allá el nuevo.
+  - Lo resuelven Producción y administradores; los demás perfiles que ven el pedido, solo leen el cartel. En el conector:
+    `pedidos_eliminados` y `pedido_eliminado_resolver`.
   - Las OC anuladas tampoco salen en su informe: se controlan igual y dejan de verse en el pedido.
   - Prueba: `test/anulados-finnegans.test.mjs`.
 - **Anulado a mano en el CRM** (pedido de Rodrigo del 20/11/2026; solo administración puede). Antes de anular, la

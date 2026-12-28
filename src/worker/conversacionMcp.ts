@@ -83,7 +83,7 @@ export const CONVERSACION_TOOLS: Tool[] = [
       const fila = await env.DB.prepare('SELECT origen FROM mensaje_adjuntos WHERE id = ? AND record_id = ? AND mensaje_id IS NOT NULL').bind(Number(a.adjunto), Number(a.id)).first<{ origen: string | null }>();
       const logo = fila?.origen?.match(/^logo:(\d+)$/)?.[1];
       if (!logo) throw new HttpError(400, 'Ese adjunto no salió de los logos de la empresa: cargalo como logo desde la pantalla («Cargar en un producto»).');
-      return llamarApi(env, ctx, exec, 'PUT', `${base}/logos/producto`, { body: { producto: a.producto, logo_id: Number(logo) } });
+      return llamarApi(env, ctx, exec, 'PUT', `${base}/logos/producto`, { body: { producto: a.producto, producto_nombre: a.producto_nombre, logo_id: Number(logo) } });
     },
   },
   {

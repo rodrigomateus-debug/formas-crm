@@ -1,0 +1,116 @@
+/* Rotulador (docs/ROTULOS.md): los colores, los botones y los campos son los del Hub (web/src/styles.css). */
+.rtl { min-height: 100%; background: var(--ui-surface); }
+.rtl-top { display: flex; align-items: center; gap: 16px; min-height: var(--topbar-h); padding: 6px 24px; background: var(--ui-surface-navy); color: var(--ui-ink-on-navy-strong); }
+.rtl-marca { display: flex; align-items: center; gap: 12px; padding: 0; border: 0; background: none; color: inherit; font: 600 18px/1.2 var(--font); cursor: pointer; }
+.rtl-marca img { height: 26px; }
+.rtl-top a { display: inline-flex; align-items: center; min-height: 36px; padding: 0 8px; color: inherit; font-weight: 500; }
+.rtl-top .beta { margin-left: -4px; background: var(--ui-line-on-navy); color: inherit; }
+.rtl-derecha { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.rtl-quien { margin-right: 8px; color: var(--ui-ink-on-navy); }
+.rtl main { max-width: 1240px; margin: 0 auto; padding: 24px; }
+.rtl h1 { margin: 0; font-size: 22px; font-weight: 600; }
+.rtl h2 { margin: 24px 0 4px; font-size: 13px; font-weight: 600; color: var(--ui-ink-2); }
+.rtl-nota { margin: 0; font-size: 13px; color: var(--ui-ink-2); }
+.rtl-falta { margin: 0; padding: 0; border: 0; background: none; font: 500 13px/1.4 var(--font); text-align: left; color: var(--ui-negative-ink); }
+button.rtl-falta { text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.rtl-botones { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+
+.rtl-elegir { max-width: 720px; margin: 24px auto; }
+.rtl-buscar { display: flex; align-items: center; gap: 10px; height: 52px; margin-top: 16px; padding: 0 16px; border: 1px solid var(--ui-line-strong); border-radius: var(--r-panel); }
+.rtl-buscar:focus-within { border-color: var(--accent-ink); box-shadow: var(--ui-focus-ring); }
+.rtl-buscar input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: inherit; font: 400 17px var(--font); }
+.rtl-pdvs { list-style: none; margin: 0 0 20px; padding: 0; }
+.rtl-pdvs li { border-bottom: 1px solid var(--ui-line); }
+.rtl-pdvs button { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; gap: 16px; align-items: center; width: 100%; min-height: 52px; padding: 8px; border: 0; background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.rtl-pdvs button:hover { background: var(--row-hover); }
+.rtl-pdvs b { font-variant-numeric: tabular-nums; }
+.rtl-cliente { overflow-wrap: anywhere; }
+.rtl-cliente small { display: block; font-size: 12px; color: var(--ui-ink-2); }
+.rtl-fecha { color: var(--ui-ink-2); white-space: nowrap; }
+.rtl-elegir form + .btn { margin-top: 12px; }
+.rtl-elegir [role="alert"] .rtl-nota { margin-top: 6px; }
+
+.rtl-cab { display: flex; align-items: center; gap: 16px; }
+.rtl-cab h1 { min-width: 0; overflow-wrap: anywhere; }
+.rtl-cab h1 span { margin-left: 12px; font-weight: 400; color: var(--ui-ink-2); }
+.rtl-pdv-n { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600; }
+.rtl-pdv-n .input { width: 120px; }
+.rtl-borrador { display: flex; align-items: center; gap: 12px; margin-top: 12px; font-size: 13px; color: var(--ui-ink-2); flex-wrap: wrap; }
+.rtl-dos { display: grid; grid-template-columns: minmax(0, 1fr) 100mm; gap: 40px; align-items: start; margin-top: 20px; }
+.rtl-entregas { min-width: 0; }
+.rtl-tarjeta { padding: 16px 0 24px; border-top: 1px solid var(--ui-line); }
+.rtl-tarjeta header { display: flex; align-items: center; gap: 12px; min-height: var(--control-h-sm); margin-bottom: 12px; }
+.rtl-va { display: inline-flex; align-items: center; gap: 10px; font-size: 16px; cursor: pointer; }
+.rtl-va input, .rtl-dividir input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.rtl-acciones { display: flex; gap: 8px; margin-left: auto; }
+.rtl-tarjeta.no-va .rtl-campos, .rtl-tarjeta.no-va .rtl-productos, .rtl-tarjeta.no-va .rtl-avisos { display: none; }
+.rtl-tarjeta.no-va { padding-bottom: 12px; }
+.rtl-tarjeta.no-va header { margin-bottom: 0; }
+.rtl-avisos { list-style: none; margin: 0 0 12px; padding: 0; font-size: 13px; }
+.rtl-avisos li { display: flex; gap: 8px; align-items: flex-start; padding: 2px 0; }
+.rtl-avisos .btn { margin: -5px 0 -3px 4px; }
+.rtl-avisos svg { flex: none; margin-top: 2px; }
+.rtl-campos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; align-items: start; }
+.rtl .input { width: 100%; }
+.rtl-bultos { display: flex; align-items: flex-end; gap: 20px; }
+.rtl-bultos .field { width: 96px; }
+.rtl-bultos .rot-fragil { align-self: flex-end; min-height: var(--control-h); }
+.rtl-productos { margin-top: 16px; }
+.rtl-prod, .rtl-prod-cab { display: grid; grid-template-columns: 96px minmax(0, 1fr) var(--control-h); gap: 8px 16px; }
+.rtl-prod { margin-bottom: 6px; column-gap: 8px; grid-template-columns: 96px minmax(0, 1fr) var(--control-h); }
+/* El nombre se lee entero: baja de renglón en vez de cortarse. */
+.rtl-prod textarea.input { height: auto; min-height: var(--control-h); padding: calc((var(--control-h) - 1.35em) / 2 - 1px) 10px; line-height: 1.35; resize: none; overflow: hidden; field-sizing: content; }
+.rtl-prod-cab { column-gap: 8px; margin-bottom: 6px; font-size: 12px; font-weight: 500; color: var(--ui-ink-2); }
+.rtl-dividir { max-width: 640px; }
+.rtl-dividir p { margin: 0 0 8px; }
+.rtl-dividir ul { list-style: none; margin: 0 0 8px; padding: 0; }
+.rtl-dividir li { display: flex; align-items: center; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--ui-line); }
+.rtl-dividir li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rtl-dividir label { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rtl-dividir .input { width: 88px; }
+.rtl-dividir label > span { min-width: 56px; }
+
+.rtl-lado { position: sticky; top: 20px; display: flex; flex-direction: column; gap: 12px; }
+.rtl-vista { width: 100%; overflow: hidden; outline: 1px solid var(--ui-line-strong); background: #fff; }
+.rtl-vista iframe { display: block; border: 0; background: #fff; pointer-events: none; }
+.rtl-pasar { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-variant-numeric: tabular-nums; }
+.rtl-pasar .btn:last-child svg { transform: rotate(180deg); }
+.rtl-imprimir { display: flex; flex-direction: column; gap: 8px; }
+.rtl-pasar > span { flex: 1; text-align: center; }
+.rtl-imprimir .btn { height: 44px; font-size: 15px; justify-content: center; }
+.rtl-lado > .btn { justify-content: center; }
+
+@media (max-width: 960px) {
+  .rtl main { padding: 16px 16px 24px; }
+  .rtl-top { padding: 10px 16px; }
+  .rtl-dos { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  /* Con el dedo: 44 px o más (docs/BOTONES.md), y el botón de imprimir siempre a la vista, abajo. */
+  :root { --control-h: 44px; --control-h-sm: 44px; }
+  .popover .opt { min-height: 44px; }
+  .rtl .btn, .rot-fragil, .rtl .input { font-size: 14px; }
+  .rtl-top a, .rtl-marca { min-height: 44px; }
+  .rtl-va { min-height: 44px; }
+  .rot-fragil input { width: 20px; height: 20px; }
+  .rtl-va input, .rtl-dividir input[type="checkbox"] { width: 22px; height: 22px; }
+  .rtl main { padding-bottom: 120px; }
+  .rtl-lado { position: static; display: grid; grid-template-columns: 100mm minmax(0, 1fr); grid-auto-rows: min-content; gap: 12px 24px; }
+  .rtl-vista { grid-row: 1 / span 5; }
+  .rtl-imprimir { position: fixed; z-index: 30; left: 0; right: 0; bottom: 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--ui-line); background: var(--ui-surface); }
+  .rtl-imprimir .btn { height: 48px; }
+  .rtl-imprimir .rtl-falta { order: -1; min-height: 24px; }
+}
+@media (max-width: 600px) {
+  .rtl-marca img, .rtl-quien { display: none; }
+  .rtl-campos { grid-template-columns: minmax(0, 1fr); }
+  .rtl-tarjeta header { flex-wrap: wrap; }
+  .rtl-elegir { margin-top: 0; }
+  .rtl-pdvs button { grid-template-columns: 56px minmax(0, 1fr) auto; gap: 10px; }
+  .rtl-cab { align-items: flex-start; }
+  .rtl-cab h1 { font-size: 18px; } .rtl-cab h1 span { display: block; margin: 2px 0 0; font-size: 14px; }
+  .rtl .input { font-size: 16px; }
+  .rtl-dividir .input { width: 80px; }
+  .rtl-lado { display: flex; }
+  .rtl-prod, .rtl-prod-cab { grid-template-columns: 72px minmax(0, 1fr) var(--control-h); column-gap: 6px; }
+  .rtl-vista { width: 80mm; max-width: 100%; margin: 0 auto; }
+  .rtl-vista iframe { zoom: .8; }
+}

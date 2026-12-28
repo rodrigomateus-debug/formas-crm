@@ -13,14 +13,14 @@ interface Tool {
 }
 
 const ID = { type: 'integer', description: 'id del pedido (search_records con object_type order).' };
-const PARTES = ['productos', 'razon_social', 'direcciones', 'archivos', 'facturacion', 'np_proveedor'] as const;
+const PARTES = ['productos', 'razon_social', 'direcciones', 'archivos', 'facturacion', 'np_proveedor', 'oc_cliente'] as const;
 
 export const PEDIDOS_TOOLS: Tool[] = [
   {
     name: 'pedido_detalle',
     description: 'Lo que muestra la ficha de un pedido además de sus propiedades (para eso, get_record): productos (de Finnegans o, si no tiene renglones, '
-      + 'los artículos de ClickUp; `status` es el estado de Producción del Hub, y los artículos de Producción que no están en Finnegans, entregados incluidos, vienen con `sin_renglon: true` y sin precio; si además traen `quitado_fin`, se sacaron del pedido en Finnegans y Producción todavía no los anuló: produccion_quitado_finnegans; un producto con `generico` ({ sku, tipo, color }) tiene SKU genérico: `name` es la descripción del renglón de Finnegans, donde la vendedora escribe el producto real), razón social con la que se factura, direcciones de entrega con el reparto de productos, archivos (factura, remitos, OC; en la factura, `pdf.estado` dice si el PDF está listo, en_camino o no_llego, con el motivo: factura_pdf lo vuelve a buscar) '
-      + 'y el recuadro Facturación (solicitud, preguntas del agente, propuesta y factura emitida) y el NP del proveedor (general y por producto). `partes` elige cuáles (default: todas).',
+      + 'los artículos de ClickUp; `status` es el estado de Producción del Hub, y los artículos de Producción que no están en Finnegans, entregados incluidos, vienen con `sin_renglon: true` y sin precio; si además traen `quitado_fin`, se sacaron del pedido en Finnegans y Producción todavía no los anuló: produccion_quitado_finnegans; un producto con `generico` ({ sku, tipo, color }) tiene SKU genérico: `name` es la descripción del renglón de Finnegans, donde la vendedora escribe el producto real), razón social con la que se factura, direcciones de entrega con el reparto de productos, archivos (factura y remitos; en la factura, `pdf.estado` dice si el PDF está listo, en_camino o no_llego, con el motivo: factura_pdf lo vuelve a buscar) '
+      + 'y el recuadro Facturación (solicitud, preguntas del agente, propuesta y factura emitida) y el NP del proveedor (general y por producto) y la orden de compra del cliente (`oc_cliente`: la que manda el cliente para confirmar, con su número y su archivo; no es la OC a proveedores de los productos). `partes` elige cuáles (default: todas).',
     readOnly: true,
     inputSchema: { type: 'object', properties: { id: ID, partes: { type: 'array', items: { type: 'string', enum: [...PARTES] } } }, required: ['id'] },
     run: async (a, ctx, env, base, exec) => {
@@ -29,6 +29,7 @@ export const PEDIDOS_TOOLS: Tool[] = [
       const rutas: Record<string, string> = {
         productos: `/records/order/${id}/products`, razon_social: `/records/order/${id}/razon-social`, direcciones: `/records/order/${id}/direcciones`,
         archivos: `/records/order/${id}/files`, facturacion: `/records/order/${id}/facturacion`, np_proveedor: `/records/order/${id}/np`,
+        oc_cliente: `/records/order/${id}/oc-cliente`,
       };
       const out: Record<string, unknown> = { id, url: `${base}/orders/${id}` };
       // La primera parte va sola: si el pedido no existe o no lo puede ver, el error es uno solo (el de la pantalla).
@@ -148,6 +149,35 @@ export const PEDIDOS_TOOLS: Tool[] = [
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'PUT', `/records/order/${Number(a.id)}/products/tipo`, { body: { code: a.code, tipo: a.tipo } }),
   },
   {
+    name: 'pedido_oc_cliente',
+    description: 'La orden de compra que manda el CLIENTE para confirmar un pedido (el recuadro «Orden de compra del cliente»). No es la OC a proveedores: esa es produccion_oc. '
+      + 'accion: cargar (con `adjunto_id`, un archivo de la conversación del pedido, de conversacion_ficha; o `base64` con `nombre`, por ejemplo oc.pdf; o `url` https pública), '
+      + 'numero (cambia el número de una; `numero` null lo saca) o quitar. Al cargar, `numero` es opcional (si no va, se toma del nombre del archivo) y `reemplaza` es la que deja de valer. '
+      + '`oc` y `reemplaza`: el id que da pedido_detalle con partes [oc_cliente]. Un pedido puede tener varias. '
+      + 'Antes de marcar un archivo de la conversación o de quitar una, confirmalo con la persona. La carga quien puede cambiar ese pedido; Marketing y «Solo mira», no.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: ID, accion: { type: 'string', enum: ['cargar', 'numero', 'quitar'] }, oc: { type: 'integer' }, adjunto_id: { type: 'integer' },
+        base64: { type: 'string' }, url: { type: 'string' }, nombre: { type: 'string' }, numero: { type: ['string', 'null'] }, reemplaza: { type: 'integer' },
+      },
+      required: ['id', 'accion'],
+    },
+    run: async (a, ctx, env, _base, exec) => {
+      if (a.accion === 'cargar') {
+        return llamarApi(env, ctx, exec, 'POST', `/records/order/${Number(a.id)}/oc-cliente`,
+          { body: { adjunto_id: a.adjunto_id, base64: a.base64, url: a.url, nombre: a.nombre, numero: a.numero, reemplaza: a.reemplaza } });
+      }
+      if (a.accion !== 'numero' && a.accion !== 'quitar') throw new HttpError(400, 'accion: cargar, numero o quitar.');
+      // La orden tiene que ser de ese pedido.
+      const { ocs } = await llamarApi(env, ctx, exec, 'GET', `/records/order/${Number(a.id)}/oc-cliente`) as { ocs: Array<{ id: number }> };
+      if (!ocs.some((o) => o.id === Number(a.oc))) throw new HttpError(404, 'Falta `oc`, o esa orden de compra no es de este pedido (pedido_detalle con partes [oc_cliente]).');
+      if (a.accion === 'quitar') return llamarApi(env, ctx, exec, 'DELETE', `/oc-cliente/${Number(a.oc)}`);
+      if (a.numero === undefined) throw new HttpError(400, 'Falta `numero` (null para sacarlo).');
+      return llamarApi(env, ctx, exec, 'PATCH', `/oc-cliente/${Number(a.oc)}`, { body: { numero: a.numero } });
+    },
+  },
+  {
     name: 'pedido_np_proveedor',
     description: 'Carga el NP del proveedor de un pedido: el número de pedido o de retiro que da el proveedor, para que Producción, Logística y Depósito '
       + 'sepan qué pedido ir a buscar (lo ven en Producción, en el Cronograma y en Hoy en el depósito). Es el «NP proveedor» de los productos del pedido. '
@@ -184,6 +214,22 @@ export const PEDIDOS_TOOLS: Tool[] = [
       + '(y entre todos hasta 30 por hora: Finnegans cobra por consulta). Con `solo_ver: true` dice la última sincronización sin consultar Finnegans.',
     inputSchema: { type: 'object', properties: { id: ID, solo_ver: { type: 'boolean' } }, required: ['id'] },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, a.solo_ver ? 'GET' : 'POST', `/records/order/${Number(a.id)}/sincronizar`, a.solo_ver ? {} : { body: {} }),
+  },
+  {
+    name: 'pedidos_eliminados',
+    description: 'Los pedidos que se eliminaron en Finnegans (no «anularon»: ya no existen allá) y siguen abiertos en el Hub. `confirmado: false`: el Hub todavía lo está comprobando y, si se confirma, '
+      + 'lo anula solo. Con `recarga`: parece que lo cargaron de nuevo con otro número (mismo cliente e importe) y espera que una persona diga si es el mismo: pedido_eliminado_resolver. Solo Producción y administradores.',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: {} },
+    run: (_a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/pedidos-eliminados'),
+  },
+  {
+    name: 'pedido_eliminado_resolver',
+    description: 'Decide qué hacer con un pedido eliminado en Finnegans que tiene otro igual en su lugar (pedidos_eliminados), como los botones de la ficha. `accion` "pasar": todo lo del viejo (Producción, OC, '
+      + 'conversación, archivos, negocio) pasa al nuevo, que conserva su número, fechas, importes y productos de Finnegans; NO SE DESHACE: mostrale los dos pedidos a la persona y pedile el OK antes. '
+      + '"anular": no es el mismo; el viejo queda anulado. `ocs`: las órdenes de compra a las que hay que cargarles el pedido nuevo en Finnegans. Solo Producción y administradores.',
+    inputSchema: { type: 'object', properties: { id: { type: 'integer', description: 'id del pedido eliminado (el viejo).' }, accion: { type: 'string', enum: ['pasar', 'anular'] } }, required: ['id', 'accion'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', `/records/order/${Number(a.id)}/eliminado`, { body: { accion: a.accion } }),
   },
   {
     name: 'pedidos_control_finnegans',

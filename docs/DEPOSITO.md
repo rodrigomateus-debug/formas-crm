@@ -168,6 +168,8 @@ pantalla. Lo cuida `test/pantalla-deposito.test.mjs` (celular, compu y compu anc
 
 ## Bocetos del pedido (Rodrigo 17/12/2026: «para control del depo»)
 
+El producto que se entrega liso lleva la marca «Va sin logo» (28/12/2026; [LOGOS.md](LOGOS.md)): no le falta el boceto.
+
 Si el pedido tiene bocetos cargados (bocetos.ts), la tarjeta los muestra para que la mesa controle contra ellos:
 
 - **Atado a un producto**: en ese producto, entre el nombre y «+ Bultos». Se busca como en el mail al impresor: por el código

@@ -24,6 +24,15 @@ propio documento no se repite acá: [botones](BOTONES.md), [tablas](TABLAS.md), 
 - Las acciones no tapan texto ni otros botones: van en el menú «⋯» o al pie de la tarjeta. En la tabla de Producción aparecen al
   pasar el mouse, a la derecha del nombre, y con el dedo se ven siempre.
 
+## Notebooks de 14 pulgadas o menos
+
+- El navegador no sabe de pulgadas: se mira el lugar que queda. **Angosta**, de 861 a 1439 px de ancho; **baja**, 820 px de alto o menos.
+  Todo lo propio de esas pantallas va en `web/src/pantallaChica.css`, adentro de una de las dos; los monitores grandes y el celular no cambian.
+- El lugar se gana en barras, filtros y márgenes. No se achica con zoom, no se esconden filtros ni botones y ningún dato pasa a verse solo con el mouse.
+- En una angosta el menú va compacto, con el nombre siempre a la vista debajo del ícono, y ☰ lo agranda (`web/src/pantallaChica.ts`,
+  por navegador). Un nombre nuevo tiene que entrar en 92 px.
+- Se prueba a 1280 × 600 (Full HD con Windows al 150 %), 1366 × 650 y 1536 × 730: `test/pantalla-chica.test.mjs`.
+
 ## Listas y filtros
 
 - **Buscador a la derecha**, último en la fila de la vista (`.search.a-la-derecha`). Sin esa fila, al final de la de filtros.
@@ -54,6 +63,11 @@ propio documento no se repite acá: [botones](BOTONES.md), [tablas](TABLAS.md), 
 
 - Texto simple, sin tarjetas, bordes ni fondos de color. Azul solo en los links y rojo solo en el dato que falta.
 - Un aviso de cambio nombra qué cambió y dice cómo quedó el resto.
+- **Todo mail automático que habla de un PDV lleva el link «Ver el PDV N» y sus productos con cantidad**: los primeros cinco y
+  «y N productos más». Si el aviso es de una parte del pedido, los productos son los de esa parte y lo dice. Con más de seis PDV
+  en un mail, van en un renglón corrido por PDV. A quien no ve el pedido no se le muestran. Se arma con
+  `src/worker/pdvMail.ts`, sin contar dos veces las piezas de un kit ni lo anulado o sacado del pedido.
+  `test/avisos-pdv-productos.test.mjs` falla si un aviso nuevo no los trae.
 - Las partes comunes están en `src/worker/avisos.ts`.
 
 ## Antes de publicar

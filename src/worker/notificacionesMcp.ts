@@ -13,10 +13,11 @@ export const NOTIFICACIONES_TOOLS: Tool[] = [
   {
     name: 'notificaciones',
     description: 'La campanita del Hub del usuario del token: menciones, comentarios en sus tareas y fichas, ideas, documentos leídos, encargos… '
-      + 'Devuelve no_leidas (cuántas) e items (las últimas, con el registro o la tarea a la que apuntan). no_leidas=true trae solo las sin leer.',
+      + 'Devuelve no_leidas (cuántas) e items (las últimas, con el registro o la tarea a la que apuntan). no_leidas=true trae solo las sin leer. '
+      + 'productos=true suma a cada aviso de un pedido su N° de PDV y qué productos lleva, con la cantidad (los primeros cinco y cuántos más hay), como en los mails.',
     readOnly: true,
-    inputSchema: { type: 'object', properties: { no_leidas: { type: 'boolean' }, limite: { type: 'integer', description: 'Máximo 100 (default 30).' } } },
-    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/notificaciones', { query: { no_leidas: a.no_leidas ? 1 : undefined, limite: a.limite } }),
+    inputSchema: { type: 'object', properties: { no_leidas: { type: 'boolean' }, limite: { type: 'integer', description: 'Máximo 100 (default 30).' }, productos: { type: 'boolean', description: 'Con los productos de cada PDV.' } } },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/notificaciones', { query: { no_leidas: a.no_leidas ? 1 : undefined, limite: a.limite, productos: a.productos ? 1 : undefined } }),
   },
   {
     name: 'marcar_notificaciones',

@@ -25,6 +25,7 @@ import { conPerfilSql, tienePerfil } from './alcance';
 import { actualizarEntregaReal, comercialesYBackoffice, pedidosDeTareas, type CambioEntrega } from './entregaReal';
 import { likeContiene, likeEmpieza, sinTildesSql } from './like';
 import { compararItems, nombresCortos, type ItemCambio } from './itemsEntrega';
+import { nombrarGenericos } from './genericos';
 import { itemsAntesDe, itemsDePedidos } from './itemsPedido';
 
 // Cronograma (pedido de Rodrigo del 12/11/2026): reemplaza la planilla «Cronograma Semanal» de Logística. La planilla
@@ -344,6 +345,21 @@ export async function movimientosSinExtras(db: D1Database, desde: string, hasta:
   return { movs: vistos, feriados: fer };
 }
 
+// Las entregas de un PDV entero, también las que todavía no tienen fecha (van con SIN_FECHA) y las ya hechas: para armar los
+// rótulos sin depender del día (rotulos.ts). Con lo que va a cada lugar y los bultos anotados.
+export const SIN_FECHA = '9999-12-30';
+export async function entregasDePdv(db: D1Database, pdvTask: string) {
+  const filas = (await db.prepare(`${SELECT_MOV} AND a.pdv_task = ?`).bind(pdvTask).all<FilaMov>()).results
+    .map((f) => (f.entrega_real || f.pdv_entrega ? f : { ...f, entrega_real: SIN_FECHA }));
+  const hechos = (await db.prepare(`SELECT h.task_id, h.tipo, h.user_id FROM cronograma_hechos h JOIN produccion a ON a.task_id = h.task_id WHERE a.pdv_task = ?`)
+    .bind(pdvTask).all<{ task_id: string; tipo: string; user_id: number | null }>()).results;
+  const movs = (await repartirEntregas(db, armar(filas, new Map(), new Map(hechos.map((h) => [`${h.task_id}:${h.tipo}`, h])), new Map(), '0000-00-00', '9999-12-31')
+    .filter((m) => m.tipo === 'entrega'), new Map()));
+  const bultos = await bultosDe(db, movs.map((m) => m.id));
+  for (const m of movs) { const b = bultos.get(m.id); if (b) m.bultos = b; }
+  return movs;
+}
+
 // Lo colgado: el movimiento entero («tarea:tipo») o, en un pedido que va a varios lugares, la entrega en uno («tarea:tipo@dir»).
 const claveColgado = (c: { task_id: string; tipo: string; dir?: number | null }) => `${c.task_id}:${c.tipo}${c.dir ? `@${c.dir}` : ''}`;
 const estaColgado = (colg: Set<string>, m: Movimiento) => colg.has(m.id) || (m.dir != null && colg.has(`${m.task_id}:${m.tipo}`));
@@ -567,8 +583,8 @@ export async function revisarColgados(env: Env, opts: { now?: Date } = {}) {
     const que = `${TIPOS[m.tipo].nombre} del PDV ${m.npdv ?? '—'}${m.tipo === 'entrega' ? '' : ` (${m.lugar ?? 'sin lugar'})`}`;
     const listo = ms.every((x) => x.despacho && ['listo', 'remitido'].includes(x.despacho.estado));
     if (listo && !c.listo_avisado_at) {
-      for (const u of logistica) avisos.set(`${u}|${m.record_id}|listo`, db.prepare("INSERT INTO avisos (user_id, kind, record_id, detalle) VALUES (?, 'colgado_listo', ?, ?)")
-        .bind(u, m.record_id, `${que}: ya se puede reprogramar. Estaba colgado por «${c.motivo}».`));
+      for (const u of logistica) avisos.set(`${u}|${m.record_id}|listo`, db.prepare("INSERT INTO avisos (user_id, kind, record_id, detalle, datos) VALUES (?, 'colgado_listo', ?, ?, ?)")
+        .bind(u, m.record_id, `${que}: ya se puede reprogramar. Estaba colgado por «${c.motivo}».`, parteColgada(ms, 'Lo que se destrabó')));
       marcas.push(db.prepare('UPDATE cronograma_colgados SET listo_avisado_at = ? WHERE task_id = ? AND tipo = ? AND dir = ?').bind(ts, c.task_id, c.tipo, c.dir));
       out.listos++;
     } else if (!listo && c.listo_avisado_at) {
@@ -594,8 +610,8 @@ export async function revisarColgados(env: Env, opts: { now?: Date } = {}) {
     }
     const owner = m.record_id ? duenios.get(m.record_id) : null;
     if (!c.reavisado_at && ahora.getTime() - Date.parse(c.at) > SEMANA_MS && !listo) {
-      if (owner) avisos.set(`${owner}|${m.record_id}|reaviso`, db.prepare("INSERT INTO avisos (user_id, kind, record_id, detalle) VALUES (?, 'colgado_reaviso', ?, ?)")
-        .bind(owner, m.record_id, `${que} sigue colgado hace ${dias} días: «${c.motivo}».`));
+      if (owner) avisos.set(`${owner}|${m.record_id}|reaviso`, db.prepare("INSERT INTO avisos (user_id, kind, record_id, detalle, datos) VALUES (?, 'colgado_reaviso', ?, ?, ?)")
+        .bind(owner, m.record_id, `${que} sigue colgado hace ${dias} días: «${c.motivo}».`, parteColgada(ms, 'Lo que sigue colgado')));
       marcas.push(db.prepare('UPDATE cronograma_colgados SET reavisado_at = ? WHERE task_id = ? AND tipo = ? AND dir = ?').bind(ts, c.task_id, c.tipo, c.dir));
       out.reavisos++;
     }
@@ -605,6 +621,9 @@ export async function revisarColgados(env: Env, opts: { now?: Date } = {}) {
   return out;
 }
 
+// Qué artículos del pedido quedaron colgados, para el mail (pdvMail.ts, ParteDePdv): no es el pedido entero.
+const parteColgada = (ms: Array<{ articulo: string; cantidad: number | null }>, que: string) =>
+  JSON.stringify({ parte: { que, productos: ms.map((m) => ({ nombre: nombreArticulo(m.articulo), cantidad: m.cantidad })) } });
 const diaMes = (d: string) => `${Number(d.slice(8))}/${Number(d.slice(5, 7))}`;
 // «jueves 17/12»: el día de la semana entero, para que el aviso no deje dudas.
 const diaLargoCron = (d: string) => `${['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'][diaSemana(d.slice(0, 10))]} ${Number(d.slice(8, 10))}/${Number(d.slice(5, 7))}`;
@@ -670,8 +689,11 @@ export async function colgarMovimiento(env: Env, ctx: Ctx, b: { ids?: unknown; d
       if (ids.size) avisados.push(...(await db.prepare('SELECT name FROM users WHERE id IN (SELECT value FROM json_each(?)) ORDER BY name').bind(JSON.stringify([...ids])).all<{ name: string }>()).results.map((u) => u.name));
     } else {
       const detalle = `${TIPOS[tipo].nombre} del ${diaMes(fecha)}: ${motivo}`.slice(0, 300);
+      const movs = conFecha.map(({ f }) => ({ record_id: f.record_id ?? pdvs.get(f.pdv_task)?.record_id ?? null, task_id: f.task_id, articulo: f.nombre, cantidad: f.cantidad }));
+      await nombrarGenericos(db, movs);
       const para = results.filter((r): r is typeof r & { owner_id: number; name: string } => !!r.owner_id && !!r.name && r.owner_id !== ctx.user.id);
-      if (para.length) await db.batch(para.map((r) => db.prepare("INSERT INTO avisos (user_id, kind, record_id, by_user, detalle) VALUES (?, 'colgado', ?, ?, ?)").bind(r.owner_id, r.id, ctx.user.id, detalle)));
+      if (para.length) await db.batch(para.map((r) => db.prepare("INSERT INTO avisos (user_id, kind, record_id, by_user, detalle, datos) VALUES (?, 'colgado', ?, ?, ?, ?)").bind(r.owner_id, r.id, ctx.user.id, detalle,
+        parteColgada(movs.filter((x) => x.record_id === r.id), 'Lo que quedó colgado'))));
       avisados.push(...new Set(para.map((r) => r.name)));
     }
   }
@@ -1097,7 +1119,7 @@ async function hechoPorLugar(env: Env, ctx: Ctx, porLugar: Map<string, number[]>
 // tengan prendido «Avisos por mail»), con qué sale o salió, qué falta y cuándo va el resto.
 const DIAS_CORTOS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 const diaCortoAviso = (d: string) => `${DIAS_CORTOS[new Date(`${d}T12:00:00Z`).getUTCDay()]} ${diaMes(d)}`;
-interface EntregaDelPedido { id: number; nombre: string; fecha: string | null; hecho_at: string | null; items: string }
+interface EntregaDelPedido { id: number; nombre: string; fecha: string | null; hecho_at: string | null; items: string; productos: Array<{ nombre: string; cantidad: number }> }
 // Las entregas del pedido que no retira el cliente, cada una con cómo se llama («la entrega 1 de 2», el lugar o la
 // dirección) y lo que lleva («30 Mochila, 20 Gorra»).
 async function entregasDelPedido(db: D1Database, recordId: number): Promise<EntregaDelPedido[]> {
@@ -1108,13 +1130,13 @@ async function entregasDelPedido(db: D1Database, recordId: number): Promise<Entr
   return envio.map((d) => {
     const juntas = envio.filter((x) => mismo(x, d)).sort((a, b) => (a.fecha ?? '').localeCompare(b.fecha ?? '') || a.id - b.id);
     const nombre = juntas.length > 1 ? `la entrega ${juntas.indexOf(d) + 1} de ${juntas.length}${d.nombre ? ` (${d.nombre})` : ''}` : d.nombre || d.direccion;
-    const items = [...d.cantidades].filter(([, q]) => q > 0).map(([k, q]) => `${cantTexto(q)} ${nombreArticulo(nombreDe.get(k) ?? k)}`).join(', ');
-    return { id: d.id, nombre, fecha: d.fecha, hecho_at: d.hecho_at, items };
+    const lleva = [...d.cantidades].filter(([, q]) => q > 0).map(([k, q]) => ({ nombre: nombreArticulo(nombreDe.get(k) ?? k), cantidad: q }));
+    return { id: d.id, nombre, fecha: d.fecha, hecho_at: d.hecho_at, items: lleva.map((x) => `${cantTexto(x.cantidad)} ${x.nombre}`).join(', '), productos: lleva };
   });
 }
 // `datos`: lo mismo por partes para el mail (avisos.ts, mailEntregas): «dividida» con las dos partes y el motivo, o «salio»
 // con lo que salió y lo que falta, cada cosa con su día.
-type ParteAviso = { nombre: string; items: string; fecha: string | null };
+type ParteAviso = { nombre: string; items: string; fecha: string | null; productos?: Array<{ nombre: string; cantidad: number }> };
 type DatosParte = { tipo: 'dividida'; partes: ParteAviso[]; motivo: string } | { tipo: 'salio'; salieron: ParteAviso[]; faltan: ParteAviso[] };
 async function avisarEntregaParte(env: Env, ctx: Ctx, recordId: number, detalle: string, datos: DatosParte) {
   const db = env.DB;
@@ -1139,7 +1161,7 @@ async function avisarPartesHechas(env: Env, ctx: Ctx, recordIds: number[], hecha
       if (!salieron.length || !faltan.length) continue;
       const que = salieron.map((e) => `Salió ${e.nombre}${e.items ? `: ${e.items}` : ''}`).join(' · ');
       const falta = faltan.map((e) => `${e.items || e.nombre}${e.fecha ? ` (${diaCortoAviso(e.fecha)})` : ''}`).join(' · ');
-      const parte = (e: EntregaDelPedido): ParteAviso => ({ nombre: e.nombre, items: e.items, fecha: e.fecha });
+      const parte = (e: EntregaDelPedido): ParteAviso => ({ nombre: e.nombre, items: e.items, fecha: e.fecha, productos: e.productos });
       await avisarEntregaParte(env, ctx, id, `${que}. Falta: ${falta}`, { tipo: 'salio', salieron: salieron.map(parte), faltan: faltan.map(parte) });
     } catch (e) { console.error('cronograma: aviso de entrega en partes', id, (e as Error).message); }
   }
@@ -1294,7 +1316,7 @@ export async function dividirEntrega(env: Env, ctx: Ctx, b: DividirInput) {
     const es = await entregasDelPedido(db, recordId);
     const sale = es.find((e) => e.id === origenId), pasa = es.find((e) => e.id === nuevaId);
     await avisarEntregaParte(env, ctx, recordId, `Se divide en dos entregas: ${sale?.items ?? ''} el ${diaCortoAviso(desde)} y ${pasa?.items ?? ''} el ${diaCortoAviso(fecha)} · ${motivo}`,
-      { tipo: 'dividida', motivo, partes: [{ nombre: sale?.nombre ?? '', items: sale?.items ?? '', fecha: desde }, { nombre: pasa?.nombre ?? '', items: pasa?.items ?? '', fecha }] });
+      { tipo: 'dividida', motivo, partes: [{ nombre: sale?.nombre ?? '', items: sale?.items ?? '', fecha: desde, productos: sale?.productos }, { nombre: pasa?.nombre ?? '', items: pasa?.items ?? '', fecha, productos: pasa?.productos }] });
   } catch (e) { console.error('cronograma: aviso al dividir', recordId, (e as Error).message); }
   return { record_id: recordId, dividida: origenId, nueva: nuevaId, fecha, quedan, pasan: van, entrega_real: entregaReal };
 }
@@ -1689,13 +1711,14 @@ export const lugarFin = (r: RutaGuardada, bases: BaseGeo[]): LugarRuta | null =>
   r.fin === 'ultima' ? null : r.fin === 'otro' && r.fin_otro ? r.fin_otro : bases.find((b) => b.id === r.fin) ?? lugarSalida(r, bases);
 const destinoDe = (r: RutaGuardada, bases: BaseGeo[]): Destino => { const l = lugarFin(r, bases); return l ? puntoDe(l) : 'ultima'; };
 
-export async function rutaDelDia(env: Env, user: User, fecha: string, opts: { buscar?: boolean } = {}) {
+// `movs`: en vez de lo de ese día, las paradas de esos movimientos (los rótulos de un PDV, rotulos.ts), sin los encargos.
+export async function rutaDelDia(env: Env, user: User, fecha: string, opts: { buscar?: boolean; movs?: Movimiento[] } = {}) {
   const buscar = !!opts.buscar;
   if (!esDia(fecha)) throw new HttpError(400, 'Falta el día (AAAA-MM-DD).');
   const db = env.DB;
   const b = Budget.of(env);
   const cfg = await cronogramaConfig(db);
-  const { movs } = await movimientos(db, fecha, fecha);
+  const movs = opts.movs ?? (await movimientos(db, fecha, fecha)).movs;
   const llegan = movs.filter((m) => llega(m.tipo));
   const viajes = movs.filter((m) => !llega(m.tipo));
 
@@ -1819,7 +1842,7 @@ export async function rutaDelDia(env: Env, user: User, fecha: string, opts: { bu
   }
   // Los encargos del día (Recorridos): van en la parada del mismo lugar si ese día ya se va ahí (un retiro de ClickUp en el
   // mismo impresor, la entrega a ese cliente, otro encargo); si no, son una parada propia. Los cancelados no.
-  const encs = await encargosEntre(db, fecha, fecha);
+  const encs = opts.movs ? [] : await encargosEntre(db, fecha, fecha);
   const lugaresEnc = await lugaresPorId(db, encs.map((e) => e.lugar_id));
   for (const e of encs) {
     const clave = anfitrion(e, lista_);
@@ -2494,7 +2517,7 @@ async function marcarInterior(db: D1Database, paradas: Parada[], cfg: Cronograma
 // expreso» aunque no estén en la lista de choferes y expresos. Al elegirlo, la parada va a esa dirección (rutaDelDia la
 // busca en la libreta por el nombre). Van todos: con un tope de 80, los últimos por orden alfabético no se podían elegir
 // ni proponer (visto el 22/12/2026 con la libreta real). El 1000 es solo una red.
-async function expresosDeLibreta(db: D1Database): Promise<ExpresoLibreta[]> {
+export async function expresosDeLibreta(db: D1Database): Promise<ExpresoLibreta[]> {
   const { results } = await db.prepare("SELECT id, nombre, direccion, localidad, zona, provincia, horario, destinos, sin_probar FROM lugares WHERE activo = 1 AND tipo = 'expreso' ORDER BY nombre LIMIT 1000")
     .all<{ id: number; nombre: string; direccion: string | null; localidad: string | null; zona: string | null; provincia: string | null; horario: string | null; destinos: string | null; sin_probar: number }>();
   return results.map((l) => ({ id: l.id, nombre: l.nombre, sin_probar: !!l.sin_probar, direccion: l.direccion ? direccionLugar(l) : null, horario: l.horario, destinos: leerDestinos(l.destinos) }));

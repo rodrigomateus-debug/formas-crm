@@ -5,6 +5,7 @@ import { estadosPec } from './produccion';
 import { colorVisible, LISTO_PRODUCCION } from './estadoVentas';
 import { equipoInterno, equipoInternoSql, mailVisibleSql, puedeVer, visibleSql } from './alcance';
 import { asignacionesDe, type Asignacion, type BocetoBase, type LogoElegidoBase, type RenglonBase } from './adjuntosAsignados';
+import { adjuntosOc } from './ocCliente';
 import { compararTalles, nombreSinTalle, talleCanonico } from './talles';
 
 // Conversación de un pedido (o de un negocio), como los comentarios de una tarea de ClickUp (pedido de Rodrigo del
@@ -43,7 +44,7 @@ export const textoPlano = (body: string) => {
 
 // Lo que se muestra de cada cambio del registro.
 const PROPS_CAMBIO = ['hs_pipeline_stage', 'dealstage', 'pipeline', 'owner_id', 'amount', 'hs_total_price', 'closedate', 'fecha_de_entrega', 'fecha_entrega_real',
-  'estado_entrega', 'factura_numero', 'archived', 'merged'];
+  'estado_entrega', 'factura_numero', 'oc_cliente', 'archived', 'merged'];
 
 export interface Mensaje {
   id: number; record_id: number; user_id: number | null; body: string; menciones: number[]; responde_a: number | null;
@@ -55,8 +56,9 @@ export interface Mensaje {
 export interface Reaccion { emoji: string; users: number[] }
 export interface Adjunto { id: number; mensaje_id: number | null; nombre: string; mime: string; size: number; ancho: number | null; alto: number | null; asignado?: Asignacion[];
   // Un logo o boceto de antes (usadosAntes.ts): de dónde sale y el archivo de Drive al que apunta.
-  drive_id?: string | null; origen?: string | null }
-const COLS_ADJUNTO = 'id, mensaje_id, nombre, mime, size, ancho, alto, drive_id, origen';
+  drive_id?: string | null; origen?: string | null;
+  no_es_oc?: number }   // dijeron que no es la orden de compra del cliente (ocCliente.ts)
+const COLS_ADJUNTO = 'id, mensaje_id, nombre, mime, size, ancho, alto, drive_id, origen, no_es_oc';
 interface MensajeRow extends Omit<Mensaje, 'menciones' | 'adjuntos' | 'reacciones' | 'interno'> { menciones: string; interno: number }
 const mensaje = (r: MensajeRow, adjuntos: Adjunto[] = [], reacciones: Reaccion[] = []): Mensaje => ({
   ...r, interno: !!r.interno, menciones: JSON.parse(r.menciones || '[]'), body: r.borrado_at ? '' : r.body, adjuntos: r.borrado_at ? [] : adjuntos,
@@ -134,7 +136,7 @@ export async function conversacion(db: D1Database, ctx: Ctx, recordId: number, o
   const ahora = now();
   const desde = opts.desde && !Number.isNaN(Date.parse(opts.desde)) ? new Date(opts.desde).toISOString() : '';
   const lim = Math.min(Math.max(opts.limite ?? 300, 1), 500);
-  const [msgs, chs, arts, bocs, rems, acts, parts, adjs, reacs, lgs, elegs, asBocs, asLogos, asRenglones] = await db.batch([
+  const [msgs, chs, arts, bocs, rems, acts, parts, adjs, reacs, lgs, elegs, asBocs, asLogos, asRenglones, ocs] = await db.batch([
     // Con `desde`: lo nuevo, lo editado o borrado y aquello a lo que le cambió una reacción.
     // Las notas de la bitácora de una no conformidad llevan su número (nc_numero).
     db.prepare(`SELECT x.*, (SELECT nn.numero FROM no_conformidades nn WHERE nn.id = x.nc_id) AS nc_numero FROM (SELECT * FROM mensajes WHERE record_id = ?1 AND ${internoVisibleSql(ctx)}
@@ -170,6 +172,8 @@ export async function conversacion(db: D1Database, ctx: Ctx, recordId: number, o
     db.prepare('SELECT nombre, size, producto, producto_nombre, estado, cliente FROM bocetos WHERE record_id = ? AND archived = 0 LIMIT 500').bind(recordId),
     db.prepare(`SELECT l.nombre, l.size, pl.producto FROM producto_logos pl JOIN logos l ON l.id = pl.logo_id AND l.archived = 0 WHERE pl.record_id = ? LIMIT 300`).bind(recordId),
     db.prepare('SELECT code, name, grupo_talle FROM line_items WHERE record_id = ? ORDER BY position LIMIT 300').bind(recordId),
+    // Las órdenes de compra del cliente (ocCliente.ts), para marcar su archivo en la conversación.
+    db.prepare('SELECT adjunto_id, nombre, size FROM oc_cliente WHERE record_id = ? AND archived_at IS NULL').bind(recordId),
   ]);
   const reaccionesPor = agrupar(reacs.results as Array<{ mensaje_id: number; emoji: string; user_id: number }>);
   const asignados = asignacionesDe(adjs.results as unknown as Adjunto[], asBocs.results as unknown as BocetoBase[], asLogos.results as unknown as LogoElegidoBase[],
@@ -227,7 +231,9 @@ export async function conversacion(db: D1Database, ctx: Ctx, recordId: number, o
   // `interno`: si a quien mira le toca la pestaña «Interno» (pedidos, y del equipo).
   const interno = equipo && rec.object_type === 'order';
   return { ahora, nombre: rec.name, items, participantes, siguiendo: !!yo?.siguiendo, leido_hasta: yo?.leido_hasta ?? 0,
-    interno, ...(interno ? { leido_interno_hasta: yo?.leido_interno_hasta ?? 0 } : {}), ...(estados ? { estados } : {}), asignados };
+    interno, ...(interno ? { leido_interno_hasta: yo?.leido_interno_hasta ?? 0 } : {}), ...(estados ? { estados } : {}), asignados,
+    // `hay`: el pedido ya tiene una (no se sugiere otra); `adjuntos`: los archivos de la conversación que lo son.
+    oc_cliente: { hay: ocs.results.length > 0, adjuntos: adjuntosOc(adjs.results as unknown as Adjunto[], ocs.results as unknown as Array<{ adjunto_id: number | null; nombre: string; size: number }>) } };
 }
 
 // Quiénes tienen asignado el pedido en producción y son usuarios del CRM (Ceci, Sole…).

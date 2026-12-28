@@ -141,8 +141,12 @@ export async function sincronizarOrdenesCompra(env: Env, opts: { dias?: number; 
   }
   // Las OC del rango se reemplazan (las anuladas o que cambiaron de pedido dejan de estar); las más viejas quedan.
   const stmts: D1PreparedStatement[] = [];
-  const ies = [...ocs.keys()];
+  // Al eliminar un pedido, Finnegans deja sus OC sin pedido: se conservan en el Hub hasta que allá les carguen el nuevo (eliminadosFin.ts).
+  const ies = [...ocs.values()].filter((o) => o.porPedido.size || o.anulada).map((o) => o.ie);
+  const huerfanas = [...ocs.values()].filter((o) => !o.porPedido.size && !o.anulada).map((o) => o.ie);
   for (let i = 0; i < ies.length; i += 500) stmts.push(db.prepare('DELETE FROM ordenes_compra WHERE ie IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ies.slice(i, i + 500))));
+  for (let i = 0; i < huerfanas.length; i += 500) stmts.push(db.prepare(`DELETE FROM ordenes_compra WHERE ie IN (SELECT value FROM json_each(?))
+    AND record_id NOT IN (SELECT record_id FROM pedidos_eliminados UNION SELECT recarga_id FROM pedidos_eliminados WHERE resuelto = 'pasado' AND recarga_id IS NOT NULL)`).bind(JSON.stringify(huerfanas.slice(i, i + 500))));
   for (let i = 0; i < filasOc.length; i += 500) {
     stmts.push(db.prepare(`INSERT OR REPLACE INTO ordenes_compra (record_id, ie, nombre, transaccion_id, proveedor, fecha, codigos, leido_at)
       SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]'), json_extract(value, '$[3]'), json_extract(value, '$[4]'),

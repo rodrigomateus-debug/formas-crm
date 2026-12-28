@@ -119,3 +119,15 @@ test('queda colgado un producto: dice cuál y el día de los demás', async () =
   assert.match(m.cuerpo, /La entrega de Chomba Azul, del miércoles 10\/3, quedó colgada/);
   assert.match(m.cuerpo, /Gorro Negro - Zecat<br><span[^>]*>50 unidades · miércoles 10\/3/);
 });
+
+test('la pieza de un kit que se mueve con el kit no se cuenta aparte; sola, sí', async () => {
+  const x = await armar([{ nombre: 'Kit bienvenida' }, { nombre: 'Pieza del kit' }, { nombre: 'Taza' }]);
+  sql(`UPDATE produccion SET kit_task = '${x.ids[0]}' WHERE task_id = '${x.ids[1]}'`);
+  await call('POST', '/produccion/lote', { tareas: x.ids.slice(0, 2), campo: 'entrega_real', valor: '2027-03-19' });
+  const [uno] = await campanita(x.id);
+  assert.match(uno, /^Kit bienvenida pasó del miércoles 10\/3 al viernes 19\/3 · Sigue igual: 50 Taza/);
+  assert.doesNotMatch(uno, /Pieza/);
+  await poner(x.ids[1], '2027-03-24');
+  assert.match((await campanita(x.id))[0], /^Pieza del kit pasó del viernes 19\/3 al miércoles 24\/3/);
+  if (conMail) await mails();
+});

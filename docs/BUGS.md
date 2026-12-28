@@ -40,6 +40,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 | Agregar un aviso de Salud del Hub | Compares contra la hora en que se midió y sepas cada cuánto tiene que pasar | [20](#20-un-aviso-que-suena-todos-los-días) |
 | Dibujar una marca, un ícono o un color | Salga de la empresa (`src/empresa.ts`, `web/temas/`, `LogoCarga.tsx`), no fijo en la pantalla | [21](#21-un-hub-con-la-marca-del-otro) |
 | Escribir una prueba | Los números de PDV salgan de un rango que no use otra; las fechas «hace N horas» valgan a cualquier hora; el SQL vaya por `test/enLaBase.mjs` | [16](#16-pruebas-que-fallan-al-azar) |
+| Armar una redirección con algo que mandó el usuario | Sea una ruta interna: no alcanza con que empiece con barra, validá el destino | [22](#22-la-vuelta-del-login-tiene-que-ser-una-ruta-interna) |
 
 ## Base de datos (D1)
 
@@ -155,6 +156,10 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Los anulados.** Un pedido anulado **no sale** en los informes, ni siquiera con estado «Anulada». Al pedirlo suelto
   vuelve con su número, pero sin renglones ni conceptos. Un 404, un error o que no venga en un informe **no prueban** que se
   haya anulado (#493). Prueba: `test/anulados-finnegans.test.mjs`.
+- **Los eliminados.** Eliminar no es anular: el documento desaparece (404) y sus OC quedan sin pedido. El control tomaba todo 404
+  como «no anulado», no lo volvía a mirar en un día y el pedido seguía vivo, a veces junto al que cargaron en su lugar. Un
+  404 no prueba nada solo, pero tampoco se descarta: se anota y se confirma con otra lectura y con el informe
+  (`src/worker/eliminadosFin.ts`). Prueba: `test/anulados-finnegans.test.mjs`.
 - **La hora.** Los pedidos llegan con la fecha a las 12:00 UTC, que no es la hora real. Comparar contra una hora exacta
   dejó afuera los de un día entero: se compara por día (#439). La fecha de creación que se muestra es `fecha_pedido`, no
   el alta en el Hub (#444). Prueba: `test/produccion-hub.test.mjs`, `test/pantalla-fecha-creacion.test.mjs`.
@@ -263,10 +268,13 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Una clase con el mismo nombre en dos pantallas.** Hay una sola hoja de estilos: una clase nueva que ya se usaba en otro lado (la
   casilla de Producción) le cambia el alto a sus filas. Antes de inventar un nombre, buscarlo en `web/src` (#570). Prueba:
   `test/pantalla-produccion-acciones.test.mjs`.
+- **El pie de las columnas no se alcanzaba.** En una notebook Full HD con Windows al 150 % (1280 × 600) los filtros ocupaban el alto, el
+  tablero tiene un mínimo y la página no se desplazaba (`overflow: hidden`): el total de cada etapa y la barra para correrlo quedaban
+  afuera. Los filtros ocupan menos y, si igual no entra, la página se desplaza (`web/src/pantallaChica.css`).
 - **Achicar una foto le ponía fondo negro (28/12/2026).** Un PNG transparente pasado a JPEG quedaba en negro: `achicarImagen` pinta
   primero de blanco (#608). Todavía no tiene prueba.
-- **Qué cuidar.** Usar `useFloating` para lo que flota. Probar con textos largos y ancho de celular.
-- **Pruebas.** `test/pantalla-lote-fechas.test.mjs`, `test/pantalla-prioridades.test.mjs`.
+- **Qué cuidar.** Usar `useFloating` para lo que flota. Probar con textos largos, ancho de celular y poco alto (1280 × 600).
+- **Pruebas.** `test/pantalla-lote-fechas.test.mjs`, `test/pantalla-prioridades.test.mjs`, `test/pantalla-chica.test.mjs`.
 
 ### 19. Una vista guardada antes de un cambio pierde un filtro
 
@@ -300,6 +308,9 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   viene en uno solo, así que una pestaña podía seguir días con la versión vieja sin que nada fallara. Ahora cada pestaña compara
   su versión y se actualiza o lo pide ([VERSION.md](VERSION.md)). Qué cuidar: un envío que no pase por `http()` va con `contarEnvio`, y
   lo que se completa sin escribir ni abrir una ventana lleva `data-sin-guardar`. Prueba: `test/pantalla-version-nueva.test.mjs`.
+- **Una recarga encima de otra.** Si la página nueva tardaba más de 15 segundos en llegar, la vieja, que seguía viva, volvía a
+  recargar y cortaba la que estaba en camino. En las pruebas, con el reloj simulado, se veía como una falla al azar. Ahora cada página
+  se recarga sola una única vez. Prueba: la de la conexión lenta, en el mismo archivo.
 - **Dos publicaciones juntas.** Chocaron en Cloudflare (error 10013), con la base ya migrada y el código viejo andando.
   Ahora salen de a una y con reintentos; no mergear dos PRs seguidos sin esperar la publicación
   ([SALUD.md](SALUD.md#publicaciones-seguras-plan-unificado-pr-d)). Prueba: `test/migraciones-seguras.test.mjs`.
@@ -337,6 +348,10 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   si la respuesta tardaba más, leía el orden de antes. Ahora espera a ver el orden (#608). Esperar lo que se busca, no un tiempo.
 - **Pruebas.** `test/pruebas-por-partes.test.mjs` no deja volver a abrir la base con otro proceso ni compartir rango. Falta una
   que corra las pruebas a distintas horas.
+
+- **También por el reloj simulado y las esperas fijas (28/12/2026).** `test/pantalla-version-nueva.test.mjs` adelantaba de a 30 segundos: si la
+  página decidía recargarse al principio del salto, en el mismo salto pasaban los 15 que se da para reintentar y recargaba dos veces.
+  Ahora avanza de a 5 y para al recargar. `test/pantalla-fecha-creacion.test.mjs` esperaba 800 ms a que se ordenara la tabla: espera el orden.
 
 ### 17. Apagar una integración apagó otra cosa
 
@@ -381,6 +396,19 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Qué cuidar.** Un dato guardado se compara contra la hora en que se midió. Y antes de avisar «hace mucho que no pasa», ver
   cada cuánto tiene que pasar. Un aviso que suena siempre tapa al que importa.
 - **Prueba.** `test/salud-base-calc.test.mjs`.
+
+### 22. La vuelta del login tiene que ser una ruta interna
+
+- **Qué pasó.** El parámetro `volver` de `/login` (a dónde ir después de entrar) podía, en un caso borde, terminar en una
+  página de afuera.
+- **Por qué.** El control de «solo rutas internas» no cubría todas las formas en que una dirección puede resolverse a otro
+  origen en el navegador.
+- **Cómo se arregló.** `volverSeguro` (`src/worker/login.ts`) acepta solo rutas internas, con un control más estricto de lo
+  que sigue a la primera barra; sigue sin permitir `/auth/…` ni `/login`.
+- **Qué cuidar.** Una redirección armada con algo que mandó el usuario tiene que quedarse en una ruta interna: no alcanza con
+  que empiece con barra, validá el destino. Las vueltas de OAuth (`src/worker/conectar.ts`) van contra la lista que registró
+  Claude.
+- **Prueba.** `test/login.test.mjs` (el bucle «No se vuelve a otro sitio»).
 
 ## Para sumar una entrada
 

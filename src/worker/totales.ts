@@ -3,6 +3,8 @@ import { HttpError } from './env';
 import { montosDesdePedidos, type MontosEstado } from './montos';
 import { usuarioPorNombre } from './clickup';
 import { ETAPA_ANTICIPO, ETAPA_BOCETO } from './etapasPedido';
+import { ORDER_READY } from './records';
+import { sinLogoDe } from './sinLogo';
 
 // Total sin IVA de cada pedido, desde Finnegans (scripts/pedidos-totales.mjs, solo lectura): el neto del pedido de venta,
 // en pesos, sumado renglón por renglón. Con eso el tablero de pedidos suma cada columna, como el de negocios.
@@ -243,14 +245,21 @@ export async function aplicarSaldos(env: Env, body: { filas?: unknown; porFactur
   // Solo si al guardar sigue en «$ Pendiente de Anticipo»: uno que ya está más adelante no se toca, aunque lo hayan movido
   // mientras se leía Finnegans. Los productos no se escriben: los que no arrancaron muestran la etapa del pedido.
   let conAnticipo = 0;
+  // Si todos sus productos van sin logo no hay boceto que esperar (Ro, 28/12/2026): pasa derecho a «Listo para producción», con lo
+  // mismo que cuando lo pasa la comercial (la cola mueve el PDV; asignarlo y avisar a Producción salen en la corrida de cada 10 minutos).
+  const lisos = (await sinLogoDe(db, ped.filter((p) => p.etapa === ETAPA_ANTICIPO && cobrado.has(clavePedido(p.pedido)!)).map((p) => p.id))).pedidos;
   const pasarABoceto = (id: number) => {
+    const etapa = lisos.has(id) ? ORDER_READY : ETAPA_BOCETO;
     const sigue = "id = ? AND json_extract(props, '$.hs_pipeline_stage') = ?";
     stmts.push(
       db.prepare(`INSERT INTO changes (record_id, prop, old_value, new_value, changed_at, user_id, source)
-        SELECT id, 'hs_pipeline_stage', ?, ?, ?, ?, 'finnegans' FROM records WHERE ${sigue}`).bind(ETAPA_ANTICIPO, ETAPA_BOCETO, ts, sys?.id ?? null, id, ETAPA_ANTICIPO),
+        SELECT id, 'hs_pipeline_stage', ?, ?, ?, ?, 'finnegans' FROM records WHERE ${sigue}`).bind(ETAPA_ANTICIPO, etapa, ts, sys?.id ?? null, id, ETAPA_ANTICIPO),
       db.prepare(`UPDATE records SET props = json_set(props, '$.hs_pipeline_stage', ?), updated_at = ?, last_activity_at = MAX(COALESCE(last_activity_at, ''), ?)
-        WHERE ${sigue}`).bind(ETAPA_BOCETO, ts, ts, id, ETAPA_ANTICIPO),
+        WHERE ${sigue}`).bind(etapa, ts, ts, id, ETAPA_ANTICIPO),
     );
+    // Al final de la tanda y solo si quedó en «Listo para producción».
+    if (etapa === ORDER_READY) stmts.push(db.prepare(`INSERT INTO clickup_salida (record_id, action, user_id) SELECT id, 'pasar_a_pdv', ? FROM records
+      WHERE id = ? AND json_extract(props, '$.hs_pipeline_stage') = ?`).bind(sys?.id ?? null, id, ORDER_READY));
     conAnticipo++;
   };
   for (const p of ped) {

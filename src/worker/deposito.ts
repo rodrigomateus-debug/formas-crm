@@ -10,6 +10,7 @@
 // Chat interno (Rodrigo 15/12/2026: «que tengan acceso al chat INTERNO únicamente para hablar con Producción y Logística»): en
 // cada tarjeta, el chat interno del pedido (el mismo de la pestaña «🔒 Interno» de la conversación, conversacion.ts). De la
 // conversación ven y escriben solo esos mensajes: nada de lo que se habla con los comerciales, ni la actividad del pedido.
+import { sinLogoDe } from './sinLogo';
 import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { adjunto, conversacion, escribir, marcarLeido, subirAdjunto } from './conversacion';
@@ -37,6 +38,7 @@ const QUE: Record<Tipo, string> = {
 const LISTOS = ['listo para entergar', 'listo para entregar', 'parcial entregado', 'entregados'];
 
 export interface ProductoDeposito {
+  sin_logo?: true;           // se entrega liso (sinLogo.ts)
   id: string;                // el movimiento («tarea:tipo» o «tarea:tipo@dir»), la clave de su control y sus bultos
   nombre: string;            // el producto, sin el talle
   cantidad: number | null;   // la que va (si se anotó una demasía, esa)
@@ -322,7 +324,8 @@ const esDelArticulo = (b: { producto: string | null; producto_nombre: string | n
 async function conBocetos(db: D1Database, tarjetas: TarjetaDeposito[]) {
   const pedidos = [...new Set(tarjetas.map((t) => t.pedido_id).filter((x): x is number => !!x))];
   if (!pedidos.length) return;
-  const [bocs, arts] = await Promise.all([
+  const [sinLogo, bocs, arts] = await Promise.all([
+    sinLogoDe(db, pedidos),
     db.prepare(`SELECT id, record_id, producto, producto_nombre, tipo, CASE WHEN cliente IN ('espera', 'mandar') THEN 'para_aprobar' ELSE estado END AS estado, version, nombre, mime FROM bocetos
         WHERE archived = 0 AND record_id IN (SELECT value FROM json_each(?)) ORDER BY version DESC, id DESC`).bind(JSON.stringify(pedidos))
       .all<{ id: number; record_id: number; producto: string | null; producto_nombre: string | null; tipo: string; estado: string; version: number; nombre: string; mime: string | null }>(),
@@ -356,6 +359,8 @@ async function conBocetos(db: D1Database, tarjetas: TarjetaDeposito[]) {
       if (!delPedido.some((a) => esDelArticulo(b, a))) generales.push(item);
     }
     t.bocetos = generales;
+    // Lo que va sin logo (sinLogo.ts): que la mesa no le busque el boceto.
+    for (const p of t.productos) if (p.ids.some((id) => sinLogo.tareas.has(tarea(id)))) p.sin_logo = true;
   }
   await conBocetosDeLaConversacion(db, tarjetas, bocs.results);
 }
@@ -367,7 +372,7 @@ async function conBocetos(db: D1Database, tarjetas: TarjetaDeposito[]) {
 // todavía no se mandaron, y se saltea el que ya se cargó en un producto (mismo nombre). Los más nuevos primero, hasta 6.
 const MAX_BOCETOS_CONVERSACION = 6;
 async function conBocetosDeLaConversacion(db: D1Database, tarjetas: TarjetaDeposito[], cargados: Array<{ record_id: number; nombre: string }>) {
-  const faltan = tarjetas.filter((t) => t.pedido_id && !(t.bocetos ?? []).length && (!t.productos.length || t.productos.some((p) => !(p.bocetos ?? []).length)));
+  const faltan = tarjetas.filter((t) => t.pedido_id && !(t.bocetos ?? []).length && (!t.productos.length || t.productos.some((p) => !p.sin_logo && !(p.bocetos ?? []).length)));
   const pedidos = [...new Set(faltan.map((t) => t.pedido_id!))];
   if (!pedidos.length) return;
   // «boc_to» deja pasar «bocéto» (LIKE no distingue mayúsculas en ASCII); el filtro fino es esNombreDeBoceto.
@@ -678,7 +683,7 @@ function leerRenglones(t: TarjetaDeposito, v: unknown): RenglonBultos[] {
   });
 }
 // El detalle en renglones de cada tarjeta (deposito_bultos), si el total sigue siendo el de cronograma_bultos.
-async function conRenglones(db: D1Database, tarjetas: TarjetaDeposito[]) {
+export async function conRenglones(db: D1Database, tarjetas: TarjetaDeposito[]) {
   const ids = tarjetas.flatMap((t) => t.productos.flatMap((p) => p.ids));
   if (!ids.length) return;
   const { results } = await db.prepare('SELECT clave, renglones FROM deposito_bultos WHERE clave IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).all<{ clave: string; renglones: string }>();

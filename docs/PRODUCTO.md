@@ -17,6 +17,7 @@ Leerlo antes de sumar o cambiar una función. Cómo se ve está en [DISENO.md](D
 - **Los logos y los bocetos de antes se sugieren**; los aplica una persona ([LOGOS.md](LOGOS.md)).
 - El monto y la etapa de un negocio no cambian solos: los cambia el comercial.
 - Un mail a un cliente se muestra antes de mandarlo, y el destinatario no se supone.
+- Que falte un archivo no quiere decir que no haga falta: «Va sin logo» lo marca una persona ([LOGOS.md](LOGOS.md)).
 - Si un dato es dudoso, se pregunta («¿Boceto?») en vez de darlo por bueno.
 - Lo que no se puede deshacer pide confirmación. Borrar es archivar.
 

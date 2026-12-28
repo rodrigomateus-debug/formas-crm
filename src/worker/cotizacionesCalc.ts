@@ -17,12 +17,14 @@ const MAX_PRODUCTOS = 100;
 const MAX_OPCIONES = 10;
 
 // Solo a la tienda: un link que llega de afuera se muestra en el Hub para que lo abra una persona.
-export function linkDeStp(v: unknown, campo: string): string {
+// Con la clave de prueba (`prueba`) entra también el DEV de STP, que es de otro dominio y va sin https: esos links no se le muestran a nadie.
+export function linkDeStp(v: unknown, campo: string, prueba = false): string {
   let u: URL;
   try { u = new URL(String(v ?? '')); } catch { throw new DatoMalo(campo, `«${campo}» tiene que ser un link completo (https://…).`); }
   const host = u.hostname.toLowerCase();
-  const deStp = ['formas.shop', 'stpo.com.ar'].some((d) => host === d || host.endsWith(`.${d}`));
-  if (u.protocol !== 'https:' || !deStp || u.username || u.password || u.port || u.href.length > 1000) {
+  const es = (...ds: string[]) => ds.some((d) => host === d || host.endsWith(`.${d}`));
+  const vale = (u.protocol === 'https:' && es('formas.shop', 'stpo.com.ar')) || (prueba && /^https?:$/.test(u.protocol) && es('braintive.com'));
+  if (!vale || u.username || u.password || u.port || u.href.length > 1000) {
     throw new DatoMalo(campo, `«${campo}» tiene que ser un link https de formas.shop o stpo.com.ar.`);
   }
   return u.href;
@@ -45,7 +47,7 @@ function numero(v: unknown, campo: string, min: number, max: number) {
   return v;
 }
 
-export function leerCotizacion(b: unknown): CotizacionStp {
+export function leerCotizacion(b: unknown, prueba = false): CotizacionStp {
   if (!b || typeof b !== 'object' || Array.isArray(b)) throw new DatoMalo('cuerpo', 'El cuerpo tiene que ser un objeto JSON.');
   const c = b as Record<string, unknown>;
   const mail = texto(c.comercial, 'comercial', 200, true).toLowerCase();
@@ -85,7 +87,7 @@ export function leerCotizacion(b: unknown): CotizacionStp {
   });
   return {
     id: texto(c.id, 'id', 100, true), numero: texto(c.numero, 'numero', 40) ?? texto(c.id, 'id', 40, true), comercial: mail, negocio,
-    cliente: texto(c.cliente, 'cliente', 200), link: linkDeStp(c.link, 'link'), link_pdf: c.link_pdf ? linkDeStp(c.link_pdf, 'link_pdf') : null,
+    cliente: texto(c.cliente, 'cliente', 200), link: linkDeStp(c.link, 'link', prueba), link_pdf: c.link_pdf ? linkDeStp(c.link_pdf, 'link_pdf', prueba) : null,
     moneda, estado, actualizada, productos,
   };
 }

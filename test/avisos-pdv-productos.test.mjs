@@ -50,9 +50,10 @@ const decode = (raw) => { const [texto, html] = raw.split(/--fcrm\w+/).flatMap((
 async function mails(u, resumen = false) { sent.length = 0; const r = await call('POST', `/hooks/avisos/enviar${resumen ? '?resumen=1' : ''}`, undefined, H); assert.ok(!r.data.error, r.data.error); return sent.filter((m) => m.includes(`<${u.email}>`)).map(decode); }
 
 let n = 0;
+const BASE = 1900000 + Math.floor(Math.random() * 9000);   // de ahí para arriba, de a uno: no se repiten
 // Un pedido con su PDV en Producción. `arts`: [nombre, cantidad, { estado, kit, quitado, talle, grupo }].
 async function armar(arts) {
-  const npdv = String(1500000 + Math.floor(Math.random() * 400000)), k = `pp-${RUN}-${++n}`;
+  const k = `pp-${RUN}-${++n}`, npdv = String(BASE + n);
   const p = (await call('POST', '/records/order', { props: { hs_order_name: `PDV ${npdv} · Cliente ${k}`, pdv_finnegans: npdv, owner_id: vende.id } })).data;
   const v = (x) => (x == null ? 'NULL' : `'${x}'`);
   enLaBase(`INSERT INTO produccion (task_id, record_id, pdv_task, es_pdv, nombre, npdv, cliente, unidad, estado) VALUES ('${k}', ${p.id}, '${k}', 1, 'PDV', '${npdv}', 'Cliente ${k}', 'CORPORATE', 'pdv')`

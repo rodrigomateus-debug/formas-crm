@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon, useToast } from '../../src/lib';
+import { BotonAgregar, BotonIcono } from '../../src/botones';
 import { Select } from '../../src/Select';
 import { avisosVigentes, faltaRotulo, htmlEntregas, MAX_ROTULOS, MEDIDAS_ROTULO, medidaRotulo, type DatosRotulo, type MedidaRotulo } from '../../src/rotulo';
 import { CampoDireccion, CampoExpreso } from '../../src/rotuloCampos';
@@ -60,14 +61,28 @@ export function Pdv({ datos, inicial, onVolver }: { datos: DatosPdv; inicial?: E
   const quitar = (e: Entrega) => {
     const antes = entregas;
     cambiar(entregas.filter((x) => x.id !== e.id));
+    if (ver.id === e.id) setVer({ id: entregas.find((x) => x.id !== e.id)?.id ?? '', n: 1 });
     toast('Entrega quitada de los rótulos.', false, { label: 'Deshacer', onClick: () => cambiar(antes) });
   };
   const papel = medidaRotulo(medida);
+  // Una entrega nueva (dividida o agregada) queda a la vista, con el cursor donde hay que seguir.
+  const lista = useRef<HTMLDivElement>(null);
+  const [irA, setIrA] = useState<{ id: string; campo: string } | null>(null);
+  useEffect(() => {
+    if (!irA) return;
+    const campo = lista.current?.querySelector<HTMLElement>(`[data-entrega="${irA.id}"] [data-campo="${irA.campo}"] input`);
+    campo?.focus({ preventScroll: true });
+    campo?.closest('.rtl-campos')?.scrollIntoView({ block: 'center' });
+    setIrA(null);
+  }, [irA]);
+  // Lo que falta se puede tocar: lleva al campo.
+  const falta = faltantes[0];
+  const campoQueFalta = !falta ? '' : /destinatario/.test(falta.falta) ? 'destinatario' : /dirección/.test(falta.falta) ? 'calle' : 'bultos';
 
   return (
     <div className="rtl-pdv">
       <div className="rtl-cab">
-        <button type="button" className="btn sm" onClick={onVolver}>Otro PDV</button>
+        <button type="button" className="btn" onClick={onVolver}>Cambiar PDV</button>
         {aMano ? <label className="rtl-pdv-n">PDV<input className="input" value={pdv} maxLength={12} onChange={(e) => setPdv(e.target.value)} /></label>
           : <h1>PDV {datos.pdv}<span>{datos.cliente}</span></h1>}
       </div>
@@ -77,29 +92,29 @@ export function Pdv({ datos, inicial, onVolver }: { datos: DatosPdv; inicial?: E
       </div>}
       {!aMano && !datos.entregas.length && <p className="rtl-nota">El PDV no tiene productos en Producción: completá el rótulo a mano.</p>}
       <div className="rtl-dos">
-        <div className="rtl-entregas">
+        <div className="rtl-entregas" ref={lista}>
           {entregas.map((e, i) => <Tarjeta key={e.id} e={e} n={i + 1} sola={entregas.length === 1} viendo={vista?.id === e.id} poner={(c) => { setVer((v) => (v.id === e.id ? v : { id: e.id, n: 1 })); poner(e.id, c); }}
             onVer={() => { if (ver.id !== e.id) setVer({ id: e.id, n: 1 }); }} onQuitar={() => quitar(e)}
-            onDividir={(pasa) => { const [a, b] = dividir(e, pasa); cambiar(entregas.flatMap((x) => (x.id === e.id ? [a, b] : [x]))); setVer({ id: b.id, n: 1 }); }} />)}
-          <button type="button" className="btn rtl-sumar" onClick={() => { const e = { ...enBlanco(), destinatario: datos.cliente }; cambiar([...entregas, e]); setVer({ id: e.id, n: 1 }); }}><Icon name="plus" size={16} />Agregar otra entrega</button>
+            onDividir={(pasa) => { const [a, b] = dividir(e, pasa); cambiar(entregas.flatMap((x) => (x.id === e.id ? [a, b] : [x]))); setVer({ id: b.id, n: 1 }); setIrA({ id: b.id, campo: 'bultos' }); }} />)}
+          <button type="button" className="btn rtl-sumar" onClick={() => { const e = { ...enBlanco(), destinatario: datos.cliente }; cambiar([...entregas, e]); setVer({ id: e.id, n: 1 }); setIrA({ id: e.id, campo: 'calle' }); }}><Icon name="plus" size={16} />Agregar otra entrega</button>
         </div>
-        <aside className="rtl-lado">
+        <aside className="rtl-lado" aria-label="Imprimir">
+          <div className="rtl-imprimir">
+            <button type="button" className="btn primary" disabled={!!traba || imprimiendo} aria-busy={imprimiendo} onClick={() => void mandar()}><Icon name="printer" size={18} />{imprimiendo ? 'Preparando…' : total ? `Imprimir ${cuantos(total)}` : 'Imprimir'}</button>
+            {traba && (falta ? <button type="button" className="rtl-falta" onClick={() => { setVer({ id: falta.e.id, n: 1 }); setIrA({ id: falta.e.id, campo: campoQueFalta }); }}>{traba}</button> : <p className="rtl-falta">{traba}</p>)}
+          </div>
           <div className="rtl-vista" style={{ aspectRatio: `${papel.ancho} / ${papel.alto}` }}>
             <iframe title="Vista previa del rótulo" srcDoc={htmlVista} style={{ width: `${papel.ancho}mm`, height: `${papel.alto}mm` }} tabIndex={-1} />
           </div>
           <div className="rtl-pasar">
-            <button type="button" className="btn icon" aria-label="Bulto anterior" disabled={n <= 1} onClick={() => setVer({ id: vista!.id, n: n - 1 })}><Icon name="chevron" size={16} /></button>
-            <span>{entregas.length > 1 && vista ? `Entrega ${entregas.indexOf(vista) + 1}, ` : ''}{cajas.length ? `bulto ${n} de ${cajas.length}` : 'sin bultos'}</span>
-            <button type="button" className="btn icon" aria-label="Bulto siguiente" disabled={n >= cajas.length} onClick={() => setVer({ id: vista!.id, n: n + 1 })}><Icon name="chevron" size={16} /></button>
+            {cajas.length > 1 && <button type="button" className="btn icon" aria-label="Bulto anterior" title="Bulto anterior" disabled={n <= 1} onClick={() => setVer({ id: vista!.id, n: n - 1 })}><Icon name="chevron" size={16} /></button>}
+            <span>{entregas.length > 1 && vista ? `Entrega ${entregas.indexOf(vista) + 1}: ` : ''}{cajas.length ? `${entregas.length > 1 ? 'bulto' : 'Bulto'} ${n} de ${cajas.length}` : `${entregas.length > 1 ? 'faltan' : 'Faltan'} los bultos`}</span>
+            {cajas.length > 1 && <button type="button" className="btn icon" aria-label="Bulto siguiente" title="Bulto siguiente" disabled={n >= cajas.length} onClick={() => setVer({ id: vista!.id, n: n + 1 })}><Icon name="chevron" size={16} /></button>}
           </div>
           <label className="field">Papel
             <Select className="input" value={medida} onChange={(e) => { const m = e.target.value as MedidaRotulo; setMedida(m); guardarPapel(m); }}>
               {MEDIDAS_ROTULO.map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}
             </Select></label>
-          <div className="rtl-imprimir">
-            <button type="button" className="btn primary" disabled={!!traba || imprimiendo} onClick={() => void mandar()}><Icon name="printer" size={18} />{total ? `Imprimir ${cuantos(total)}` : 'Imprimir'}</button>
-            {traba && <p className="rtl-falta">{traba}</p>}
-          </div>
           {vista && cajas.length > 1 && !faltaRotulo(datosDe(vista), cajas.length) && <button type="button" className="btn" disabled={imprimiendo} onClick={() => void mandar(true)}>Imprimir solo el bulto {n}</button>}
           <p className="rtl-nota">En la impresora: escala 100 % y sin márgenes.</p>
         </aside>
@@ -118,17 +133,17 @@ function Tarjeta({ e, n, sola, viendo, poner, onVer, onQuitar, onDividir }: { e:
   const pasaTodo = productos.length > 0 && productos.every((p) => { const q = cuanto(p.id), hay = aNumero(p.cantidad); return q === true || (hay != null && q >= hay); });
   const ponerProducto = (id: string, c: { nombre?: string; cantidad?: string }) => poner({ productos: e.productos.map((p) => (p.id === id ? { ...p, ...c } : p)) });
   return (
-    <section className={`rtl-tarjeta${viendo ? ' viendo' : ''}${e.imprime ? '' : ' no-va'}`} aria-label={`Entrega ${n}`} onFocus={onVer}>
+    <section className={`rtl-tarjeta${viendo ? ' viendo' : ''}${e.imprime ? '' : ' no-va'}`} data-entrega={e.id} aria-label={`Entrega ${n}`} onFocus={onVer}>
       <header>
         <label className="rtl-va"><input type="checkbox" checked={e.imprime} onChange={(x) => poner({ imprime: x.target.checked })} aria-label={`Imprimir la entrega ${n}`} />
           <b>{sola ? 'Entrega' : `Entrega ${n}`}</b></label>
         <span className="rtl-nota">{e.hecha ? `Ya entregada${e.fecha ? `, ${dia(e.fecha)}` : ''}` : e.fecha ? dia(e.fecha) : 'Sin fecha'}</span>
         <div className="rtl-acciones">
           {productos.length > 0 && !pasa && <button type="button" className="btn sm" onClick={() => setPasa({})}><Icon name="tijera" size={15} />Dividir entrega</button>}
-          {!sola && <button type="button" className="btn sm icon" aria-label={`Quitar la entrega ${n}`} title="Quitar de los rótulos" onClick={onQuitar}><Icon name="trash" size={15} /></button>}
+          {!sola && <BotonIcono icono="trash" titulo={`Quitar la entrega ${n}`} chico onClick={onQuitar} />}
         </div>
       </header>
-      {avisos.length > 0 && <ul className="rtl-avisos">{avisos.map((a) => <li key={a}><Icon name="alert" size={15} />{a}</li>)}</ul>}
+      {avisos.length > 0 && !pasa && <ul className="rtl-avisos">{avisos.map((a) => <li key={a}><Icon name="alert" size={15} /><span>{a}</span>{e.propuesto && a.startsWith('Va al interior') && <button type="button" className="btn sm" onClick={() => poner({ expreso: e.propuesto })}>Usar este</button>}</li>)}</ul>}
       {pasa ? <div className="rtl-dividir">
         <p><b>¿Cuánto va a la otra entrega?</b> Lo demás queda en esta. Después cambiá la dirección de la nueva, si va a otro lado.</p>
         <ul>{productos.map((p) => { const hay = aNumero(p.cantidad); return <li key={p.id}><span>{p.nombre}</span>
@@ -140,20 +155,20 @@ function Tarjeta({ e, n, sola, viendo, poner, onVer, onQuitar, onDividir }: { e:
           <button type="button" className="btn primary" disabled={!pasan.length || deMas || pasaTodo} onClick={() => { onDividir(Object.fromEntries(pasan.map((p) => [p.id, cuanto(p.id)]))); setPasa(null); }}>Dividir</button></div>
       </div> : <>
         <div className="rtl-campos">
-          {CAMPOS.map((c) => (c.k === 'calle' ? <CampoDireccion key={c.k} etiqueta={c.nombre} valor={e.calle} onTexto={(calle) => poner({ calle })} onElegir={(d) => poner({ calle: d.calle, localidad: d.localidad })} />
+          {CAMPOS.map((c) => (c.k === 'calle' ? <CampoDireccion key={c.k} etiqueta={c.nombre} valor={e.calle} onTexto={(calle) => poner({ calle })} onElegir={(d) => poner({ calle: d.calle, localidad: d.localidad })} campo="calle" />
             : c.k === 'expreso' ? <CampoExpreso key={c.k} etiqueta={c.nombre} valor={e.expreso} onCambia={(expreso) => poner({ expreso })} />
-              : <label key={c.k} className="field">{c.nombre}<input className="input" value={e[c.k]} maxLength={200} onChange={(x) => poner({ [c.k]: x.target.value })} /></label>))}
-          <div className="rtl-bultos"><label className="field">Bultos<input className="input" inputMode="numeric" value={e.bultos} onChange={(x) => poner({ bultos: x.target.value.replace(/\D/g, '').slice(0, 3) })} /></label>
+              : <label key={c.k} className="field" data-campo={c.k}>{c.nombre}<input className="input" value={e[c.k]} maxLength={200} onChange={(x) => poner({ [c.k]: x.target.value })} /></label>))}
+          <div className="rtl-bultos"><label className="field" data-campo="bultos">Bultos<input className="input" inputMode="numeric" value={e.bultos} onChange={(x) => poner({ bultos: x.target.value.replace(/\D/g, '').slice(0, 3) })} /></label>
             <label className="rot-fragil"><input type="checkbox" checked={e.fragil} onChange={(x) => poner({ fragil: x.target.checked })} />Frágil</label></div>
         </div>
         <div className="rtl-productos" role="group" aria-label="Productos">
           <div className="rtl-prod-cab"><span>Cantidad</span><span>Producto</span></div>
           {e.productos.map((p) => <div key={p.id} className="rtl-prod">
             <input className="input" inputMode="decimal" value={p.cantidad} aria-label={`Cantidad de ${p.nombre || 'producto nuevo'}`} onChange={(x) => ponerProducto(p.id, { cantidad: x.target.value.replace(/[^\d,]/g, '').slice(0, 9) })} />
-            <input className="input" value={p.nombre} maxLength={200} aria-label="Nombre del producto" onChange={(x) => ponerProducto(p.id, { nombre: x.target.value })} />
-            <button type="button" className="btn icon ghost" aria-label={`Sacar ${p.nombre || 'el producto'}`} title="Sacar de este rótulo" onClick={() => poner({ productos: e.productos.filter((y) => y.id !== p.id) })}><Icon name="x" size={16} /></button>
+            <textarea className="input" rows={1} value={p.nombre} maxLength={200} aria-label="Nombre del producto" onKeyDown={(x) => { if (x.key === 'Enter') x.preventDefault(); }} onChange={(x) => ponerProducto(p.id, { nombre: x.target.value.replace(/\s*\n\s*/g, ' ') })} />
+            <BotonIcono icono="x" titulo={`Sacar ${p.nombre || 'el producto'}`} onClick={() => poner({ productos: e.productos.filter((y) => y.id !== p.id) })} />
           </div>)}
-          <button type="button" className="btn sm ghost" onClick={() => poner({ productos: [...e.productos, { id: nuevoId(), nombre: '', cantidad: '' }] })}><Icon name="plus" size={15} />Agregar producto</button>
+          <BotonAgregar onClick={() => poner({ productos: [...e.productos, { id: nuevoId(), nombre: '', cantidad: '' }] })}>Agregar producto</BotonAgregar>
         </div>
       </>}
     </section>

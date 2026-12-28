@@ -25,6 +25,7 @@ import { conPerfilSql, tienePerfil } from './alcance';
 import { actualizarEntregaReal, comercialesYBackoffice, pedidosDeTareas, type CambioEntrega } from './entregaReal';
 import { likeContiene, likeEmpieza, sinTildesSql } from './like';
 import { compararItems, nombresCortos, type ItemCambio } from './itemsEntrega';
+import { nombrarGenericos } from './genericos';
 import { itemsAntesDe, itemsDePedidos } from './itemsPedido';
 
 // Cronograma (pedido de Rodrigo del 12/11/2026): reemplaza la planilla «Cronograma Semanal» de Logística. La planilla
@@ -582,8 +583,8 @@ export async function revisarColgados(env: Env, opts: { now?: Date } = {}) {
     const que = `${TIPOS[m.tipo].nombre} del PDV ${m.npdv ?? '—'}${m.tipo === 'entrega' ? '' : ` (${m.lugar ?? 'sin lugar'})`}`;
     const listo = ms.every((x) => x.despacho && ['listo', 'remitido'].includes(x.despacho.estado));
     if (listo && !c.listo_avisado_at) {
-      for (const u of logistica) avisos.set(`${u}|${m.record_id}|listo`, db.prepare("INSERT INTO avisos (user_id, kind, record_id, detalle) VALUES (?, 'colgado_listo', ?, ?)")
-        .bind(u, m.record_id, `${que}: ya se puede reprogramar. Estaba colgado por «${c.motivo}».`));
+      for (const u of logistica) avisos.set(`${u}|${m.record_id}|listo`, db.prepare("INSERT INTO avisos (user_id, kind, record_id, detalle, datos) VALUES (?, 'colgado_listo', ?, ?, ?)")
+        .bind(u, m.record_id, `${que}: ya se puede reprogramar. Estaba colgado por «${c.motivo}».`, parteColgada(ms, 'Lo que se destrabó')));
       marcas.push(db.prepare('UPDATE cronograma_colgados SET listo_avisado_at = ? WHERE task_id = ? AND tipo = ? AND dir = ?').bind(ts, c.task_id, c.tipo, c.dir));
       out.listos++;
     } else if (!listo && c.listo_avisado_at) {
@@ -609,8 +610,8 @@ export async function revisarColgados(env: Env, opts: { now?: Date } = {}) {
     }
     const owner = m.record_id ? duenios.get(m.record_id) : null;
     if (!c.reavisado_at && ahora.getTime() - Date.parse(c.at) > SEMANA_MS && !listo) {
-      if (owner) avisos.set(`${owner}|${m.record_id}|reaviso`, db.prepare("INSERT INTO avisos (user_id, kind, record_id, detalle) VALUES (?, 'colgado_reaviso', ?, ?)")
-        .bind(owner, m.record_id, `${que} sigue colgado hace ${dias} días: «${c.motivo}».`));
+      if (owner) avisos.set(`${owner}|${m.record_id}|reaviso`, db.prepare("INSERT INTO avisos (user_id, kind, record_id, detalle, datos) VALUES (?, 'colgado_reaviso', ?, ?, ?)")
+        .bind(owner, m.record_id, `${que} sigue colgado hace ${dias} días: «${c.motivo}».`, parteColgada(ms, 'Lo que sigue colgado')));
       marcas.push(db.prepare('UPDATE cronograma_colgados SET reavisado_at = ? WHERE task_id = ? AND tipo = ? AND dir = ?').bind(ts, c.task_id, c.tipo, c.dir));
       out.reavisos++;
     }
@@ -620,6 +621,9 @@ export async function revisarColgados(env: Env, opts: { now?: Date } = {}) {
   return out;
 }
 
+// Qué artículos del pedido quedaron colgados, para el mail (pdvMail.ts, ParteDePdv): no es el pedido entero.
+const parteColgada = (ms: Array<{ articulo: string; cantidad: number | null }>, que: string) =>
+  JSON.stringify({ parte: { que, productos: ms.map((m) => ({ nombre: nombreArticulo(m.articulo), cantidad: m.cantidad })) } });
 const diaMes = (d: string) => `${Number(d.slice(8))}/${Number(d.slice(5, 7))}`;
 // «jueves 17/12»: el día de la semana entero, para que el aviso no deje dudas.
 const diaLargoCron = (d: string) => `${['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'][diaSemana(d.slice(0, 10))]} ${Number(d.slice(8, 10))}/${Number(d.slice(5, 7))}`;
@@ -685,8 +689,11 @@ export async function colgarMovimiento(env: Env, ctx: Ctx, b: { ids?: unknown; d
       if (ids.size) avisados.push(...(await db.prepare('SELECT name FROM users WHERE id IN (SELECT value FROM json_each(?)) ORDER BY name').bind(JSON.stringify([...ids])).all<{ name: string }>()).results.map((u) => u.name));
     } else {
       const detalle = `${TIPOS[tipo].nombre} del ${diaMes(fecha)}: ${motivo}`.slice(0, 300);
+      const movs = conFecha.map(({ f }) => ({ record_id: f.record_id ?? pdvs.get(f.pdv_task)?.record_id ?? null, task_id: f.task_id, articulo: f.nombre, cantidad: f.cantidad }));
+      await nombrarGenericos(db, movs);
       const para = results.filter((r): r is typeof r & { owner_id: number; name: string } => !!r.owner_id && !!r.name && r.owner_id !== ctx.user.id);
-      if (para.length) await db.batch(para.map((r) => db.prepare("INSERT INTO avisos (user_id, kind, record_id, by_user, detalle) VALUES (?, 'colgado', ?, ?, ?)").bind(r.owner_id, r.id, ctx.user.id, detalle)));
+      if (para.length) await db.batch(para.map((r) => db.prepare("INSERT INTO avisos (user_id, kind, record_id, by_user, detalle, datos) VALUES (?, 'colgado', ?, ?, ?, ?)").bind(r.owner_id, r.id, ctx.user.id, detalle,
+        parteColgada(movs.filter((x) => x.record_id === r.id), 'Lo que quedó colgado'))));
       avisados.push(...new Set(para.map((r) => r.name)));
     }
   }
@@ -1112,7 +1119,7 @@ async function hechoPorLugar(env: Env, ctx: Ctx, porLugar: Map<string, number[]>
 // tengan prendido «Avisos por mail»), con qué sale o salió, qué falta y cuándo va el resto.
 const DIAS_CORTOS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 const diaCortoAviso = (d: string) => `${DIAS_CORTOS[new Date(`${d}T12:00:00Z`).getUTCDay()]} ${diaMes(d)}`;
-interface EntregaDelPedido { id: number; nombre: string; fecha: string | null; hecho_at: string | null; items: string }
+interface EntregaDelPedido { id: number; nombre: string; fecha: string | null; hecho_at: string | null; items: string; productos: Array<{ nombre: string; cantidad: number }> }
 // Las entregas del pedido que no retira el cliente, cada una con cómo se llama («la entrega 1 de 2», el lugar o la
 // dirección) y lo que lleva («30 Mochila, 20 Gorra»).
 async function entregasDelPedido(db: D1Database, recordId: number): Promise<EntregaDelPedido[]> {
@@ -1123,13 +1130,13 @@ async function entregasDelPedido(db: D1Database, recordId: number): Promise<Entr
   return envio.map((d) => {
     const juntas = envio.filter((x) => mismo(x, d)).sort((a, b) => (a.fecha ?? '').localeCompare(b.fecha ?? '') || a.id - b.id);
     const nombre = juntas.length > 1 ? `la entrega ${juntas.indexOf(d) + 1} de ${juntas.length}${d.nombre ? ` (${d.nombre})` : ''}` : d.nombre || d.direccion;
-    const items = [...d.cantidades].filter(([, q]) => q > 0).map(([k, q]) => `${cantTexto(q)} ${nombreArticulo(nombreDe.get(k) ?? k)}`).join(', ');
-    return { id: d.id, nombre, fecha: d.fecha, hecho_at: d.hecho_at, items };
+    const lleva = [...d.cantidades].filter(([, q]) => q > 0).map(([k, q]) => ({ nombre: nombreArticulo(nombreDe.get(k) ?? k), cantidad: q }));
+    return { id: d.id, nombre, fecha: d.fecha, hecho_at: d.hecho_at, items: lleva.map((x) => `${cantTexto(x.cantidad)} ${x.nombre}`).join(', '), productos: lleva };
   });
 }
 // `datos`: lo mismo por partes para el mail (avisos.ts, mailEntregas): «dividida» con las dos partes y el motivo, o «salio»
 // con lo que salió y lo que falta, cada cosa con su día.
-type ParteAviso = { nombre: string; items: string; fecha: string | null };
+type ParteAviso = { nombre: string; items: string; fecha: string | null; productos?: Array<{ nombre: string; cantidad: number }> };
 type DatosParte = { tipo: 'dividida'; partes: ParteAviso[]; motivo: string } | { tipo: 'salio'; salieron: ParteAviso[]; faltan: ParteAviso[] };
 async function avisarEntregaParte(env: Env, ctx: Ctx, recordId: number, detalle: string, datos: DatosParte) {
   const db = env.DB;
@@ -1154,7 +1161,7 @@ async function avisarPartesHechas(env: Env, ctx: Ctx, recordIds: number[], hecha
       if (!salieron.length || !faltan.length) continue;
       const que = salieron.map((e) => `Salió ${e.nombre}${e.items ? `: ${e.items}` : ''}`).join(' · ');
       const falta = faltan.map((e) => `${e.items || e.nombre}${e.fecha ? ` (${diaCortoAviso(e.fecha)})` : ''}`).join(' · ');
-      const parte = (e: EntregaDelPedido): ParteAviso => ({ nombre: e.nombre, items: e.items, fecha: e.fecha });
+      const parte = (e: EntregaDelPedido): ParteAviso => ({ nombre: e.nombre, items: e.items, fecha: e.fecha, productos: e.productos });
       await avisarEntregaParte(env, ctx, id, `${que}. Falta: ${falta}`, { tipo: 'salio', salieron: salieron.map(parte), faltan: faltan.map(parte) });
     } catch (e) { console.error('cronograma: aviso de entrega en partes', id, (e as Error).message); }
   }
@@ -1309,7 +1316,7 @@ export async function dividirEntrega(env: Env, ctx: Ctx, b: DividirInput) {
     const es = await entregasDelPedido(db, recordId);
     const sale = es.find((e) => e.id === origenId), pasa = es.find((e) => e.id === nuevaId);
     await avisarEntregaParte(env, ctx, recordId, `Se divide en dos entregas: ${sale?.items ?? ''} el ${diaCortoAviso(desde)} y ${pasa?.items ?? ''} el ${diaCortoAviso(fecha)} · ${motivo}`,
-      { tipo: 'dividida', motivo, partes: [{ nombre: sale?.nombre ?? '', items: sale?.items ?? '', fecha: desde }, { nombre: pasa?.nombre ?? '', items: pasa?.items ?? '', fecha }] });
+      { tipo: 'dividida', motivo, partes: [{ nombre: sale?.nombre ?? '', items: sale?.items ?? '', fecha: desde, productos: sale?.productos }, { nombre: pasa?.nombre ?? '', items: pasa?.items ?? '', fecha, productos: pasa?.productos }] });
   } catch (e) { console.error('cronograma: aviso al dividir', recordId, (e as Error).message); }
   return { record_id: recordId, dividida: origenId, nueva: nuevaId, fecha, quedan, pasan: van, entrega_real: entregaReal };
 }

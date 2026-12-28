@@ -613,7 +613,7 @@ fijada. A quien no le cambió nada no le llega nada.
   Si cae más adelante, muestra solo qué productos van ese día.
 
 **Los productos van con su miniatura, nombre y cantidad** (22/12/2026, `productosMail` en `avisos.ts`): solo los de esa
-entrega, hasta seis o siete; con más, se ven seis y «y N productos más». Al que no tiene foto le queda el lugar vacío, y si
+entrega, hasta cinco; con más, «y N productos más». Al que no tiene foto le queda el lugar vacío, y si
 ninguno tiene, va la lista sin fotos. Un genérico lleva el nombre real de su renglón. Las fotos de la tienda y de los proveedores ya
 son públicas. Las propias del Hub siguen privadas: van con un link firmado (`/hooks/foto-producto/…`, `fotosParaMail` en
 `avisosEntrega.ts`) que muestra solo esa foto y vence a los 180 días o cuando la foto se cambia. El aviso de una entrega

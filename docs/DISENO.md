@@ -63,6 +63,11 @@ propio documento no se repite acá: [botones](BOTONES.md), [tablas](TABLAS.md), 
 
 - Texto simple, sin tarjetas, bordes ni fondos de color. Azul solo en los links y rojo solo en el dato que falta.
 - Un aviso de cambio nombra qué cambió y dice cómo quedó el resto.
+- **Todo mail automático que habla de un PDV lleva el link «Ver el PDV N» y sus productos con cantidad**: los primeros cinco y
+  «y N productos más». Si el aviso es de una parte del pedido, los productos son los de esa parte y lo dice. Con más de seis PDV
+  en un mail, van en un renglón corrido por PDV. A quien no ve el pedido no se le muestran. Se arma con
+  `src/worker/pdvMail.ts`, sin contar dos veces las piezas de un kit ni lo anulado o sacado del pedido.
+  `test/avisos-pdv-productos.test.mjs` falla si un aviso nuevo no los trae.
 - Las partes comunes están en `src/worker/avisos.ts`.
 
 ## Antes de publicar

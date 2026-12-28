@@ -108,7 +108,8 @@ fecha que tenía el PDV al crearse y el registro del Worker anota qué campos de
   mediodía de Buenos Aires, así no cambian de día por el huso. En rojo, las que ya pasaron y todavía no están listas.
 - **Cada artículo con la foto de su producto**, a la izquierda del nombre: la misma que en los productos del pedido
   (cotización del STP, ficha de Finnegans o SKU, `fotosDeRenglones`). Va por el renglón del pedido atado a ese artículo
-  y, si no quedó atado, por las palabras del nombre (`fotosDeArticulos` en `productos.ts`). Sin foto, el ícono.
+  y, si no quedó atado, por las palabras del nombre (`fotosDeArticulos` en `productos.ts`). Sin foto, el ícono. Al tocarla se abre grande, y desde ahí se cambia solo en ese
+  pedido o se vuelve a la original (PEDIDOS.md, «Ver la foto grande y cambiarla»).
 - **Un clic en un renglón o una tarjeta abre la vista previa del pedido**, la misma de Pedidos: datos, productos,
   comentarios y actividad de ese PDV (pedido de Rodrigo del 12/11/2026). Los clics en lo que se edita ahí mismo
   (estado, asignados, fechas, proveedor, impresor, links) no la abren. El PDV abierto queda marcado.
@@ -586,7 +587,7 @@ TIEMPO LIBRE GENERICO») y el producto real va en la **descripción del renglón
 - El tipo va corto y con color (`TIPOS_GENERICO`): `PICPS_` Producción simple, `PICD_` Desarrollo, `PICI_` Importación. Un
   tipo nuevo cae solo: la primera palabra de la ficha, en gris. Para darle color, sumarlo a la lista.
 - Producción y administradores le cambian el nombre a un genérico con el lápiz («Cambiar nombre») o con el conector
-  (`produccion_subarticulo`, `accion: "renombrar"`). Foto y borrar siguen siendo solo de subartículos.
+  (`produccion_subarticulo`, `accion: "renombrar"`). Borrar sigue siendo solo de subartículos.
 - La migración 0191 renombró los artículos que ya tenían el nombre genérico y cuyo renglón decía el producto.
 
 ### Qué pasó el 22/12/2026 y cómo se evita

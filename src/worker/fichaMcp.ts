@@ -152,7 +152,8 @@ export const FICHA_TOOLS: Tool[] = [
     name: 'productos_logo_boceto',
     description: 'Cada producto de un pedido (sin los servicios; una prenda con talles es un producto) con su foto y si ya tiene logo y boceto, '
       + 'como la lista de «Cargar en un producto» de la conversación: logo elegido, sugerido (no se eligió; la empresa tiene logos y logo_id es el primero que se sugiere) o falta; '
-      + 'boceto aprobado, esperando_cliente (se le mandó y no contestó), para_aprobar o falta (vale el último cargado; `bocetos` los trae todos). `producto` es la clave para logo_cambiar y boceto_cambiar.',
+      + 'boceto aprobado, esperando_cliente (se le mandó y no contestó), para_aprobar o falta (vale el último cargado; `bocetos` los trae todos). `producto` es la clave para logo_cambiar y boceto_cambiar; `tarea`, la de producto_foto. '
+      + 'Una `foto` que empieza con /api/produccion/ la cargó alguien en el Hub para ese pedido.',
     readOnly: true,
     inputSchema: { type: 'object', properties: { id: { type: 'number', description: 'Id del pedido' } }, required: ['id'] },
     run: async (a, ctx, env, _b, exec) => {
@@ -164,6 +165,23 @@ export const FICHA_TOOLS: Tool[] = [
         llamarApi(env, ctx, exec, 'GET', `/records/order/${id}/logos`),
       ]);
       return { productos: logoYBocetoPorProducto(prods, bocetos, logos) };
+    },
+  },
+  {
+    name: 'producto_foto',
+    description: 'Cambiar la foto de un producto de un pedido, como «Cambiar foto» al agrandarla: vale solo para ese producto en ese pedido, en todas las pantallas '
+      + '(pedido, Producción, Cronograma, Depósito) y en los mails, y ninguna sincronización la pisa. `id`: el pedido; `tarea`: la del producto en productos_logo_boceto '
+      + '(null = el pedido todavía no tiene PDV y no se puede); la imagen, en `base64` con `tipo` o en `url` https (JPG, PNG, WebP, GIF o HEIC, hasta 5 MB). Con '
+      + '`original: true` borra la cargada y vuelve a la de siempre. En una prenda con talles cambia la de todos. Quien ve el pedido y no es de solo lectura.',
+    inputSchema: {
+      type: 'object',
+      properties: { id: ID, tarea: { type: 'string' }, base64: { type: 'string' }, tipo: { type: 'string', enum: ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic'] },
+        url: { type: 'string' }, original: { type: 'boolean' } },
+      required: ['id', 'tarea'],
+    },
+    run: (a, ctx, env, _b, exec) => {
+      const ruta = `/records/order/${Number(a.id)}/productos/${encodeURIComponent(String(a.tarea))}/foto`;
+      return a.original ? llamarApi(env, ctx, exec, 'DELETE', ruta) : llamarApi(env, ctx, exec, 'POST', ruta, { body: { base64: a.base64, tipo: a.tipo, url: a.url } });
     },
   },
   {
@@ -243,19 +261,19 @@ export const FICHA_TOOLS: Tool[] = [
 // Lo de la herramienta productos_logo_boceto, igual que la lista de CargarAdjunto.tsx (productosParaElegir de web/src/talles.ts
 // y estadoArchivos): un producto por grupo de talles, sin servicios; el boceto o logo guardado en cualquiera de sus talles
 // es del producto.
-type Renglon = { code: string | null; name: string; tipo?: string | null; grupo?: string | null; image_url?: string | null };
+type Renglon = { code: string | null; name: string; tipo?: string | null; grupo?: string | null; image_url?: string | null; clickup_task?: string | null };
 type LogoRes = { logos: Array<{ id: number; etiqueta: string | null; nombre: string; principal: number; curvas: string }>; elegidos: Array<{ producto: string; logo_id: number }> };
 type BocetoRes = { bocetos: Array<{ id: number; producto: string | null; producto_nombre?: string | null; estado: string; cliente?: string | null; tipo: string; version: number }> };
 export function logoYBocetoPorProducto(prods: { items?: Renglon[]; grupos?: Record<string, { nombre: string }> | null }, bocetos: BocetoRes, logos: LogoRes) {
-  const lista: Array<{ producto: string; nombre: string; foto: string | null; claves: string[] }> = [];
+  const lista: Array<{ producto: string; nombre: string; foto: string | null; tarea: string | null; claves: string[] }> = [];
   const deGrupo = new Map<string, (typeof lista)[number]>();
   for (const it of prods.items ?? []) {
     const g = it.grupo ? prods.grupos?.[it.grupo] : undefined;
     const clave = it.code || it.name;
     const ya = g ? deGrupo.get(it.grupo!) : undefined;
-    if (ya) { ya.claves.push(clave); ya.foto ??= it.image_url ?? null; continue; }
+    if (ya) { ya.claves.push(clave); ya.foto ??= it.image_url ?? null; ya.tarea ??= it.clickup_task ?? null; continue; }
     if (!g && it.tipo === 'servicio') continue;
-    const p = { producto: clave, nombre: g?.nombre ?? it.name, foto: it.image_url ?? null, claves: [clave] };
+    const p = { producto: clave, nombre: g?.nombre ?? it.name, foto: it.image_url ?? null, tarea: it.clickup_task ?? null, claves: [clave] };
     if (g) deGrupo.set(it.grupo!, p);
     lista.push(p);
   }

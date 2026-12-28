@@ -118,6 +118,8 @@ function describir(n: Notificacion, quien: string): { titulo: ReactNode; detalle
     case 'pdv_razon_fin': return { titulo: <>Cambió la razón social de {reg} en Finnegans</>, detalle: n.texto, icono: 'alert', destino: aReg };
     // Anulado en Finnegans: quedó anulado también en el Hub, con sus productos (anuladosFin.ts).
     case 'pdv_anulado_fin': return { titulo: <>Se anuló {reg} en Finnegans</>, detalle: n.texto, icono: 'alert', destino: aReg };
+    // Lo eliminaron en Finnegans y hay otro igual: en la ficha se elige qué hacer (eliminadosFin.ts).
+    case 'pdv_recarga_fin': return { titulo: <>Eliminaron {reg} en Finnegans y hay otro igual</>, detalle: n.texto, icono: 'alert', destino: aReg };
     case 'pdv_vence': return { titulo: <>Vence mañana {reg}</>, detalle: n.texto, icono: 'alert', destino: aReg };
     // A Producción (produccionAvisos.ts): un pedido nuevo listo para producción y el recordatorio de los que siguen sin avanzar.
     case 'pdv_nuevo': return { titulo: <>Pedido nuevo para producción: {reg}</>, detalle: n.texto, icono: 'box', destino: aReg };

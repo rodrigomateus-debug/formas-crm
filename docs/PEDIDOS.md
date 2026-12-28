@@ -601,8 +601,21 @@ Finnegans.
   - *Respaldo.* Los anulados **no salen en los informes** de Finnegans (no salen como «Anulada»: no están). La corrida de cada
     hora, «Traer pedidos nuevos» y «Sincronizar ahora» consultan los del Hub sin entregar que no vinieron en el informe (hasta 8
     por corrida, cada uno una vez por día) y anulan solo si Finnegans devuelve el documento con su número y sin renglones ni conceptos.
-    Un error o un 404 no anula nada, y si faltan más de 40 de golpe se toma como un informe cortado. Lo que un administrador
+    Un error no anula nada (un 404, solo con los controles de abajo), y si faltan más de 40 de golpe se toma como un informe cortado. Lo que un administrador
     desanuló en el Hub no se vuelve a anular solo.
+  - *Eliminados* (`src/worker/eliminadosFin.ts`, 28/12/2026). Eliminar no es anular: Finnegans **borra** el pedido, contesta 404 y no
+    lo informa más. Como hay pedidos activos que también dan 404, se anula solo si: Finnegans lo había informado antes y ahora no
+    está en el informe; da 404 con las dos formas de su número en dos corridas separadas por 30 minutos o más; la mayoría de los
+    pedidos de sus mismos días sí está en el informe; y no son más de 3 a la vez. Tarda entre una y dos horas en horario de
+    trabajo. Lo que no se pudo confirmar en un día sale en Salud del Hub (`pedido_eliminado`). Se guarda en `pedidos_eliminados`.
+  - *Eliminado y cargado de nuevo.* Si hay otro pedido del mismo CUIT, unidad e importe, con número mayor y sin arrancar en
+    Producción, no se anula solo: se avisa (`pdv_recarga_fin`, a los mismos que una anulación) y la ficha de los dos muestra el
+    cartel. **Pasar todo al nuevo** lleva Producción, OC, conversación, archivos y negocio al nuevo, que conserva su número, fechas,
+    importes y productos de Finnegans; es una combinación y no se deshace. **Son distintos** anula solo el eliminado. Si lo cargan
+    hasta 30 días después de anulado, se ofrece igual. Con factura o facturación en curso no se pasa: se revisa a mano.
+  - Al eliminar un pedido, Finnegans deja sus OC **sin pedido**. El Hub las conserva, y dice a cuáles hay que cargarles allá el nuevo.
+  - Lo resuelven Producción y administradores; los demás perfiles que ven el pedido, solo leen el cartel. En el conector:
+    `pedidos_eliminados` y `pedido_eliminado_resolver`.
   - Las OC anuladas tampoco salen en su informe: se controlan igual y dejan de verse en el pedido.
   - Prueba: `test/anulados-finnegans.test.mjs`.
 - **Anulado a mano en el CRM** (pedido de Rodrigo del 20/11/2026; solo administración puede). Antes de anular, la

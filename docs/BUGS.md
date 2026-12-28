@@ -156,6 +156,10 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Los anulados.** Un pedido anulado **no sale** en los informes, ni siquiera con estado «Anulada». Al pedirlo suelto
   vuelve con su número, pero sin renglones ni conceptos. Un 404, un error o que no venga en un informe **no prueban** que se
   haya anulado (#493). Prueba: `test/anulados-finnegans.test.mjs`.
+- **Los eliminados.** Eliminar no es anular: el documento desaparece (404) y sus OC quedan sin pedido. El control tomaba todo 404
+  como «no anulado», no lo volvía a mirar en un día y el pedido seguía vivo, a veces junto al que cargaron en su lugar. Un
+  404 no prueba nada solo, pero tampoco se descarta: se anota y se confirma con otra lectura y con el informe
+  (`src/worker/eliminadosFin.ts`). Prueba: `test/anulados-finnegans.test.mjs`.
 - **La hora.** Los pedidos llegan con la fecha a las 12:00 UTC, que no es la hora real. Comparar contra una hora exacta
   dejó afuera los de un día entero: se compara por día (#439). La fecha de creación que se muestra es `fecha_pedido`, no
   el alta en el Hub (#444). Prueba: `test/produccion-hub.test.mjs`, `test/pantalla-fecha-creacion.test.mjs`.

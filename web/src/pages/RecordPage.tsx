@@ -9,6 +9,7 @@ import { MarcasRelacion, esProveedor, marcasDe } from '../relacionMarcas';
 import { MostrarOcultar } from '../botones';
 import { AnterioresFicha, PROP_ANTERIORES } from '../propietariosAnteriores';
 import { BotonSincronizar, UltimaSincro } from '../SincronizarPedido';
+import { AvisoEliminado, type PedidoEliminado } from '../EliminadoFinnegans';
 import { Avatar, EditarEnLinea, alEsc, useCierreAlta, ChatDarwin, ChatWhatsApp, telDeDarwin, CreateRecord, Drawer, EstadoCliente, EtapaPedido, Modal, PropertyInput, QuienProduce, MultiPick, RecordPicker, StageSelect, toLocalInput, UserChip, userOption, ValorEditable, NombreEditable, WhatsAppLink, type PersonaProduccion } from '../components';
 import { StageProps } from './Board';
 import { LogosCard } from './Logos';
@@ -31,6 +32,7 @@ import { CampanaActividad, conCampanas, type CampanaEnActividad } from '../Campa
 
 type Assoc = Record<ObjectType, Array<CrmRecord & { label: string | null; primary: boolean }>>;
 interface Loaded { record: CrmRecord; associations: Assoc; redirect?: number; produccion?: { asignados: PersonaProduccion[]; listos: number; total: number };
+  eliminado?: PedidoEliminado;   // lo eliminaron en Finnegans, o reemplaza a uno eliminado (EliminadoFinnegans.tsx)
   solo_ver?: { de: string | null } }   // perfil Ventas: lo ve pero es de otra persona (no lo puede cambiar)
 
 const RELATED: Record<ObjectType, ObjectType[]> = {
@@ -66,6 +68,7 @@ export default function RecordPage() {
         <aside className="left"><LeftPanel type={type} record={record} associations={associations} onChange={refresh} produccion={data.data.produccion} soloVer={data.data.solo_ver} /></aside>
         <section className="center">
           {record.archived && <div className="panel panel-body" style={{ marginBottom: 12, background: 'var(--warn-soft)' }}>Este registro está borrado. {!real_user && puedeIntentarBorrar(yo, type, record) && <RestoreButton type={type} id={record.id} onDone={refresh} />}</div>}
+          {type === 'order' && data.data.eliminado && <AvisoEliminado key={record.id} id={record.id} e={data.data.eliminado} onListo={refresh} />}
           {type === 'deal' && <StageBar record={record} onChange={refresh} />}
           {/* En pantallas angostas (menos de 1200 px) la columna derecha baja al final de la página, debajo de toda la
               historia, y el recuadro de Facturación no se veía (07/12/2026: a una admin con notebook no le aparecía

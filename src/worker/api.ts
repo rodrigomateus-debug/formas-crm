@@ -83,6 +83,7 @@ import { actualizarBoceto, bocetoDesdeAdjunto, bocetoPorId, buscarBocetos, bocet
 import { datosBoceteador } from './boceteador';
 import { bajarArchivo, driveConfig, guardarDriveConfig, probarDrive } from './drive';
 import { proximaSincro, sincronizarPedido } from './sincroPedido';
+import { eliminadoDe, listaEliminados, resolverEliminado } from './eliminadosFin';
 import { aplicarControl, controlPedidos } from './controlFin';
 import { dispararPdfPendientes, estadoPdf, pedirPdf } from './facturaPdf';
 import { documentosDestino, finnegansState, finnegansToken, pedidoIds, revisarRemitos, syncFacturas } from './finnegans';
@@ -585,6 +586,8 @@ api.get('/records/:type/:id', async (c) => {
   // de Rodrigo del 17/11/2026).
   const prod = type === 'order' ? await produccionDePedido(c.env.DB, row.id) : null;
   const produccion = prod && (prod.total || prod.asignados.length) ? { asignados: prod.asignados, listos: prod.listos, total: prod.total } : null;
+  // Lo eliminaron en Finnegans, o es el que cargaron en lugar de uno eliminado (eliminadosFin.ts).
+  const eliminado = type === 'order' ? await eliminadoDe(c.env.DB, c.get('ctx'), row.id) : null;
   // Perfil Ventas: lo ve pero no lo puede cambiar (es de otra persona: lo ve por Qué ve o porque está asociado a lo suyo).
   // La ficha lo avisa arriba, en lugar de rebotar recién al guardar.
   const user = c.get('ctx').user;
@@ -593,7 +596,7 @@ api.get('/records/:type/:id', async (c) => {
     || (esMarketing(user) && row.owner_id != null && Number(row.owner_id) !== user.id))
     ? { de: (await c.env.DB.prepare('SELECT name FROM users WHERE id = ?').bind(row.owner_id).first<{ name: string }>())?.name ?? null } : null;
   return c.json({ record: { ...rowToRecord(row), tags }, associations: await associationsOf(c.env.DB, row.id, await hiddenPipelines(c.env.DB, c.get('ctx'), meta), c.get('ctx').user),
-    ...(produccion ? { produccion } : {}), ...(soloVer ? { solo_ver: soloVer } : {}) });
+    ...(produccion ? { produccion } : {}), ...(eliminado ? { eliminado } : {}), ...(soloVer ? { solo_ver: soloVer } : {}) });
 });
 
 // Anular pedidos desde la pantalla (pedido de Rodrigo del 20/11/2026): antes de hacerlo se pide confirmación, con lo que
@@ -1852,6 +1855,17 @@ api.post('/records/order/:id/sincronizar', async (c) => {
   const rec = await registroVisible(c, Number(c.req.param('id')));
   if (rec.object_type !== 'order') throw new HttpError(404, 'No es un pedido.');
   return c.json(await sincronizarPedido(c.env, ctx, rec.id));
+});
+// Los pedidos eliminados en Finnegans que esperan una decisión, y resolver uno: { accion: 'pasar' | 'anular' } (eliminadosFin.ts).
+// Producción y administradores.
+api.get('/pedidos-eliminados', async (c) => c.json(await listaEliminados(c.env.DB, c.get('ctx'))));
+api.post('/records/order/:id/eliminado', async (c) => {
+  const ctx = c.get('ctx');
+  canWrite(ctx);
+  const rec = await registroVisible(c, Number(c.req.param('id')));
+  if (rec.object_type !== 'order') throw new HttpError(404, 'No es un pedido.');
+  const b = await c.req.json<{ accion?: unknown }>();
+  return c.json(await resolverEliminado(c.env, ctx, rec.id, b.accion));
 });
 // La última sincronización del pedido y cuándo se puede de nuevo (para el botón).
 api.get('/records/order/:id/sincronizar', async (c) => {

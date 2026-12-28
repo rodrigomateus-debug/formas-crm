@@ -1266,6 +1266,10 @@ button.prod-boceto:hover, button.prod-boceto:focus-visible { text-decoration: un
 .fallo-carga { display: flex; gap: 10px; align-items: center; justify-content: space-between; overflow-wrap: anywhere; margin-bottom: 12px; }
 .fallo-carga .btn { flex: none; }
 .aviso.info { background: var(--ui-info-soft); color: var(--ui-info-ink); border-color: color-mix(in srgb, var(--ui-info) 30%, transparent); }
+/* Pedido eliminado en Finnegans (EliminadoFinnegans.tsx), arriba de la ficha. */
+.eliminado-fin { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 12px; }
+.eliminado-fin > div:first-child { flex: 1 1 280px; }
+.eliminado-fin-botones { display: flex; flex-wrap: wrap; gap: 8px; }
 .remitos-card .panel-head { gap: 8px; }
 .remitos-card .panel-head h3 { margin-right: auto; }
 .entrega-lineas { display: flex; flex-direction: column; padding: 0 16px 8px; }

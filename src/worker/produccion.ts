@@ -7,7 +7,7 @@ import { Budget, OutOfBudget } from './budget';
 import { createRecord, updateRecord, ORDER_ANULADO, ORDER_READY } from './records';
 import { anuladoComoPedido } from './anuladosFin';
 import { API, cu, generalStage, leerArticulo, LIST, norm, STAGE, upsertPdv, usuarioPorNombre, type CuTask } from './clickup';
-import { fotosDeArticulos } from './productos';
+import { fotosDeArticulos, urlFotoPropia } from './productos';
 import { pedirRelectura, TAREAS_SERVICIO_SQL, tareasServicio } from './servicios';
 import { admiteNotas, resumenNotas, skusDeArticulos, type ResumenNotas } from './notasproducto';
 import { costosLogoDeArticulos, type CostoLogo } from './costoslogo';
@@ -1527,11 +1527,11 @@ export async function agregarPieza(env: Env, ctx: Ctx, kitTask: string, nombre: 
 // Lo que Producción crea desde otro artículo («Agregar pieza»: kit_task) es suyo: se puede renombrar, borrar y ponerle
 // foto, desde el botón «Editar» debajo del nombre o desde Claude (produccionMcp.ts). Solo Producción y administradores,
 // y en las unidades que se editan desde el Hub. Los artículos que vienen del pedido no se tocan así.
-async function subarticulo(env: Env, ctx: Ctx, taskId: string, o: { generico?: boolean } = {}) {
+async function subarticulo(env: Env, ctx: Ctx, taskId: string, o: { generico?: boolean; cualquiera?: boolean } = {}) {
   if (!puedeEditarProduccion(ctx.user)) throw new HttpError(403, 'Los subartículos los editan las usuarias con perfil Producción y los administradores.');
   const f = await env.DB.prepare('SELECT * FROM produccion WHERE task_id = ?').bind(taskId).first<FilaDb>();
   if (!f) throw new HttpError(404, 'No está ese subartículo (puede que ya lo hayan borrado).');
-  if (f.es_pdv || (!f.kit_task && !(o.generico && articuloGenerico(f)))) {
+  if (f.es_pdv || (!f.kit_task && !o.cualquiera && !(o.generico && articuloGenerico(f)))) {
     throw new HttpError(400, o.generico ? 'Así se renombran los subartículos y los artículos genéricos. Los demás artículos del pedido toman el nombre de Finnegans.'
       : 'Así se cambian solo los subartículos creados desde otro artículo. Los artículos del pedido vienen de Finnegans.');
   }
@@ -1568,7 +1568,7 @@ export async function borrarPieza(env: Env, ctx: Ctx, taskId: string) {
     env.DB.prepare('DELETE FROM produccion_boceto WHERE task_id = ?').bind(taskId),
     env.DB.prepare('DELETE FROM produccion WHERE task_id = ?').bind(taskId),
   ]);
-  if (foto && env.DOCUMENTOS) await env.DOCUMENTOS.delete(foto.r2_key).catch(() => undefined);
+  if (foto) await borrarArchivosFoto(env, f.pdv_task, [foto.r2_key]);
   await sincronizarKit(env, f.kit_task!);
   await recalcularEntregaPdv(env, ctx, f.pdv_task);
   return { pdv: await pdvVista(env.DB, f.pdv_task), borrado: f.nombre };
@@ -1576,43 +1576,79 @@ export async function borrarPieza(env: Env, ctx: Ctx, taskId: string) {
 
 const FOTO_MAX = 5 * 1024 * 1024;
 const FOTO_TIPOS = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic', 'image/heif'];
-// La foto del subartículo (una; otra la reemplaza). Sin archivo, la saca.
+// La foto que se le pone a un artículo en el Hub (una; otra la reemplaza). Sin archivo, la saca: un artículo del pedido vuelve a
+// la de siempre (cotización, ficha o SKU; productos.ts) y un subartículo queda sin foto. Vale solo para ese producto de ese
+// pedido, en todas las pantallas. Desde Producción, artículos y subartículos; desde el pedido, fotoDeProducto.
 export async function fotoPieza(env: Env, ctx: Ctx, taskId: string, archivo: File | null) {
-  const f = await subarticulo(env, ctx, taskId);
-  if (!env.DOCUMENTOS) throw new HttpError(503, 'Falta el almacenamiento de archivos (R2, binding DOCUMENTOS).');
-  const antes = await env.DB.prepare('SELECT r2_key FROM produccion_foto WHERE task_id = ?').bind(taskId).first<{ r2_key: string }>();
-  if (!archivo) {
-    await env.DB.prepare('DELETE FROM produccion_foto WHERE task_id = ?').bind(taskId).run();
-  } else {
-    const tipo = (archivo.type || '').toLowerCase();
-    if (!FOTO_TIPOS.includes(tipo)) throw new HttpError(400, 'La foto va como imagen (JPG, PNG, WebP, GIF o HEIC).');
-    if (archivo.size > FOTO_MAX) throw new HttpError(400, 'La foto pesa más de 5 MB: achicala y probá de nuevo.');
-    if (!archivo.size) throw new HttpError(400, 'La foto está vacía.');
-    const key = `produccion/fotos/${taskId}/${crypto.randomUUID()}`;
-    await env.DOCUMENTOS.put(key, await archivo.arrayBuffer(), { httpMetadata: { contentType: tipo } });
-    await env.DB.prepare(`INSERT INTO produccion_foto (task_id, r2_key, mime, user_id, at) VALUES (?1, ?2, ?3, ?4, ?5)
-        ON CONFLICT(task_id) DO UPDATE SET r2_key = ?2, mime = ?3, user_id = ?4, at = ?5`).bind(taskId, key, tipo, ctx.user.id, now()).run();
-  }
-  if (antes) await env.DOCUMENTOS.delete(antes.r2_key).catch(() => undefined);
+  const f = await subarticulo(env, ctx, taskId, { cualquiera: true });
+  await guardarFoto(env, ctx, f, archivo);
   return { pdv: await pdvVista(env.DB, f.pdv_task) };
 }
 
-// La foto, para quien ve Producción (la ruta ya pide sesión).
-export async function servirFotoPieza(env: Env, taskId: string) {
-  const f = await env.DB.prepare('SELECT r2_key, mime FROM produccion_foto WHERE task_id = ?').bind(taskId).first<{ r2_key: string; mime: string }>();
-  const obj = f && env.DOCUMENTOS ? await env.DOCUMENTOS.get(f.r2_key) : null;
-  if (!f || !obj) throw new HttpError(404, 'Ese subartículo no tiene foto.');
+// Lo mismo desde los productos del pedido, para quien puede cargarle el logo o el boceto (quien ve el pedido y no es de solo
+// lectura; la ruta ya lo controló). El artículo tiene que ser de ese pedido.
+export async function fotoDeProducto(env: Env, ctx: Ctx, recordId: number, taskId: string, archivo: File | null) {
+  const f = await env.DB.prepare(`SELECT a.* FROM produccion a LEFT JOIN produccion p ON p.task_id = a.pdv_task
+      WHERE a.task_id = ?1 AND a.es_pdv = 0 AND (a.record_id = ?2 OR p.record_id = ?2
+        OR EXISTS (SELECT 1 FROM line_items li WHERE li.record_id = ?2 AND li.clickup_task = ?1))`).bind(taskId, recordId).first<FilaDb>();
+  if (!f) throw new HttpError(404, 'Ese producto no está en Producción en este pedido: la foto se cambia cuando el pedido tiene su PDV.');
+  const at = await guardarFoto(env, ctx, f, archivo);
+  return { foto: at ? urlFotoPropia(taskId, at) : null };
+}
+
+async function guardarFoto(env: Env, ctx: Ctx, f: FilaDb, archivo: File | null): Promise<string | null> {
+  const db = env.DB;
+  if (!env.DOCUMENTOS) throw new HttpError(503, 'Falta el almacenamiento de archivos (R2, binding DOCUMENTOS).');
+  const tipo = (archivo?.type || '').toLowerCase();
+  if (archivo) {
+    if (!FOTO_TIPOS.includes(tipo)) throw new HttpError(400, 'La foto va como imagen (JPG, PNG, WebP, GIF o HEIC).');
+    if (archivo.size > FOTO_MAX) throw new HttpError(400, 'La foto pesa más de 5 MB: achicala y probá de nuevo.');
+    if (!archivo.size) throw new HttpError(400, 'La foto está vacía.');
+  }
+  // Una prenda con talles es un solo producto (talles.ts): la foto va a todos sus talles del PDV, con un solo archivo.
+  const tareas = f.grupo_talle && !f.kit_task ? (await db.prepare('SELECT task_id FROM produccion WHERE pdv_task = ? AND es_pdv = 0 AND grupo_talle = ?')
+    .bind(f.pdv_task, f.grupo_talle).all<{ task_id: string }>()).results.map((x) => x.task_id) : [f.task_id];
+  const antes = (await db.prepare('SELECT DISTINCT r2_key FROM produccion_foto WHERE task_id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(tareas))
+    .all<{ r2_key: string }>()).results.map((x) => x.r2_key);
+  const at = archivo ? now() : null;
+  if (archivo) {
+    const key = `produccion/fotos/${f.task_id}/${crypto.randomUUID()}`;
+    await env.DOCUMENTOS.put(key, await archivo.arrayBuffer(), { httpMetadata: { contentType: tipo } });
+    await db.prepare(`INSERT INTO produccion_foto (task_id, r2_key, mime, user_id, at) SELECT value, ?2, ?3, ?4, ?5 FROM json_each(?1) WHERE true
+        ON CONFLICT(task_id) DO UPDATE SET r2_key = excluded.r2_key, mime = excluded.mime, user_id = excluded.user_id, at = excluded.at`)
+      .bind(JSON.stringify(tareas), key, tipo, ctx.user.id, at).run();
+  } else {
+    await db.prepare('DELETE FROM produccion_foto WHERE task_id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(tareas)).run();
+  }
+  await borrarArchivosFoto(env, f.pdv_task, antes);
+  return at;
+}
+
+// Los archivos que ya no usa ningún artículo del PDV (los talles de una prenda comparten el suyo).
+async function borrarArchivosFoto(env: Env, pdvTask: string, keys: string[]) {
+  if (!keys.length || !env.DOCUMENTOS) return;
+  const enUso = new Set((await env.DB.prepare('SELECT pf.r2_key FROM produccion a JOIN produccion_foto pf ON pf.task_id = a.task_id WHERE a.pdv_task = ?')
+    .bind(pdvTask).all<{ r2_key: string }>()).results.map((x) => x.r2_key));
+  for (const k of keys) if (!enUso.has(k)) await env.DOCUMENTOS.delete(k).catch(() => undefined);
+}
+
+// La foto. Con `v` (la dirección que arma el Hub: cuándo se cargó), solo si es la de ahora: así la abren también Ventas y
+// Depósito, que no ven Producción, desde las pantallas que les muestran ese producto.
+export async function servirFotoPieza(env: Env, taskId: string, v?: string) {
+  const f = await env.DB.prepare('SELECT r2_key, mime, at FROM produccion_foto WHERE task_id = ?').bind(taskId).first<{ r2_key: string; mime: string; at: string }>();
+  const obj = f && (v === undefined || v === f.at) && env.DOCUMENTOS ? await env.DOCUMENTOS.get(f.r2_key) : null;
+  if (!f || !obj) throw new HttpError(404, 'Ese producto no tiene esa foto.');
   return new Response(obj.body, { headers: { 'content-type': f.mime, 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' } });
 }
 
-// Las fotos de los artículos: la del producto del pedido y, si el subartículo tiene una propia, esa (también en el
-// Cronograma y en la ficha del pedido).
+// Las fotos de los artículos: la del producto del pedido y, si tiene una cargada en el Hub, esa (también en el Cronograma y en
+// los avisos). Acá entran además los subartículos y los que no quedaron atados a un renglón.
 export async function fotosConPropias(db: D1Database, arts: Parameters<typeof fotosDeArticulos>[1]) {
   const [fotos, propias] = await Promise.all([fotosDeArticulos(db, arts), arts.length
     ? db.prepare('SELECT task_id, at FROM produccion_foto WHERE task_id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(arts.map((a) => a.task_id)))
       .all<{ task_id: string; at: string }>().then((r) => r.results).catch(() => [])
     : Promise.resolve([])]);
-  for (const f of propias) fotos.set(f.task_id, `/api/produccion/${encodeURIComponent(f.task_id)}/foto?v=${encodeURIComponent(f.at)}`);
+  for (const f of propias) fotos.set(f.task_id, urlFotoPropia(f.task_id, f.at));
   return fotos;
 }
 

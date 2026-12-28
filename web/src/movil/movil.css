@@ -259,6 +259,7 @@ body.movil:has(.m-full) .toast { bottom: calc(84px + env(safe-area-inset-bottom)
 .m-etapa-chip { flex: none; max-width: 45%; font-size: 12px; }
 .m-etapa-chip .etapa { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .m-art-img { flex: none; width: 48px; height: 48px; border-radius: 8px; object-fit: contain; background: var(--image-well); border: 1px solid var(--ui-line); }
+.m-art-foto { width: 96px; height: 96px; align-self: flex-start; }
 .m-art-img.vacia { display: grid; place-items: center; color: var(--text-3); background: var(--ui-surface-sunken); }
 .m-art-nombre { white-space: normal !important; display: -webkit-box !important; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .m-logos .panel { border-radius: var(--r-panel); }

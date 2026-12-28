@@ -73,6 +73,15 @@ async function bajar(url: string, falla = 'No se pudo leer el boceto anterior.')
   return r;
 }
 
+// La foto que se cargó en el Hub pide la sesión y el editor es de otro sitio: va adentro del mensaje. Si no se puede leer, va sin foto.
+async function fotoParaElEditor(url: string | null | undefined) {
+  if (!url?.startsWith('/api/')) return url;
+  try {
+    const b = await (await bajar(url)).blob();
+    return await new Promise<string>((ok, mal) => { const l = new FileReader(); l.onload = () => ok(String(l.result)); l.onerror = () => mal(l.error); l.readAsDataURL(b); });
+  } catch { return null; }
+}
+
 export interface AbrirBoceteador { repetir?: string; entero?: boolean; producto?: string; cantidad?: string; obs_producto?: string; obs_logo?: string }
 
 // `repetir`: la clave del boceto del que sale (boceto:12 o adjunto:56). `entero`: con todo para cambiar.
@@ -135,7 +144,7 @@ function Cuadro({ type, recordId, repetir, corta, producto: prod0, cantidad: can
     const id = logos.data?.elegidos.find((e) => claves.includes(e.producto))?.logo_id;
     return logos.data?.logos.find((l) => l.id === id && l.vista) ?? null;
   };
-  const mandarProducto = (p: (typeof productos)[number], cant: string) => pedir('hub-producto', { claves: p.claves, nombre: p.nombre, foto: p.foto, campos: { f_cantidad: cant } });
+  const mandarProducto = async (p: (typeof productos)[number], cant: string) => pedir('hub-producto', { claves: p.claves, nombre: p.nombre, foto: await fotoParaElEditor(p.foto), campos: { f_cantidad: cant } });
   // Al modificar o repetir, las fotos del producto quedan en el editor para cambiar la suya: el boceto no se toca. En la pantalla corta no hay editor.
   const mandarFotos = (claves: string[]) => { if (!corta && sabe.current.includes('fotos')) pedir('hub-fotos', { claves }).catch((e) => toast((e as Error).message, true)); };
 

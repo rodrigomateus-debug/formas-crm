@@ -294,6 +294,10 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Pantallas abiertas desde antes.** Cada publicación borra los archivos viejos, y una pestaña abierta los pedía: «Algo
   falló en esta pantalla». `importarConRecarga` (`web/src/recargaVersion.ts`) recarga una sola vez (#435). Ojo: cuando Vite
   avisa y se cancela el aviso, el `import()` no falla, devuelve `undefined` (#460). Prueba: `test/recarga-version.test.mjs`.
+- **Pestañas que no necesitan ningún archivo nuevo.** Lo de arriba recarga recién cuando falta un archivo. Casi todo el escritorio
+  viene en uno solo, así que una pestaña podía seguir días con la versión vieja sin que nada fallara. Ahora cada pestaña compara
+  su versión y se actualiza o lo pide ([VERSION.md](VERSION.md)). Qué cuidar: un envío que no pase por `http()` va con `contarEnvio`, y
+  lo que se completa sin escribir ni abrir una ventana lleva `data-sin-guardar`. Prueba: `test/pantalla-version-nueva.test.mjs`.
 - **Dos publicaciones juntas.** Chocaron en Cloudflare (error 10013), con la base ya migrada y el código viejo andando.
   Ahora salen de a una y con reintentos; no mergear dos PRs seguidos sin esperar la publicación
   ([SALUD.md](SALUD.md#publicaciones-seguras-plan-unificado-pr-d)). Prueba: `test/migraciones-seguras.test.mjs`.

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Cargando } from '../lib';
 import { achicarImagen, cabecerasVerComo, esDeposito, http, Icon, tienePerfil, unidadDeTexto, useMeta, useToast, verComo } from '../lib';
+import { contarEnvio } from '../sinGuardar';
 import { Rotulos } from '../Rotulos';
 import { useTema } from '../theme';
 import { useInstalar } from '../instalar';
@@ -507,7 +508,7 @@ function ChatInterno({ pedido, onCambio }: { pedido: number; onCambio: () => voi
       (async () => {
         const fd = new FormData();
         fd.append('archivo', await achicarImagen(f, 2000, 1_800_000), f.name || 'foto.jpg');
-        const res = await fetch(`/api/deposito/chat/${pedido}/adjuntos`, { method: 'POST', body: fd, credentials: 'same-origin', headers: cabecerasVerComo() });
+        const res = await contarEnvio(fetch(`/api/deposito/chat/${pedido}/adjuntos`, { method: 'POST', body: fd, credentials: 'same-origin', headers: cabecerasVerComo() }));
         const data = await res.json().catch(() => null) as { id?: number; error?: string } | null;
         if (!res.ok || !data?.id) throw new Error(data?.error ?? `Error ${res.status}`);
         return data.id;
@@ -565,7 +566,7 @@ function ChatInterno({ pedido, onCambio }: { pedido: number; onCambio: () => voi
           );
         })}
       </div>
-      {fotos.length > 0 && <div className="dep-chat-pend">{fotos.map((f) => (
+      {fotos.length > 0 && <div className="dep-chat-pend" data-sin-guardar>{fotos.map((f) => (
         <span key={f.tmp} className={f.error ? 'error' : f.id ? '' : 'subiendo'} title={f.error}>
           <img src={f.url} alt="" /><button type="button" onClick={() => quitar(f.tmp)} aria-label="Sacar la foto"><Icon name="x" size={14} /></button>
         </span>))}</div>}
@@ -664,7 +665,7 @@ function ProductoCtl({ t, p, motivos, verifica, controla, bul, onCambio }: { t: 
       (async () => {
         const fd = new FormData();
         fd.append('archivo', await achicarImagen(f, 2000, 1_800_000), f.name || 'foto.jpg');
-        const res = await fetch(`/api/deposito/chat/${t.pedido_id}/adjuntos`, { method: 'POST', body: fd, credentials: 'same-origin', headers: cabecerasVerComo() });
+        const res = await contarEnvio(fetch(`/api/deposito/chat/${t.pedido_id}/adjuntos`, { method: 'POST', body: fd, credentials: 'same-origin', headers: cabecerasVerComo() }));
         const data = await res.json().catch(() => null) as { id?: number; error?: string } | null;
         if (!res.ok || !data?.id) throw new Error(data?.error ?? `Error ${res.status}`);
         return data.id;
@@ -763,7 +764,7 @@ function ProductoCtl({ t, p, motivos, verifica, controla, bul, onCambio }: { t: 
             <label className="dep-grande foto"><Icon name="camera" size={22} />Foto (opcional)
               <input type="file" accept="image/*" capture="environment" multiple hidden onChange={(e) => { subir([...(e.target.files ?? [])]); e.target.value = ''; }} />
             </label>
-            {fotos.map((f) => <span key={f.tmp} className={`dep-mini${f.id ? '' : ' subiendo'}`}><img src={f.url} alt="" /></span>)}
+            {fotos.map((f) => <span key={f.tmp} data-sin-guardar className={`dep-mini${f.id ? '' : ' subiendo'}`}><img src={f.url} alt="" /></span>)}
           </div> : null}
           <div className="dep-ctl-botones">
             <button type="button" className="dep-grande rojo" disabled={guardando || subiendo || !motivo || (motivo === 'Otro' && !nota.trim())}
@@ -811,7 +812,7 @@ function ProductoCtl({ t, p, motivos, verifica, controla, bul, onCambio }: { t: 
                   <Icon name="camera" size={22} />{sinFoto ? 'Foto (opcional)' : 'Sacar foto'}
                   <input type="file" accept="image/*" capture="environment" multiple hidden onChange={(e) => { subir([...(e.target.files ?? [])]); e.target.value = ''; }} />
                 </label>
-                {fotos.map((f) => <span key={f.tmp} className={`dep-mini${f.id ? '' : ' subiendo'}`}><img src={f.url} alt="" /></span>)}
+                {fotos.map((f) => <span key={f.tmp} data-sin-guardar className={`dep-mini${f.id ? '' : ' subiendo'}`}><img src={f.url} alt="" /></span>)}
               </div>
               <div className="dep-ctl-botones">
                 <button type="button" className="dep-grande rojo" disabled={guardando || subiendo || !motivo || (!sinFoto && !fotos.some((f) => f.id)) || (motivo === 'Otro' && !nota.trim())}
@@ -923,7 +924,7 @@ function FotoRealCtl({ t, p, controla, onCambio }: { t: Tarjeta; p: Producto; co
     try {
       const fd = new FormData();
       fd.append('archivo', await achicarImagen(file, 2000, 1_800_000), file.name || 'foto.jpg');
-      const res = await fetch(`/api/deposito/chat/${t.pedido_id}/adjuntos`, { method: 'POST', body: fd, credentials: 'same-origin', headers: cabecerasVerComo() });
+      const res = await contarEnvio(fetch(`/api/deposito/chat/${t.pedido_id}/adjuntos`, { method: 'POST', body: fd, credentials: 'same-origin', headers: cabecerasVerComo() }));
       const data = await res.json().catch(() => null) as { id?: number; error?: string } | null;
       if (!res.ok || !data?.id) throw new Error(data?.error ?? `Error ${res.status}`);
       await http('POST', '/deposito/foto', { tarjeta: t.clave, producto: p.id, adjunto: data.id });
@@ -1066,7 +1067,7 @@ function BultosCtl({ t, bul }: { t: Tarjeta; bul: BultosEstado }) {
   const [rotulos, setRotulos] = useState(false);
   useEffect(() => { setEditando(false); setRotulos(false); }, [t.clave]);
   return (
-    <div className="dep-bultos-ctl">
+    <div className="dep-bultos-ctl" data-sin-guardar={bul.sinGuardar || undefined}>
       <div className="dep-bultos-cab"><Icon name="box" size={22} /><b>{total ? `Bultos totales: ${num.format(total)}` : 'Bultos totales'}</b>
         <span>{total ? textoRenglones(cuentan) : 'Todavía no se anotaron: tocá «+ Bultos» en cada producto'}</span>
         <span className="dep-bultos-estado" role="status">{bul.estado === 'guardando' ? 'Guardando…' : bul.estado === 'guardado' ? '✓ Guardado' : bul.sinGuardar ? 'Sin guardar…' : ''}</span></div>

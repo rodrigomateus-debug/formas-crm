@@ -5,6 +5,7 @@ import {
   http, qs, useMeta, useToast, useDebounced, propsOf, propOf, recordUrl, OBJECTS, initials, Icon, type CrmRecord, type Filter, type ObjectType, type Property, type Meta, defaultPipeline, faltanObligatorias, UNIDADES, type UnidadKey,
   userOf, userName, type User, safeUrl, whatsappUrl, fmtMoney, propietariosPosibles, esMarketing, canSeePipeline, userTeams,
 } from './lib';
+import { marcarFormulario } from './sinGuardar';
 import { Select, useFloating } from './Select';
 import { BotonRango, SelectorFecha, fechaCorta } from './Fecha';
 import { etapaUsada, nombreEtapaPedido } from './etapasPedido';
@@ -406,6 +407,11 @@ export function useCierreAlta(datos: unknown, guardando: boolean, onClose: () =>
   const original = useRef(listo ? actual : undefined);
   useLayoutEffect(() => { if (listo && original.current === undefined) original.current = actual; }, [listo, actual]);
   const cambiado = listo && original.current !== undefined && actual !== original.current;
+  useEffect(() => {
+    const yo = {};
+    marcarFormulario(yo, cambiado);
+    return () => marcarFormulario(yo, false);
+  }, [cambiado]);
   return () => {
     if (guardando) return false;
     if (cambiado && !window.confirm('Hay cambios sin guardar. ¿Descartarlos y cerrar?')) return false;

@@ -28,7 +28,8 @@ const CADA_SENAL_MS = 60_000;       // una por minuto por persona alcanza, aunqu
 // abierto: tiene el Hub en una pantalla; activo: la está tocando; claude: cuándo fue su última llamada desde Claude, si es reciente.
 export interface Persona { id: number; abierto: boolean; activo: boolean; claude?: number }
 interface Pase { id: number; exp: number }
-interface Ficha { id: number; activo: boolean; desde: number; hasta: number }
+// v: con qué versión de la pantalla se conectó (web/src/versionNueva.ts); las de antes del 28/12/2026 no la dicen.
+interface Ficha { id: number; activo: boolean; desde: number; hasta: number; v?: string }
 
 // Un invitado de afuera («Solo mira» con mail de otro dominio) no ve al equipo ni aparece. Los del Depósito entran con código
 // (mail interno) y son del equipo.
@@ -56,7 +57,8 @@ export async function conectarPresencia(env: Env, req: Request) {
   const [protocolo, firmado] = (req.headers.get('sec-websocket-protocol') ?? '').split(',').map((x) => x.trim());
   const pase = protocolo === PROTOCOLO ? await leerFirmado<Pase>(clave(env), firmado) : null;
   if (!pase) throw new HttpError(401, 'El pase venció.');
-  return objeto(env).fetch(`https://presencia/vivo?id=${pase.id}&hasta=${pase.exp}`, { headers: { upgrade: 'websocket' } });
+  const v = /^[0-9a-f]{12}$/.exec(new URL(req.url).searchParams.get('v') ?? '')?.[0] ?? '';
+  return objeto(env).fetch(`https://presencia/vivo?id=${pase.id}&hasta=${pase.exp}&v=${v}`, { headers: { upgrade: 'websocket' } });
 }
 
 // Una herramienta usada desde Claude (mcp.ts). Va aparte: la llamada no espera y, si esto falla, no se entera. Cuentan solo los Claude
@@ -81,11 +83,15 @@ presenciaApi.get('/presencia/pase', async (c) => c.json({ presencia: await prese
 presenciaApi.get('/presencia', async (c) => {
   if (!vePresencia(c.env, c.get('ctx').user)) throw new HttpError(403, 'Quién está en el Hub lo ve solo el equipo.');
   if (!c.env.PRESENCIA) throw new HttpError(503, 'La presencia no está configurada.');
-  const { personas, ahora } = await (await objeto(c.env).fetch('https://presencia/lista')).json<{ personas: Persona[]; ahora: number }>();
+  const { personas, ahora, versiones = [] } = await (await objeto(c.env).fetch('https://presencia/lista'))
+    .json<{ personas: Persona[]; ahora: number; versiones?: Array<{ id: number; v: string | null }> }>();
+  // Quién tiene alguna pestaña con una versión vieja. La publicada sale del mismo archivo que miran las pantallas; si no está, no se dice nada.
+  const publicada = await c.env.ASSETS.fetch(new Request(new URL('/version.json', c.req.url))).then((r) => r.json<{ version?: string }>()).then((x) => x.version, () => undefined);
+  const vieja = new Set(publicada ? versiones.filter((x) => x.v !== publicada).map((x) => x.id) : []);
   const { results } = await c.env.DB.prepare('SELECT id, name FROM users WHERE id IN (SELECT value FROM json_each(?))')
     .bind(JSON.stringify(personas.map((p) => p.id))).all<{ id: number; name: string }>();
   const nombre = new Map(results.map((u) => [u.id, u.name]));
-  return c.json({ personas: personas.filter((p) => nombre.has(p.id)).map((p) => ({ id: p.id, nombre: nombre.get(p.id), abierto: p.abierto, activo: p.activo,
+  return c.json({ personas: personas.filter((p) => nombre.has(p.id)).map((p) => ({ id: p.id, nombre: nombre.get(p.id), abierto: p.abierto, activo: p.activo, ...(vieja.has(p.id) ? { version_vieja: true } : {}),
     ...(p.claude ? { con_claude_hace_min: Math.floor((ahora - p.claude) / 60_000) } : {}) })) });
 });
 
@@ -113,7 +119,8 @@ export class Presencia implements DurableObject {
     const id = Number(url.searchParams.get('id'));
     if (url.pathname === '/lista') {
       this.sacarCaidos();
-      return Response.json({ personas: this.personas(), ahora: Date.now() });
+      const versiones = this.abiertos().map((ws) => ws.deserializeAttachment() as Ficha).map((f) => ({ id: f.id, v: f.v ?? null }));
+      return Response.json({ personas: this.personas(), ahora: Date.now(), versiones });
     }
     if (url.pathname === '/claude') {
       this.claude.set(id, Date.now());
@@ -124,7 +131,7 @@ export class Presencia implements DurableObject {
     }
     const { 0: cliente, 1: ws } = new WebSocketPair();
     this.ctx.acceptWebSocket(ws);
-    ws.serializeAttachment({ id, activo: true, desde: Date.now(), hasta: Number(url.searchParams.get('hasta')) } satisfies Ficha);
+    ws.serializeAttachment({ id, activo: true, desde: Date.now(), hasta: Number(url.searchParams.get('hasta')), v: url.searchParams.get('v') || undefined } satisfies Ficha);
     this.sacarCaidos();
     if (!this.publicar()) ws.send(this.mensaje(this.ultima));   // nada cambió para los demás (otra pestaña de alguien que ya estaba)
     await this.revisarDespues();

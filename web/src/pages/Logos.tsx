@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { http, useAsync, useMeta, useToast, fmtDate, Icon, type ObjectType, cabecerasVerComo } from '../lib';
+import { contarEnvio } from '../sinGuardar';
 import { Modal, teclasAlSalir } from '../components';
 import { MenuMas } from '../MenuMas';
 import { bajarArchivo, usePrimeraHoja } from '../miniatura';
@@ -73,7 +74,7 @@ export async function subirLogo(type: ObjectType, recordId: number, file: File, 
   if (c) fd.append('curvas', c);
   if (extra.etiqueta) fd.append('etiqueta', extra.etiqueta);
   if (extra.producto) fd.append('producto', extra.producto);
-  const res = await fetch(`/api/records/${type}/${recordId}/logos`, { method: 'POST', body: fd, credentials: 'same-origin', headers: cabecerasVerComo() });
+  const res = await contarEnvio(fetch(`/api/records/${type}/${recordId}/logos`, { method: 'POST', body: fd, credentials: 'same-origin', headers: cabecerasVerComo() }));
   const data = (await res.json().catch(() => null)) as (Logo & { error?: string }) | null;
   if (!res.ok) throw new Error(data?.error ?? `Error ${res.status}`);
   return data as Logo;

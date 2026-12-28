@@ -39,6 +39,9 @@ Todo el equipo, cualquier perfil (también «Solo mira»), ve lo mismo. Los invi
 chatea: se ven «con Claude» aunque no esté sentada ahí. Los tokens hechos a mano (el agente de facturación, Darwin, los
 workflows) no cuentan.
 
+Al conectarse, la pantalla dice también su versión. No se les manda a las demás: la usa `quien_esta_en_el_hub` para marcar `version_vieja`
+([VERSION.md](VERSION.md)).
+
 ## Costo
 
 Entra en Workers Paid, que ya se usa (incluye por mes 1 millón de pedidos y 400.000 GB-s de Durable Objects para toda la cuenta).

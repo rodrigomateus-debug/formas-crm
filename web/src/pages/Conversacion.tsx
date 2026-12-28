@@ -2,6 +2,7 @@ import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { equipoInterno, http, leerDeFondo, qs, useMeta, useToast, Icon, OBJECTS, achicarImagen, formatValue, propOf, fmtDate, fmtRelative, userOf, type Meta, type ObjectType, type User, cabecerasVerComo, Cargando, AvisoError } from '../lib';
+import { contarEnvio } from '../sinGuardar';
 import { Avatar, EstadoClickup, UserAvatar } from '../components';
 import { RecordPreview } from './RecordPage';
 import { VistaPdf } from './Bocetos';
@@ -411,7 +412,7 @@ export function Escribir({ inicial, respondiendo, onCancelarRespuesta, onEnviar,
           const m = await medidas(chica);
           if (m.ancho) { fd.append('ancho', String(m.ancho)); fd.append('alto', String(m.alto)); }
         } else fd.append('archivo', f, f.name || 'archivo');
-        const res = await fetch(`/api${subirA}`, { method: 'POST', body: fd, credentials: 'same-origin', headers: cabecerasVerComo() });
+        const res = await contarEnvio(fetch(`/api${subirA}`, { method: 'POST', body: fd, credentials: 'same-origin', headers: cabecerasVerComo() }));
         const data = await res.json().catch(() => null) as (Adjunto & { error?: string }) | null;
         if (!res.ok) throw new Error(data?.error ?? `Error ${res.status}`);
         return data as Adjunto;
@@ -486,7 +487,7 @@ export function Escribir({ inicial, respondiendo, onCancelarRespuesta, onEnviar,
       {respondiendo && <div className="conv-respondiendo"><Icon name="reply" size={13} /><div className="grow ellipsis">{respondiendo}</div>
         <button className="btn ghost sm icon" onClick={onCancelarRespuesta} aria-label="No responder"><Icon name="x" size={14} /></button></div>}
       {pendientes.length > 0 && (
-        <div className="conv-pendientes">
+        <div className="conv-pendientes" data-sin-guardar>
           {pendientes.map((p) => (
             <div key={p.tmp} className={`conv-pend${p.error ? ' error' : ''}${!p.adj && !p.error ? ' subiendo' : ''}${p.url ? '' : ' archivo'}`}
               title={p.error ?? `${p.nombre}${p.adj ? '' : ' · subiendo…'}`}>

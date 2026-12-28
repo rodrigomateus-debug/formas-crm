@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { useMeta } from './lib';
+import { MIA } from './versionNueva';
 
 // Quién está usando el Hub ahora (pedido de Rodrigo del 24/12/2026; servidor: src/worker/presencia.ts, docs/PRESENCIA.md).
 // La conexión de esta pantalla. Avisa solo cuando cambia algo (la persona dejó de tocar, volvió) y late una vez por minuto; nada de
@@ -23,6 +24,9 @@ const suscribir = (f: () => void) => { oyentes.add(f); return () => { oyentes.de
 
 /** Quiénes están, o null si no se sabe (sin conexión, apagado): entonces no se muestra nada. */
 export const usePersonas = () => useSyncExternalStore(suscribir, () => lista);
+
+// Cada publicación corta la conexión: es la señal más rápida para mirar si hay una versión nueva (versionNueva.ts).
+const huboCambio = () => window.dispatchEvent(new Event('hub:conexion'));
 
 export function conectar(paseInicial: string) {
   let pase: string | null = paseInicial;
@@ -63,7 +67,7 @@ export function conectar(paseInicial: string) {
       pase = r.presencia!.pase;
     }
     let s: WebSocket;
-    try { s = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/api/presencia/vivo`, ['presencia', pase]); } catch { return caida(0); }
+    try { s = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/api/presencia/vivo${MIA ? `?v=${MIA.version}` : ''}`, ['presencia', pase]); } catch { return caida(0); }
     ws = s;
     esperaLatido = false;
     s.onmessage = (e) => {
@@ -75,8 +79,8 @@ export function conectar(paseInicial: string) {
         if (Array.isArray(personas)) { clearTimeout(olvidar); fallas = 0; recibir(personas.map((p) => (p.claude ? { ...p, claude: p.claude + reloj } : p))); }
       } catch { /* un mensaje que no se entiende no rompe la pantalla */ }
     };
-    s.onopen = () => { abierta = Date.now(); if (!activo) s.send('inactivo'); };
-    s.onclose = (e) => { if (ws === s) caida(e.code); };
+    s.onopen = () => { abierta = Date.now(); huboCambio(); if (!activo) s.send('inactivo'); };
+    s.onclose = (e) => { if (ws === s) { caida(e.code); huboCambio(); } };
   }
 
   const avisar = (a: boolean) => { activo = a; if (ws?.readyState === WebSocket.OPEN) ws.send(a ? 'activo' : 'inactivo'); };

@@ -95,7 +95,7 @@ Content-Type: application/json
 | `comercial` | Obligatorio. El mismo mail del pedido anterior. |
 | `negocio` | El `numero` que eligió, o `null`. |
 | `cliente` | La «Razón Social» de la cotización, como quedó escrita, o `null` si está vacía. |
-| `link` | Obligatorio. El que abre directo **esa** cotización en la tienda, también si primero hay que iniciar sesión. `https`, de formas.shop o stpo.com.ar. |
+| `link` | Obligatorio. El que abre directo **esa** cotización en la tienda, también si primero hay que iniciar sesión. `https`, de formas.shop o stpo.com.ar. Con la clave de prueba se aceptan también los links de DEV, con o sin `https`. |
 | `moneda` | `ARS` (si no viene) o `USD`. |
 | `estado` | `vigente` (si no viene) o `anulada`. |
 | `actualizada` | Cuándo se cambió, con zona horaria. Si llega una más vieja que la guardada, no la pisa. |

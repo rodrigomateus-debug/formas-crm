@@ -147,7 +147,7 @@ stpHook.post('/cotizaciones', async (c) => {
     if (crudo.length > MAX_CUERPO) return error(c, 413, 'muy_grande', 'La cotización es demasiado grande.');
     let cuerpo: unknown;
     try { cuerpo = JSON.parse(crudo); } catch { throw new DatoMalo('cuerpo', 'El cuerpo no es un JSON válido.'); }
-    const cot = leerCotizacion(cuerpo);
+    const cot = leerCotizacion(cuerpo, !!clave.prueba);
     // Lo que queda en el registro: qué cotización y qué negocio, sin cliente, productos ni precios.
     ref = { cotizacion: cot.id, numero: cot.numero, negocio: cot.negocio, productos: cot.productos.length, estado: cot.estado };
     if (clave.prueba) {

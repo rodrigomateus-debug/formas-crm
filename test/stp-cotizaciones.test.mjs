@@ -61,6 +61,11 @@ test('lectura del cuerpo: rango y monto elegido, links de la tienda y datos malo
   const campo = (extra) => { try { leerCotizacion(cot(extra)); } catch (e) { assert.ok(e instanceof DatoMalo); return e.campo; } return null; };
   for (const link of ['http://formas.shop/x', 'https://formas.shop.malo.com/x', 'javascript:alert(1)', 'https://a@formas.shop/x', 'https://otraformas.shop/x', '']) assert.equal(campo({ link }), 'link', link);
   assert.equal(campo({ link: 'https://www.stpo.com.ar/x' }), null);
+  // El DEV de STP, solo con la clave de prueba; lo demás sigue igual de estricto.
+  const dev = 'http://dev.braintive.com/app/order-cotization/detail/9';
+  assert.equal(campo({ link: dev }), 'link');
+  assert.equal(leerCotizacion(cot({ link: dev, link_pdf: dev }), true).link, dev);
+  for (const link of ['http://formas.shop/x', 'http://braintive.com.malo.com/x', 'http://otrabraintive.com/x', 'ftp://dev.braintive.com/x', 'http://a@dev.braintive.com/x']) assert.throws(() => leerCotizacion(cot({ link }), true), DatoMalo, link);
   assert.equal(campo({ productos: [{ nombre: 'X', opciones: [{ cantidad: 10, precio_unitario: '1.500' }] }] }), 'productos[0].opciones[0].precio_unitario');
   assert.equal(campo({ actualizada: '2026-12-23 10:00' }), 'actualizada');
   assert.equal(campo({ comercial: 'ana' }), 'comercial');
@@ -364,6 +369,9 @@ test('clave de prueba: negocios inventados, no toca nada y se ve lo que llegó; 
   assert.equal((await stp('POST', '/cotizaciones', c, k.clave)).data.vinculada, true);
   assert.ok(!JSON.stringify((await api('GET', '/cotizaciones?sin_negocio=1&todas=1')).data).includes(`PRUEBA${RUN}`));
   assert.equal((await stp('POST', '/cotizaciones', { ...c, link: 'x' }, k.clave)).status, 400);
+  const dev = { ...cot(), link: 'http://dev.braintive.com/app/order-cotization/detail/9' };
+  assert.equal((await stp('POST', '/cotizaciones', dev, k.clave)).status, 200);
+  assert.equal((await stp('POST', '/cotizaciones', dev)).data.campo, 'link', 'con la de verdad, no');
   assert.equal((await pdf(c.id, '%PDF-1.4 x', k.clave)).data.prueba, true);
   assert.equal((await pdf(c.id, 'x', k.clave)).status, 400);
   assert.equal((await stp('GET', `/cotizaciones/${c.id}`, undefined, k.clave)).data.prueba, true);

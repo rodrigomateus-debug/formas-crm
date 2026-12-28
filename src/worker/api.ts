@@ -121,6 +121,7 @@ import { agenda, buscarDestinos, crearEncargo, diasDelDestino, editarEncargo, en
 import { cotizacionesApi } from './cotizaciones';
 import { stpConfigApi } from './stp';
 import { guardarNp, npDelPedido, puedeCargarNp } from './npproveedor';
+import { cargarOc, filaOc, numerarOc, ocsDelPedido, quitarOc, servirOc } from './ocCliente';
 import { otrosHubs } from './otrosHubs';
 import { grupoDe, guardarPrefMenu, leerPrefMenu, prefMenuDe, menuDe, validarPrefGrupo } from './menu';
 import { crearMuestra, editarMuestra, listarMuestras, moverMuestras, propuestaViaje, verMuestra } from './muestras';
@@ -828,7 +829,10 @@ api.get('/records/:type/:id/timeline', async (c) => {
 
 api.get('/records/:type/:id/conversacion', async (c) => {
   const rec = await registroVisible(c, Number(c.req.param('id')));
-  return c.json(await conversacion(c.env.DB, c.get('ctx'), rec.id, { desde: c.req.query('desde'), limite: num(c.req.query('limite')) }));
+  const conv = await conversacion(c.env.DB, c.get('ctx'), rec.id, { desde: c.req.query('desde'), limite: num(c.req.query('limite')) });
+  // Si puede marcar un archivo como la orden de compra del cliente: solo al abrirla, no en cada lectura de lo nuevo.
+  if (rec.object_type !== 'order' || c.req.query('desde')) return c.json(conv);
+  return c.json({ ...conv, oc_cliente: { ...conv.oc_cliente, puede: await dejaCargarOc(c, rec) } });
 });
 api.post('/records/:type/:id/conversacion', async (c) => {
   canWrite(c.get('ctx'));
@@ -1865,6 +1869,62 @@ api.put('/records/order/:id/products/tipo', async (c) => {
   const out = await cambiarTipo(c.env.DB, c.get('ctx').user, rec.id, String(b.code ?? ''), String(b.tipo ?? ''));
   await recalcularPorServicios(c.env, { ...c.get('ctx'), sourceDetail: 'Cambio de producto a servicio (o al revés)' }, rec.id, String(JSON.parse(rec.props).url_clickup ?? '').match(/\/t\/([A-Za-z0-9]+)/)?.[1]);
   return c.json(out);
+});
+
+// La orden de compra del cliente (ocCliente.ts). La ve quien ve el pedido; la carga y la cambia quien puede cambiar ese pedido:
+// Ventas, los suyos; Producción y Logística, todos; Marketing y «Solo mira», no.
+const puedeOc = async (c: Parameters<typeof soloLoSuyoVentas>[0], rec: Parameters<typeof soloLoSuyoVentas>[1]) => {
+  canWrite(c.get('ctx'));
+  await soloLoSuyoVentas(c, rec);
+};
+const dejaCargarOc = (c: Parameters<typeof puedeOc>[0], rec: Parameters<typeof puedeOc>[1]) =>
+  puedeOc(c, rec).then(() => true, (e: Error) => { if (e instanceof HttpError) return false; throw e; });
+const pedidoDeOc = async (c: Parameters<typeof registroVisible>[0], id: number) => {
+  const rec = await registroVisible(c, id);
+  if (rec.object_type !== 'order') throw new HttpError(404, 'No es un pedido.');
+  return rec;
+};
+api.get('/records/order/:id/oc-cliente', async (c) => {
+  const rec = await pedidoDeOc(c, Number(c.req.param('id')));
+  return c.json({ ocs: await ocsDelPedido(c.env.DB, rec.id), puede_cargar: await dejaCargarOc(c, rec) });
+});
+// Un formulario con `archivo` (la pantalla) o JSON con `adjunto_id` (uno de la conversación) o base64 o url (el conector).
+api.post('/records/order/:id/oc-cliente', async (c) => {
+  const rec = await pedidoDeOc(c, Number(c.req.param('id')));
+  await puedeOc(c, rec);
+  let b: Parameters<typeof cargarOc>[3];
+  if ((c.req.header('content-type') ?? '').includes('multipart/form-data')) {
+    const fd = await c.req.formData();
+    const archivo = fd.get('archivo');
+    if (!(archivo instanceof File)) throw new HttpError(400, 'Falta el archivo de la orden de compra.');
+    b = { archivo, reemplaza: Number(fd.get('reemplaza')) || null };
+  } else {
+    const j = await c.req.json<{ adjunto_id?: number; numero?: string | null; reemplaza?: number; base64?: string; url?: string; nombre?: string; tipo?: string }>().catch(() => ({} as Record<string, undefined>));
+    b = { numero: j.numero, reemplaza: Number(j.reemplaza) || null, ...(j.adjunto_id ? { adjuntoId: Number(j.adjunto_id) } : { archivo: await archivoDeJson(j) }) };
+  }
+  return c.json({ ocs: await cargarOc(c.env, c.get('ctx'), rec.id, b), puede_cargar: true }, 201);
+});
+api.patch('/oc-cliente/:id', async (c) => {
+  const f = await filaOc(c.env.DB, Number(c.req.param('id')));
+  await puedeOc(c, await pedidoDeOc(c, f.record_id));
+  return c.json({ ocs: await numerarOc(c.env.DB, f, (await c.req.json<{ numero?: string | null }>()).numero), puede_cargar: true });
+});
+api.delete('/oc-cliente/:id', async (c) => {
+  const f = await filaOc(c.env.DB, Number(c.req.param('id')));
+  await puedeOc(c, await pedidoDeOc(c, f.record_id));
+  return c.json({ ocs: await quitarOc(c.env.DB, c.get('ctx'), f), puede_cargar: true });
+});
+api.get('/oc-cliente/:id/archivo', async (c) => {
+  const f = await filaOc(c.env.DB, Number(c.req.param('id')));
+  await pedidoDeOc(c, f.record_id);
+  return servirOc(c.env, f, c.req.query('descargar') === '1');
+});
+// «No» en «¿Es la orden de compra del cliente?»: no se vuelve a preguntar por ese archivo.
+api.put('/records/order/:id/conversacion/adjuntos/:adjunto/no-es-oc', async (c) => {
+  const rec = await pedidoDeOc(c, Number(c.req.param('id')));
+  await puedeOc(c, rec);
+  await c.env.DB.prepare('UPDATE mensaje_adjuntos SET no_es_oc = 1 WHERE id = ? AND record_id = ?').bind(Number(c.req.param('adjunto')), rec.id).run();
+  return c.json({ ok: true });
 });
 
 // NP del proveedor (npproveedor.ts): el general del pedido y el de cada producto. Lo ve quien ve el pedido; lo carga quien

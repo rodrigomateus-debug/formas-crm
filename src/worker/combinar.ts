@@ -52,6 +52,7 @@ export const PASA: Regla[] = [
   { tabla: 'producto_notas', col: 'record_id', tipos: TODOS, que: 'Notas de producto' },
   { tabla: 'producto_logos', col: 'record_id', tipos: TODOS, que: 'Logos elegidos por producto', unica: ['producto'] },
   { tabla: 'pedido_np', col: 'record_id', tipos: TODOS, que: 'NP de proveedor', unica: ['producto'] },
+  { tabla: 'oc_cliente', col: 'record_id', tipos: TODOS, que: 'Órdenes de compra del cliente' },
   { tabla: 'line_item_tipos', col: 'record_id', tipos: TODOS, que: 'Tipo de los productos', unica: ['code'] },
   { tabla: 'deposito_control', col: 'pedido_id', tipos: PEDIDO, que: 'Controles de Depósito' },
   { tabla: 'deposito_foto', col: 'pedido_id', tipos: PEDIDO, que: 'Fotos de Depósito' },

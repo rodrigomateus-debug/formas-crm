@@ -230,6 +230,21 @@ para producción».
 - Una cobranza sin aplicar a la factura no cuenta, porque Finnegans no dice de qué pedido es.
 - Los productos no se escriben: Producción los sigue manejando.
 
+## La orden de compra del cliente (28/12/2026)
+
+El archivo que manda el cliente para confirmar la compra (`src/worker/ocCliente.ts`, tabla `oc_cliente`). No es la OC a
+proveedores de cada producto: en pantalla dice siempre «del cliente».
+
+- **Ficha del pedido**: recuadro «Orden de compra del cliente», después de Pago. Se adjunta, se arrastra o se pega; muestra
+  número, archivo, quién y cuándo, y en «⋯» se cambia el número, se reemplaza, se descarga o se quita. También en el celular.
+- **Vista previa**: renglón «OC del cliente», con lo mismo en chico.
+- **Conversación**: cada archivo tiene «Es la orden de compra del cliente». Si por el nombre lo parece y el pedido todavía no
+  tiene ninguna, se pregunta debajo del archivo; nunca se marca sola. El marcado lleva la marca verde «Orden de compra».
+- El número sale del nombre del archivo si lo trae («OC 4500123.pdf»); se puede corregir (`ocClienteRegla.ts`).
+- Un pedido puede tener varias (hasta 10). Se guarda una copia en R2: borrar el mensaje no borra la orden. Quitarla la archiva.
+- Un archivo del chat interno no se puede marcar: lo verían todos los que ven el pedido.
+- Desde Claude: `pedido_oc_cliente` y `pedido_detalle` (parte `oc_cliente`). Permisos en [PERFILES.md](PERFILES.md).
+
 ## «Sincronizar ahora» un pedido
 
 Desde el 09/12/2026. El saldo, lo cobrado y lo por facturar llegan una vez por hora (lunes a viernes de 9 a 20,

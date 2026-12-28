@@ -263,8 +263,11 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Una clase con el mismo nombre en dos pantallas.** Hay una sola hoja de estilos: una clase nueva que ya se usaba en otro lado (la
   casilla de Producción) le cambia el alto a sus filas. Antes de inventar un nombre, buscarlo en `web/src` (#570). Prueba:
   `test/pantalla-produccion-acciones.test.mjs`.
-- **Qué cuidar.** Usar `useFloating` para lo que flota. Probar con textos largos y ancho de celular.
-- **Pruebas.** `test/pantalla-lote-fechas.test.mjs`, `test/pantalla-prioridades.test.mjs`.
+- **El pie de las columnas no se alcanzaba.** En una notebook Full HD con Windows al 150 % (1280 × 600) los filtros ocupaban el alto, el
+  tablero tiene un mínimo y la página no se desplazaba (`overflow: hidden`): el total de cada etapa y la barra para correrlo quedaban
+  afuera. Los filtros ocupan menos y, si igual no entra, la página se desplaza (`web/src/pantallaChica.css`).
+- **Qué cuidar.** Usar `useFloating` para lo que flota. Probar con textos largos, ancho de celular y poco alto (1280 × 600).
+- **Pruebas.** `test/pantalla-lote-fechas.test.mjs`, `test/pantalla-prioridades.test.mjs`, `test/pantalla-chica.test.mjs`.
 
 ### 19. Una vista guardada antes de un cambio pierde un filtro
 

@@ -1,0 +1,60 @@
+/* Pantallas chicas de escritorio: notebooks de 14 pulgadas o menos. Todo lo de acá vive adentro de una de
+   estas dos condiciones, para que los monitores grandes y el celular no cambien:
+   - angosta, (min-width: 861px) and (max-width: 1439px): menú y columnas.
+   - baja, (min-width: 861px) and (max-height: 820px): alto de barras, filtros y encabezados. */
+
+/* ---------- Angosta ---------- */
+@media (min-width: 861px) and (max-width: 1439px) {
+  :root { --gutter: 16px; }
+  /* Tableros: más etapas a la vista. */
+  .col { flex-basis: 248px; }
+  .col-head .t { font-size: 12px; gap: 4px; }
+  .board, .col-group-cols { gap: 8px; }
+  /* La barra de abajo: con el menú abierto entraba justa y cortaba «Guardar». Si no alcanza, baja de renglón. */
+  .barra-vista { flex-wrap: wrap; gap: 6px 10px; }
+}
+
+@media (min-width: 861px) and (max-width: 1239px) { .barra-vista .bv-centro .pager > span:first-child { display: none; } .barra-vista .pager { gap: 6px; } }
+
+/* ---------- Baja ---------- */
+@media (min-width: 861px) and (max-height: 820px) {
+  :root { --topbar-h: 48px; }
+  .topbar { --control-h: 34px; }
+  .sidebar .brand { margin-bottom: 6px; }
+  .content { padding-top: 10px; padding-bottom: 20px; }
+  .content.flush { padding: 0; }
+  .page-head, .toolbar { --control-h: 30px; --control-h-sm: 30px; }
+  .page-head { min-height: 32px; margin-bottom: 8px; }
+  .page-head:has(+ .tabs) { margin-bottom: 0; }
+  .page-head h1 { font-size: 20px; }
+  .content > .tabs { margin-bottom: 8px; scrollbar-width: none; }
+  .content > .tabs .tab { height: 34px; }
+  .toolbar { gap: 6px; margin-bottom: 8px; }
+  .toolbar.vista { margin-top: -2px; }
+  .toolbar .qf-btn, .toolbar .input { height: 30px; }
+  .page-head .btn:not(.icon), .toolbar .btn:not(.icon):not(.xs) { padding: 0 8px; font-size: 12.5px; }
+  .toolbar .input { font-size: 12.5px; }
+  .toolbar .bar-select { min-width: 132px; }
+  .toolbar .search { flex: 0 1 220px; min-width: 160px; }
+  /* Los filtros en uso aprovechan el lugar que sobra en la fila, en vez de abrir siempre un renglón. */
+  .toolbar .bar-chips { flex: 0 1 auto; min-width: 0; }
+  .toolbar.vista { gap: 5px; }
+  .toolbar.vista .agrupar-select { width: 158px !important; }
+  .toolbar.vista .orden-select { width: 172px !important; }
+  .toolbar.vista .search { flex: 1 1 130px; min-width: 130px; max-width: 260px; }
+  .col-group { padding: 4px 6px 6px; gap: 3px; }
+  .col-head { padding: 8px 10px 7px; }
+  .col-foot { padding: 5px 10px; }
+  .barra-vista { min-height: 44px; padding-block: 5px; --control-h: 32px; --control-h-sm: 30px; }
+  body:has(.barra-vista) .toast { bottom: 60px; }
+  body:has(#barra-vista > *) .chispin-zona:not(.abierto) { bottom: 50px; }
+  table.grid td { height: 38px; }
+  table.grid th, .th-orden { height: 34px; min-height: 34px; }
+  /* Si igual no entra (zoom muy grande), la página se desplaza: antes el pie de las columnas y la barra quedaban cortados. */
+  .content:has(> .board), .content.list-fixed { overflow-y: auto; padding-bottom: 6px; }
+}
+/* Angosta y baja a la vez: para que el buscador entre en la fila de la vista. */
+@media (min-width: 861px) and (max-width: 1239px) and (max-height: 820px) {
+  .toolbar.vista .agrupar-por, .toolbar.vista .bar-label > .tarjeta-rotulo { display: none; }
+  .toolbar.vista .orden-select { width: 150px !important; }
+}

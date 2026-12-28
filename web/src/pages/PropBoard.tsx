@@ -385,8 +385,8 @@ export default function PropBoard({ type, prop: propIn, onProp, cardProps, onCar
         {tools}
       </div>
       <div className="toolbar vista">
-        <label className="row small bar-label">Agrupar por
-          <Select className="input" style={{ width: 220 }} value={prop} onChange={(e) => onProp(e.target.value)} aria-label="Agrupar por">
+        <label className="row small bar-label"><span>Agrupar<span className="agrupar-por"> por</span></span>
+          <Select className="input agrupar-select" style={{ width: 220 }} value={prop} onChange={(e) => onProp(e.target.value)} aria-label="Agrupar por">
             {groupable.map((p) => <option key={p.name} value={p.name}>{p.label}</option>)}
           </Select>
         </label>
@@ -395,7 +395,7 @@ export default function PropBoard({ type, prop: propIn, onProp, cardProps, onCar
           title={prodsAbiertos ? 'Tarjetas compactas, sin el detalle de cada producto' : 'Mostrar en cada tarjeta sus productos, con su estado, quién los tiene y la fecha real'} />}
         <BotonVacias value={vacias} onChange={onVacias} />
         <div className="row small bar-label" title="Datos que muestra cada tarjeta (se guarda en la vista)">
-          <span>Tarjeta</span>
+          <span className="tarjeta-rotulo">Tarjeta</span>
           <MultiPick small options={propsOf(meta, type).filter((p) => !['name', 'hs_order_name'].includes(p.name)).map((p) => ({ value: p.name, label: p.label }))}
             values={cardProps ?? []} onChange={(v) => onCardProps(v.slice(0, 5))} />
         </div>

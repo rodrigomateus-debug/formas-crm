@@ -40,6 +40,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 | Agregar un aviso de Salud del Hub | Compares contra la hora en que se midió y sepas cada cuánto tiene que pasar | [20](#20-un-aviso-que-suena-todos-los-días) |
 | Dibujar una marca, un ícono o un color | Salga de la empresa (`src/empresa.ts`, `web/temas/`, `LogoCarga.tsx`), no fijo en la pantalla | [21](#21-un-hub-con-la-marca-del-otro) |
 | Escribir una prueba | Los números de PDV salgan de un rango que no use otra; las fechas «hace N horas» valgan a cualquier hora; el SQL vaya por `test/enLaBase.mjs` | [16](#16-pruebas-que-fallan-al-azar) |
+| Armar una redirección con algo que mandó el usuario | Sea una ruta interna: no alcanza con que empiece con barra, validá el destino | [22](#22-la-vuelta-del-login-tiene-que-ser-una-ruta-interna) |
 
 ## Base de datos (D1)
 
@@ -391,6 +392,19 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Qué cuidar.** Un dato guardado se compara contra la hora en que se midió. Y antes de avisar «hace mucho que no pasa», ver
   cada cuánto tiene que pasar. Un aviso que suena siempre tapa al que importa.
 - **Prueba.** `test/salud-base-calc.test.mjs`.
+
+### 22. La vuelta del login tiene que ser una ruta interna
+
+- **Qué pasó.** El parámetro `volver` de `/login` (a dónde ir después de entrar) podía, en un caso borde, terminar en una
+  página de afuera.
+- **Por qué.** El control de «solo rutas internas» no cubría todas las formas en que una dirección puede resolverse a otro
+  origen en el navegador.
+- **Cómo se arregló.** `volverSeguro` (`src/worker/login.ts`) acepta solo rutas internas, con un control más estricto de lo
+  que sigue a la primera barra; sigue sin permitir `/auth/…` ni `/login`.
+- **Qué cuidar.** Una redirección armada con algo que mandó el usuario tiene que quedarse en una ruta interna: no alcanza con
+  que empiece con barra, validá el destino. Las vueltas de OAuth (`src/worker/conectar.ts`) van contra la lista que registró
+  Claude.
+- **Prueba.** `test/login.test.mjs` (el bucle «No se vuelve a otro sitio»).
 
 ## Para sumar una entrada
 

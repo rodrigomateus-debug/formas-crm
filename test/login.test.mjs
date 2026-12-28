@@ -90,8 +90,9 @@ test('login con Google: la página, la sesión y los rechazos', async () => {
   const malEstado = await sinSeguir('/auth/google/callback?code=x&state=otro', cookiesDe(ida).find((c) => c.startsWith('crm_login=')));
   assert.match(malEstado.headers.get('location'), /error=vencido/);
   assert.match((await sinSeguir('/auth/google/callback?code=x&state=y')).headers.get('location'), /error=vencido/, 'sin la cookie del ida y vuelta');
-  // No se vuelve a otro sitio.
-  for (const v of ['%2F%2Fevil.example', 'https%3A%2F%2Fevil.example', '%2Fauth%2Fsalir']) assert.equal((await ingresar(email, {}, v)).headers.get('location'), '/', v);
+  // No se vuelve a otro sitio: varias formas de una dirección que apunta afuera, todas caen en `/`.
+  for (const v of ['%2F%2Fevil.example', 'https%3A%2F%2Fevil.example', '%2Fauth%2Fsalir', '%2F%5Cevil.example', '%2F%5C%2Fevil.example', '%2F%5C%5Cevil.example'])
+    assert.equal((await ingresar(email, {}, v)).headers.get('location'), '/', v);
 
   // Un mail de afuera de Formas (03/12/2026) entra solo con «Solo mira».
   const invitado = `invitado.${RUN}@afuera.example`;

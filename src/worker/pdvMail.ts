@@ -2,6 +2,8 @@ import { ORDER_ANULADO } from './records';
 import { NOMBRE_RENGLON_SQL } from './genericos';
 import { agruparItems, masProductos, primeros, type ItemCambio } from './itemsEntrega';
 import { TIPO_SQL } from './servicios';
+import { VA_SIN_LOGO } from './bocetoRegla';
+import { claveRenglon, sinLogoDe } from './sinLogo';
 
 // El PDV en los mails automáticos (pedido de Ro del 28/12/2026): todo aviso que nombra un PDV lleva el link directo y qué
 // productos lo componen, con su cantidad: los primeros cinco y cuántos más hay. Es una sola pieza para todos los mails:
@@ -24,7 +26,7 @@ export async function pdvsParaAvisos(db: D1Database, recordIds: Iterable<number 
   const out = new Map<number, PdvDeAviso>();
   if (!ids.length) return out;
   const lista = JSON.stringify(ids);
-  const [pedidos, arts, renglones] = await db.batch([
+  const [tandas, sinLogo] = await Promise.all([db.batch([
     db.prepare(`SELECT id, json_extract(props, '$.pdv_finnegans') AS npdv, json_extract(props, '$.hs_pipeline_stage') AS etapa FROM records
       WHERE id IN (SELECT value FROM json_each(?)) AND object_type = 'order' AND archived = 0`).bind(lista),
     db.prepare(`SELECT p.record_id, p.npdv, a.task_id, a.nombre, a.cantidad, a.estado, a.talle, a.grupo_talle, a.kit_task, a.quitado_fin
@@ -32,7 +34,8 @@ export async function pdvsParaAvisos(db: D1Database, recordIds: Iterable<number 
       WHERE p.es_pdv = 1 AND p.record_id IN (SELECT value FROM json_each(?)) ORDER BY p.npdv, a.orden, a.task_id`).bind(lista),
     db.prepare(`SELECT li.record_id, li.position, li.clickup_task AS task, ${NOMBRE_RENGLON_SQL()} AS nombre, li.quantity AS cantidad, li.talle, li.grupo_talle, ${TIPO_SQL()} AS tipo
       FROM line_items li LEFT JOIN products p ON p.code = li.code WHERE li.record_id IN (SELECT value FROM json_each(?)) ORDER BY li.record_id, li.position`).bind(lista),
-  ]);
+  ]), sinLogoDe(db, ids)]);
+  const [pedidos, arts, renglones] = tandas;
   type Art = { record_id: number; npdv: string | null; task_id: string; nombre: string; cantidad: number | null; estado: string; talle: string | null; grupo_talle: string | null; kit_task: string | null; quitado_fin: string | null };
   type Renglon = { record_id: number; position: number; task: string | null; nombre: string; cantidad: number | null; talle: string | null; grupo_talle: string | null; tipo: string };
   const porPedido = <T extends { record_id: number }>(xs: T[]) => { const m = new Map<number, T[]>(); for (const x of xs) m.set(x.record_id, [...(m.get(x.record_id) ?? []), x]); return m; };
@@ -51,7 +54,8 @@ export async function pdvsParaAvisos(db: D1Database, recordIds: Iterable<number 
     // El mismo producto dos veces suma.
     const juntos = new Map<string, ProductoPdv>();
     for (const x of agruparItems(items)) {
-      const nota = parcial && x.entregado ? 'ya entregado' : undefined, k = `${x.nombre}|${nota ?? ''}`, y = juntos.get(k);
+      const liso = sinLogo.tareas.has(x.task) || (x.task.startsWith('r') && sinLogo.renglones.has(claveRenglon(r.id, Number(x.task.slice(1)))));
+      const nota = [liso ? VA_SIN_LOGO.toLowerCase() : '', parcial && x.entregado ? 'ya entregado' : ''].filter(Boolean).join(', ') || undefined, k = `${x.nombre}|${nota ?? ''}`, y = juntos.get(k);
       if (y) y.cantidad = y.cantidad == null && x.cantidad == null ? null : (y.cantidad ?? 0) + (x.cantidad ?? 0);
       else juntos.set(k, { nombre: x.nombre, cantidad: x.cantidad, ...(nota ? { nota } : {}) });
     }

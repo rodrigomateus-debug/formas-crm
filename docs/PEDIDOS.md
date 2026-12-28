@@ -100,7 +100,7 @@ El estado sale de los **artículos**, no del PDV (regla de Rodrigo: el del PDV n
 | Estado en el CRM | Cuándo | Lo mueve |
 |---|---|---|
 | Pedido confirmado | Al crearse desde ClickUp | — |
-| $ Pendiente de Anticipo | Falta que el cliente pague el anticipo. Solo Formas Shop y No Estrés | **La vendedora o el backoffice**; cuando Finnegans registra el pago, pasa solo a «Pendiente Boceto Digital» |
+| $ Pendiente de Anticipo | Falta que el cliente pague el anticipo. Solo Formas Shop y No Estrés | **La vendedora o el backoffice**; cuando Finnegans registra el pago, pasa solo a «Pendiente Boceto Digital» (o a «Listo para producción», si todo va sin logo) |
 | Pendiente Boceto Digital | Falta que el cliente apruebe el boceto digital. Formas Shop, No Estrés y Corporate | **La vendedora o el backoffice** |
 | Listo para producción | La vendedora confirmó que puede arrancar | **La vendedora o el backoffice** |
 | Esperando boceto o confirmación | Algún artículo en `boceto pendiente` o `en espera de confirmación` | ClickUp |
@@ -223,6 +223,9 @@ ahora» traen un cobro, el pedido que está en «$ Pendiente de Anticipo» pasa 
 (`aplicarSaldos` en `src/worker/totales.ts`), con origen «finnegans» en el historial. La comercial lo sigue pasando a «Listo
 para producción».
 
+- **Si todos sus productos van sin logo** (Ro, 28/12/2026; [LOGOS.md](LOGOS.md)), no hay boceto que esperar: pasa derecho a «Listo para
+  producción» y entra a Producción como si lo hubiera pasado la vendedora. Los servicios no cuentan. Marcarlos después de que pasó a
+  «Pendiente Boceto Digital» no lo mueve.
 - **Solo si sigue en «$ Pendiente de Anticipo».** En cualquier otra etapa no hace nada: ni avanza ni retrocede.
 - Cuenta como pago lo mismo que se ve como «Pagó una parte» o «Pagó»: más del 1 % del total.
 - Se mueve cuando lo cobrado **sube**. Si la comercial vuelve el pedido a «$ Pendiente de Anticipo» porque falta más plata,

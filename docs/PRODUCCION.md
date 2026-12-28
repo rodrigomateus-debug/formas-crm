@@ -241,7 +241,8 @@ La marca (`src/worker/bocetoRegla.ts`, la misma regla en el servidor y en la pan
 | Boceto para aprobar | El último cargado en el pedido está mal: Producción lo pasó a «para aprobar» |
 | Esperando al cliente | El último se le mandó al cliente para que lo apruebe y todavía no contestó, o hay una versión corregida que falta mandarle |
 | Boceto aprobado | Hay uno cargado (todos arrancan aprobados), o Producción marcó que lo está aunque no esté en el Hub |
-| No lleva boceto | Producción lo marcó, o el impresor es «SIN LOGO» |
+| No lleva boceto | Producción lo marcó: puede llevar logo |
+| **Va sin logo** | Se entrega liso (ver «Va sin logo» en [LOGOS.md](LOGOS.md)). Se ve en cualquier estado, en lugar de las otras |
 | ¿Boceto? | Está en el impresor y no hay ningún dato: se pregunta, no se afirma que falta |
 | (nada) | Todavía no hace falta saberlo |
 

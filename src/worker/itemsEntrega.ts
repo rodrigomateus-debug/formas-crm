@@ -15,7 +15,7 @@ export interface ItemEntrega {
 }
 // Cómo estaba cada artículo de esos pedidos antes de un cambio y, después, cómo quedó (itemsPedido.ts, itemsAntesDe).
 export interface ItemsAntes { antes: Map<number, ItemEntrega[]>; ahora: (recordId: number) => Promise<ItemEntrega[]> }
-export interface ItemCambio extends Omit<ItemEntrega, 'fecha'> { antes: string | null; ahora: string | null; foto?: string | null }
+export interface ItemCambio extends Omit<ItemEntrega, 'fecha'> { antes: string | null; ahora: string | null; foto?: string | null; sin_logo?: boolean }
 
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const dia = (d: string) => `${DIAS[new Date(`${d}T12:00:00Z`).getUTCDay()]} ${Number(d.slice(8, 10))}/${Number(d.slice(5, 7))}`;
@@ -99,7 +99,7 @@ export function resumirCambio(items: ItemCambio[] | null | undefined): ResumenCa
   return { movidos, resto, parcial, juntos, titulo, productos, restoTitulo: parcial ? 'El resto del pedido sigue igual' : 'Lo que ya se entregó' };
 }
 const nombrado = (x: ItemCambio) => `${x.cantidad == null ? '' : `${cuantos(x.cantidad)} `}${x.nombre}${x.sitio ? ` (${x.sitio})` : ''}`;
-export const lineaItem = (x: ItemCambio) => `${nombrado(x)}: ${estadoItem(x)}`;
+export const lineaItem = (x: ItemCambio) => `${nombrado(x)}${x.sin_logo ? ' (va sin logo)' : ''}: ${estadoItem(x)}`;
 export const lineaMovido = (x: ItemCambio) => `${nombrado(x)}: ${pasoDe(x.antes, x.ahora)}`;
 // Lo mismo en una frase, para la campanita: qué cambió y cómo quedó lo demás.
 export function textoResumen(r: ResumenCambio): string {

@@ -28,6 +28,25 @@ textos convertidos a trazos) en el formato que sea.
   [PEDIDOS.md](PEDIDOS.md)): si falta, abre el cuadro para elegir o subir; si ya está, su menú trae ver, descargar el original y
   cambiar o sacar. La sugerencia de la empresa se ve al pasar el mouse y en el cuadro; se aplica recién al elegirla.
 
+## Va sin logo (Ro, 28/12/2026)
+
+El producto que se le entrega liso al cliente. Se dice siempre **«Va sin logo»**: «Sin logo» se leía como «todavía no se cargó».
+
+- **Lo marca una persona**, nunca se deduce de que falte el archivo: en el pedido, «Logo» → «Va sin logo»; en Producción, tocando la marca
+  del boceto o en la ventana del boceto; desde Claude, `logo_cambiar` (`sin_logo`) o `produccion_boceto` (`sin_logo`). Se deshace con
+  «Ahora lleva logo».
+- **Vale para el producto entero**: todos los talles de una prenda y las piezas de un kit. Dos productos con el mismo código genérico se
+  distinguen por el nombre.
+- **No le falta boceto**: no cuenta en «Sin boceto», no pregunta al aprobar la impresión y no genera avisos. En el pedido ocupa el lugar de
+  los casilleros Logo y Boceto.
+- **Cargar un boceto o elegir un logo le saca la marca.** Con un boceto ya cargado no se puede marcar: primero se quita el boceto.
+- El impresor «SIN LOGO» de Producción, que se usaba para lo mismo, cuenta igual, salvo que el producto tenga un boceto cargado.
+- Se ve en Producción (tabla, tablero y celular), en Depósito y en los mails, al lado de la cantidad. No va en los rótulos de las cajas
+  ni en la app del chofer: los lee gente de afuera y no cambia la entrega.
+- Si todos los productos de un pedido van sin logo, al entrar el anticipo pasa derecho a «Listo para producción» ([PEDIDOS.md](PEDIDOS.md)).
+
+Regla en `src/worker/sinLogo.ts`, tabla `producto_sin_logo` (migración 0232). Pruebas: `test/sin-logo.test.mjs` y `test/pantalla-sin-logo.test.mjs`.
+
 ## Usados antes (Ro, 21/12/2026)
 
 En la conversación de un pedido o negocio, los logos y bocetos que ya se hicieron para la empresa (`web/src/pages/UsadosAntes.tsx`,

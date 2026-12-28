@@ -67,13 +67,14 @@ export async function curvasPdf(file: File): Promise<Curvas | null> {
   } catch { return null; }
 }
 
-export async function subirLogo(type: ObjectType, recordId: number, file: File, extra: { etiqueta?: string; producto?: string } = {}) {
+export async function subirLogo(type: ObjectType, recordId: number, file: File, extra: { etiqueta?: string; producto?: string; productoNombre?: string } = {}) {
   const fd = new FormData();
   fd.append('archivo', file);
   const c = await curvasPdf(file);
   if (c) fd.append('curvas', c);
   if (extra.etiqueta) fd.append('etiqueta', extra.etiqueta);
   if (extra.producto) fd.append('producto', extra.producto);
+  if (extra.productoNombre) fd.append('producto_nombre', extra.productoNombre);
   const res = await contarEnvio(fetch(`/api/records/${type}/${recordId}/logos`, { method: 'POST', body: fd, credentials: 'same-origin', headers: cabecerasVerComo() }));
   const data = (await res.json().catch(() => null)) as (Logo & { error?: string }) | null;
   if (!res.ok) throw new Error(data?.error ?? `Error ${res.status}`);
@@ -229,7 +230,7 @@ export function LogoProducto({ type, recordId, producto, productoNombre, res, on
         <MenuMas label={texto} ancho={230} items={[
           { label: 'Ver logo', icon: 'eye', title: nombreLogo(logo), onClick: () => setVer(logo) },
           { label: 'Descargar original', icon: 'download', title: `${logo.nombre} (${logo.formato.toUpperCase()})`, onClick: () => bajarArchivo(urlLogo(logo, true), logo.nombre) },
-          ...(puede ? [{ label: 'Cambiar o sacar', icon: 'edit', title: 'Elegir otro de la empresa, subir uno nuevo o dejarlo sin logo', onClick: () => setAbierto(true) }] : []),
+          ...(puede ? [{ label: 'Cambiar o sacar', icon: 'edit', title: 'Elegir otro de la empresa, subir uno nuevo o decir que va sin logo', onClick: () => setAbierto(true) }] : []),
         ]} boton={{ className: `producto-casillero ${revisar ? 'revisar' : 'esta'}`, title: texto,
           contenido: <Casilla titulo="Logo" mini={<LogoMini logo={logo} />} revisar={revisar}
             estado={{ ok: 'En curvas', textos: 'Sin curvas', sin_verificar: 'Cargado', no_vectorial: 'No vectorial' }[logo.curvas]} /> }} />
@@ -262,6 +263,9 @@ export function LogoProducto({ type, recordId, producto, productoNombre, res, on
   );
 }
 
+export const marcarSinLogo = (recordId: number, producto: string, nombre: string, sin: boolean) =>
+  http<{ sin_logo: boolean; todo_sin_logo: boolean }>('PUT', `/records/order/${recordId}/sin-logo`, { producto, producto_nombre: nombre, sin_logo: sin });
+
 function ElegirLogo({ type, recordId, producto, productoNombre, res, onClose, onCambio }: {
   type: ObjectType; recordId: number; producto: string; productoNombre: string; res: LogosRes; onClose: () => void; onCambio: () => void;
 }) {
@@ -273,16 +277,26 @@ function ElegirLogo({ type, recordId, producto, productoNombre, res, onClose, on
   const elegidoId = res.elegidos.find((e) => e.producto === producto)?.logo_id ?? null;
   const elegir = async (logoId: number | null) => {
     try {
-      await http('PUT', `/records/${type}/${recordId}/logos/producto`, { producto, logo_id: logoId });
-      toast(logoId ? 'Logo elegido' : 'El producto quedó sin logo');
+      await http('PUT', `/records/${type}/${recordId}/logos/producto`, { producto, producto_nombre: productoNombre, logo_id: logoId });
+      toast(logoId ? 'Logo elegido' : 'Listo: el producto quedó sin elegir el logo');
       onCambio(); onClose();
     } catch (e) { toast((e as Error).message, true); }
   };
+  // Se entrega liso (sinLogo.ts). Solo en pedidos: un negocio no tiene los productos cargados.
+  const sinLogo = async () => {
+    try {
+      const r = await marcarSinLogo(recordId, producto, productoNombre, true);
+      toast(r.todo_sin_logo ? 'Va sin logo, como todo el pedido: no hay boceto que esperar' : 'Listo: va sin logo');
+      onCambio(); onClose();
+    } catch (e) { toast((e as Error).message, true); }
+  };
+  const opcionSinLogo = puede && type === 'order' && <button type="button" className="logo-op logo-op-nuevo" onClick={sinLogo}>
+    <Icon name="box" size={18} />Va sin logo<span className="small muted">Se entrega liso, no lleva boceto</span></button>;
   const subir = async (files: File[]) => {
     if (!files[0]) return;
     setSubiendo(true);
     try {
-      const l = await subirLogo(type, recordId, files[0], { producto });
+      const l = await subirLogo(type, recordId, files[0], { producto, productoNombre });
       toast(l.curvas === 'textos' ? 'Logo guardado, pero tiene textos sin pasar a curvas.' : `Logo guardado en ${res.empresa ?? 'la empresa'} y elegido para este producto`, l.curvas === 'textos');
       onCambio(); onClose();
     } catch (e) { toast((e as Error).message, true); }
@@ -293,8 +307,9 @@ function ElegirLogo({ type, recordId, producto, productoNombre, res, onClose, on
       <span className="small muted grow">{res.empresa ? `Logos de ${res.empresa}` : ''}</span>
       <button className="btn" onClick={onClose} disabled={subiendo}>Cerrar</button>
     </>}>
-      {!res.company_id ? <p className="muted" style={{ margin: 0 }}>Este {type === 'order' ? 'pedido' : 'negocio'} no tiene empresa: asociale una para guardar sus logos.</p> : <>
-        <p className="small muted" style={{ margin: 0 }}>{res.logos.length ? 'Los que ya se usaron para esta empresa. Elegí cuál va en este producto. Si se entrega liso, elegí «Va sin logo»; si no elegís nada, queda pendiente.' : 'Esta empresa todavía no tiene logos: subí el original en curvas.'}</p>
+      {!res.company_id ? <><p className="muted" style={{ margin: 0 }}>Este {type === 'order' ? 'pedido' : 'negocio'} no tiene empresa: asociale una para guardar sus logos.</p>
+        {opcionSinLogo && <div className="logo-grilla">{opcionSinLogo}</div>}</> : <>
+        <p className="small muted" style={{ margin: 0 }}>{res.logos.length ? 'Los que ya se usaron para esta empresa. Elegí cuál va en este producto.' : 'Esta empresa todavía no tiene logos: subí el original en curvas.'}</p>
         <SoltarBocetos className="logo-grilla soltar" onArchivos={(f) => puede && subir(f.slice(0, 1))} aviso="Soltá el logo acá">
           {res.logos.map((l) => {
             const sel = elegidoId === l.id;
@@ -319,10 +334,10 @@ function ElegirLogo({ type, recordId, producto, productoNombre, res, onClose, on
               <span className="small muted">Queda guardado en la empresa</span>
             </BotonArchivos>
           )}
-          {puede && <button type="button" className="logo-op logo-op-nuevo logo-op-sin" onClick={onClose}><Icon name="box" size={18} />Va sin logo<span className="small muted">Se entrega liso, no lleva boceto</span></button>}
+          {opcionSinLogo}
         </SoltarBocetos>
         {!res.configurado && <p className="small muted" style={{ margin: 0 }}>Para subir logos falta elegir la carpeta de Drive (Configuración → Integraciones).</p>}
-        {elegidoId && puede && <button className="btn sm ghost" style={{ alignSelf: 'flex-start' }} onClick={() => elegir(null)}>Sacar el logo de este producto</button>}
+        {elegidoId && puede && <button className="btn sm ghost" style={{ alignSelf: 'flex-start' }} onClick={() => elegir(null)}>Sacar el logo elegido</button>}
       </>}
       {ver && <LogoVisor logo={ver} puedeEditar={puede} onClose={() => setVer(null)} onCambio={onCambio} />}
     </Modal>

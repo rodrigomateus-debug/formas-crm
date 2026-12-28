@@ -1,3 +1,4 @@
+import { VA_SIN_LOGO } from './bocetoRegla';
 import { EMPRESA } from '../empresa';
 import { saludoDe } from './apodo';
 import type { Ctx, Env, User } from './env';
@@ -201,7 +202,7 @@ function productosMail(e: Pick<DatosEntrega, 'productos'>, fotos: Map<string, st
 }
 // Los productos de un cambio, con su nota (el día en que quedó cada uno).
 const itemsMail = (xs: ItemCambio[], nota: (x: ItemCambio) => string | undefined, fotos: Map<string, string>) =>
-  productosMail({ productos: xs.map((x) => ({ nombre: `${x.nombre}${x.sitio ? ` · ${x.sitio}` : ''}`, cantidad: x.cantidad, foto: x.foto ?? null, nota: nota(x) })) }, fotos);
+  productosMail({ productos: xs.map((x) => ({ nombre: `${x.nombre}${x.sitio ? ` · ${x.sitio}` : ''}`, cantidad: x.cantidad, foto: x.foto ?? null, nota: [x.sin_logo && VA_SIN_LOGO.toLowerCase(), nota(x)].filter(Boolean).join(' · ') || undefined })) }, fotos);
 // Los mismos en la versión de texto, uno por renglón.
 const itemsTexto = (xs: ItemCambio[], linea: (x: ItemCambio) => string, sangria = '    ') => { const { ver, mas } = primeros(xs); return [...ver.map((x) => `${sangria}${linea(x)}`), ...(mas ? [`${sangria}${masProductos(mas)}`] : [])]; };
 const subtituloMail = (t: string) => `<p style="margin:18px 0 0;font-weight:600">${esc(t)}</p>`;

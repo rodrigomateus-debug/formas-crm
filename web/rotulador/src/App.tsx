@@ -8,7 +8,7 @@ import { enBlanco, limpiarBorradores, type DatosPdv } from './entregas';
 // cambiar todo, sin tocar el pedido. La dirección lleva el PDV (/rotulador/?pdv=123), así se puede abrir o mandar directo.
 interface Fila { pdv: string; cliente: string; unidad: string; fecha: string | null; entregado: boolean }
 const pdvDeLaUrl = () => new URLSearchParams(window.location.search).get('pdv')?.replace(/\D/g, '') || null;
-const A_MANO: DatosPdv = { pdv: '', cliente: '', unidad: '', hoy: '', entregas: [], expresos: [] };
+const A_MANO: DatosPdv = { pdv: '', cliente: '', unidad: '', hoy: '', entregas: [] };
 export const dia = (f: string) => new Date(`${f}T12:00:00`).toLocaleDateString('es-AR', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/[.,]/g, '');
 
 export default function App() {

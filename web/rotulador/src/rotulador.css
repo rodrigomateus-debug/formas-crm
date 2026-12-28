@@ -47,7 +47,7 @@
 .rtl-avisos { list-style: none; margin: 0 0 12px; padding: 0; font-size: 13px; }
 .rtl-avisos li { display: flex; gap: 8px; align-items: flex-start; padding: 2px 0; }
 .rtl-avisos svg { flex: none; margin-top: 2px; }
-.rtl-campos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; align-items: end; }
+.rtl-campos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; align-items: start; }
 .rtl .input { width: 100%; }
 .rtl-bultos { display: flex; align-items: flex-end; gap: 20px; }
 .rtl-bultos .field { width: 96px; }

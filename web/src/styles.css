@@ -3799,6 +3799,21 @@ body.movil .chispin-zona .chispin-lugar { transform: scale(.8); transform-origin
   box-shadow: 0 1px 3px rgba(0,0,0,.25); pointer-events: auto; }
 .visor-barra .adj-asignado { flex: 0 1 auto; }
 
+/* La orden de compra del cliente (pages/OcCliente.tsx): el recuadro del pedido, el renglón de la vista previa y la pregunta en
+   la conversación. */
+.oc-cliente:focus { outline: none; }
+.oc-cliente .panel-head h3 { min-width: 0; }
+.oc-cliente .panel-head .btn { flex: none; }
+.oc-cliente-item:last-of-type { border-bottom: 0; }
+.oc-cliente-ver { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 0; font-weight: 600; text-align: left; text-decoration: none; }
+.oc-cliente-ver.ellipsis { display: block; }
+.oc-cliente-ver:hover { text-decoration: underline; }
+.oc-cliente-fila { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.oc-cliente-dato { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.oc-cliente-dato .menu-mas-btn { margin-block: -5px; }
+.oc-sugerida { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; color: var(--ui-ink-2); }
+.msg-img-cargar.es-oc { right: 40px; }
+
 /* Producción agrupada (por unidad, vendedor, estado o cliente): el grupo es un nivel más del árbol, arriba de los PDV. */
 .prod-grupo td { background: var(--sunken); border-top: 1px solid var(--line); padding: 6px 8px !important; }
 .prod-grupo td > * { vertical-align: middle; }

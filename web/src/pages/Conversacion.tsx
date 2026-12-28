@@ -10,6 +10,8 @@ import { VistaPdf } from './Bocetos';
 import { EstadoCurvas, LogoMini, type Curvas, type Logo } from './Logos';
 import { CrearTareaDesdeMensaje } from '../TareaDesdeMensaje';
 import { TiraUsados, UsadosAntes, useUsadosAntes } from './UsadosAntes';
+import { avisarOc, useCambioOc } from './OcCliente';
+import { pareceOc } from '../../../src/worker/ocClienteRegla';
 import { CargarAdjunto, sePuedeCargar, useCambioArchivos, type AdjuntoRef } from './CargarAdjunto';
 
 // Conversación de un pedido o negocio (src/worker/conversacion.ts): un chat grupal entre el vendedor, producción y
@@ -23,7 +25,7 @@ export interface Mensaje {
   nc_id?: number | null; nc_numero?: number | null;   // nota de la bitácora de una no conformidad
   interno?: boolean;   // del chat interno del pedido (solo Producción, Logística y admin lo reciben)
 }
-export interface Adjunto { id: number; nombre: string; mime: string; size: number; ancho: number | null; alto: number | null }
+export interface Adjunto { id: number; nombre: string; mime: string; size: number; ancho: number | null; alto: number | null; no_es_oc?: number }
 const urlImagen = (id: number, descargar = false) => `/api/mensaje-adjuntos/${id}${descargar ? '?descargar=1' : ''}`;
 type Evento =
   | { key: string; kind: 'cambio'; at: string; prop: string; antes: string | null; despues: string | null; user_id: number | null; actor: string | null; source: string }
@@ -36,17 +38,38 @@ type Evento =
 type Item = Mensaje | Evento;
 interface Participante { user_id: number; leido_hasta: number; leido_interno_hasta?: number; siguiendo: boolean; motivo: string | null }
 interface Respuesta { ahora: string; nombre?: string; items: Item[]; participantes: Participante[]; siguiendo: boolean; leido_hasta: number; estados?: Array<{ status: string; color: string }>;
-  interno?: boolean; leido_interno_hasta?: number; asignados?: Record<string, Asignacion[]> }
+  interno?: boolean; leido_interno_hasta?: number; asignados?: Record<string, Asignacion[]>; oc_cliente?: OcEnConversacion }
 
 // Archivos de la conversación ya cargados en un producto (src/worker/adjuntosAsignados.ts, pedido de Rodrigo del 18/12/2026):
 // por id del adjunto, en qué productos está y como qué. Llega entero en cada lectura (también en las de «lo nuevo»), porque
 // la marca de un mensaje viejo cambia cuando alguien lo carga.
 export interface Asignacion { como: 'boceto' | 'logo'; producto: string; producto_nombre: string; estado?: 'aprobado' | 'para_aprobar' | 'esperando_cliente' }
+// La orden de compra del cliente (OcCliente.tsx): qué archivos de la conversación lo son, si el pedido ya tiene una y si la
+// persona la puede cargar (`puede` llega solo en la primera lectura).
+interface OcEnConversacion { hay: boolean; adjuntos: number[]; puede?: boolean }
+const OcCtx = createContext<OcEnConversacion & { marcar: (a: Adjunto) => void; noEs: (a: Adjunto) => void; ocupado: number | null }>({ hay: false, adjuntos: [], marcar: () => undefined, noEs: () => undefined, ocupado: null });
+// «¿Es la orden de compra del cliente?», abajo de un archivo que por el nombre lo parece, mientras el pedido no tenga una.
+const sugiereOc = (oc: OcEnConversacion, a: Adjunto) => !!oc.puede && !oc.hay && !a.no_es_oc && !oc.adjuntos.includes(a.id) && pareceOc(a.nombre);
+function SugerirOc({ a }: { a: Adjunto }) {
+  const oc = useContext(OcCtx);
+  if (!sugiereOc(oc, a)) return null;
+  return (
+    <div className="oc-sugerida small"><span>¿Es la orden de compra del cliente?</span>
+      <button type="button" className="btn sm" disabled={oc.ocupado === a.id} onClick={() => oc.marcar(a)}>Sí</button>
+      <button type="button" className="btn ghost sm" disabled={oc.ocupado === a.id} onClick={() => oc.noEs(a)}>No</button></div>
+  );
+}
 const AsignadosCtx = createContext<Record<string, Asignacion[]>>({});
 const detalleAsignacion = (x: Asignacion) => `${x.como === 'logo' ? 'Logo' : x.estado === 'aprobado' ? 'Boceto aprobado' : x.estado === 'esperando_cliente' ? 'Boceto esperando al cliente' : 'Boceto para aprobar'} en ${x.producto_nombre}`;
 // La marquita verde: «En <producto>» o «En N productos»; al pasar el mouse, el detalle (boceto o logo, en cuál).
 export function MarcaAsignado({ id, sobreImagen }: { id: number; sobreImagen?: boolean }) {
   const l = useContext(AsignadosCtx)[String(id)];
+  const esOc = useContext(OcCtx).adjuntos.includes(id);
+  if (esOc) return (
+    <span className={`adj-asignado${sobreImagen ? ' sobre-img' : ''}`} title={['Es la orden de compra del cliente', ...(l ?? []).map(detalleAsignacion)].join(' · ')}>
+      <Icon name="check" size={11} /><span className="ellipsis">Orden de compra</span>
+    </span>
+  );
   if (!l?.length) return null;
   const productos = [...new Set(l.map((x) => x.producto_nombre))];
   const texto = productos.length === 1 ? `En ${productos[0]}` : `En ${productos.length} productos`;
@@ -240,7 +263,10 @@ function EventoLinea({ e, type, estados }: { e: Evento; type: ObjectType; estado
   let detalle: ReactNode = null;
   if (e.kind === 'cambio') {
     if (e.prop === 'archived') texto = <><Quien meta={meta} id={e.user_id} actor={e.actor} source={e.source} /> {e.despues === 'true' ? 'borró' : 'restauró'} el registro</>;
-    else if (e.prop === 'merged') texto = <><Quien meta={meta} id={e.user_id} actor={e.actor} source={e.source} /> lo combinó con <b>{e.despues}</b></>;
+    else if (e.prop === 'oc_cliente') {
+      icono = 'receipt';
+      texto = <><Quien meta={meta} id={e.user_id} actor={e.actor} source={e.source} /> {!e.despues ? 'quitó' : e.antes ? 'reemplazó' : 'cargó'} la orden de compra del cliente{e.antes && e.despues ? <> {e.antes} por <b>{e.despues}</b></> : <> <b>{e.despues ?? e.antes}</b></>}</>;
+    } else if (e.prop === 'merged') texto = <><Quien meta={meta} id={e.user_id} actor={e.actor} source={e.source} /> lo combinó con <b>{e.despues}</b></>;
     else {
       const nombre = CAMBIO[e.prop] ?? (propOf(meta, type, e.prop)?.label ?? e.prop).toLowerCase();
       texto = <><Quien meta={meta} id={e.user_id} actor={e.actor} source={e.source} /> cambió {nombre}{e.antes != null && e.antes !== '' ? <> de {val(e.prop, e.antes)}</> : null} a <b>{val(e.prop, e.despues)}</b></>;
@@ -683,6 +709,7 @@ function MiniPdf({ id }: { id: number }) {
 // varias, en grilla) y abajo los demás como tarjetas. Un PDF se abre en el visor; el resto se descarga.
 // `onCargar`: en la conversación de un pedido, cargar el archivo como boceto o logo de un producto (CargarAdjunto.tsx).
 function Adjuntos({ adjuntos, onAbrir, onCargar }: { adjuntos: Adjunto[]; onAbrir: (id: number) => void; onCargar?: (a: Adjunto) => void }) {
+  const oc = useContext(OcCtx);
   if (!adjuntos.length) return null;
   const imgs = adjuntos.filter((a) => esImagen(a.mime));
   const otros = adjuntos.filter((a) => !esImagen(a.mime));
@@ -699,12 +726,13 @@ function Adjuntos({ adjuntos, onAbrir, onCargar }: { adjuntos: Adjunto[]; onAbri
               <MarcaAsignado id={a.id} /></span>
           </>;
           return (
-            <div key={a.id} className="msg-archivo">
+            <Fragment key={a.id}><div className="msg-archivo">
               {pdf ? <button type="button" className="arch-abrir" onClick={() => onAbrir(a.id)} aria-label={`Ver ${a.nombre}`}>{cuerpo}</button>
                 : <a className="arch-abrir" href={urlImagen(a.id, true)} aria-label={`Descargar ${a.nombre}`}>{cuerpo}</a>}
               {onCargar && sePuedeCargar(a) && <button type="button" className="btn ghost sm icon" title="Cargar en un producto (boceto o logo)" aria-label={`Cargar ${a.nombre} en un producto`} onClick={() => onCargar(a)}><Icon name="boceto" size={15} /></button>}
+              {oc.puede && !oc.adjuntos.includes(a.id) && !sugiereOc(oc, a) && <button type="button" className="btn ghost sm icon" disabled={oc.ocupado === a.id} title="Es la orden de compra del cliente" aria-label={`${a.nombre} es la orden de compra del cliente`} onClick={() => oc.marcar(a)}><Icon name="receipt" size={15} /></button>}
               <a className="btn ghost sm icon" href={urlImagen(a.id, true)} title="Descargar" aria-label={`Descargar ${a.nombre}`}><Icon name="download" size={15} /></a>
-            </div>
+            </div><SugerirOc a={a} /></Fragment>
           );
         })}
       </div>
@@ -713,9 +741,10 @@ function Adjuntos({ adjuntos, onAbrir, onCargar }: { adjuntos: Adjunto[]; onAbri
 }
 
 function Imagenes({ adjuntos, onAbrir, onCargar }: { adjuntos: Adjunto[]; onAbrir: (id: number) => void; onCargar?: (a: Adjunto) => void }) {
+  const oc = useContext(OcCtx);
   if (!adjuntos.length) return null;
   const una = adjuntos.length === 1;
-  return (
+  return <>
     <div className={`msg-imagenes${una ? ' una' : ''}`}>
       {adjuntos.map((a) => (
         <span key={a.id} className="msg-img-caja">
@@ -725,16 +754,21 @@ function Imagenes({ adjuntos, onAbrir, onCargar }: { adjuntos: Adjunto[]; onAbri
           </button>
           <MarcaAsignado id={a.id} sobreImagen />
           {onCargar && <button type="button" className="msg-img-cargar" title="Cargar en un producto (boceto o logo)" aria-label={`Cargar ${a.nombre} en un producto`} onClick={() => onCargar(a)}><Icon name="boceto" size={14} /></button>}
+          {oc.puede && !oc.adjuntos.includes(a.id) && !sugiereOc(oc, a) && <button type="button" className="msg-img-cargar es-oc" disabled={oc.ocupado === a.id} title="Es la orden de compra del cliente" aria-label={`${a.nombre} es la orden de compra del cliente`} onClick={() => oc.marcar(a)}><Icon name="receipt" size={14} /></button>}
         </span>
       ))}
     </div>
-  );
+    {adjuntos.map((a) => <SugerirOc key={a.id} a={a} />)}
+  </>;
 }
 
 // Una imagen o un PDF a pantalla completa, con las flechas para pasar a los otros de la conversación.
-function Visor({ imagenes, inicio, onClose, onCargar }: { imagenes: Array<Adjunto & { autor: string; at: string }>; inicio: number; onClose: () => void; onCargar?: (a: Adjunto) => void }) {
+// También la usa la orden de compra del cliente (OcCliente.tsx), con la dirección de su archivo en `url`.
+export function Visor({ imagenes, inicio, onClose, onCargar }: { imagenes: Array<Adjunto & { autor: string; at: string; url?: string }>; inicio: number; onClose: () => void; onCargar?: (a: Adjunto) => void }) {
   const [i, setI] = useState(Math.max(0, imagenes.findIndex((a) => a.id === inicio)));
   const a = imagenes[i];
+  const oc = useContext(OcCtx);
+  const url = (descargar = false) => (a.url ? `${a.url}${descargar ? '?descargar=1' : ''}` : urlImagen(a.id, descargar));
   useEffect(() => {
     // En captura: que Escape cierre el visor y no la vista previa de atrás.
     const k = (e: KeyboardEvent) => {
@@ -753,14 +787,15 @@ function Visor({ imagenes, inicio, onClose, onCargar }: { imagenes: Array<Adjunt
         <MarcaAsignado id={a.id} />
         {imagenes.length > 1 && <span className="num">{i + 1} de {imagenes.length}</span>}
         {onCargar && <button className="btn sm" onClick={() => { onCargar(a); onClose(); }} title="Cargarlo como boceto o logo de un producto del pedido"><Icon name="boceto" size={14} />Cargar en un producto</button>}
-        <a className="btn sm" href={urlImagen(a.id, true)}><Icon name="download" size={14} />Descargar</a>
-        <a className="btn sm" href={urlImagen(a.id)} target="_blank" rel="noreferrer"><Icon name="external" size={14} />Abrir</a>
+        {oc.puede && !oc.adjuntos.includes(a.id) && <button className="btn sm" onClick={() => { oc.marcar(a); onClose(); }} title="Queda cargada en el pedido como orden de compra del cliente"><Icon name="receipt" size={14} />Es la orden de compra</button>}
+        <a className="btn sm" href={url(true)}><Icon name="download" size={14} />Descargar</a>
+        <a className="btn sm" href={url()} target="_blank" rel="noreferrer"><Icon name="external" size={14} />Abrir</a>
         <button className="btn ghost icon visor-x" onClick={onClose} aria-label="Cerrar"><Icon name="x" size={20} /></button>
       </div>
       {i > 0 && <button className="visor-flecha izq" onClick={() => setI(i - 1)} aria-label="Anterior"><Icon name="chevron" size={28} /></button>}
       {esPdf(a.mime)
-        ? <div key={a.id} className="visor-pdf" onMouseDown={(e) => e.stopPropagation()}><VistaPdf url={urlImagen(a.id)} paginas={30} cargando="Cargando el PDF…" ayuda="Descargalo para verlo." /></div>
-        : <img key={a.id} src={urlImagen(a.id)} alt={a.nombre} onMouseDown={(e) => e.stopPropagation()} />}
+        ? <div key={a.id} className="visor-pdf" onMouseDown={(e) => e.stopPropagation()}><VistaPdf url={url()} paginas={30} cargando="Cargando el PDF…" ayuda="Descargalo para verlo." /></div>
+        : <img key={a.id} src={url()} alt={a.nombre} onMouseDown={(e) => e.stopPropagation()} />}
       {i < imagenes.length - 1 && <button className="visor-flecha der" onClick={() => setI(i + 1)} aria-label="Siguiente"><Icon name="chevron" size={28} /></button>}
     </div>,
     document.body,
@@ -926,6 +961,8 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
   const [visor, setVisor] = useState<number | null>(null);
   // Cargar un archivo de la conversación en un producto del pedido (CargarAdjunto.tsx).
   const [cargar, setCargar] = useState<AdjuntoRef | null>(null);
+  const [oc, setOc] = useState<OcEnConversacion>({ hay: false, adjuntos: [] });
+  const [ocOcupado, setOcOcupado] = useState<number | null>(null);
   const [asignados, setAsignados] = useState<Record<string, Asignacion[]>>({});
   const [nombre, setNombre] = useState('');
   const [tarea, setTarea] = useState<Mensaje | null>(null);
@@ -953,6 +990,7 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
     cursor.current = r.ahora;
     if (r.nombre) setNombre(r.nombre);
     if (r.asignados) setAsignados(r.asignados);
+    if (r.oc_cliente) setOc((x) => ({ ...r.oc_cliente!, puede: r.oc_cliente!.puede ?? x.puede }));
     if (inicial) {
       setItems(new Map(r.items.map((it) => [it.key, it])));
       setLeidoAlAbrir(r.leido_hasta);
@@ -965,7 +1003,7 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
 
   useEffect(() => {
     let vivo = true;
-    setCargado(false); setItems(new Map()); setAsignados({}); cursor.current = null; marcado.current = 0; marcadoInterno.current = 0; pegado.current = true; setPestana('todos');
+    setCargado(false); setItems(new Map()); setAsignados({}); setOc({ hay: false, adjuntos: [] }); cursor.current = null; marcado.current = 0; marcadoInterno.current = 0; pegado.current = true; setPestana('todos');
     traer(true).catch((e) => vivo && setError((e as Error).message));
     const t = setInterval(() => { if (document.visibilityState === 'visible') traer(false).catch(() => undefined); }, 12_000);
     const alVolver = () => { if (document.visibilityState === 'visible') traer(false).catch(() => undefined); };
@@ -975,6 +1013,7 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
 
   // Recién cargado en un producto (CargarAdjunto.tsx): la marca enseguida, sin esperar la próxima lectura.
   useCambioArchivos(recordId, () => { traer(false).catch(() => undefined); });
+  useCambioOc(recordId, () => { traer(false).catch(() => undefined); });
 
   const ordenados = useMemo(() => [...items.values()].sort((x, y) => x.at.localeCompare(y.at) || x.key.localeCompare(y.key)), [items]);
   const todosLosMensajes = useMemo(() => ordenados.filter((i): i is Mensaje => i.kind === 'mensaje'), [ordenados]);
@@ -1077,6 +1116,20 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
   const puedeEscribir = me.role !== 'viewer';
   // Solo en pedidos (los productos con boceto y logo) y para quien puede cambiar cosas.
   const puedeCargar = type === 'order' && puedeEscribir && !meta.real_user;
+  // «Es la orden de compra»: queda cargada en el pedido (una copia; el archivo sigue en la conversación).
+  const marcarOc = async (a: Adjunto) => {
+    if (ocOcupado) return;
+    setOcOcupado(a.id);
+    try { await http('POST', `/records/order/${recordId}/oc-cliente`, { adjunto_id: a.id }); toast('Quedó como orden de compra del cliente'); avisarOc(recordId); }
+    catch (e) { toast((e as Error).message, true); }
+    setOcOcupado(null);
+  };
+  const noEsOc = async (a: Adjunto) => {
+    try {
+      await http('PUT', `/records/order/${recordId}/conversacion/adjuntos/${a.id}/no-es-oc`);
+      setItems((prev) => new Map([...prev].map(([k, it]) => [k, it.kind === 'mensaje' && it.adjuntos?.some((y) => y.id === a.id) ? { ...it, adjuntos: it.adjuntos.map((y) => (y.id === a.id ? { ...y, no_es_oc: 1 } : y)) } : it])));
+    } catch (e) { toast((e as Error).message, true); }
+  };
   // Los logos y bocetos anteriores de la empresa (UsadosAntes.tsx): los últimos, sugeridos mientras el pedido no tiene
   // ninguno, y todos con el botón del cuadro de escribir.
   const conUsados = (type === 'order' || type === 'deal') && puedeEscribir && !meta.real_user;
@@ -1094,6 +1147,8 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
   let rayaPuesta = false;
   const leidoAbrir = enInterno ? leidoInternoAlAbrir : leidoAlAbrir;
   return (
+    <OcCtx.Provider value={{ ...oc, puede: puedeCargar && !!oc.puede && !enInterno, ocupado: ocOcupado,
+      marcar: (a) => { void marcarOc(a); }, noEs: (a) => { void noEsOc(a); } }}>
     <AsignadosCtx.Provider value={asignados}>
     <section className={`conv ${className}${encima > 0 ? ' soltando' : ''}${enInterno ? ' interno' : ''}`} aria-label={enInterno ? 'Chat interno' : 'Conversación'}
       onDragEnter={(e) => { if (puedeEscribir && conArchivos(e)) { e.preventDefault(); setEncima((n) => n + 1); } }}
@@ -1215,6 +1270,7 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
         onClose={() => setTarea(null)} onCreada={() => traer(false).catch(() => undefined)} />}
     </section>
     </AsignadosCtx.Provider>
+    </OcCtx.Provider>
   );
 }
 

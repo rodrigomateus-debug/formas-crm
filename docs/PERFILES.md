@@ -10,7 +10,7 @@ ve). Se eligen en Configuración → Usuarios.
 | Back office | Lo mismo, y lo de las personas que atiende lo ve **y lo edita**: les asigna, carga a su nombre y pide encargos por ellas. |
 | Producción | Lo suyo: pedidos, Producción, Entregas y Cronograma (ver abajo). Edita Producción. |
 | Logística | Producción, Entregas, Recorridos y Cronograma (ver abajo; sin la pantalla Pedidos desde el 10/12/2026). Revisa remitos y cierra entregas. |
-| Depósito | Solo «Hoy en el depósito» (lo que sale y entra, sin montos) y el chat interno de esos pedidos con Producción y Logística. Imprime los rótulos de las cajas de las entregas, que llevan la dirección, también desde el Rotulador (`/rotulador/`), donde elige cualquier PDV ([ROTULOS.md](ROTULOS.md)). Entra con código de 8 números ([DEPOSITO.md](DEPOSITO.md)). Va solo. |
+| Depósito | Solo «Hoy en el depósito» (lo que sale y entra, sin montos) y el chat interno de esos pedidos con Producción y Logística. Imprime los rótulos de las cajas de las entregas, que llevan la dirección, también desde el Rotulador (`/rotulador/`), donde elige cualquier PDV y puede sumar un expreso a la libreta ([ROTULOS.md](ROTULOS.md)). Entra con código de 8 números ([DEPOSITO.md](DEPOSITO.md)). Va solo. |
 | Marketing | Contactos, empresas y negocios de todos, Documentos y Consultas por WhatsApp; sin pedidos ni operaciones ([ver abajo](#perfil-marketing-pedido-de-rodrigo-del-01122026)). Va solo. |
 
 Permisos (para los que no son Admin): **Edita** crea y edita, y borra los negocios y pedidos que creó él mismo
@@ -371,6 +371,12 @@ interno de un pedido no se manda por mail.
 
 **Bocetos al cliente** (24/12/2026): los mandan y anotan qué contestó las comerciales y su back office, en lo suyo, y los administradores.
 Producción y Logística ven cómo está cada uno, sin mandarlos. «Solo mira», Marketing y Depósito, no. Desde Claude, igual.
+
+## Orden de compra del cliente en el pedido (28/12/2026)
+
+La ve quien ve el pedido. La carga, le cambia el número, la reemplaza o la quita quien puede cambiar ese pedido: Ventas, los
+suyos; Marketing y «Solo mira», no. Vale igual en la ficha, la vista previa, la conversación y el conector
+(`pedido_oc_cliente`). Cómo funciona: [PEDIDOS.md](PEDIDOS.md).
 
 ## NP del proveedor (pedido de Rodrigo del 16/12/2026)
 

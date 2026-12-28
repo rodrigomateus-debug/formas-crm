@@ -2,6 +2,7 @@
 // fecha, dividir la entrega, cambiar lo que haga falta e imprimir, sin tocar el pedido. Datos inventados (repositorio público).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { enLaBase } from './enLaBase.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
@@ -9,7 +10,18 @@ const RUN = Date.now().toString(36);
 let navegador = null, motivo = '';
 try { navegador = await (await import('playwright')).chromium.launch(); } catch (e) { motivo = `sin Chromium (${e.message.split('\n')[0]})`; }
 if (!navegador && process.env.CI) throw new Error(`Las pruebas de pantalla tienen que correr en CI: ${motivo}`);
-test.after(() => navegador?.close());
+// Google Maps simulado, en el puerto 8793 (ver .dev.vars.example).
+const LUGAR = { id: 'ChIJ_inventada_1335', formattedAddress: 'Juncal Inventada 1335, C1062ABK Cdad. Autónoma de Buenos Aires, Argentina', location: { latitude: -34.59, longitude: -58.38 }, types: ['street_address'],
+  addressComponents: [['1335', 'street_number'], ['Juncal Inventada', 'route'], ['Buenos Aires', 'locality'], ['Ciudad Autónoma de Buenos Aires', 'administrative_area_level_1'], ['C1062ABK', 'postal_code']].map(([longText, t]) => ({ longText, types: [t] })) };
+const maps = http.createServer(async (req, res) => {
+  let body = ''; for await (const x of req) body += x;
+  res.setHeader('content-type', 'application/json');
+  if (req.url.includes(':autocomplete')) return res.end(JSON.stringify({ suggestions: /juncal/i.test(JSON.parse(body).input) ? [{ placePrediction: { placeId: LUGAR.id, text: { text: LUGAR.formattedAddress }, structuredFormat: { mainText: { text: 'Juncal Inventada 1335' }, secondaryText: { text: 'Buenos Aires' } } } }] : [] }));
+  if (req.url.includes(LUGAR.id)) return res.end(JSON.stringify(LUGAR));
+  res.statusCode = 404; res.end('{}');
+});
+test.before(() => new Promise((r) => maps.listen(8793, r)));
+test.after(() => { maps.close(); return navegador?.close(); });
 
 const llamar = async (method, path, body, headers = {}) => {
   const init = { method, headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers }, body: body === undefined ? undefined : JSON.stringify(body) };
@@ -98,6 +110,31 @@ test('rotulador: desde Claude, con una entrega dividida, y sin tocar nada del Hu
   assert.equal((await pedir(p.n)).data.entregas[0].productos[0].cantidad, 120);
 });
 
+test('rotulador: el importador no sale en la caja, y el expreso y la dirección vienen de la lista y de Google', async () => {
+  const p = await pdv(6, [['Mochila inventada - Negro - Nylon - Zecat', 15], ['Taza inventada - Importadora Inventada', 5]], [[DIR]]);
+  enLaBase(`INSERT OR IGNORE INTO produccion_opciones (campo, option_id, nombre, orden) VALUES ('proveedor', 'rtl-${RUN}', 'IMPORTADORA INVENTADA', 999);`);
+  assert.deepEqual((await pedir(p.n)).data.entregas[0].productos.map((x) => x.nombre).sort(), ['Mochila inventada - Negro - Nylon', 'Taza inventada']);
+  const hoja = await llamar('GET', `/deposito/rotulador/hoja?${new URLSearchParams({ pdv: p.n, entregas: JSON.stringify([{ de: 0, bultos: 1, productos: [{ nombre: 'Gorro - Zecat', cantidad: 1 }] }]) })}`, undefined, D);
+  assert.ok(!/zecat/i.test(hoja.data));
+
+  const d = (await llamar('GET', `/deposito/rotulador/direcciones?q=${encodeURIComponent('juncal 1335')}`, undefined, D)).data;
+  assert.equal(d.sugerencias[0].place_id, LUGAR.id);
+  assert.deepEqual((await llamar('GET', `/deposito/rotulador/direccion?place_id=${LUGAR.id}`, undefined, D)).data, { calle: 'Juncal Inventada 1335', localidad: 'C1062ABK CABA', precisa: true, cp: true });
+
+  const nuevo = (b, h = D) => llamar('POST', '/deposito/rotulador/expresos', b, h);
+  const nombre = `Expreso Quimera ${RUN}`;
+  assert.equal((await nuevo({ nombre })).status, 400, 'sin dirección no');
+  const r = (await nuevo({ nombre, place_id: LUGAR.id })).data;
+  assert.equal(r.ya_estaba, false);
+  assert.deepEqual((await nuevo({ nombre: nombre.toUpperCase(), direccion: 'Otra 1' })).data, { id: r.id, nombre, ya_estaba: true }, 'no se repite');
+  assert.equal((await nuevo({ nombre: `Transportes Quimera ${RUN} SRL`, direccion: 'Otra 1' })).data.parecido.nombre, nombre, 'uno parecido se pregunta');
+  const lista = (await llamar('GET', `/deposito/rotulador/expresos?q=${encodeURIComponent(`quimera ${RUN}`)}`, undefined, D)).data.expresos;
+  assert.equal(lista.length, 1);
+  assert.match(lista[0].direccion, /Juncal Inventada 1335/);
+  assert.equal((await nuevo({ nombre: 'Otro', direccion: 'Otra 1' }, { 'x-dev-user': vende.email })).status, 403);
+  assert.equal((await llamar('GET', '/deposito/rotulador/direcciones?q=juncal', undefined, { 'x-dev-user': vende.email })).status, 403);
+});
+
 test('rotulador: la pantalla, en la compu y en el celular', { skip: navegador ? false : motivo }, async () => {
   const cooperativa = process.env.CAPTURAS ? 'Cooperativa Inventada del Litoral' : `Cooperativa Inventada ${RUN}`;
   const p = await pdv(5, [['Taza inventada', 120], ['Gorra inventada', 50]], [[DIR, null, 'Fulana · 11 5555-0000']], cooperativa);
@@ -147,6 +184,30 @@ test('rotulador: la pantalla, en la compu y en el celular', { skip: navegador ? 
     // Solo una de las dos.
     await una.getByRole('checkbox', { name: 'Imprimir la entrega 1' }).uncheck();
     await q.getByRole('button', { name: 'Imprimir 1 rótulo', exact: true }).waitFor();
+
+    // La dirección con Google: completa la localidad, y no pierde el piso ni lo que se cambió mientras tanto.
+    await dos.getByLabel('Dirección, piso o depto').fill('juncal 1335, piso 4 B');
+    await q.getByRole('option', { name: /Juncal Inventada 1335/ }).waitFor();
+    await foto('4-google');
+    await q.getByRole('option', { name: /Juncal Inventada 1335/ }).click();
+    await q.waitForFunction(() => [...document.querySelectorAll('input')].some((x) => x.value === 'C1062ABK CABA'));
+    assert.equal(await dos.getByLabel('Dirección, piso o depto').inputValue(), 'Juncal Inventada 1335, piso 4 B');
+
+    // Un expreso que no está: se carga y queda en la lista.
+    const expreso = process.env.CAPTURAS ? `Expreso del Valle Inventado${donde === 'compu' ? '' : ' Norte'}` : `Expreso Ventana ${donde} ${RUN}`;
+    await dos.getByLabel('Expreso (si va por uno)').fill(expreso);
+    await q.getByRole('option', { name: /como expreso nuevo/ }).click();
+    const alta = q.getByRole('group', { name: 'Expreso nuevo' });
+    await alta.getByLabel('Dirección del expreso').fill('Depósito Inventado 100, Pompeya');
+    await ancho(); await foto('5-expreso-nuevo');
+    await alta.getByRole('button', { name: 'Guardar expreso' }).click();
+    await alta.waitFor({ state: 'detached' });
+    await dos.getByLabel('Expreso (si va por uno)').fill('Pompeya');
+    await q.getByRole('option', { name: new RegExp(expreso) }).first().waitFor();
+    await foto('6-expresos');
+    await q.getByRole('option', { name: new RegExp(expreso) }).first().click();
+    assert.equal(await dos.getByLabel('Expreso (si va por uno)').inputValue(), expreso);
+    await dos.getByLabel('Dirección, piso o depto').fill('Otra Inventada 15');
 
     // Se recuerda en este navegador, y se vuelve a lo del Hub.
     await q.reload();

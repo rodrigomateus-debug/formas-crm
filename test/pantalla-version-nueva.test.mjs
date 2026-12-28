@@ -162,7 +162,8 @@ test('sin uso se actualiza sola: en segundo plano, y al volver a una pestaña qu
   await p.esconder(true);
   await p.pasar(4);
   assert.equal(p.cargas, 1, 'recién la dejó: todavía no');
-  await p.pasar(5);
+  // De a poco y hasta que recargue: un salto largo junta la recarga con el reintento de los 15 segundos (docs/BUGS.md, 16).
+  for (let i = 0; i < 60 && p.cargas < 2; i++) { await p.clock.runFor(5000); await p.waitForTimeout(100); }
   await p.recargo(2);
   await cerrar(p);
 

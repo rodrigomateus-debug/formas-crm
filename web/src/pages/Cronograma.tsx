@@ -10,7 +10,7 @@ import { Avatar, ChipEvento, EditarEnLinea, Modal, QuienPidio, UnidadBadge, User
 import { Pop, UnidadFilter } from './QuickFilters';
 import { ICONO_ESTADO, NOMBRE_ROL, despachoTarjeta, etiquetaEstado, faltaTexto, nombreEstado, riesgo, type Control, type DespachoMov, type DespachoTarjeta, type EstadoDespacho, type Riesgo, type Rol } from '../despacho';
 import { Select, useFloating } from '../Select';
-import { FotoProducto } from './Produccion';
+import { FotoProducto } from '../FotoProducto';
 import { BotonSincronizar } from '../SincronizarPedido';
 import { MEDIDAS, SIN_BULTOS, desgloseBultos, sumarBultos, textoBultos, textoTotalPdv, totalBultos, type Bultos, type TotalBultosPdv } from '../bultos';
 import { BarraPie } from '../vistas';

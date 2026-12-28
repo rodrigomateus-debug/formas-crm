@@ -8,6 +8,7 @@ import { opcionesDeBoceto, productosParaElegir } from '../talles';
 import { MostrarOcultar } from '../botones';
 import { MenuMas, type AccionMas } from '../MenuMas';
 import { Select } from '../Select';
+import { AmpliarFoto, cambiarFotoDelPedido, FotoProducto, type CambiarFoto } from '../FotoProducto';
 import { NotasDelProducto, useCambioNotas, type ResumenNotas } from '../notasProducto';
 import { LogoProducto, logoDe, useLogos } from './Logos';
 import { Boceteador, useBoceteadorDeLink, usePuedeBocetear, type AbrirBoceteador } from './Boceteador';
@@ -192,10 +193,17 @@ export function ProductosPedido({ recordId, max, onCambio, empresas = '', res }:
     // El logo elegido puede estar guardado con el código de cualquiera de sus talles.
     const claveLogo = claves.find((c) => logoDe(lg.data, c).logo) ?? clave;
     const progreso = pg && pg.fase !== 'leyendo' && pg.producto === clave && (!pg.productoNombre || pg.productoNombre === nombre) ? pg : null;
+    // La foto se cambia si el producto ya tiene su artículo en Producción: ahí queda guardada.
+    const tarea = filas.find((t) => t.clickup_task)?.clickup_task;
+    const cambiarFoto = edita && tarea ? async (f: FormData | null) => {
+      try { await cambiarFotoDelPedido(recordId, tarea, f); } catch (e) { toast((e as Error).message, true); throw e; }
+      toast(f ? 'Listo: foto cargada' : 'Listo: se sacó la foto cargada');
+      res.reload(); onCambio?.();
+    } : undefined;
     const notas = <NotasDelProducto sku={nota.sku} resumen={nota.notas} nombre={nombre} foto={nota.image_url} recordId={recordId}
       taskId={nota.clickup_task} puedeAgregar={abierto && puedeNotas} textoAgregar={productos.length > 1 ? 'Nota' : 'Agregar nota'} />;
     return (
-      <ProductoPedido key={k} x={x} archivo={ultimoBoceto(archivos)} plegable={plegable} abierto={abierto}
+      <ProductoPedido key={k} x={x} cambiarFoto={cambiarFoto} archivo={ultimoBoceto(archivos)} plegable={plegable} abierto={abierto}
         onAbrir={() => setAbiertas((v) => new Map(v).set(k, !abierto))}
         detalleTalles={verTalles.has(k)} onTalles={() => setVerTalles((v) => { const n = new Set(v); if (n.has(k)) n.delete(k); else n.add(k); return n; })}
         total={entradas.length === 1 && !deClickup && d?.currency === it.currency ? d.total : undefined}
@@ -260,7 +268,7 @@ export function ProductosPedido({ recordId, max, onCambio, empresas = '', res }:
           <div className="small muted">{items.length ? 'Fotos de la cotización del STP que no se pudieron atribuir a un producto' : 'Fotos de la cotización del STP'}</div>
           <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
             {d!.cotizacion_fotos!.map((u) => (
-              <a key={u} href={u} target="_blank" rel="noreferrer" className="product-img" title="Ver la foto"><img src={u} alt="" loading="lazy" onError={(e) => { (e.currentTarget.parentElement as HTMLElement).classList.add('broken'); }} /></a>
+              <AmpliarFoto key={u} url={u} nombre="la cotización" className="product-img"><img src={u} alt="" loading="lazy" onError={(e) => { (e.currentTarget.parentElement as HTMLElement).classList.add('broken'); }} /></AmpliarFoto>
             ))}
           </div>
         </div>
@@ -314,9 +322,9 @@ export function ProductosPedido({ recordId, max, onCambio, empresas = '', res }:
 const qty = (n: number) => n.toLocaleString('es-AR', { maximumFractionDigits: 2 });
 
 // El resumen siempre queda a la vista. Desplegar una fila no vuelve a pedir datos al servidor.
-function ProductoPedido({ x, archivo, plegable, abierto, onAbrir, detalleTalles, onTalles, total, menu, children }: {
+function ProductoPedido({ x, archivo, plegable, abierto, onAbrir, detalleTalles, onTalles, total, menu, cambiarFoto, children }: {
   x: EntradaProducto; archivo: Boceto | null; plegable: boolean; abierto: boolean; onAbrir: () => void;
-  detalleTalles: boolean; onTalles: () => void; total?: number; menu?: ReactNode; children: ReactNode;
+  detalleTalles: boolean; onTalles: () => void; total?: number; menu?: ReactNode; cambiarFoto?: CambiarFoto; children: ReactNode;
 }) {
   const filas = x.k === 'item' ? [x.it] : x.talles;
   const it = filas[0];
@@ -338,12 +346,7 @@ function ProductoPedido({ x, archivo, plegable, abierto, onAbrir, detalleTalles,
   return (
     <div className={`assoc-item product-item${abierto ? ' abierto' : ' plegado'}${entregado ? ' producto-entregado' : ''}`}>
       <div className="producto-cabecera">
-        {foto
-          ? <a key={foto} href={foto} target="_blank" rel="noreferrer" className="product-img" title="Ver la foto" aria-label={`Ver foto de ${nombre}`}>
-              <img src={foto} alt="" loading="lazy" onError={(e) => e.currentTarget.parentElement?.classList.add('broken')} />
-              <Icon name="order" size={22} />
-            </a>
-          : <span className="product-img none" aria-hidden><Icon name="order" size={22} /></span>}
+        <FotoProducto url={foto} nombre={nombre} cambiar={cambiarFoto} clase="product-img" vacia="none" icono={22} />
         <div className="producto-info">
           <div className="producto-titulo">
             {plegable

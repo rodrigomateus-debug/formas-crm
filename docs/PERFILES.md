@@ -535,8 +535,18 @@ ese artículo, un escalón más adentro y plegable. A la derecha de su nombre, a
 tiene «Editar»: foto, nombre y, al final, borrar.
 - Lo ven todos los que ven Producción (administradores, Producción, Logística y Depósito con Producción).
 - Renombrar, poner o sacar la foto y borrar: solo Producción y administradores, y en las unidades que se editan desde el
-  Hub. Los artículos que vienen del pedido de Finnegans no se cambian así.
+  Hub. A los artículos que vienen del pedido de Finnegans solo se les cambia la foto (abajo).
 - Desde Claude: `produccion_subarticulo` (renombrar, foto, sacar_foto, borrar), con los mismos permisos.
+
+## La foto de un producto (28/12/2026)
+
+- **Verla grande**: todos los que ven el producto, en cualquier pantalla.
+- **Cambiarla desde el pedido** (ficha, vista previa y celular): los mismos que le cargan el logo o el boceto, o sea quien ve ese
+  pedido y no es de solo lectura.
+- **Cambiarla desde Producción**: Producción y administradores, en las unidades que se editan desde el Hub.
+- Marketing, Depósito y «Solo mira» no la cambian. Ventas y Depósito, que no ven Producción, abren la foto cargada solo con la
+  dirección que les da el Hub en sus pantallas.
+- Desde Claude: `producto_foto`, con los mismos permisos que desde el pedido.
 
 ## Productos sacados o sumados en Finnegans (pedido de Rodrigo del 18/12/2026)
 

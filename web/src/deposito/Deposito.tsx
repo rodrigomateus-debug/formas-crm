@@ -8,6 +8,7 @@ import { useInstalar } from '../instalar';
 import { MEDIDAS, textoBultos, textoTotalPdv, totalBultos, type Bultos, type TotalBultosPdv } from '../bultos';
 import { BotonCerrar } from '../botones';
 import { VistaPdf } from '../pages/Bocetos';
+import { AmpliarFoto } from '../FotoProducto';
 import { Avatar, nombreEstado, UnidadBadge } from '../components';
 import './deposito.css';
 
@@ -558,7 +559,7 @@ function ChatInterno({ pedido, onCambio }: { pedido: number; onCambio: () => voi
                 {m.borrado ? <i className="dep-msj-borrado">Mensaje borrado</i> : <>
                   {m.body && <div className="dep-msj-txt">{sinMarcas(m.body)}</div>}
                   {m.adjuntos.length > 0 && <div className="dep-msj-fotos">{m.adjuntos.map((a) => (
-                    a.mime.startsWith('image/') ? <a key={a.id} href={`/api/deposito/adjuntos/${a.id}`} target="_blank" rel="noreferrer"><img src={`/api/deposito/adjuntos/${a.id}`} alt={a.nombre} /></a>
+                    a.mime.startsWith('image/') ? <AmpliarFoto key={a.id} url={`/api/deposito/adjuntos/${a.id}`} nombre={a.nombre} etiqueta={`Ver ${a.nombre}`}><img src={`/api/deposito/adjuntos/${a.id}`} alt="" /></AmpliarFoto>
                       : <a key={a.id} href={`/api/deposito/adjuntos/${a.id}`} target="_blank" rel="noreferrer">{a.nombre}</a>))}</div>}
                 </>}
               </div>
@@ -615,12 +616,13 @@ function Contador({ valor, onCambio, etiqueta, esperado }: { valor: number | nul
   );
 }
 
-// La foto del producto; si no hay o no carga, el ícono gris de imagen (crítica del 16/12/2026, punto 20).
-function Foto({ src }: { src: string | null }) {
+// La foto del producto, que se abre grande al tocarla; si no hay o no carga, el ícono gris de imagen (crítica del 16/12/2026, punto 20).
+function Foto({ src, nombre }: { src: string | null; nombre: string }) {
   const [rota, setRota] = useState(false);
   useEffect(() => setRota(false), [src]);
   const ok = src && !rota;
-  return <span className={`dep-foto${ok ? '' : ' sin'}`}>{ok ? <img src={src} alt="" loading="lazy" onError={() => setRota(true)} /> : <Icon name="image" size={28} />}</span>;
+  if (!ok) return <span className="dep-foto sin"><Icon name="image" size={28} /></span>;
+  return <AmpliarFoto url={src} nombre={nombre} className="dep-foto"><img src={src} alt="" loading="lazy" onError={() => setRota(true)} /></AmpliarFoto>;
 }
 
 // Lo que se va contando y todavía no se anotó, por tarjeta y producto: si se cambia de tarjeta (o se actualiza la lista),
@@ -712,7 +714,7 @@ function ProductoCtl({ t, p, motivos, verifica, controla, bul, onCambio }: { t: 
   return (
     <li className={`dep-producto${c ? ` ctl-${c.verificado === 'devuelto' ? 'devuelto' : c.estado}` : ''}`}>
       <div className="dep-producto-arriba">
-        <Foto src={p.foto} />
+        <Foto src={p.foto} nombre={lindo(p.nombre)} />
         <span className="dep-producto-txt">
           <span className="dep-producto-cant">{entra && <small>Esperan</small>}{p.cantidad != null ? num.format(p.cantidad) : '–'}</span>
           <span className="dep-producto-nombre">{lindo(p.nombre)}</span>
@@ -943,7 +945,7 @@ function FotoRealCtl({ t, p, controla, onCambio }: { t: Tarjeta; p: Producto; co
     const titulo = `Foto real ${etiqueta}${f.quien ? `, de ${f.quien}` : ''}`;
     return (
       <span className="dep-foto-real">
-        <a href={src} target="_blank" rel="noreferrer" title={titulo}><img src={src} alt={titulo} loading="lazy" /></a>
+        <AmpliarFoto url={src} nombre={titulo} title={titulo} etiqueta={`Ver la ${titulo.replace('Foto', 'foto')}`}><img src={src} alt="" loading="lazy" /></AmpliarFoto>
         <span>Foto real</span>
         {controla && <label className="dep-link">Cambiar{input}</label>}
         {controla && <button type="button" className="dep-link-rojo" onClick={() => void sacar()}>Sacar</button>}

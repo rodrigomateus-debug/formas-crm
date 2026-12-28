@@ -47,7 +47,7 @@ function MiPermiso({ onCambio }: { onCambio: () => void }) {
   const abierta = d.permite == null || ver;   // ya contestó: queda en un renglón
   return (
     <div className="panel" style={{ maxWidth: 780, marginBottom: 20 }}>
-      <div className="panel-head"><h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}><LinkedinLogo size={18} />Tu LinkedIn en el Hub</h2><Beta de="linkedin" />
+      <div className="panel-head" style={{ flexWrap: 'wrap', ...(abierta ? {} : { borderBottom: 0 }) }}><h2 style={{ display: 'flex', alignItems: 'center', gap: 8, flex: '1 0 auto' }}><LinkedinLogo size={18} />Tu LinkedIn en el Hub</h2><Beta de="linkedin" />
         {d.permite != null && <span className={`tag${d.permite ? ' ok' : ''}`}>{d.permite ? 'Permitido' : 'No permitido'}</span>}
         {d.permite != null && <button className="btn sm" aria-expanded={abierta} onClick={() => setVer(!ver)}>{ver ? 'Cerrar' : 'Ver o cambiar'}</button>}</div>
       {abierta && <div className="panel-body stack">

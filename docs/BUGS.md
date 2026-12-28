@@ -303,6 +303,9 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   viene en uno solo, así que una pestaña podía seguir días con la versión vieja sin que nada fallara. Ahora cada pestaña compara
   su versión y se actualiza o lo pide ([VERSION.md](VERSION.md)). Qué cuidar: un envío que no pase por `http()` va con `contarEnvio`, y
   lo que se completa sin escribir ni abrir una ventana lleva `data-sin-guardar`. Prueba: `test/pantalla-version-nueva.test.mjs`.
+- **Una recarga encima de otra.** Si la página nueva tardaba más de 15 segundos en llegar, la vieja, que seguía viva, volvía a
+  recargar y cortaba la que estaba en camino. En las pruebas, con el reloj simulado, se veía como una falla al azar. Ahora cada página
+  se recarga sola una única vez. Prueba: la de la conexión lenta, en el mismo archivo.
 - **Dos publicaciones juntas.** Chocaron en Cloudflare (error 10013), con la base ya migrada y el código viejo andando.
   Ahora salen de a una y con reintentos; no mergear dos PRs seguidos sin esperar la publicación
   ([SALUD.md](SALUD.md#publicaciones-seguras-plan-unificado-pr-d)). Prueba: `test/migraciones-seguras.test.mjs`.

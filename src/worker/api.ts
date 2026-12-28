@@ -902,7 +902,7 @@ api.post('/records/:type/:id/conversacion/no-leido', async (c) => {
   return c.json(await marcarNoLeido(c.env.DB, c.get('ctx'), rec.id));
 });
 // La campanita (notificaciones.ts): lo último que le pasó a cada uno; marcarlas leídas o no leídas.
-api.get('/notificaciones', async (c) => c.json(await notificaciones(c.env.DB, c.get('ctx'), { limite: num(c.req.query('limite')), noLeidas: c.req.query('no_leidas') === '1' })));
+api.get('/notificaciones', async (c) => c.json(await notificaciones(c.env.DB, c.get('ctx'), { limite: num(c.req.query('limite')), noLeidas: c.req.query('no_leidas') === '1', productos: c.req.query('productos') === '1' })));
 api.post('/notificaciones/leidas', async (c) => c.json(await marcarNotificaciones(c.env.DB, c.get('ctx'), (await c.req.json<{ ids?: unknown }>().catch(() => ({} as { ids?: unknown }))).ids, true)));
 api.post('/notificaciones/no-leidas', async (c) => c.json(await marcarNotificaciones(c.env.DB, c.get('ctx'), (await c.req.json<{ ids?: unknown }>()).ids ?? [], false)));
 // Las conversaciones que sigue el usuario (la bandeja) o, con no_leidas=1, solo las que tienen algo sin leer (el globito).

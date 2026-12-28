@@ -14,14 +14,14 @@ export async function itemsDePedidos(db: D1Database, recordIds: Iterable<number 
   if (!ids.length) return out;
   const lista = JSON.stringify(ids);
   const [arts, colg, lug] = await db.batch([
-    db.prepare(`SELECT p.record_id, a.task_id, a.nombre AS articulo, a.cantidad, a.estado, a.talle, a.grupo_talle, COALESCE(a.entrega_real, p.entrega_real) AS fecha
+    db.prepare(`SELECT p.record_id, a.task_id, a.nombre AS articulo, a.cantidad, a.estado, a.talle, a.grupo_talle, a.kit_task, COALESCE(a.entrega_real, p.entrega_real) AS fecha
       FROM produccion p JOIN produccion a ON a.pdv_task = p.task_id AND a.es_pdv = 0
       WHERE p.es_pdv = 1 AND p.record_id IN (SELECT value FROM json_each(?)) AND a.estado NOT IN ('anulado', 'anulada', 'cancelado') ORDER BY p.npdv, a.orden, a.task_id`).bind(lista),
     db.prepare(`SELECT c.task_id, c.dir FROM cronograma_colgados c WHERE c.tipo = 'entrega' AND c.task_id IN (
       SELECT a.task_id FROM produccion p JOIN produccion a ON a.pdv_task = p.task_id WHERE p.es_pdv = 1 AND p.record_id IN (SELECT value FROM json_each(?)))`).bind(lista),
     db.prepare('SELECT record_id FROM entrega_direcciones WHERE retira IS NULL AND record_id IN (SELECT value FROM json_each(?)) GROUP BY record_id HAVING COUNT(*) > 1').bind(lista),
   ]);
-  type Fila = { record_id: number; task_id: string; articulo: string; cantidad: number | null; estado: string; talle: string | null; grupo_talle: string | null; fecha: string | null };
+  type Fila = { record_id: number; task_id: string; articulo: string; cantidad: number | null; estado: string; talle: string | null; grupo_talle: string | null; kit_task: string | null; fecha: string | null };
   const servicios = await tareasServicio(db, ids);
   const filas = (arts.results as unknown as Fila[]).filter((f) => !servicios.has(f.task_id));
   await nombrarGenericos(db, filas);
@@ -30,7 +30,7 @@ export async function itemsDePedidos(db: D1Database, recordIds: Iterable<number 
   const [dirs, claves] = varios.length ? await Promise.all([direccionesDePedidos(db, varios), clavesDeTareas(db, varios)]) : [new Map(), new Map()] as [Awaited<ReturnType<typeof direccionesDePedidos>>, Awaited<ReturnType<typeof clavesDeTareas>>];
   for (const f of filas) {
     const base: ItemEntrega = { clave: f.task_id, task: f.task_id, nombre: f.articulo.replace(/\s+-\s+(proveedor|impresor|stock)\s*$/i, '').trim(), cantidad: f.cantidad, grupo: f.grupo_talle, talle: f.talle, sitio: null,
-      fecha: f.fecha?.slice(0, 10) ?? null, entregado: f.estado === 'entregados', colgado: colgados.has(`${f.task_id}@0`) };
+      fecha: f.fecha?.slice(0, 10) ?? null, entregado: f.estado === 'entregados', colgado: colgados.has(`${f.task_id}@0`), ...(f.kit_task ? { kit: f.kit_task } : {}) };
     const suyos = out.get(f.record_id) ?? [];
     out.set(f.record_id, suyos);
     const ds = varios.includes(f.record_id) ? (dirs.get(f.record_id) ?? []).filter((d) => !d.retira) : [];

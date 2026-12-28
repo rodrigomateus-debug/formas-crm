@@ -29,6 +29,8 @@ propio documento no se repite acá: [botones](BOTONES.md), [tablas](TABLAS.md), 
 - El navegador no sabe de pulgadas: se mira el lugar que queda. **Angosta**, de 861 a 1439 px de ancho; **baja**, 820 px de alto o menos.
   Todo lo propio de esas pantallas va en `web/src/pantallaChica.css`, adentro de una de las dos; los monitores grandes y el celular no cambian.
 - El lugar se gana en barras, filtros y márgenes. No se achica con zoom, no se esconden filtros ni botones y ningún dato pasa a verse solo con el mouse.
+- En una angosta el menú va compacto, con el nombre siempre a la vista debajo del ícono, y ☰ lo agranda (`web/src/pantallaChica.ts`,
+  por navegador). Un nombre nuevo tiene que entrar en 92 px.
 - Se prueba a 1280 × 600 (Full HD con Windows al 150 %), 1366 × 650 y 1536 × 730: `test/pantalla-chica.test.mjs`.
 
 ## Listas y filtros

@@ -1,4 +1,4 @@
-/* Pantallas chicas de escritorio: notebooks de 14 pulgadas o menos. Todo lo de acá vive adentro de una de
+/* Pantallas chicas de escritorio (pantallaChica.ts): notebooks de 14 pulgadas o menos. Todo lo de acá vive adentro de una de
    estas dos condiciones, para que los monitores grandes y el celular no cambien:
    - angosta, (min-width: 861px) and (max-width: 1439px): menú y columnas.
    - baja, (min-width: 861px) and (max-height: 820px): alto de barras, filtros y encabezados. */
@@ -6,6 +6,32 @@
 /* ---------- Angosta ---------- */
 @media (min-width: 861px) and (max-width: 1439px) {
   :root { --gutter: 16px; }
+  .btn.menu-btn { display: inline-flex; margin-left: -8px; }
+
+  /* Menú compacto: el ícono con su nombre siempre a la vista abajo. */
+  .shell:not(.menu-entero) { --sidebar-w: 92px; }
+  .shell:not(.menu-entero) .sidebar { overflow: visible; min-height: 0; padding: 0 4px; position: relative; z-index: 46; }
+  .shell:not(.menu-entero) .sidebar .brand { margin: 0 -4px 4px; padding: 0 12px; justify-content: center; overflow: hidden; }
+  .shell:not(.menu-entero) .sidebar .brand img { width: 68px; }
+  .shell:not(.menu-entero) .sidebar .brand span { display: none; }
+  .shell:not(.menu-entero) .sidebar-nav { margin: 0 -4px; padding: 0 4px 8px; scrollbar-width: none; }
+  .shell:not(.menu-entero) .nav-link { flex-direction: column; justify-content: center; gap: 3px; height: auto; min-height: 46px; padding: 5px 0;
+    font-size: 11px; line-height: 1.15; letter-spacing: -.035em; text-align: center; }
+  .shell:not(.menu-entero) .nav-link.active::before { left: -4px; top: 13px; }
+  .shell:not(.menu-entero) .nav-link .count { position: absolute; top: 2px; left: calc(50% + 8px); margin: 0; padding: 1px 5px; border-radius: var(--r-pill);
+    background: var(--ui-surface-navy-2); color: #fff; font-size: 10px; letter-spacing: 0; }
+  .shell:not(.menu-entero) .nav-link .count.badge { background: var(--ui-negative); color: var(--ui-surface); }
+  .shell:not(.menu-entero) .nav-link .count.badge.mencion { background: var(--ui-warning-soft); color: var(--ui-warning-ink); }
+  .shell:not(.menu-entero) .nav-link .beta { position: absolute; top: 3px; left: calc(50% + 8px); margin: 0; padding: 0 4px; font-size: 9px; line-height: 14px; letter-spacing: 0; }
+  /* El grupo queda como una línea; su nombre lo sigue leyendo el lector de pantalla y el ⋯ está con el menú entero. */
+  .shell:not(.menu-entero) .nav-group { height: 0; margin: 5px 8px; padding: 0; overflow: hidden; }
+  .shell:not(.menu-entero) .nav-group-btn { visibility: hidden; }
+  .shell:not(.menu-entero) .nav-vacio { display: none; }
+  .shell:not(.menu-entero) .me-wrap { margin: 0 -4px; padding: 6px; }
+  .shell:not(.menu-entero) .me { justify-content: center; padding: 4px; }
+  .shell:not(.menu-entero) .me > div, .shell:not(.menu-entero) .me > svg { display: none; }
+  .shell:not(.menu-entero) .me-menu { left: 8px; right: auto; width: 250px; }
+
   /* Tableros: más etapas a la vista. */
   .col { flex-basis: 248px; }
   .col-head .t { font-size: 12px; gap: 4px; }
@@ -57,4 +83,9 @@
 @media (min-width: 861px) and (max-width: 1239px) and (max-height: 820px) {
   .toolbar.vista .agrupar-por, .toolbar.vista .bar-label > .tarjeta-rotulo { display: none; }
   .toolbar.vista .orden-select { width: 150px !important; }
+}
+/* El Hub instalado en una Mac: los botones de la ventana van donde está el logo, que en el menú angosto no entra al lado. Se corre afuera;
+   en Windows van a la derecha y el logo queda. */
+@media (display-mode: window-controls-overlay) and (min-width: 861px) and (max-width: 1439px) {
+  .shell:not(.menu-entero) .sidebar .brand img { transform: translateX(calc(env(titlebar-area-x, 0px) * 2)); }
 }

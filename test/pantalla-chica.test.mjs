@@ -1,6 +1,7 @@
 // Prueba de PANTALLA de las notebooks de 14 pulgadas o menos (web/src/pantallaChica.css, 28/12/2026), con datos inventados:
 // - tablero de Pedidos: el pie de cada columna y la barra para correrlo se alcanzan siempre (con Full HD al 150 % quedaban
 //   cortados) y entra más de cada tarjeta;
+// - menú: angosto, con todos los nombres a la vista y enteros; el botón de arriba lo agranda y queda así al recargar;
 // - nada se sale a lo ancho, y en un monitor grande y en el celular no cambia nada.
 // Necesita `npm run build` y `npm run dev` corriendo, como el resto. Sin Chromium se saltea, salvo en CI.
 import { test } from 'node:test';
@@ -77,6 +78,26 @@ test('Contactos: «Guardar» entra en la barra de abajo', opciones, async (t) =>
     const sobra = await p.evaluate(() => Math.max(...[...document.querySelectorAll('.barra-vista button')].map((b) => b.getBoundingClientRect().right)) - innerWidth);
     assert.ok(sobra <= 0, `a ${medida[0]} px se corta un botón (${sobra} px)`);
   }
+});
+
+test('Menú angosto: nombres a la vista, y el botón lo agranda y lo recuerda', opciones, async (t) => {
+  const p = await abrir(t, CHICAS['ventana de 1158'], '/contacts');
+  const ancho = () => p.locator('.sidebar').evaluate((e) => Math.round(e.getBoundingClientRect().width));
+  await p.locator('.sidebar .nav-link').first().waitFor();
+  assert.equal(await ancho(), 92);
+  const cortados = await p.locator('.sidebar .nav-link').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1 || !e.textContent.trim()).map((e) => e.textContent));
+  assert.deepEqual(cortados, [], 'ningún nombre cortado');
+  await p.getByRole('button', { name: 'Agrandar el menú' }).click();
+  assert.equal(await ancho(), 248);
+  await p.reload();
+  await p.getByRole('button', { name: 'Achicar el menú' }).waitFor();
+  assert.equal(await ancho(), 248, 'queda como se eligió');
+  await p.getByRole('button', { name: 'Achicar el menú' }).click();
+  assert.equal(await ancho(), 92);
+  // Haberlo agrandado en la notebook no cambia nada en un monitor grande.
+  await p.setViewportSize({ width: GRANDE[0], height: GRANDE[1] });
+  assert.equal(await ancho(), 248);
+  assert.ok(!(await p.locator('.menu-btn').isVisible()));
 });
 
 test('Pedidos en un monitor grande y en el celular: sin cambios', opciones, async (t) => {

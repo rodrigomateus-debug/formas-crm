@@ -8,6 +8,7 @@ import { Avatar, FilterRow, InputNumero, Modal, teclasAlSalir, MultiPick, UserCh
 import { Select } from '../Select';
 import SaludHub from './SaludHub';
 import { StpIntegracion } from './Cotizaciones';
+import { LinkedinIntegracion } from './Linkedin';
 import { ThCol, useOrden, filtrarPorTexto, totalTexto } from '../tablas';
 import { BarraPie } from '../vistas';
 
@@ -1084,6 +1085,7 @@ function Integrations() {
       <Calendario />
       {tieneOperaciones && <><DarwinActividad />
       <StpIntegracion />
+      <LinkedinIntegracion />
       <MensajesCliente />
       <FotosResena /></>}
       <OutboundHooks />

@@ -1,8 +1,9 @@
 import { useSearchParams } from 'react-router-dom';
-import { useMeta, esMarketing, esOperaciones, type User } from '../lib';
+import { useMeta, esMarketing, esOperaciones, ladoComercial, type User } from '../lib';
 import { NcNumerosPanel } from './NcNumeros';
 import { RendimientoPanel } from './Rendimiento';
 import { ConsultasPanel } from './Consultas';
+import { LinkedinPanel } from './Linkedin';
 
 // Analíticas (pedido de Rodrigo del 18/11/2026): una sola entrada en el menú para los números de cada área, así los
 // módulos de trabajo (CRM, Operaciones) no se llenan de pantallas de reportes. Adentro, una pestaña por tema; cada perfil
@@ -13,6 +14,8 @@ type Tema = { k: string; nombre: string; puede: (u: User) => boolean; panel: () 
 const ANALITICAS: Tema[] = [
   // Lo que consultan los clientes por WhatsApp (darwin.ts): la parte comercial y los administradores. Ventas ve lo de sus clientes.
   { k: 'consultas', nombre: 'Consultas por WhatsApp', puede: (u) => !esOperaciones(u), panel: () => <ConsultasPanel /> },
+  // El permiso de cada persona para leer su LinkedIn (inbound.ts): la parte comercial y los administradores.
+  { k: 'linkedin', nombre: 'LinkedIn', puede: (u) => u.role === 'admin' || ladoComercial(u), panel: () => <LinkedinPanel /> },
   // Km y tiempo de cada recorrido, por chofer: Logística, Producción y los administradores (lo mismo que pide el servidor).
   // No conformidades (ncNumeros.ts): todos menos Marketing; cada uno, de las que ve.
   { k: 'no-conformidades', nombre: 'No conformidades', puede: (u) => !esMarketing(u), panel: () => <NcNumerosPanel /> },

@@ -176,13 +176,23 @@ que ya tenía Claude para todos. Prueba: `test/ventas-lo-suyo.test.mjs`.
 
 | Quién | Qué ve | Qué puede hacer |
 |---|---|---|
-| Admin | Las de cualquier negocio, las sin negocio de todos y la conexión con la tienda | Ponerlas en un negocio, sacarlas, descartarlas, elegir qué opciones son el monto, crear y apagar claves, decir de quién es un mail |
+| Admin | Las de cualquier negocio, las sin negocio de todos y la conexión con la tienda | Ponerlas en un negocio, sacarlas, descartarlas, elegir qué opciones son el monto, crear y apagar claves, ver los envíos de prueba, decir de quién es un mail |
 | Comercial y Back office | Las de los negocios que ve; sin negocio, las suyas y las de quienes atiende | Ponerlas en un negocio suyo, sacarlas, descartarlas o elegir qué opciones son el monto |
 | Marketing y «Solo mira» | Las de los negocios que ve | Mirar |
 | Producción, Logística y Depósito | No | No |
 
 El PDF lo abre quien ve el negocio; sin negocio, su comercial y los administradores. En la tienda, cada comercial elige entre
 sus propios negocios: ni la gerencia ni el back office ven ahí los de otros (en el Hub, sí).
+
+## LinkedIn (28/12/2026, [LINKEDIN.md](LINKEDIN.md))
+
+| Quién | Qué ve | Qué puede hacer |
+|---|---|---|
+| Admin | Qué contestó cada comercial y la conexión con Inbound Tools | Conectar, probar y desconectar; permitir lo propio |
+| Comercial y Back office | Su propio permiso | Permitir o no que el Hub lea lo suyo |
+| Los demás perfiles | No | No |
+
+El permiso lo da cada persona. Ni un administrador lo cambia por otra.
 
 ## Mails según permisos (pedido de Rodrigo del 09/12/2026)
 

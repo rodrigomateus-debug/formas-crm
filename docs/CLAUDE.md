@@ -94,6 +94,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   `salud_chequeo_arreglar` (solo los de arreglo seguro y solo si el usuario lo pide), `salud_humo` (la última prueba de
   humo) y `salud_base` (solidez de la base: semáforo, consultas pesadas o sin índice, tablas que crecen, tamaño y tareas
   programadas que se pisan). Solo administradores.
+- **LinkedIn** (`inboundMcp.ts`, [LINKEDIN.md](LINKEDIN.md)): `linkedin_permiso` (si la persona permite que el Hub lea lo suyo; solo lo propio) y
+  `linkedin_estado` (administradores: la conexión y qué contestó cada comercial). Conectar Inbound Tools, solo en la pantalla.
 - **Beta** (`betaMcp.ts`, [BETA.md](BETA.md)): `funciones_beta` (qué está en prueba; a los administradores, qué le falta a cada una) y
   `beta_cambiar` (sacarla o volver a ponerla: superadmins y solo si el usuario lo pide).
 - **Quién está en el Hub** (`presenciaMcp.ts`, [PRESENCIA.md](PRESENCIA.md)): `quien_esta_en_el_hub`, lo mismo que las fotos de arriba a la
@@ -163,7 +165,7 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
 - **Cotizaciones de formas.shop** (`cotizacionesMcp.ts`, 23/12/2026, [STP-API.md](STP-API.md)): `cotizaciones_shop` (las de un
   negocio, o las que esperan uno), `cotizacion_shop_vincular` (ponerla en un negocio, sacarla o descartarla),
   `cotizacion_shop_monto` (qué opciones son el monto del negocio) y, para
-  administradores, `stp_config`, `stp_clave_activa` y `stp_mail_persona`. Crear una clave se hace solo en la pantalla, porque
+  administradores, `stp_config`, `stp_pruebas` (lo que mandó la tienda con la clave de prueba), `stp_clave_activa` y `stp_mail_persona`. Crear una clave se hace solo en la pantalla, porque
   se muestra una única vez.
 - **Charla semanal con la IA** (`charlasMcp.ts`, [CHARLAS.md](CHARLAS.md)): `charlas`, `charla` (agenda, transcripción,
   resumen y propuestas), `charla_rearmar_agenda`, `charla_propuesta` (aprobar con correcciones o descartar),

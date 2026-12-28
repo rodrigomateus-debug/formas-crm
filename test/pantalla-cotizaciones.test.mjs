@@ -96,10 +96,20 @@ test('cotizaciones de formas.shop en la pantalla', browser ? {} : { skip: 'sin C
   assert.ok(await p.locator('input').evaluateAll((xs) => xs.some((x) => x.value === 'Estudio Los Álamos - Mochila urbana')), 'el nombre viene cargado');
   assert.deepEqual(p.errores, []);
 
+  const prueba = (await api('POST', '/stp/claves', { prueba: true }, null)).clave;
+  for (const link of ['https://formas.shop/app/order-cotization/detail/9', 'http://otra.com']) {
+    await call('POST', '/hooks/stp/cotizaciones', { id: `${RUN}-p`, comercial: mail, negocio: 900000001, cliente: 'Café del Puerto S.R.L.', link, productos: botella([30, 100]) }, { authorization: `Bearer ${prueba}` });
+  }
   const a = await abrir(null);
   await a.goto(`${CRM}/settings?tab=integrations`);
   const cfg = a.locator('.panel', { hasText: 'La tienda le pide al Hub' }).last();
   await cfg.getByText(`tienda.${RUN}@formas.ar`).waitFor();
+  const envios = cfg.locator('.cot-envio');
+  await envios.nth(1).waitFor();
+  assert.match(await envios.nth(0).innerText(), /Cotización · .* · con error \(400\)/);
+  assert.match(await envios.nth(1).innerText(), /recibido bien/);
+  await envios.nth(0).locator('summary').click();
+  await envios.nth(0).getByText('"campo": "link"').waitFor();
   await cfg.scrollIntoViewIfNeeded();
   if (CAPTURAS) await cfg.screenshot({ path: `${CAPTURAS}/3-configuracion.png` });
   await cfg.getByRole('button', { name: 'Crear clave de prueba' }).click();

@@ -5041,6 +5041,8 @@ textarea.input.sec-texto { min-height: 280px; font-size: 14px; line-height: 1.5;
 .cot-movil .cot-linea.elegible { font-size: 14px; }
 @media (max-width: 640px) { .cot-sin .cot-cab { flex-wrap: wrap; } .cot-sin .cot-cab .grow { flex-basis: 100%; } .cot-linea.elegible { min-height: 44px; } }
 .cot-clave { padding: 8px 0; border-top: 1px solid var(--ui-line); }
+.cot-envio summary { cursor: pointer; }
+.cot-envio pre { margin: 4px 0 8px; padding: 8px; max-height: 320px; overflow: auto; background: var(--ui-surface-sunken); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* «Va sin logo» (Ro, 28/12/2026): el producto se entrega liso. */
 .producto-casillero.sin-logo { grid-column: 1 / -1; border: 1px solid transparent; background: var(--ui-surface-sunken); }

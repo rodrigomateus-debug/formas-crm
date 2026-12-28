@@ -25,7 +25,7 @@ let anthropic;
 const it = { accede: [], chats: [], mensajes: {}, equipo: [], llamadas: [], registros: [], tokens: [], metodos: [], revocados: [], vale: null, renovar: null, n: 0, renovarFalla: false, herramientas: ['get_logged_in_user', 'get_team_activity_by_user', 'list_inbox_chats', 'get_chat_messages', 'send_message'] };
 let server;
 const contestar = ({ name, arguments: a }) => (name === 'get_logged_in_user' ? { id: 'yo', organizationId: 'org-1', accessibleUsers: it.accede.map((userId) => ({ userId })) }
-  : name === 'list_inbox_chats' ? { items: it.chats, pagination: { page: 1, hasMore: false } }
+  : name === 'list_inbox_chats' ? { items: /Z$/.test(a.dateFrom) ? it.chats : null, pagination: { page: 1, hasMore: false } }
   : name === 'get_chat_messages' ? it.mensajes[a.chatId]
   : { success: true, data: it.equipo.filter((p) => !a.userId || p.userId === a.userId).map((p) => ({ ...p, messagesSent: 10, responses: 4, responseRate: 0, invitesSent: 20, connections: 5, acceptanceRate: 0, comments: 1, reactions: 2, profileVisits: 3 })) });
 before(async () => {
@@ -226,11 +226,11 @@ test('el resumen del día: solo de contactos, solo si hubo algo, sin guardar men
   const chat = (i, nombre, slug, extra = {}) => ({ id: base + i, isGroup: false, recipientName: nombre, recipientHeadline: 'Compras', recipientProfileUrl: `https://www.linkedin.com/in/${slug}-${RUN}`, lastMessage: 'SECRETO', lastMessageSentByUs: false, ...extra });
   it.chats = [chat(1, `Laura ${RUN}`, 'laura'), chat(2, `Saludo ${RUN}`, 'saludo', { lastMessageSentByUs: true }), chat(3, `hugo ${RUN}`, 'hugo'), chat(4, `Nadie ${RUN}`, 'nadie'), chat(5, 'Grupo', 'x', { isGroup: true })];
   const ayer = Date.now() - 3 * 3600_000 - 86_400_000, dia = new Date(ayer).toISOString().slice(0, 10);
-  const m = (hora, sentByUs, text, d = dia) => ({ sentAt: `${d}T${hora}:00-03:00`, sentByUs, text });
+  const m = (hora, sentByUs, text, d = dia) => ({ id: 'x', seen: 0, isSender: sentByUs ? 1 : 0, timestamp: new Date(`${d}T${hora}:00-03:00`).toISOString(), attachments: [], author: null, text });
   it.mensajes = {
-    [base + 1]: { items: [m('10:00', true, 'Hola SECRETO'), m('11:00', false, 'Necesito 80 copas'), m('09:00', true, 'VIEJO', '2026-01-02')] },
-    [base + 2]: { items: [m('10:00', true, 'Gracias por conectar')] },
-    [base + 3]: { items: [{ raro: 'CONTENIDO', otro: 1 }] },
+    [base + 1]: { success: true, data: [m('11:00', false, 'Necesito 80 copas'), m('10:00', true, 'Hola SECRETO'), m('09:00', true, 'VIEJO', '2026-01-02')], cursor: 'c', hasNextPage: false },
+    [base + 2]: { success: true, data: [m('10:00', true, 'Gracias por conectar')], cursor: null, hasNextPage: false },
+    [base + 3]: { success: true, data: [{ raro: 'CONTENIDO', otro: 1 }] },
   };
   claude.responder = (d) => (d.includes('80 copas') ? { hubo_novedad: true, resumen: 'Pidió 80 copas.', proximo_paso: 'Mandar opciones.' } : { hubo_novedad: false, resumen: '', proximo_paso: '' });
   it.equipo = [{ userId: 'ib-bea', name: bea.name }];

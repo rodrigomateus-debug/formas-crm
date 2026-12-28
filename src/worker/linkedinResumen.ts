@@ -32,8 +32,8 @@ async function leerBandeja(db: D1Database, leer: Leer, p: Persona, dia: string, 
   const chats: Obj[] = [];
   for (let page = 1; page <= PAGINAS; page++) {
     b.take();
-    // Sin `dateTo`: si además escribieron hoy, el último mensaje ya no es de ayer. El día se mira en los mensajes.
-    const r = await leer('list_inbox_chats', { senderUserId: p.inbound_id, dateFrom: `${dia}T00:00:00-03:00`, page, limit: 100 }) as { items?: unknown; pagination?: { hasMore?: boolean } };
+    // La fecha, en UTC con «Z»: con «-03:00» la rechaza. Sin `dateTo`: si además escribieron hoy, el último mensaje ya no es de ayer. El día se mira en los mensajes.
+    const r = await leer('list_inbox_chats', { senderUserId: p.inbound_id, dateFrom: new Date(Date.parse(`${dia}T00:00:00-03:00`)).toISOString(), page, limit: 100 }) as { items?: unknown; pagination?: { hasMore?: boolean } };
     if (!Array.isArray(r?.items)) throw new HttpError(502, 'Inbound Tools mandó las conversaciones con un formato que el Hub no conoce.');
     chats.push(...r.items.filter(esObj));
     if (!r.pagination?.hasMore) break;
@@ -67,8 +67,8 @@ async function leerBandeja(db: D1Database, leer: Leer, p: Persona, dia: string, 
 interface Mensaje { at: number; nuestro: boolean | null; texto: string }
 const primero = (o: Obj, claves: string[]) => claves.map((k) => o[k]).find((v) => v !== undefined && v !== null && v !== '');
 
-// Los nombres de los campos no están documentados: se aceptan los usuales. Si no se reconocen, el error dice qué campos vinieron (solo
-// los nombres, nunca el contenido).
+// Comprobado el 28/12/2026: { success, data: [{ text, isSender: 0 | 1, timestamp, … }], cursor, hasNextPage }, de lo más nuevo a lo más viejo. No
+// está documentado: se aceptan también los nombres usuales y, si no se reconocen, el error dice qué campos vinieron (nunca el contenido).
 function pagina(r: unknown): { mensajes: Mensaje[]; cursor: string | null } {
   const o = esObj(r) ? r : {};
   const lista = [r, o.items, o.messages, o.data, esObj(o.data) ? (o.data.items ?? o.data.messages) : null].find(Array.isArray) as unknown[] | undefined;
@@ -82,11 +82,11 @@ function pagina(r: unknown): { mensajes: Mensaje[]; cursor: string | null } {
     }
     const nuestro = primero(m, ['sentByUs', 'isSentByUs', 'isFromUs', 'fromMe', 'isFromMe', 'isSender', 'isOutbound']);
     const dir = String(m.direction ?? '').toLowerCase();
-    return txt(cuerpo) ? [{ at, texto: txt(cuerpo, 1500), nuestro: typeof nuestro === 'boolean' ? nuestro : /^out|^sent/.test(dir) ? true : /^in|^rec/.test(dir) ? false : null }] : [];
+    return txt(cuerpo) ? [{ at, texto: txt(cuerpo, 1500), nuestro: typeof nuestro === 'boolean' || nuestro === 0 || nuestro === 1 ? !!nuestro : /^out|^sent/.test(dir) ? true : /^in|^rec/.test(dir) ? false : null }] : [];
   });
   const pag = esObj(o.pagination) ? o.pagination : {};
   const cursor = primero({ a: o.nextCursor, b: o.cursor, c: pag.nextCursor, d: pag.cursor }, ['a', 'b', 'c', 'd']);
-  return { mensajes, cursor: typeof cursor === 'string' && (o.hasMore ?? pag.hasMore) !== false ? cursor : null };
+  return { mensajes, cursor: typeof cursor === 'string' && (o.hasNextPage ?? o.hasMore ?? pag.hasMore) !== false ? cursor : null };
 }
 
 async function mensajesDelDia(leer: Leer, chat: number, dia: string, b: Budget) {

@@ -54,8 +54,8 @@ renglón por comercial y día (`linkedin_dias`). Los administradores ven a todos
 - Si hay un contacto con el mismo nombre, se sugiere en Analíticas → LinkedIn y una persona confirma. Al confirmar, el perfil queda en el contacto.
 - El texto de los mensajes no se guarda. En `linkedin_chats` quedan nombre, titular, perfil, de quién fue el último mensaje y qué día.
 - Se reintenta hasta 3 veces. Si pasa un día entero sin poder leer, ese día no se recupera.
-- Los nombres de los campos de `get_chat_messages` no están documentados ni comprobados: se aceptan los usuales y, si no se reconocen, el
-  error (`linkedin_resumenes.detalle`) dice qué campos vinieron, nunca el contenido.
+- El formato de los mensajes se comprobó con la cuenta real el 28/12/2026 (`isSender` viene 0 o 1; `dateFrom` va en UTC con «Z»). No está
+  documentado: si cambia, el error (`linkedin_resumenes.detalle`) dice qué campos vinieron, nunca el contenido.
 
 Desde Claude: `linkedin_contacto`, `linkedin_sugeridas`, `linkedin_permiso`, `linkedin_estado`, `linkedin_actividad`, `linkedin_vincular` y `linkedin_actualizar`. Perfiles: [PERFILES.md](PERFILES.md#linkedin-28122026-linkedinmd).
 

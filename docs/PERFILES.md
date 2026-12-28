@@ -188,8 +188,8 @@ sus propios negocios: ni la gerencia ni el back office ven ahí los de otros (en
 
 | Quién | Qué ve | Qué puede hacer |
 |---|---|---|
-| Admin | Qué contestó cada comercial y la conexión con Inbound Tools | Conectar, probar y desconectar; permitir lo propio |
-| Comercial y Back office | Su propio permiso | Permitir o no que el Hub lea lo suyo |
+| Admin | La actividad de quienes lo permiten, qué contestó cada comercial y la conexión con Inbound Tools | Conectar, probar y desconectar; leer lo que falta; decir quién es cada persona; permitir lo propio |
+| Comercial y Back office | Su propia actividad y su permiso | Permitir o no que el Hub lea lo suyo |
 | Los demás perfiles | No | No |
 
 El permiso lo da cada persona. Ni un administrador lo cambia por otra.

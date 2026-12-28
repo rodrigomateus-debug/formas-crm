@@ -95,7 +95,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   humo) y `salud_base` (solidez de la base: semáforo, consultas pesadas o sin índice, tablas que crecen, tamaño y tareas
   programadas que se pisan). Solo administradores.
 - **LinkedIn** (`inboundMcp.ts`, [LINKEDIN.md](LINKEDIN.md)): `linkedin_permiso` (si la persona permite que el Hub lea lo suyo; solo lo propio) y
-  `linkedin_estado` (administradores: la conexión y qué contestó cada comercial). Conectar Inbound Tools, solo en la pantalla.
+  `linkedin_estado` (administradores: la conexión y qué contestó cada comercial).
+  `linkedin_actividad`: los números por comercial. `linkedin_vincular` y `linkedin_actualizar`: administradores. Conectar Inbound Tools, solo en la pantalla.
 - **Beta** (`betaMcp.ts`, [BETA.md](BETA.md)): `funciones_beta` (qué está en prueba; a los administradores, qué le falta a cada una) y
   `beta_cambiar` (sacarla o volver a ponerla: superadmins y solo si el usuario lo pide).
 - **Quién está en el Hub** (`presenciaMcp.ts`, [PRESENCIA.md](PRESENCIA.md)): `quien_esta_en_el_hub`, lo mismo que las fotos de arriba a la

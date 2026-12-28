@@ -3,6 +3,7 @@
 //   cortados) y entra más de cada tarjeta;
 // - menú: angosto, con todos los nombres a la vista y enteros; el botón de arriba lo agranda y queda así al recargar;
 // - detalle de un pedido: las tres columnas a la vez, con el centro más ancho que los costados, y cada dato una sola vez;
+// - Chispín: se asoma desde el borde sin tapar datos (salvo en Inicio) y se sigue abriendo con un clic;
 // - nada se sale a lo ancho, y en un monitor grande y en el celular no cambia nada.
 // Necesita `npm run build` y `npm run dev` corriendo, como el resto. Sin Chromium se saltea, salvo en CI.
 import { test } from 'node:test';
@@ -115,6 +116,21 @@ test('Detalle de un pedido: tres columnas y el centro es el más ancho', opcione
     for (const k of ['left', 'right']) assert.ok(c[k].sobra <= 0, `${donde}: la columna ${k} se sale ${c[k].sobra} px`);
     assert.ok(!(await p.locator('.rec-sub-pdv').isVisible()), `${donde}: el PDV se repite`);
   }
+});
+
+test('Chispín: en una notebook se asoma desde el borde, salvo en Inicio', opciones, async (t) => {
+  const p = await abrir(t, CHICAS['ventana de 1158'], '/contacts');
+  const zona = p.locator('.chispin-zona');
+  await zona.waitFor();
+  assert.match(await zona.getAttribute('class'), /escondido/);
+  await zona.locator('.chispin').click();
+  await p.locator('.chispin-zona.abierto').waitFor();
+  await p.goto(`${CRM}/`);
+  await zona.waitFor();
+  assert.doesNotMatch(await zona.getAttribute('class'), /escondido/, 'en Inicio está entero');
+  const g = await abrir(t, GRANDE, '/contacts');
+  await g.locator('.chispin-zona').waitFor();
+  assert.doesNotMatch(await g.locator('.chispin-zona').getAttribute('class'), /escondido/, 'en un monitor grande, como siempre');
 });
 
 test('Pedidos en un monitor grande y en el celular: sin cambios', opciones, async (t) => {

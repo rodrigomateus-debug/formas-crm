@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 // de pulgadas: se mira el lugar que queda. Angosta: menú y columnas. Baja: alto de barras y filtros. Los estilos, con las
 // mismas medidas, están en pantallaChica.css. Los monitores grandes y el celular quedan afuera.
 export const ANGOSTA = '(min-width: 861px) and (max-width: 1439px)';
+export const BAJA = '(min-width: 861px) and (max-height: 820px)';
 
 export function useMedia(q: string) {
   const [si, setSi] = useState(() => matchMedia(q).matches);

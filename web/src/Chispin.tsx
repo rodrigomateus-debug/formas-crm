@@ -14,6 +14,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { AvisoError, saludoDe, http, useMeta, useToast, Icon, fmtDate, fmtRelative, fmtMoney, fmtMoneyExact, userOf, CINTA, type CrmRecord, type Stage } from './lib';
 import { UserAvatar, etapaPedidoSlug } from './components';
 import { useFloating } from './Select';
+import { ANGOSTA, BAJA, useMedia } from './pantallaChica';
 import { agruparProductos, svgIcono, type Subcategoria } from './iconosProducto';
 
 // Chispín acompaña desde la esquina del Hub. En el panel se puede consultar la agenda o abrir el buzón.
@@ -801,7 +802,9 @@ export default function Chispin() {
   }, []);
 
   // No interrumpir una conversación con avisos del buzón.
-  const estorba = !festejando && (/^\/conversaciones/.test(loc.pathname) || new URLSearchParams(loc.search).has('conversacion'));
+  const chica = [useMedia(ANGOSTA), useMedia(BAJA)].some(Boolean);
+  // Ni taparle datos a quien tiene una pantalla chica: ahí se asoma desde el borde, salvo en Inicio.
+  const estorba = !festejando && ((chica && loc.pathname !== '/') || /^\/conversaciones/.test(loc.pathname) || new URLSearchParams(loc.search).has('conversacion'));
   const cerrar = () => { cancelarGestos(); setAbierto(false); };
   const cambiarSeccion = (v: boolean) => { if (v !== dia) { cancelarGestos(); setDia(v); } };
   const esconder = (v: boolean) => { setEscondido(v); guardar('escondido', v ? '1' : '0'); setGlobo(null); cerrar(); };

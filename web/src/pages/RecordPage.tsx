@@ -3,6 +3,8 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from '
 import { ProductsCard } from './ProductosPedido';
 import { EncargosCard } from './Recorridos';
 import { juntarTalles, textoTalles } from '../talles';
+import { LinkedinLogo } from '../LinkedinLogo';
+import { LinkedinCard } from './Linkedin';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { http, qs, useMeta, SIN_CREAR_PEDIDOS, esVentas, esMarketing, esOperaciones, soloLogistica, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, recordUrl, stageOf, fmtDate, fmtHaceDias, fmtFechaCorta, fmtMoney, cobroPedido, facturacionPedido, Icon, ACTIVITY_LABEL, safeUrl, TagChips, type Activity, type CrmRecord, type ObjectType, type Property, missingFor, type Stage, whatsappUrl, Cargando, KEY_PROPS, keyPropsFor, soloMira, puedeIntentarBorrar, usaTipo } from '../lib';
 import { MarcasRelacion, esProveedor, marcasDe } from '../relacionMarcas';
@@ -86,6 +88,7 @@ export default function RecordPage() {
           {type === 'company' && <ComprasCard record={record} grupo={grupoRes.data?.grupo ?? null} />}
           {(type === 'contact' || type === 'company') && <ConsultasCard type={type} id={record.id} />}
           {/* Email marketing (marketing.ts): si puede recibir, con qué permiso, o si se dio de baja. No en Producción ni Logística. */}
+          {type === 'contact' && !operaciones && !esMarketing(yo) && <LinkedinCard id={record.id} />}
           {type === 'contact' && !operaciones && <MarketingCard contactId={record.id} />}
           {type === 'company' && <LogosCard companyId={record.id} />}
           {!ventas && type === 'company' && esProveedor(record.props) && <ProduccionProveedorCard companyId={record.id} />}
@@ -490,7 +493,7 @@ function StageBar({ record, onChange }: { record: CrmRecord; onChange: () => voi
 
 // ---------- Línea de tiempo y registro de actividades ----------
 
-const FILTERS: Array<[string, string]> = [['', 'Actividad'], ['note', 'Notas'], ['email', 'Emails'], ['campana', 'Campañas'], ['call', 'Llamadas'], ['task', 'Tareas'], ['meeting', 'Reuniones'], ['whatsapp', 'WhatsApp']];
+const FILTERS: Array<[string, string]> = [['', 'Actividad'], ['note', 'Notas'], ['email', 'Emails'], ['campana', 'Campañas'], ['call', 'Llamadas'], ['task', 'Tareas'], ['meeting', 'Reuniones'], ['whatsapp', 'WhatsApp'], ['linkedin', 'LinkedIn']];
 // De dónde vino un cambio, como se lee en el historial.
 const SOURCE_LABEL: Record<string, string> = { clickup: 'ClickUp', finnegans: 'Finnegans', mcp: 'Claude', hubspot: 'HubSpot', api: 'API', chofer: 'app del chofer', stp: 'formas.shop' };
 const CHANGE_LABEL: Record<string, string> = { dealstage: 'Etapa', pipeline: 'Pipeline', owner_id: 'Propietario', lifecyclestage: 'Ciclo de vida', amount: 'Monto', archived: 'Borrado', merged: 'Combinado con', hs_pipeline_stage: 'Estado del pedido', factura_numero: 'Factura', oc_cliente: 'Orden de compra del cliente' };
@@ -523,8 +526,8 @@ function Timeline({ type, record, associations, onChange }: { type: ObjectType; 
   return (
     <>
       <div className="tabs">
-        {/* «Campañas» aparece solo si recibió alguna. */}
-        {FILTERS.filter(([k]) => k !== 'campana' || filter === k || !!tl.data?.counts[k]).map(([k, l]) => (
+        {/* «Campañas» y «LinkedIn» aparecen solo si hay. */}
+        {FILTERS.filter(([k]) => !['campana', 'linkedin'].includes(k) || filter === k || !!tl.data?.counts[k]).map(([k, l]) => (
           <button key={k} className={`tab ${filter === k ? 'on' : ''}`} onClick={() => setFilter(k)}>{l}{k && tl.data?.counts[k] ? <span className="count">{tl.data.counts[k]}</span> : null}</button>
         ))}
       </div>
@@ -603,7 +606,7 @@ function ActivityItem({ a, currentId, onChange }: { a: Activity; currentId: numb
       : a.type === 'call' ? `Llamada${a.outcome ? ` · ${a.outcome}` : ''}`
         : a.type === 'meeting' ? `Reunión${a.subject ? `: ${a.subject}` : ''}`
           : a.type === 'whatsapp' ? (a.meta?.darwin ? 'Resumen del día' : `WhatsApp ${a.direction === 'in' ? 'recibido' : 'enviado'}`)
-            : `Nota`;
+            : a.meta?.linkedin ? 'Resumen del día en LinkedIn' : `Nota`;
   const toggle = async () => {
     try { await http('PATCH', `/activities/${a.id}`, { status: done ? 'NOT_STARTED' : 'COMPLETED' }); onChange(); } catch (e) { toast((e as Error).message, true); }
   };
@@ -618,8 +621,9 @@ function ActivityItem({ a, currentId, onChange }: { a: Activity; currentId: numb
           ? <button className={`check-round${done ? ' on' : ''}`} onClick={toggle} aria-label={done ? 'Marcar pendiente' : 'Completar'}>{done && <Icon name="check" />}</button>
           : a.meta?.darwin
             ? <span className="ic darwin-ic"><img src="/darwin.png" alt="Darwin" width={16} height={16} /></span>
+            : a.meta?.linkedin ? <span className="ic darwin-ic"><LinkedinLogo size={16} /></span>
             : <span className="ic"><Icon name={a.type} /></span>}
-        <span className="subj grow ellipsis"><b>{title}</b> <span className="muted">· <UserChip id={a.owner_id} size="xs" />{a.colaboradores?.length ? ` +${a.colaboradores.length}` : ''}{a.source !== 'crm' ? ` · ${a.source === 'stp' ? SOURCE_LABEL.stp : a.source}` : ''}</span></span>
+        <span className="subj grow ellipsis"><b>{title}</b> <span className="muted">· <UserChip id={a.owner_id} size="xs" />{a.colaboradores?.length ? ` +${a.colaboradores.length}` : ''}{a.source !== 'crm' && !a.meta?.linkedin ? ` · ${a.source === 'stp' ? SOURCE_LABEL.stp : a.source}` : ''}</span></span>
         {a.type === 'task' && !!a.comentarios && <span className={`tarea-cuenta${a.sin_leer ? ' sin-leer' : ' muted small'}`} title={a.sin_leer ? `${a.sin_leer} sin leer` : 'Comentarios'}><Icon name="chat" size={12} />{a.comentarios}</span>}
         <span className={`when${overdue ? ' overdue' : ''}`}>{a.type === 'task' ? `Vence ${fmtDate(a.due_at, true)}` : fmtDate(a.occurred_at, true)}</span>
         <button className="btn ghost sm" onClick={pin} title={a.meta?.pinned ? 'Desfijar' : 'Fijar arriba de todo'}>{a.meta?.pinned ? 'Desfijar' : 'Fijar'}</button>
@@ -628,6 +632,7 @@ function ActivityItem({ a, currentId, onChange }: { a: Activity; currentId: numb
           ? gmailUrl(a) && <a className="btn ghost sm" href={gmailUrl(a)!} target="_blank" rel="noopener noreferrer" title={a.meta?.gmail_id ? 'Abrir el hilo en Gmail' : 'Buscar este mail en Gmail'}><Icon name="external" size={13} />Ver en Gmail</a>
           : a.meta?.darwin
             ? typeof a.meta.link === 'string' && <a className="btn ghost sm" href={a.meta.link} target="_blank" rel="noopener noreferrer" title="Abrir la conversación en Darwin"><img src="/darwin.png" alt="" width={13} height={13} />Darwin</a>
+            : a.meta?.linkedin ? typeof a.meta.link === 'string' && <a className="btn ghost sm" href={safeUrl(a.meta.link)} target="_blank" rel="noopener noreferrer" title="Abrir el perfil en LinkedIn"><LinkedinLogo size={13} />Ver perfil</a>
             : <button className="btn ghost sm" onClick={() => setEdit(true)}>{a.type === 'task' ? 'Abrir' : 'Editar'}</button>}
       </div>
       {/* Reuniones de Google Calendar (calendar.ts): hasta qué hora, dónde, el Meet y el evento. */}
@@ -652,6 +657,8 @@ function ActivityItem({ a, currentId, onChange }: { a: Activity; currentId: numb
           <span className="darwin-de"><img src="/darwin.png" alt="" width={14} height={14} />De la conversación en Darwin{a.meta.atendio ? ` · atendió ${a.meta.atendio}` : ''}</span>
         </div>
       )}
+      {/* Resumen del día de LinkedIn (linkedinResumen.ts). */}
+      {a.meta?.linkedin && <div className="darwin-sello"><span className="tag ia"><Icon name="spark" size={12} />Hecho con IA</span></div>}
       {/* Los mails, como en un cliente de correo (MailActividad.tsx): remitente, destinatarios, formato, cita plegada y adjuntos. */}
       {a.type === 'email' ? <MailActividad a={a} />
         : a.body && <div className={`b${open ? ' open' : ''}`} onClick={() => setOpen(true)}>{a.body}</div>}

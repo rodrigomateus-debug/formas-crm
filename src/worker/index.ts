@@ -46,6 +46,8 @@ import { cerrarPendientes } from './rendimiento';
 import { login } from './login';
 import { resumirPendientes } from './darwin';
 import { inboundVuelta } from './inbound';
+import { leerActividad } from './linkedin';
+import { leerConversaciones } from './linkedinResumen';
 import { crearCharlasDeLaSemana, procesarPendientes as procesarCharlas } from './charlas';
 import { cerrarVisitas, documentosApi, visor } from './documentos';
 import { destinoDeClic, PIXEL, registrarApertura, registrarClic, type Visita } from './seguimiento';
@@ -344,6 +346,10 @@ export default {
         // movimiento, de a 15 por corrida (cada una es una consulta a Claude).
         const horaUtc = new Date(event.scheduledTime).getUTCHours();
         if (horaUtc >= 3 && horaUtc < 9) await safe(() => resumirPendientes(env, { budget: b, max: 15 }));
+        // LinkedIn (linkedin.ts): a la misma hora, la actividad de ayer de cada comercial que lo permite, con lo que quede del tope.
+        if (horaUtc >= 3 && horaUtc < 9 && !medida.ocupada) await safe(() => leerActividad(env, { budget: b, max: 15 }));
+        // Y el resumen del día de sus conversaciones (linkedinResumen.ts), de a 10 por corrida.
+        if (horaUtc >= 3 && horaUtc < 9 && !medida.ocupada) await safe(() => leerConversaciones(env, { budget: b, max: 10 }));
         // Los avisos con horario mantienen la prioridad. Alternar quién empieza para que
         // un Gmail atrasado no deje siempre a Calendar sin cupo. Con D1 ocupada se retoma luego.
         const correo = () => syncAll(env, b);

@@ -192,14 +192,18 @@ async function sesion(env: Env) {
   return rpc;
 }
 
-// Llama a una herramienta de la lista fija. Es el ÚNICO lugar que lee datos de Inbound Tools.
-export async function leerInbound(env: Env, herramienta: Lectura, args: Record<string, unknown> = {}) {
-  if (!(LECTURAS as readonly string[]).includes(herramienta)) throw new HttpError(403, 'El Hub solo lee de Inbound Tools.');
-  const r = await (await sesion(env))('tools/call', { name: herramienta, arguments: args });
-  if (r.isError) throw new HttpError(502, `Inbound Tools no pudo contestar (${herramienta}).`);
-  if (r.structuredContent) return r.structuredContent;
-  const texto = (Array.isArray(r.content) ? r.content : []).map((x: { type?: string; text?: string }) => (x?.type === 'text' ? x.text ?? '' : '')).join('');
-  try { return JSON.parse(texto) as unknown; } catch { return texto; }
+// Abre una sesión para leer: devuelve la función que llama a una herramienta de la lista fija. Es el ÚNICO lugar que lee datos de
+// Inbound Tools. Quien la usa controla el permiso de la persona.
+export async function abrirLectura(env: Env) {
+  const rpc = await sesion(env);
+  return async (herramienta: Lectura, args: Record<string, unknown> = {}): Promise<unknown> => {
+    if (!(LECTURAS as readonly string[]).includes(herramienta)) throw new HttpError(403, 'El Hub solo lee de Inbound Tools.');
+    const r = await rpc('tools/call', { name: herramienta, arguments: args });
+    if (r.isError) throw new HttpError(502, `Inbound Tools no pudo contestar (${herramienta}).`);
+    if (r.structuredContent) return r.structuredContent;
+    const texto = (Array.isArray(r.content) ? r.content : []).map((x: { type?: string; text?: string }) => (x?.type === 'text' ? x.text ?? '' : '')).join('');
+    try { return JSON.parse(texto) as unknown; } catch { throw new HttpError(502, `Inbound Tools mandó algo que el Hub no entiende (${herramienta}).`); }
+  };
 }
 
 // ---------- API (montada en api.ts) ----------
@@ -222,7 +226,17 @@ inboundApi.put('/linkedin/permiso', async (c) => {
   const b = await c.req.json<{ permite?: unknown }>().catch(() => ({} as { permite?: unknown }));
   if (typeof b.permite !== 'boolean') throw new HttpError(400, '`permite` va en true o false.');
   const at = now();
-  await c.env.DB.prepare('UPDATE users SET linkedin_permiso = ?, linkedin_permiso_at = ? WHERE id = ?').bind(b.permite ? 1 : 0, at, c.get('ctx').user.id).run();
+  const yo = c.get('ctx').user.id;
+  // Si deja de permitir, sus números y sus conversaciones se borran. Los resúmenes ya escritos quedan en cada contacto.
+  await c.env.DB.batch([
+    c.env.DB.prepare('UPDATE users SET linkedin_permiso = ?, linkedin_permiso_at = ? WHERE id = ?').bind(b.permite ? 1 : 0, at, yo),
+    ...(b.permite ? [] : [
+      c.env.DB.prepare('DELETE FROM linkedin_dias WHERE user_id = ?').bind(yo),
+      c.env.DB.prepare('DELETE FROM linkedin_resumenes WHERE chat_id IN (SELECT chat_id FROM linkedin_chats WHERE user_id = ?)').bind(yo),
+      c.env.DB.prepare('DELETE FROM linkedin_chats WHERE user_id = ?').bind(yo),
+      c.env.DB.prepare('DELETE FROM linkedin_bandejas WHERE user_id = ?').bind(yo),
+    ]),
+  ]);
   return c.json({ permite: b.permite, desde: at });
 });
 inboundApi.get('/linkedin/permisos', async (c) => {

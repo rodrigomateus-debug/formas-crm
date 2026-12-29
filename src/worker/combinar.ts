@@ -73,6 +73,7 @@ export const PASA: Regla[] = [
   { tabla: 'produccion_oc', col: 'record_id', tipos: PEDIDO, que: 'Órdenes de compra vinculadas a mano' },
   { tabla: 'pedidos_fin_razon', col: 'record_id', tipos: PEDIDO, que: 'Razón social leída de Finnegans', unica: [] },
   // Muestras, consultas y referidos.
+  { tabla: 'linkedin_chats', col: 'contact_id', tipos: CONTACTO, que: 'Conversaciones de LinkedIn' },
   { tabla: 'muestras', col: 'order_id', tipos: PEDIDO, que: 'Muestras (por pedido)' },
   { tabla: 'muestras', col: 'deal_id', tipos: NEGOCIO, que: 'Muestras (por negocio)' },
   { tabla: 'muestras', col: 'company_id', tipos: EMPRESA, que: 'Muestras (por empresa)' },
@@ -107,6 +108,7 @@ export const PASA: Regla[] = [
 
 // Las que apuntan a un registro y no van por la lista, con el motivo.
 export const NO_PASA: Record<string, string> = {
+  'linkedin_chats.sugerido_id': 'Sugerencia por nombre: se busca de nuevo la próxima vez que se mueve la conversación.',
   'associations.from_id': 'mergeRecords la copia a mano (los dos sentidos y sin asociarse a sí mismo).',
   'associations.to_id': 'mergeRecords la copia a mano (los dos sentidos y sin asociarse a sí mismo).',
   'activity_links.record_id': 'mergeRecords la copia a mano.',

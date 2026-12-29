@@ -188,11 +188,11 @@ sus propios negocios: ni la gerencia ni el back office ven ahí los de otros (en
 
 | Quién | Qué ve | Qué puede hacer |
 |---|---|---|
-| Admin | Qué contestó cada comercial y la conexión con Inbound Tools | Conectar, probar y desconectar; permitir lo propio |
-| Comercial y Back office | Su propio permiso | Permitir o no que el Hub lea lo suyo |
+| Admin | La actividad de quienes lo permiten, qué contestó cada comercial y la conexión con Inbound Tools | Conectar, probar y desconectar; leer lo que falta; decir quién es cada persona; permitir lo propio |
+| Comercial y Back office | Su propia actividad, su permiso y sus conversaciones sin vincular | Permitir o no que el Hub lea lo suyo; confirmar si una persona es un contacto suyo |
 | Los demás perfiles | No | No |
 
-El permiso lo da cada persona. Ni un administrador lo cambia por otra.
+El permiso lo da cada persona. Ni un administrador lo cambia por otra. El resumen del día y la tarjeta de LinkedIn los ve quien ve el contacto.
 
 ## Mails según permisos (pedido de Rodrigo del 09/12/2026)
 

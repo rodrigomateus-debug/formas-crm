@@ -8,10 +8,11 @@ import { esGenerico, skuLimpio } from './talles';
 import { nombreDeRenglon } from './genericos';
 import { palabras } from './productos';
 import { TIPO_SQL } from './servicios';
+import { sinBeneficiosSql } from '../../web/src/beneficiosRegla';
 
 // Los productos que se cotizaron en un negocio (pedido de Rodrigo del 29/12/2026), para verlos sin entrar al cotizador, y
 // cuáles se vendieron cuando hay pedido. Se calculan al leer, de la última versión de cada cotización: no hay una copia que
-// pueda quedar vieja. Con varios pedidos (o entregas) cuentan los productos de todos; los anulados, no.
+// pueda quedar vieja. Con varios pedidos (o entregas) cuentan los productos de todos; los anulados y los de beneficios al personal, no.
 
 const ANULADO = '3c85a297-e9ce-400b-b42e-9f16853d69d6';
 
@@ -35,7 +36,7 @@ export async function cotizadosDe(db: D1Database, ids: number[]): Promise<Map<nu
   }
   const con = JSON.stringify([...porNegocio.keys()]), codigos = JSON.stringify([...skus]);
   const PEDIDOS = `SELECT DISTINCT a.from_id AS deal_id, o.id FROM associations a JOIN records o ON o.id = a.to_id AND o.object_type = 'order' AND o.archived = 0
-      AND COALESCE(o.stage_id, '') != '${ANULADO}' WHERE a.from_id IN (SELECT value FROM json_each(?)) AND a.from_type = 'deal' AND a.to_type = 'order'`;
+      AND COALESCE(o.stage_id, '') != '${ANULADO}' AND ${sinBeneficiosSql('o')} WHERE a.from_id IN (SELECT value FROM json_each(?)) AND a.from_type = 'deal' AND a.to_type = 'order'`;
   const [etapas, pedidos, renglones, dichos, fotosStp, fotosFicha] = await db.batch([
     db.prepare('SELECT r.id FROM records r JOIN stages s ON s.id = r.stage_id WHERE r.id IN (SELECT value FROM json_each(?)) AND s.is_closed = 1 AND s.is_won = 0').bind(con),
     db.prepare(PEDIDOS).bind(con),

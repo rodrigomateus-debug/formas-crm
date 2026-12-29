@@ -3,6 +3,7 @@ import { HttpError, now } from './env';
 import { atiende, esMarketing, esOperaciones, visibleSql } from './alcance';
 import { diaHub as dia } from './investigacion';
 import { esHabil, feriados, habilesEntre } from './ncPlazos';
+import { reconocer, type Persona } from '../../web/src/beneficiosRegla';
 
 // La búsqueda diaria (pedido de Rodrigo del 29/12/2026: «que le busque todos los días información relevante de sus empresas, con alguna
 // lógica»; docs/INFORMACION-EMPRESAS.md). La corre una tarea programada en el Claude de cada ejecutiva, siempre igual: pregunta qué toca
@@ -75,9 +76,9 @@ async function duenas(db: D1Database, user: User) {
 async function candidatas(db: D1Database, user: User, hoy: string): Promise<Candidata[]> {
   const de = JSON.stringify(await duenas(db, user));
   const p = (k: string) => `json_extract(r.props, '$.${k}')`;
-  const [empresas, negocios, vueltas, grupos, tomadas] = await db.batch<Record<string, any>>([
+  const [empresas, negocios, vueltas, grupos, tomadas, personal] = await db.batch<Record<string, any>>([
     db.prepare(`SELECT r.id, r.name, ${p('estado_cliente')} AS estado, ${p('fecha_ultima_compra')} AS ultima, ${p('cada_cuanto_compra')} AS cada, ${p('compra_12m_usd')} AS c12,
-        ${p('compra_historica_usd')} AS total FROM records r
+        ${p('compra_historica_usd')} AS total, ${p('cuit')} AS cuit FROM records r
       WHERE r.object_type = 'company' AND r.archived = 0 AND r.owner_id IN (SELECT value FROM json_each(?))
         AND (COALESCE(${p('tipo_de_relacion')}, '') = '' OR instr(${p('tipo_de_relacion')}, 'cliente') > 0)`).bind(de),
     db.prepare(`SELECT a.to_id AS id, d.name, COALESCE(d.amount, 0) AS monto, COALESCE(d.last_activity_at, d.stage_entered_at, d.created_at) AS mov
@@ -86,6 +87,7 @@ async function candidatas(db: D1Database, user: User, hoy: string): Promise<Cand
     db.prepare('SELECT company_id AS id, MAX(terminada_at) AS at FROM empresa_investigaciones GROUP BY company_id'),
     db.prepare('SELECT company_id AS id, grupo_id AS grupo FROM grupo_empresas'),
     db.prepare('SELECT company_id AS id FROM investigacion_dia WHERE dia = ?').bind(hoy),
+    db.prepare('SELECT id, nombre, doc, desde, hasta FROM personal WHERE borrada_at IS NULL'),
   ]);
   const grupoDe = new Map(grupos.results.map((g) => [g.id as number, g.grupo as number]));
   const clave = (id: number) => (grupoDe.has(id) ? `g${grupoDe.get(id)}` : String(id));
@@ -97,7 +99,9 @@ async function candidatas(db: D1Database, user: User, hoy: string): Promise<Cand
     if (dias >= (quieto.get(n.id)?.dias ?? 0)) quieto.set(n.id, { nombre: n.name, dias, monto: Number(n.monto) || 0 });
   }
   const yaTomadas = new Set(tomadas.results.map((t) => clave(t.id)));
-  return empresas.results.filter((e) => !yaTomadas.has(clave(e.id))).map((e) => ({
+  // Quien trabaja acá no es un cliente (docs/BENEFICIOS.md): de una persona de la casa no se busca nada en internet.
+  const gente = personal.results as unknown as Persona[], deLaCasa = (e: Record<string, any>) => !!reconocer(gente, { doc: e.cuit, nombre: e.name });
+  return empresas.results.filter((e) => !yaTomadas.has(clave(e.id)) && !deLaCasa(e)).map((e) => ({
     id: e.id, nombre: e.name, grupo: grupoDe.get(e.id) ?? null, estado: e.estado ?? null, ultima_compra: e.ultima || null, cada: Number(e.cada) || null,
     compra_12m: Number(e.c12) || 0, compra_total: Number(e.total) || 0, investigada: ultima.get(clave(e.id))?.slice(0, 10) ?? null, negocio: quieto.get(e.id) ?? null,
   }));

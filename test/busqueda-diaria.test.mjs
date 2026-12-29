@@ -35,6 +35,11 @@ async function claudeDe(u) {
   return { lista: async () => (await rpc('tools/list')).tools.map((t) => t.name), usar: async (name, args = {}) => { const r = await rpc('tools/call', { name, arguments: args }); return { error: r.isError ? r.content[0].text : null, datos: r.structuredContent ?? (r.isError ? null : JSON.parse(r.content[0].text)) }; } };
 }
 
+// Gente de la casa con ficha de empresa (docs/BENEFICIOS.md): una por el documento y otra por el nombre. Van primero: sin el filtro,
+// saldrían antes que «Taller Supuesto».
+const casa = [await empresa('Zulema Inventada', { cuit: '20-91234567-3' }), await empresa('Horacio Supuesto')];
+enLaBase(`INSERT INTO personal (nombre, doc, created_at) VALUES ('Otra Forma ${RUN}', '91234567', '2026-12-29'), ('${nom('Horacio Supuesto')}', NULL, '2026-12-29')`);
+test.after(() => enLaBase(`UPDATE personal SET borrada_at = '2026-12-29' WHERE nombre LIKE '%${RUN}' OR doc = '91234567'`));
 const negocio = await empresa('Aseguradora Inventada');
 const epoca = await empresa('Bodega Ficticia', { fecha_ultima_compra: dia(90), cada_cuanto_compra: 90, compra_12m_usd: 9000, estado_cliente: 'Activo' });
 const fria = await empresa('Club Imaginario', { fecha_ultima_compra: dia(500), estado_cliente: 'Dormido', compra_historica_usd: 4000 });
@@ -52,6 +57,7 @@ test('qué toca hoy: una de cada motivo, sin proveedores, y al pedir de nuevo de
   const r = (await c.usar('investigacion_hoy')).datos;
   assert.deepEqual(r.empresas.map((e) => e.id), [negocio, epoca, fria, grande, resto].map((e) => e.id), JSON.stringify(r));
   assert.ok(!r.empresas.some((e) => e.id === proveedor.id));
+  assert.ok(!r.empresas.some((e) => casa.some((x) => x.id === e.id)), 'a la gente de la casa no se la busca');
   assert.match(r.empresas[0].motivo, /sin movimiento hace 12 días/);
   assert.match(r.empresas[1].motivo, /cada 90 días y pasaron 90/);
   await c.usar('investigacion_empezar', { empresa_id: negocio.id });

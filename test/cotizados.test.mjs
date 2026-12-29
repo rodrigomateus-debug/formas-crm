@@ -126,6 +126,12 @@ test('con pedidos: se cruzan todos los vivos, la comercial confirma lo dudoso y 
   assert.equal(corto(r)['Bolso reforzado'], 'ganado');
   assert.deepEqual(r.sin_cotizar, ['Llavero']);
   assert.equal(corto((await dice('Bolso reforzado', null)).data)['Bolso reforzado'], 'dudoso');
+  // Uno de beneficios al personal tampoco es una venta del negocio, y sigue en el Hub como estaba.
+  enLaBase(`UPDATE records SET props = json_set(props, '$.tipo_de_pedido', 'BENEFICIOS AL PERSONAL') WHERE id = ${vacio}`);
+  r = (await ver(d, st.ana)).data;
+  assert.deepEqual([r.pedidos, r.sin_cotizar, corto(r)['Bolso reforzado']], [1, [], 'perdido']);
+  assert.equal((await api('GET', `/records/order/${vacio}`)).status, 200);
+  enLaBase(`UPDATE records SET props = json_remove(props, '$.tipo_de_pedido') WHERE id = ${vacio}`);
   // Un pedido anulado no cuenta.
   enLaBase(`UPDATE records SET stage_id = '3c85a297-e9ce-400b-b42e-9f16853d69d6' WHERE id = ${vacio}`);
   assert.deepEqual((await ver(d, st.ana)).data.sin_cotizar, []);

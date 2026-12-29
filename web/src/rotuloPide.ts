@@ -31,6 +31,18 @@ export function faltaPide(p: Pick<Pide, 'tipo'>, x: TieneRotulo) {
 }
 export const faltantesPide = (pide: Array<Pick<Pide, 'tipo'>>, x: TieneRotulo) => pide.map((p) => faltaPide(p, x)).filter(Boolean);
 
+// ---------- Lo que el Hub pregunta para aprender (clienteAprende.ts en el servidor) ----------
+export interface Pregunta { clave: string; pregunta: 'lugar' | 'repite' | 'sigue'; tipo: TipoPide; texto: string; por: string; lugar: string | null; lugar_texto: string | null; regla?: number }
+export interface Respuesta { id: number; tipo: TipoPide; lugar: string | null; lugar_texto: string | null; del_cliente: boolean; quien: string | null; user_id: number | null; at: string }
+export const PREGUNTA_ACA: Record<TipoPide, string> = { rotulo_oc: '¿Acá también piden la orden de compra en el rótulo?', rotulo_codigo: '¿Acá también piden su código en cada producto?', rotulo_etiqueta: '¿Acá también piden pegar su propia etiqueta?' };
+export const PREGUNTA_SIEMPRE: Record<TipoPide, string> = { rotulo_oc: '¿Este cliente pide siempre la orden de compra en el rótulo?', rotulo_codigo: '¿Este cliente pide siempre su código en cada producto?', rotulo_etiqueta: '¿Este cliente pide siempre pegar su propia etiqueta?' };
+// La que corresponde a esta dirección: una sola por vez.
+export const preguntaPara = (ps: Pregunta[], calle: string) => { const k = claveLugar(calle); return ps.find((p) => !p.lugar || p.lugar === k) ?? null; };
+// Quién recibe en un lugar de la libreta: lo que está entre paréntesis («MARCA (DEPÓSITO NORTE)»), o el nombre entero.
+export const operadorDe = (nombre: string) => plano(nombre.match(/\(([^)]+)\)/)?.[1] ?? nombre).replace(/[^a-z0-9]+/g, '');
+const GENERICO = /^(?:depositos?|oficinas?|planta|central|sucursal|fabrica|retira?|entregas?)$/;
+export const mismoOperador = (a: string, b: string) => { const [x, y] = a.length < b.length ? [a, b] : [b, a]; return x.length >= 5 && !GENERICO.test(x) && y.startsWith(x); };
+
 // El número de la orden de compra que escribieron en Finnegans. A veces dice «Adjunta», «En proceso» o trae una aclaración: vale
 // lo que tiene forma de número. Con dos, van los dos.
 export function numeroOc(v: unknown): string | null {

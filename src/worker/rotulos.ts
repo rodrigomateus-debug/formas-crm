@@ -7,7 +7,8 @@
 import type { Env, User } from './env';
 import { HttpError } from './env';
 import { nombreParaImpresor } from './articuloCorto';
-import { clienteParaRotular, exigirPide } from './clientePide';
+import { clienteParaRotular } from './clienteAprende';
+import { exigirPide } from './clientePide';
 import { rutaDelDia, type Parada } from './cronograma';
 import { tarjetaConBultos, type TarjetaDeposito } from './deposito';
 import { armarBultos, faltaReparto, faltaRotulo, htmlRotulos, medidaRotulo, partirDireccion, totalRenglones, type DatosRotulo, type ProductoRotulo, type Reparto } from '../../web/src/rotulo';
@@ -77,7 +78,7 @@ export async function datosRotulos(env: Env, user: User, clave: unknown) {
   if (!destinos.length) destinos.push(sinParada(t, t.retira_en_formas, proveedores, totales));
   const renglones = renglonesRotulo(t), unidad = unidadRotulo(t.unidad);
   // La orden de compra, los códigos y lo que pide este cliente (clientePide.ts).
-  const cliente = await clienteParaRotular(env, t.pedido_id, limpio(t.cliente), destinos.flatMap((d) => d.productos), unidad === 'Corporate');
+  const cliente = await clienteParaRotular(env, user, t.pedido_id, limpio(t.cliente), destinos, unidad === 'Corporate');
   // Con varios lugares en la misma tarjeta, los bultos anotados son de todos juntos: hay que decir cuántos van a cada uno.
   const varios = destinos.length > 1;
   const anotados = varios ? null : totalBultos(t.bultos) || totalRenglones(renglones) || null;

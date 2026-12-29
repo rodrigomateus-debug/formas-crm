@@ -5,7 +5,7 @@ import { Modal } from './components';
 import { Select } from './Select';
 import { armarBultos, avisosVigentes, faltaReparto, faltaRotulo, htmlRotulos, MAX_ROTULOS, MEDIDAS_ROTULO, medidaRotulo, type DatosRotulo, type MedidaRotulo, type ProductoRotulo, type RenglonRotulo } from './rotulo';
 import { CampoDireccion, CampoExpreso } from './rotuloCampos';
-import { AccionesCodigos, CampoOc, CodigoCliente, conCodigos, DestinoRotulo, EtiquetaCliente, ImprimirIgual, PideCliente, useCliente, type DatosCliente } from './rotuloCliente';
+import { AccionesCodigos, CampoOc, CodigoCliente, conCodigos, DestinoRotulo, EtiquetaCliente, ImprimirIgual, PideCliente, PreguntaCliente, useCliente, type DatosCliente } from './rotuloCliente';
 import { aReparto, RepartoBultos, type RepartoTexto } from './rotuloReparto';
 import { AyudaImpresora } from './rotuloAyuda';
 import { guardarPapel, imprimir, papelGuardado } from './rotuloImprimir';
@@ -103,8 +103,9 @@ export function Rotulos({ tarjeta, onCerrar }: { tarjeta: string; onCerrar: () =
                 : <label key={c.k} className="field">{c.nombre}<input className="input" value={campos[c.k]} maxLength={200} onChange={(e) => cambiar({ [c.k]: e.target.value })} /></label>))}</DestinoRotulo>
             <CampoOc c={cliente} calles={[campos.calle]} />
             <EtiquetaCliente c={cliente} calles={[campos.calle]} />
+            <PreguntaCliente key={`pregunta${destino}`} c={cliente} calles={[campos.calle]} />
             {d && ven && d.productos.map((p) => <div key={p.id} className="rot-prod-cliente"><b>{p.cantidad != null ? `${p.cantidad.toLocaleString('es-AR')} ` : ''}{p.nombre}</b><CodigoCliente c={cliente} p={p} calle={campos.calle} /></div>)}
-            {d && <AccionesCodigos c={cliente} productos={d.productos} ven={ven} />}
+            {d && <AccionesCodigos key={destino} c={cliente} productos={d.productos} calle={campos.calle} ven={ven} />}
             <div className="rot-fila">
               <label className="field">Bultos<input className="input" inputMode="numeric" value={bultos} onChange={(e) => cambiarBultos(e.target.value)} /></label>
               <label className="field">Cuáles imprimir

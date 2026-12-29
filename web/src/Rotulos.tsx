@@ -3,8 +3,9 @@ import { Cargando, http, Icon, useToast } from './lib';
 import { Beta } from './beta';
 import { Modal } from './components';
 import { Select } from './Select';
-import { armarBultos, avisosVigentes, faltaRotulo, htmlRotulos, MAX_ROTULOS, MEDIDAS_ROTULO, medidaRotulo, type DatosRotulo, type MedidaRotulo, type ProductoRotulo, type RenglonRotulo } from './rotulo';
+import { armarBultos, avisosVigentes, faltaReparto, faltaRotulo, htmlRotulos, MAX_ROTULOS, MEDIDAS_ROTULO, medidaRotulo, type DatosRotulo, type MedidaRotulo, type ProductoRotulo, type RenglonRotulo } from './rotulo';
 import { CampoDireccion, CampoExpreso } from './rotuloCampos';
+import { aReparto, RepartoBultos, type RepartoTexto } from './rotuloReparto';
 import { AyudaImpresora } from './rotuloAyuda';
 import { guardarPapel, imprimir, papelGuardado } from './rotuloImprimir';
 import './rotulos.css';
@@ -30,6 +31,8 @@ export function Rotulos({ tarjeta, onCerrar }: { tarjeta: string; onCerrar: () =
   const [cual, setCual] = useState(0);        // 0: todos; si no, el número de bulto (para volver a imprimir uno)
   const [ver, setVer] = useState(1);
   const [fragil, setFragil] = useState(false);
+  const [repartir, setRepartir] = useState(true);
+  const [manual, setManual] = useState<RepartoTexto | null>(null);
   const [medida, setMedida] = useState<MedidaRotulo>(papelGuardado);
   const [imprimiendo, setImprimiendo] = useState(false);
 
@@ -45,8 +48,8 @@ export function Rotulos({ tarjeta, onCerrar }: { tarjeta: string; onCerrar: () =
   const d = datos?.destinos[destino];
   const n = Number(bultos) || 0;
   const rotulo: DatosRotulo | null = datos && campos ? { ...campos, pdv: datos.pdv, unidad: datos.unidad, fragil } : null;
-  const cajas = useMemo(() => (datos && d ? armarBultos(d.productos, datos.renglones, n) : []), [datos, d, n]);
-  const falta = rotulo ? faltaRotulo(rotulo, n) : '';
+  const cajas = useMemo(() => (datos && d ? armarBultos(d.productos, datos.renglones, n, { repartir, manual: manual && aReparto(manual) }) : []), [datos, d, n, repartir, manual]);
+  const falta = rotulo && d ? faltaRotulo(rotulo, n) || (manual ? faltaReparto(d.productos, n, aReparto(manual)) : '') : '';
   const elegidas = cual ? cajas.filter((c) => c.n === cual) : cajas;
   const actual = cual || Math.min(ver, Math.max(1, cajas.length));
   const muestra = cajas.find((c) => c.n === actual) ?? (d ? { ...armarBultos(d.productos, [], 1)[0] } : null);
@@ -56,8 +59,8 @@ export function Rotulos({ tarjeta, onCerrar }: { tarjeta: string; onCerrar: () =
   useEffect(() => { const t = window.setTimeout(() => setHtmlVista(html), htmlVista ? 250 : 0); return () => window.clearTimeout(t); }, [html]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const cambiar = (c: Partial<Campos>) => setCampos((x) => (x ? { ...x, ...c } : x));
-  const elegirDestino = (i: number) => { setDestino(i); setCampos(camposDe(datos!.destinos[i])); setBultos(''); setCual(0); };
-  const cambiarBultos = (v: string) => { setBultos(v.replace(/\D/g, '').slice(0, 3)); setCual(0); setVer(1); };
+  const elegirDestino = (i: number) => { setDestino(i); setCampos(camposDe(datos!.destinos[i])); setBultos(''); setCual(0); setManual(null); };
+  const cambiarBultos = (v: string) => { setBultos(v.replace(/\D/g, '').slice(0, 3)); setCual(0); setVer(1); setManual(null); };
   const cambiarPapel = (m: MedidaRotulo) => { setMedida(m); guardarPapel(m); };
   const mandar = async () => {
     if (!rotulo || falta) return;
@@ -97,6 +100,7 @@ export function Rotulos({ tarjeta, onCerrar }: { tarjeta: string; onCerrar: () =
                   {MEDIDAS_ROTULO.map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}
                 </Select></label>
             </div>
+            {d && <RepartoBultos productos={d.productos} renglones={datos.renglones} bultos={n} repartir={repartir} manual={manual} onRepartir={setRepartir} onManual={setManual} />}
             <label className="rot-fragil"><input type="checkbox" checked={fragil} onChange={(e) => setFragil(e.target.checked)} />Frágil</label>
             <p className="rot-nota">{n > MAX_ROTULOS ? falta : 'Lo que cambies acá vale solo para esta impresión.'}</p>
             <AyudaImpresora medida={medida} />

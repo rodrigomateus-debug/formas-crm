@@ -41,6 +41,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 | Dibujar una marca, un ícono o un color | Salga de la empresa (`src/empresa.ts`, `web/temas/`, `LogoCarga.tsx`), no fijo en la pantalla | [21](#21-un-hub-con-la-marca-del-otro) |
 | Escribir una prueba | Los números de PDV salgan de un rango que no use otra; las fechas «hace N horas» valgan a cualquier hora; el SQL vaya por `test/enLaBase.mjs` | [16](#16-pruebas-que-fallan-al-azar) |
 | Imprimir algo en un papel que no es A4 | Haya una prueba para medir: el papel lo decide el driver, no la página | [23](#23-el-rótulo-salía-achicado-o-cortado) |
+| Dividir algo que después se puede borrar | Lo que llevaba la parte borrada vuelva a la otra: la suma no puede cambiar | [24](#24-al-borrar-una-entrega-dividida-se-perdía-la-cantidad) |
 | Armar una redirección con algo que mandó el usuario | Sea una ruta interna: no alcanza con que empiece con barra, validá el destino | [22](#22-la-vuelta-del-login-tiene-que-ser-una-ruta-interna) |
 
 ## Base de datos (D1)
@@ -272,6 +273,8 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **El pie de las columnas no se alcanzaba.** En una notebook Full HD con Windows al 150 % (1280 × 600) los filtros ocupaban el alto, el
   tablero tiene un mínimo y la página no se desplazaba (`overflow: hidden`): el total de cada etapa y la barra para correrlo quedaban
   afuera. Los filtros ocupan menos y, si igual no entra, la página se desplaza (`web/src/pantallaChica.css`).
+- **Depósito se corría 6 px de costado en el celular (29/12/2026).** Una columna `1fr` no baja del ancho de lo que tiene adentro: «Sale» y
+  «Entra» la ensanchaban. Va `minmax(0, 1fr)`. Prueba: `test/pantalla-tipos-movimiento.test.mjs`.
 - **Achicar una foto le ponía fondo negro (28/12/2026).** Un PNG transparente pasado a JPEG quedaba en negro: `achicarImagen` pinta
   primero de blanco (#608). Todavía no tiene prueba.
 - **Qué cuidar.** Usar `useFloating` para lo que flota. Probar con textos largos, ancho de celular y poco alto (1280 × 600).
@@ -420,6 +423,14 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   De paso, «Depósito , Calle» dejaba la coma colgada al empezar el renglón: se acomoda al dibujar.
 - **Qué cuidar.** Un PDF correcto no prueba que la impresora esté bien: medir la etiqueta impresa.
 - **Prueba.** `test/rotulos.test.mjs` («una hoja por etiqueta», «una coma suelta»).
+
+### 24. Al borrar una entrega dividida se perdía la cantidad
+
+- **Qué pasó.** En el Rotulador, al dividir una entrega y borrar una de las dos, el PDV quedaba con menos productos que los del pedido (29/12/2026).
+- **Por qué.** Borrar sacaba la entrega de la lista sin mirar que lo que llevaba había salido de otra.
+- **Cómo se arregló.** Cada entrega recuerda de cuál salió (`grupo`) y al borrarla lo suyo vuelve a otra del mismo grupo. PR #633.
+- **Qué cuidar.** Lo guardado en el navegador antes del cambio no trae `grupo`: se deduce al leerlo. Una entrega que ya vino separada del Hub solo se saca.
+- **Pruebas.** `test/rotulador.test.mjs`.
 
 ## Para sumar una entrada
 

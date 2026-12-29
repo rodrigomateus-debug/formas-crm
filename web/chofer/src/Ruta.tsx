@@ -6,6 +6,7 @@ import { conTope, ubicacion } from './ubicacion';
 import { hhmm, simular } from '../../src/ruta';
 import { Icono } from './iconos';
 import { telefono } from './instalar';
+import { movVista } from '../../src/movimientos';
 
 // El recorrido de hoy (pedido de Rodrigo del 12/11/2026): las paradas en el orden que armó Logística en el Cronograma
 // del CRM, con la hora aproximada de llegada, qué hay que retirar o entregar y un botón para abrir el mapa del celular.
@@ -14,6 +15,9 @@ import { telefono } from './instalar';
 // Si no tiene recorrido asignado (o no hay señal), no se muestra nada: la app sigue siendo la de los remitos.
 
 const TIPO: Record<string, string> = { entrega: 'Entregar', retiro_proveedor: 'Retirar', retiro_impresor: 'Retirar', egreso: 'Dejar' };
+// Qué se hace en la parada, con los colores, los íconos y las palabras de Depósito y el Cronograma (movimientos.ts).
+const movsDe = (p: ParadaChofer) => [...new Map(p.movimientos.map((m) => { const v = movVista(m.tipo, { expreso: !!p.expreso || !!p.envios?.length }); return [v.texto, v] as const; })).values()];
+const ICONO_MOV = { company: 'cliente', printer: 'impresor', bag: 'proveedor', home: 'cliente', truck: 'expreso' } as const;
 const MOTIVOS: Array<[string, string]> = [['nadie', 'No había nadie'], ['cerrado', 'Estaba cerrado'], ['direccion', 'No encontré la dirección'], ['rechazo', 'No lo quisieron recibir'], ['no_listo', 'No estaba listo'], ['otro', 'Otro motivo']];
 const num = new Intl.NumberFormat('es-AR');
 // Con el número que da el proveedor o el impresor para retirar, que es lo que el chofer tiene que pedir.
@@ -271,7 +275,7 @@ export function RutaHoy({ enLinea, alEntregar }: { enLinea: boolean; alEntregar:
                     <div className="ruta-fila">
                       <button type="button" className="ruta-parada" aria-haspopup="dialog" onClick={() => abrir(p.clave)}>
                         <span className="ruta-n">{hecha ? '✓' : estado === 'fallo' ? '!' : i + 1}</span>
-                        <span className="ruta-quien"><strong>{p.nombre}</strong>{p.envios && p.envios.length > 1 ? <span>Despachar {p.envios.length} envíos: {p.envios.map((e) => e.cliente).join(', ')}</span>
+                        <span className="ruta-quien"><strong>{p.nombre}</strong>{movsDe(p).map((m) => <span key={m.texto} className={`ruta-mov mov-${m.k}`}><Icono nombre={ICONO_MOV[m.icono]} tamano={16} />{m.texto}</span>)}{p.envios && p.envios.length > 1 ? <span>Despachar {p.envios.length} envíos: {p.envios.map((e) => e.cliente).join(', ')}</span>
                           : p.expreso && <span>Expreso: despachar para {p.expreso.cliente}{p.expreso.guia ? ` · guía ${p.expreso.guia}` : ''}</span>}<span>{p.direccion ?? 'Sin dirección: preguntale a Logística'}{p.detalle ? ` · ${p.detalle}` : ''}</span>
                           {estado === 'fallo' && <em>{MOTIVOS.find((m) => m[0] === p.visita!.motivo)?.[1] ?? 'No se pudo'}{p.visita!.nota ? `: ${p.visita!.nota}` : ''}</em>}
                           {estado === 'salteada' && <em>La dejaste para después</em>}
@@ -350,7 +354,6 @@ function ElegirApp({ p, alElegir, alCerrar }: { p: ParadaChofer; alElegir: (k: A
 // entrara a la parada, con el lugar y la dirección grandes, qué hacer, a quién preguntar y, abajo y siempre a mano, los
 // botones. Se vuelve con la flecha o con el «atrás» del celular. Después de hacerla queda abierta (para la foto del remito)
 // y ofrece la siguiente.
-const QUE: Record<string, string> = { entrega: 'Entrega', retiro_proveedor: 'Retiro', retiro_impresor: 'Retiro', egreso: 'Egreso' };
 function PantallaParada({ p, n, total, llega, sinUbicar, tarde, hecha, conFoto, enLinea, app, siguiente, alElegirApp, alMarcar, alEntregar, alVolver, alSiguiente, envioListo, alGuia }: {
   p: ParadaChofer; n: number; total: number; llega: number; sinUbicar: boolean; tarde: boolean; hecha: boolean; conFoto: boolean; enLinea: boolean; app: AppMapa | null;
   siguiente: ParadaChofer | null; alElegirApp: (k: AppMapa) => void; alMarcar: (resultado: 'hecho' | 'no_se_pudo' | 'salteada' | null, motivo?: string, nota?: string) => void;
@@ -381,7 +384,7 @@ function PantallaParada({ p, n, total, llega, sinUbicar, tarde, hecha, conFoto, 
     alMarcar(resultado, m, n2);
     setPaso('botones');
   }
-  const tipos = [...new Set([...p.movimientos.map((m) => QUE[m.tipo] ?? m.tipo), ...(encs.length ? ['Encargo'] : [])])];
+  const movs = movsDe(p);
   const estado = hecha ? { t: conFoto ? 'Hecha' : envios.length ? 'Hecha · falta la guía de algún envío' : 'Hecha · falta la foto del remito', c: conFoto ? 'bien' : 'mal' }
     : p.visita?.resultado === 'no_se_pudo' ? { t: `No se pudo: ${MOTIVOS.find((x) => x[0] === p.visita!.motivo)?.[1] ?? 'otro motivo'}${p.visita.nota ? ` (${p.visita.nota})` : ''}`, c: 'mal' }
     : p.visita?.resultado === 'salteada' ? { t: 'La dejaste para después', c: 'neutro' } : { t: 'Pendiente', c: 'acento' };
@@ -397,7 +400,7 @@ function PantallaParada({ p, n, total, llega, sinUbicar, tarde, hecha, conFoto, 
         <section className="parada-hero">
           <span className={`parada-estado ${estado.c}`}>{estado.t}</span>
           <h2 id="parada-titulo">{p.nombre}</h2>
-          {tipos.length > 0 && <p className="parada-tipos">{tipos.map((t) => <span key={t}>{t}</span>)}</p>}
+          {(movs.length > 0 || encs.length > 0) && <p className="parada-tipos">{movs.map((m) => <span key={m.texto} className={`mov-${m.k}`}><Icono nombre={ICONO_MOV[m.icono]} tamano={18} />{m.texto}</span>)}{encs.length > 0 && <span>Encargo</span>}</p>}
           {envios.length > 0 ? <p className="parada-despacho">Despachá {envios.length === 1 ? <>lo de <b>{envios[0].cliente}</b> y sacá la foto de la guía.</> : <>{envios.length} envíos y sacá la foto de cada guía.</>}</p>
             : p.expreso && <p className="parada-expreso">Es un expreso: dejá la mercadería para <b>{p.expreso.cliente}</b>{p.expreso.guia ? ` · guía ${p.expreso.guia}` : ''}</p>}
           <p className="parada-dir"><Icono nombre="lugar" tamano={22} /><span>{p.direccion ?? 'Sin dirección: preguntale a Logística'}{p.detalle && <><br /><b>{p.detalle}</b></>}</span></p>

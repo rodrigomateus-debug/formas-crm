@@ -5,8 +5,10 @@
 // Reglas de la térmica: negro puro (sin grises ni tramas), letra de 7 pt para arriba y trazos de 0,25 mm o más (2 puntos a
 // 203 dpi). Cada módulo del QR mide 0,75 mm: 6 puntos justos a 203 dpi, para que no salgan desparejos.
 import { LOGO, LOGO_VISTA, QR, QR_LADO } from './rotuloMarca';
+import { llenar, partes } from './porBulto';
 
-export interface ItemRotulo { cantidad: number | null; nombre: string }
+// `nota`: lo que lleva la entrega entera y el PDV, para que se entienda la cantidad de la caja.
+export interface ItemRotulo { cantidad: number | null; nombre: string; nota?: string }
 export interface DatosRotulo {
   destinatario: string; contacto: string; calle: string; localidad: string;
   expreso: string; pdv: string; unidad: string; fragil: boolean;
@@ -24,24 +26,69 @@ export const medidaRotulo = (id: unknown) => MEDIDAS_ROTULO.find((m) => m.id ===
 
 // Las cajas de una entrega. `renglones`: los bultos que anotó la mesa (deposito.ts), cada uno con sus productos; los de un solo
 // producto llevan ese producto, y si hay alguno combinado (sin producto o con varios) cuenta solo lo combinado, como en
-// «Bultos totales». Si la cantidad pedida no es la anotada, no se sabe qué va en cada caja: todas dicen el contenido entero.
-export interface ProductoRotulo { id: string; nombre: string; cantidad: number | null }
-export interface RenglonRotulo { cantidad: number; productos: string[] }
+// «Bultos totales». Con un solo producto, está en todas. Si no se sabe qué va en cada caja, todas dicen el contenido entero.
+// `total`: lo que lleva todo el PDV de ese producto, si se sabe.
+export interface ProductoRotulo { id: string; nombre: string; cantidad: number | null; total?: number | null }
+// `por_caja`: cuántos entran en cada una de esas cajas, si se dijo (porBulto.ts): la última lleva lo que sobra.
+export interface RenglonRotulo { cantidad: number; productos: string[]; por_caja?: number }
 export const MAX_ROTULOS = 200;
+// Cuánto va en cada caja (pedido de Rodrigo del 29/12/2026). `repartir`: la cantidad se divide en partes iguales entre las cajas
+// del producto (1.000 en 3: 334, 333 y 333). `manual`: lo que dijo la persona, por producto y en el orden de las cajas.
+export type Reparto = Record<string, number[]>;
+export interface OpcionesReparto { repartir?: boolean; manual?: Reparto | null }
 const cuentan = (rs: RenglonRotulo[]) => { const aMano = rs.filter((r) => r.productos.length !== 1); return aMano.length ? aMano : rs; };
 export const totalRenglones = (rs: RenglonRotulo[]) => cuentan(rs).reduce((n, r) => n + r.cantidad, 0);
-export function armarBultos(productos: ProductoRotulo[], renglones: RenglonRotulo[], total: number): BultoRotulo[] {
-  const de = Math.min(MAX_ROTULOS, Math.max(0, Math.floor(total) || 0));
-  const item = (p: ProductoRotulo, cajas: number): ItemRotulo => (cajas > 1 && p.cantidad != null
-    ? { cantidad: null, nombre: `${p.nombre} (${num.format(p.cantidad)} en ${num.format(cajas)} bultos)` } : { cantidad: p.cantidad, nombre: p.nombre });
-  const todos = productos.map((p) => item(p, 1));
-  const rs = cuentan(renglones);
-  const cajas: Array<Omit<BultoRotulo, 'n' | 'de'>> = totalRenglones(renglones) === de ? rs.flatMap((r) => {
+const cuantas = (total: number) => Math.min(MAX_ROTULOS, Math.max(0, Math.floor(total) || 0));
+
+// Qué productos van en cada caja; null: no se sabe.
+function enCadaCaja(productos: ProductoRotulo[], renglones: RenglonRotulo[], de: number): Array<ProductoRotulo[] | null> {
+  if (totalRenglones(renglones) !== de) return Array.from({ length: de }, () => (productos.length === 1 ? productos : null));
+  return cuentan(renglones).flatMap((r) => {
     const suyos = productos.filter((p) => r.productos.includes(p.id));
-    return Array.from({ length: r.cantidad }, () => (suyos.length
-      ? { items: suyos.map((p) => item(p, rs.filter((x) => x.productos.includes(p.id)).reduce((n, x) => n + x.cantidad, 0))), propio: true } : { items: todos, propio: false }));
-  }) : Array.from({ length: de }, () => (productos.length === 1 ? { items: [item(productos[0], de)], propio: true } : { items: todos, propio: false }));
-  return cajas.map((c, i) => ({ ...c, n: i + 1, de }));
+    return Array.from({ length: r.cantidad }, () => (suyos.length ? suyos : productos.length === 1 ? productos : null));
+  });
+}
+// Cuántos entran en cada caja, si se dijo; vale solo si las cajas son las anotadas.
+const topesDe = (renglones: RenglonRotulo[], de: number): Array<number | null> => (totalRenglones(renglones) !== de ? Array.from({ length: de }, () => null)
+  : cuentan(renglones).flatMap((r) => Array.from({ length: r.cantidad }, () => (r.productos.length === 1 && r.por_caja) || null)));
+export const seSabeQueVa = (productos: ProductoRotulo[], renglones: RenglonRotulo[], total: number) => enCadaCaja(productos, renglones, cuantas(total)).every(Boolean);
+
+export function armarBultos(productos: ProductoRotulo[], renglones: RenglonRotulo[], total: number, { repartir = true, manual }: OpcionesReparto = {}): BultoRotulo[] {
+  const de = cuantas(total);
+  const suyos = manual ? Array.from({ length: de }, (_, i) => productos.filter((p) => !manual[p.id] || manual[p.id][i] > 0)) : enCadaCaja(productos, renglones, de);
+  const divide = repartir && suyos.every(Boolean), topes = topesDe(renglones, de);
+  const nota = (p: ProductoRotulo, k: number) => [k > 1 && p.cantidad != null ? `${num.format(p.cantidad)} en ${k === de ? 'los ' : ''}${num.format(k)} bultos` : '',
+    p.total != null && p.cantidad != null && p.total > p.cantidad ? `${num.format(p.total)} en el PDV` : ''].filter(Boolean).join(', ') || undefined;
+  return suyos.map((ps, i) => ({ n: i + 1, de, propio: !!ps, items: (ps ?? productos).map((p): ItemRotulo => {
+    const cajas = ps ? suyos.flatMap((x, j) => (x?.includes(p) ? [j] : [])) : [i];
+    const k = cajas.length, q = p.cantidad;
+    const cantidad = manual?.[p.id] ? manual[p.id][i] : q == null || (k === 1 && topes[cajas[0]] == null) ? q : divide ? llenar(q, cajas.map((j) => topes[j]))?.[cajas.indexOf(i)] ?? null : k === 1 ? q : null;
+    return { cantidad, nombre: p.nombre, nota: nota(p, k) };
+  }) }));
+}
+
+// El punto de partida para decir a mano qué va en cada caja: lo que ya se sabe o, si no, partes iguales en todas.
+export function repartoInicial(productos: ProductoRotulo[], renglones: RenglonRotulo[], total: number): Reparto {
+  const de = cuantas(total), cajas = enCadaCaja(productos, renglones, de), saben = cajas.every(Boolean), topes = topesDe(renglones, de);
+  return Object.fromEntries(productos.filter((p) => p.cantidad != null).map((p) => {
+    const van = cajas.flatMap((x, i) => (!saben || x!.includes(p) ? [i] : []));
+    const ps = (saben && llenar(p.cantidad!, van.map((i) => topes[i]))) || (Number.isInteger(p.cantidad) ? partes(p.cantidad!, van.length || 1) : [p.cantidad!]);
+    return [p.id, cajas.map((_, i) => ps[van.indexOf(i)] ?? 0)];
+  }));
+}
+// Lo que no cierra de un reparto a mano, o ''. Los bultos siempre suman lo que lleva la entrega.
+export const sumaReparto = (xs: number[]) => Math.round(xs.reduce((n, x) => n + x, 0) * 1000) / 1000;
+export function faltaReparto(productos: ProductoRotulo[], total: number, manual?: Reparto | null) {
+  if (!manual) return '';
+  const de = cuantas(total);
+  for (const p of productos) {
+    const xs = manual[p.id];
+    if (!xs || p.cantidad == null) continue;
+    if (xs.length !== de || xs.some((x) => !Number.isFinite(x) || x < 0)) return `Revisá cuánto de ${p.nombre} va en cada bulto.`;
+    if (sumaReparto(xs) !== p.cantidad) return `De ${p.nombre}, los bultos suman ${num.format(sumaReparto(xs))} y son ${num.format(p.cantidad)}.`;
+  }
+  const vacia = armarBultos(productos, [], total, { manual }).find((b) => !b.items.length);
+  return vacia ? `El bulto ${vacia.n} quedó vacío.` : '';
 }
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -54,7 +101,7 @@ const comas = (s: string) => s.replace(/\s+/g, ' ').replace(/ ?,(?: ?,)+/g, ',')
 const juntos = (s: string) => s.replace(/(\d) (?=\d)/g, '$1\u00a0');
 
 function hoja(d: DatosRotulo, b: BultoRotulo) {
-  const items = b.items.map((i) => `<li>${i.cantidad != null ? `<b>${esc(num.format(i.cantidad))}</b> ` : ''}${esc(i.nombre)}</li>`).join('');
+  const items = b.items.map((i) => `<li>${i.cantidad != null ? `<b>${esc(num.format(i.cantidad))}</b> ` : ''}${esc(i.nombre)}${i.nota ? ` <span class="nota">(${esc(i.nota)})</span>` : ''}</li>`).join('');
   return `<section class="rotulo">
   <header><svg class="logo" viewBox="${LOGO_VISTA}" role="img" aria-label="Formas"><path d="${LOGO}"/></svg>
     <p>Remitente: Formas Publicitarias SA<br>Matienzo 1308 (B1604AVB) Florida Oeste<br>Buenos Aires · Tel. 11 4760-9007</p></header>
@@ -92,6 +139,7 @@ function ajustar() {
       var n = lis.length - quedan; mas.textContent = 'y ' + n + (n === 1 ? ' producto más' : ' productos más') + ' (ver remito)';
     }
     var l = 1; while (ul.scrollHeight > ul.clientHeight + 1 && l > .7) { l -= .03; ul.style.setProperty('--l', l); }
+    if (ul.scrollHeight > ul.clientHeight + 1) ul.querySelectorAll('.nota').forEach(function (e) { e.remove(); });
     var d = r.querySelector('[data-bloque]'), t = 1;
     d.style.setProperty('--t', t);
     while ((d.scrollHeight > d.clientHeight + 1 || d.scrollWidth > d.clientWidth + 1) && t > .42) { t -= .02; d.style.setProperty('--t', t); }

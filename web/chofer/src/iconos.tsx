@@ -7,6 +7,11 @@ const TRAZOS: Record<string, ReactNode> = {
     <circle cx="12" cy="12.5" r="3.4" />
   </>),
   bien: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+  // Qué se hace en la parada (los mismos dibujos que en el Hub): el cliente, el impresor, el proveedor y el expreso.
+  cliente: <path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 9h4a1 1 0 0 1 1 1v11M8 8h3M8 12h3M8 16h3M3 21h18" />,
+  impresor: <path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M7 14h10v7H7z" />,
+  proveedor: <path d="M5 8h14l-1.2 12.1a1 1 0 0 1-1 .9H7.2a1 1 0 0 1-1-.9zM9 8V6.5a3 3 0 0 1 6 0V8" />,
+  expreso: <path d="M2.5 6.5h11v9h-11zM13.5 9.5h4l3 3v3h-7M6.5 18.5a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6zM17 18.5a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6z" />,
   // Un archivo adjunto (los de un encargo).
   clip: <path d="M20 11.5 12.3 19.2a5 5 0 0 1-7.1-7.1l8-8a3.4 3.4 0 0 1 4.8 4.8l-8 8a1.7 1.7 0 0 1-2.4-2.4l7.3-7.3" />,
   // Volver (la flecha de «Recorrido» en la pantalla de una parada).

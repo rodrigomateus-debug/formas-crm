@@ -1418,6 +1418,10 @@ table.prod-grid tr.prod-art-pieza td.prod-nombre::after { width: calc(var(--sub)
 table.prod-grid tr.prod-art .prod-sub-btn { position: absolute; left: 35px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; z-index: 1;
   background: var(--ui-surface); border-radius: var(--r-pill); }
 table.prod-grid tr.prod-art:hover .prod-sub-btn { background: var(--row-hover); }
+/* Un artículo desglosado es el resumen de sus piezas: se lee en gris, sin competir con lo que se carga en ellas. */
+table.prod-grid tr.prod-art-resumen .prod-art-txt > .ellipsis, table.prod-grid tr.prod-art-resumen .fecha-btn, table.prod-grid tr.prod-art-resumen td.numcell,
+table.prod-grid tr.prod-art-resumen td.opcion-cell .input { color: var(--ui-ink-2); font-weight: 400; }
+table.prod-grid tr.prod-art-resumen .fecha-btn.fecha-alerta { color: var(--ui-negative-ink); }
 table.prod-grid tr.prod-art-sub .prod-art-t { padding-left: var(--sub); }
 table.prod-grid tr.prod-art-sub td.prod-nombre::after { left: calc(var(--sg) + 23px); width: calc(var(--sub) - var(--sg) - 17px); }
 table.prod-grid tr.prod-art-sub td.prod-nombre .prod-art-t::before { content: ''; position: absolute; left: calc(var(--sg) + 23px); top: 0; bottom: 0; border-left: 1.5px solid var(--ui-line-strong); }
@@ -1438,7 +1442,7 @@ table.prod-grid tr.prod-art-con-sub:not(:has(+ tr.prod-art-sub)) td.prod-nombre 
 @media (hover: hover) {
   .prod-al-pasar { opacity: 0; }
   tr:hover > td > .prod-al-pasar, .prod-al-pasar:focus-visible { opacity: 1; }
-  table.prod-grid .prod-art-acc { position: absolute; top: 1px; bottom: 1px; right: 0; margin: 0; padding: 0 8px; opacity: 0; }
+  table.prod-grid .prod-art-acc { position: absolute; top: 1px; bottom: 1px; right: 0; margin: 0; padding: 0 4px; opacity: 0; }
   table.prod-grid tr.prod-art:hover .prod-art-acc, table.prod-grid .prod-art-acc:has(:focus-visible) { opacity: 1; }
   table.prod-grid tr.prod-art .prod-art-t, table.prod-grid tr.prod-art .prod-art-txt, table.prod-grid tr.prod-art .prod-art-linea2, table.prod-grid .prod-art-acc { background: inherit; }
   .prod-wrap:not([data-corrida]) .con-creado tr.prod-art td.prod-nombre { overflow: visible; }
@@ -3876,6 +3880,7 @@ body.movil .chispin-zona .chispin-lugar { transform: scale(.8); transform-origin
 
 /* Productos con talle en las tarjetas del cronograma (Cronograma.tsx): el producto con la suma y, abajo, cada talle con lo
    que va de ese talle; con permiso, un clic anota su demasía. */
+.cr-t-prods .cr-t-piezas { display: block; color: var(--ui-ink-2); font-size: 11.5px; }
 .cr-t-talles { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 2px; }
 .cr-t-prods .cr-t-talles span, .cr-t-talle { overflow-wrap: normal; }
 .cr-t-talle { display: inline-flex; align-items: baseline; gap: 3px; padding: 0 5px; border: 1px solid color-mix(in srgb, var(--k) 35%, var(--ui-line));

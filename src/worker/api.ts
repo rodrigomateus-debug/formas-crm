@@ -40,7 +40,7 @@ import { cronogramaVentas, diasVentas, direccionesVentas } from './cronogramaVen
 import { resolverCantidad, resolverQuitado } from './cambiosFinnegans';
 import { avisarBocetoMal, avisarFaltaBoceto, marcarBoceto } from './bocetoProduccion';
 import { vincularOc } from './ocManual';
-import { agregarOpcion, combinarOpciones, guardarMailProduccion, buscarEmpresasParaOpcion, listaOpciones, agregarPieza, borrarPieza, fotoDeProducto, fotoPieza, renombrarPieza, servirFotoPieza, editarProduccion, editarProduccionGrupo, editarProduccionLote, guardarProduccionConfig, produccionConfig, produccionDeEmpresa, produccionDePedido, puedeEditarProduccion, recalcularPorServicios, replicaClickup, sumarPersonasProduccion, vistaProduccion } from './produccion';
+import { agregarOpcion, combinarOpciones, guardarMailProduccion, buscarEmpresasParaOpcion, listaOpciones, agregarPiezas, borrarPieza, fotoDeProducto, fotoPieza, renombrarPieza, servirFotoPieza, editarProduccion, editarProduccionGrupo, editarProduccionLote, guardarProduccionConfig, produccionConfig, produccionDeEmpresa, produccionDePedido, puedeEditarProduccion, recalcularPorServicios, replicaClickup, sumarPersonasProduccion, vistaProduccion } from './produccion';
 import { adjuntosSql, armarAdjuntos, armarFotos, extrasDePedidos, fotosSql, orderProducts, type Adjuntos } from './productos';
 import { cambiarTipo } from './servicios';
 import { numeroPdv, vincularNegocio } from './vinculos';
@@ -2742,10 +2742,10 @@ api.post('/produccion/opciones', async (c) => {
 });
 // Empresas para elegir al agregar un proveedor o impresor (todas, también clientes; solo nombre, CUIT y relación): ?q=.
 api.get('/produccion/opciones/empresas', async (c) => c.json(await buscarEmpresasParaOpcion(c.env.DB, c.get('ctx'), c.req.query('q'))));
-// Una pieza de un kit desglosado, dentro del artículo del kit: { nombre }.
+// Las piezas de un artículo desglosado: { nombres: [] } (la primera vez, dos o más) o { nombre } para sumar una.
 api.post('/produccion/:task/piezas', async (c) => {
-  const b = await c.req.json<{ nombre?: unknown }>();
-  return c.json(await agregarPieza(c.env, c.get('ctx'), c.req.param('task'), b.nombre));
+  const b = await c.req.json<{ nombre?: unknown; nombres?: unknown }>();
+  return c.json(await agregarPiezas(c.env, c.get('ctx'), c.req.param('task'), b.nombres ?? b.nombre));
 });
 // Una foto que llega de la pantalla (multipart «foto») o de Claude (JSON { base64, tipo } o { url }).
 async function fotoSubida(c: Context<App>) {

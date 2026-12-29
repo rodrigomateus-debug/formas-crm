@@ -5,6 +5,7 @@
 // Lo único que guarda es un expreso nuevo, en la libreta (nuevoExpreso). Lo que la persona divide o corrige queda en su navegador y no toca el pedido, el Cronograma ni los bultos.
 import type { Ctx, Env, User } from './env';
 import { HttpError } from './env';
+import { SIN_PIEZAS_SQL } from './kits';
 import { nombreParaImpresor } from './articuloCorto';
 import { entregasDePdv, expresosDeLibreta, hoyBsAs, rutaDelDia, SIN_FECHA, sumarDias } from './cronograma';
 import { conRenglones, tarjetasDeposito, veDeposito } from './deposito';
@@ -32,7 +33,7 @@ export async function buscarParaRotular(db: D1Database, user: User, q: unknown):
     const hoy = hoyBsAs();
     const { results } = await db.prepare(`SELECT p.npdv, p.cliente, p.unidad, p.estado, MIN(COALESCE(a.entrega_real, p.entrega_real)) AS fecha
         FROM produccion p JOIN produccion a ON a.pdv_task = p.task_id
-        WHERE p.es_pdv = 1 AND p.npdv IS NOT NULL AND p.${VIVO} AND p.estado <> 'entregados' AND a.${VIVO} AND a.estado <> 'entregados'
+        WHERE p.es_pdv = 1 AND p.npdv IS NOT NULL AND p.${VIVO} AND p.estado <> 'entregados' AND a.${VIVO} AND a.estado <> 'entregados' AND ${SIN_PIEZAS_SQL('a')}
           AND COALESCE(a.entrega_real, p.entrega_real) BETWEEN ? AND ? AND NOT EXISTS (SELECT 1 FROM cronograma_hechos h WHERE h.task_id = a.task_id AND h.tipo = 'entrega')
         GROUP BY p.task_id ORDER BY fecha, p.npdv LIMIT 60`).bind(sumarDias(hoy, -7), `${sumarDias(hoy, 7)}~`).all<FilaPdv>();
     return { proximas: true, pdvs: results.map(aPdv) };
@@ -41,7 +42,7 @@ export async function buscarParaRotular(db: D1Database, user: User, q: unknown):
   const esNumero = /^\d+$/.test(numero);
   if (!esNumero && texto.length < 2) return { proximas: false, pdvs: [] };
   const nombre = texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  const { results } = await db.prepare(`SELECT p.npdv, p.cliente, p.unidad, p.estado, COALESCE(p.entrega_real, (SELECT MIN(a.entrega_real) FROM produccion a WHERE a.pdv_task = p.task_id AND a.es_pdv = 0)) AS fecha
+  const { results } = await db.prepare(`SELECT p.npdv, p.cliente, p.unidad, p.estado, COALESCE(p.entrega_real, (SELECT MIN(a.entrega_real) FROM produccion a WHERE a.pdv_task = p.task_id AND a.es_pdv = 0 AND ${SIN_PIEZAS_SQL('a')})) AS fecha
       FROM produccion p WHERE p.es_pdv = 1 AND p.npdv IS NOT NULL AND p.${VIVO} AND ${esNumero ? 'ltrim(p.npdv, \'0\') LIKE ?' : `${sinTildesSql('p.cliente')} LIKE ?`}
       ORDER BY CAST(p.npdv AS INTEGER) DESC LIMIT 30`).bind(esNumero ? likeEmpieza(numero.replace(/^0+/, '')) : likeContiene(nombre)).all<FilaPdv>();
   return { proximas: false, pdvs: results.map(aPdv) };

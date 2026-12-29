@@ -60,7 +60,8 @@ interface Articulo {
   talle?: string | null;           // su talle, si es una prenda con talles (talles.ts)
   grupo?: string | null;           // los talles del mismo producto comparten la clave y vienen seguidos, en el orden de los talles
   kit?: { task_id: string; nombre: string } | null;   // pieza de un kit que se compra entero y Producción desglosa (kitsDesglosados)
-  piezas?: number;   // kit con piezas: su estado sale de ellas (estadoDeKit) y no se cambia a mano
+  // Desglosado en piezas: es el resumen de ellas (kits.ts) y lo que se cambia acá va a todas. `varios`: en qué no coinciden.
+  piezas?: number; varios?: string[];
   de?: string;       // subartículo creado desde otro artículo (pieza de un kit): el task_id del artículo del que cuelga
   np?: string | null;   // el NP del proveedor: el del producto o el general del pedido (se carga en los productos del pedido)
   mail_impresor?: { at: string; para: string; confirmado: boolean };   // el último mail que salió a su impresor
@@ -110,6 +111,11 @@ export function productosDe(p: Pdv): Producto[] {
   }
   return out;
 }
+// Cuántos productos son: las piezas de un artículo desglosado van con él.
+const cuantosProductos = (p: Pdv) => { const ids = new Set(p.articulos.map((a) => a.task_id)); return productosDe(p).filter((x) => x.k === 'grupo' || !x.a.de || !ids.has(x.a.de)).length; };
+// Lo que se cambia en un artículo desglosado va a sus piezas que faltan entregar (como en el servidor, piezasQueVan).
+const piezasDe = (p: Pdv, id: string) => { const ps = (p.articulos_pdv ?? p.articulos).filter((a) => a.de === id); const ab = ps.filter((a) => !CERRADOS.includes(a.estado)); return ab.length ? ab : ps; };
+const NOTA_PIEZAS = 'Sale de sus piezas. Si lo cambiás acá, va a todas.';
 // El valor de todos los talles, si es el mismo (si no, undefined: «Varios»).
 const comun = <T,>(xs: T[]): T | undefined => (xs.length && xs.every((x) => x === xs[0]) ? xs[0] : undefined);
 const VARIOS = '__varios';
@@ -119,7 +125,7 @@ interface Estado { status: string; color: string; type: string; de_ventas?: true
 interface Vista { pdvs: Pdv[]; personas: Persona[]; opciones: Opcion[]; estados: Estado[]; config: ConfigProduccion; unidades: string[]; puede_editar: boolean }
 // `replica_clickup` apagada: el Hub es la fuente de Producción y no se escribe ni se lee ClickUp (produccionhub.ts).
 interface ConfigProduccion { unidades: string[]; replica_clickup?: boolean; hub_desde?: string | null }
-// 'pieza': no es un campo, es «Agregar pieza» en el artículo de un kit (valor: el nombre; POST /produccion/:task/piezas).
+// 'pieza': no es un campo, es «Agregar pieza» en el artículo de un kit (valor: los nombres; POST /produccion/:task/piezas).
 // 'pieza_nombre', 'pieza_foto' (FormData o null; la foto, de cualquier artículo) y 'pieza_borrar': el «Editar» de un subartículo (PATCH/DELETE /produccion/:task/pieza y /foto).
 // 'quitado': un artículo «Quitado en Finnegans» (valor: 'anular' o 'mantener'; POST /produccion/:task/quitado-finnegans).
 // 'cantidad_fin': la cantidad que cambió en Finnegans (valor: 'usar' o 'mantener'; POST /produccion/:task/cantidad-finnegans).
@@ -416,7 +422,7 @@ export default function ProduccionPage() {
   // Si el cambio de estado necesita saber cómo está el boceto, primero se pregunta (VentanaBoceto) y se sigue con la respuesta.
   const [pregunta, setPregunta] = useState<PreguntaDeBoceto | null>(null);
   const preguntar = (pdv: Pdv, tareas: string[], campo: Campo, valor: unknown, seguir: (b: MarcaBoceto) => void) => {
-    const arts = pdv.articulos.filter((a) => tareas.includes(a.task_id));
+    const arts = pdv.articulos.filter((a) => tareas.includes(a.task_id)).flatMap((a) => (a.piezas ? piezasDe(pdv, a.task_id) : [a]));
     const texto = arts.length > 1 ? pdv.grupos?.[arts[0].grupo ?? '']?.nombre ?? `${arts.length} productos` : arts[0]?.nombre ?? '';
     if (campo === 'boceto') { setPregunta({ motivo: 'marcar', texto, actual: arts[0]?.boceto, sinLogo: arts[0]?.sin_logo, archivo: conArchivo(arts), responder: (b) => marcarBoceto(pdv, tareas, b) }); return true; }
     const motivo = campo === 'estado' ? quePreguntar(arts, String(valor)) : null;
@@ -443,9 +449,9 @@ export default function ProduccionPage() {
     const consulta = numeroCarga.current;
     if (campo === 'pieza') {
       try {
-        const { resultado: r, ultimo } = await guardarPdv(pdv.task_id, () => http<{ pdv: Pdv | null }>('POST', `/produccion/${encodeURIComponent(taskId)}/piezas`, { nombre: valor }));
+        const { resultado: r, ultimo } = await guardarPdv(pdv.task_id, () => http<{ pdv: Pdv | null }>('POST', `/produccion/${encodeURIComponent(taskId)}/piezas`, { nombres: valor }));
         ponerPdv(r, ultimo, consulta);
-        toast(`Listo: ${String(valor)} quedó como pieza del kit`);
+        toast((valor as string[]).length === 1 ? `Listo: se agregó ${(valor as string[])[0]}` : `Listo: quedó en ${(valor as string[]).length} piezas, con los datos que ya tenía`);
       } catch (e) { toast((e as Error).message, true); throw e; }
       return;
     }
@@ -566,7 +572,9 @@ export default function ProduccionPage() {
     // de creación filtra el PDV entero.
     const { creado: _creado, ...deProductos } = columnas;
     const porColumna = hayFiltros(deProductos);
-    const queda = (a: Articulo) => (!porColumna || cumple(a, deProductos, ctxFiltros)) && (!soloSinBoceto || sinBoceto(a.boceto));
+    const sola = (a: Articulo) => (!porColumna || cumple(a, deProductos, ctxFiltros)) && (!soloSinBoceto || sinBoceto(a.boceto));
+    // El artículo de una pieza que cumple también queda: sin él no se sabe de qué es.
+    const queda = (a: Articulo, _i: number, arts: Articulo[]) => sola(a) || (!!a.piezas && arts.some((x) => x.de === a.task_id && sola(x)));
     const pdvs = porColumna || soloSinBoceto ? v.pdvs.map((p) => ({ ...p, articulos: p.articulos.filter(queda), articulos_pdv: p.articulos })).filter((p) => p.articulos.length) : v.pdvs;
     return pdvs.filter((p) => {
       if (!cumpleCreado(p.creado, columnas) || !cumpleEntrega(p, columnas)) return false;
@@ -658,7 +666,7 @@ export default function ProduccionPage() {
   const fueraDeRango = useMemo(() => (v?.pdvs ?? []).filter((p) => !cumpleCreado(p.creado, columnas)
     && (p.articulos.length ? p.articulos.some((a) => !CERRADOS.includes(a.estado)) : !CERRADOS.includes(p.estado))).length, [v, columnas]);
   // Un producto con talles cuenta una vez.
-  const articulos = filtrados.reduce((n, p) => n + productosDe(p).length, 0);
+  const articulos = filtrados.reduce((n, p) => n + cuantosProductos(p), 0);
   const soloLectura = v && !v.puede_editar;
   // Lo elegido que se ve (con los filtros de ahora): solo eso se cambia. Un PDV entero (todos sus artículos que se ven)
   // va también él, para sus campos propios (asignados, entrega real).
@@ -671,7 +679,7 @@ export default function ProduccionPage() {
       const suyos = p.articulos.filter((a) => elegidos.has(a.task_id));
       if (!suyos.length) continue;
       conAlgo++;
-      productos += productosDe(p).filter((x) => (x.k === 'art' ? elegidos.has(x.a.task_id) : x.talles.some((a) => elegidos.has(a.task_id)))).length;
+      productos += productosDe(p).filter((x) => (x.k === 'art' ? elegidos.has(x.a.task_id) && !(x.a.de && elegidos.has(x.a.de)) : x.talles.some((a) => elegidos.has(a.task_id)))).length;
       arts.push(...suyos.map((a) => a.task_id));
       if (suyos.length === p.articulos.length) pdvs.push(p.task_id);
     }
@@ -799,6 +807,11 @@ function aplicar(p: Pdv, taskId: string, campo: Campo, valor: unknown): Pdv {
     return { ...p, asignados: ids, articulos, asignados_todos: [...todos] };
   }
   if (p.task_id === taskId) return { ...p, [campo]: v };
+  // Un artículo desglosado: va a sus piezas, y él queda con ese valor.
+  if (p.articulos.some((a) => a.task_id === taskId && a.piezas)) {
+    const van = new Set(piezasDe(p, taskId).map((a) => a.task_id));
+    return { ...p, articulos: p.articulos.map((a) => (a.task_id === taskId ? { ...a, [campo]: v, varios: a.varios?.filter((c) => c !== campo) } : van.has(a.task_id) ? { ...a, [campo]: v } : a)) };
+  }
   return { ...p, articulos: p.articulos.map((a) => (a.task_id === taskId ? { ...a, [campo]: v } : a)) };
 }
 
@@ -938,13 +951,13 @@ export function Corrida({ pactada, real }: { pactada: string | null; real: strin
 
 // `varias`: en un producto con talles, los talles tienen fechas distintas («Varias»); elegir una la pone en todos.
 // `calculada`: la entrega real de un PDV con varios artículos (entregaPdv.ts): sale de ellos y no se cambia acá.
-function FechaCelda({ valor, editable, onChange, label, alerta, varias, calculada }: { valor: string | null; editable: boolean; onChange: (v: string) => void; label: string; alerta?: boolean; varias?: boolean; calculada?: boolean }) {
+function FechaCelda({ valor, editable, onChange, label, alerta, varias, calculada, nota }: { valor: string | null; editable: boolean; onChange: (v: string) => void; label: string; alerta?: boolean; varias?: boolean; calculada?: boolean; nota?: string }) {
   const texto = varias ? 'Varias' : dia(valor);
   if (calculada) return <span className={`fecha-calculada${alerta ? ' fecha-alerta' : ''}`} title="Se calcula sola: es la más alta de sus artículos. Cambiá la de cada artículo.">{texto || <span className="muted">—</span>}</span>;
   if (!editable) return <span className={alerta ? 'fecha-alerta' : undefined}>{texto || <span className="muted">—</span>}</span>;
   return (
     <SelectorFecha valor={valor} onElegir={onChange} className={`fecha-btn${alerta ? ' fecha-alerta' : ''}${texto ? '' : ' vacia'}`}
-      label={`${label}: ${texto || 'sin fecha'}. Cambiar`} title={alerta ? 'Ya pasó y no está listo' : 'Cambiar la fecha'}>
+      label={`${label}: ${texto || 'sin fecha'}. Cambiar`} title={alerta ? 'Ya pasó y no está listo' : nota ?? 'Cambiar la fecha'}>
       <span>{texto || '—'}</span><Icon name="meeting" size={13} />
     </SelectorFecha>
   );
@@ -1026,7 +1039,7 @@ const MODOS_ASIGNAR: Array<['sumar' | 'sacar' | 'reemplazar', string, string]> =
   ['reemplazar', 'Dejar solo a estas', 'Cada uno queda solo con las personas elegidas']];
 
 // La barra de abajo con lo elegido (como la de ClickUp): cuántos y qué cambiarles. Cada cambio pasa por los mismos permisos
-// y validaciones que de a uno; lo que no se pudo (otra unidad, un kit cuyo estado sale de sus piezas) se muestra con el
+// y validaciones que de a uno; lo que no se pudo (otra unidad, un pedido anulado) se muestra con el
 // motivo y el resto queda cambiado. La selección queda, para cambiar otro campo a los mismos.
 function BarraLote({ v, arts, pdvs, nPdv, nProductos, onLimpiar, onCambio }: {
   v: Vista; arts: string[]; pdvs: string[]; nPdv: number; nProductos: number; onLimpiar: () => void; onCambio: (pdvs: Pdv[]) => void;
@@ -1049,7 +1062,7 @@ function BarraLote({ v, arts, pdvs, nPdv, nProductos, onLimpiar, onCambio }: {
     if (enviando) return;
     // Una sola pregunta por el boceto: vale para los que la necesitan; los que ya lo tienen resuelto no cambian.
     if (campo === 'estado' && !boceto) {
-      const suyos = v.pdvs.flatMap((p) => p.articulos).filter((a) => arts.includes(a.task_id));
+      const suyos = v.pdvs.flatMap((p) => [...new Set(p.articulos.filter((a) => arts.includes(a.task_id)).flatMap((a) => (a.piezas ? piezasDe(p, a.task_id) : [a])))]);
       const motivo = quePreguntar(suyos, String(valor));
       const faltan = suyos.filter((a) => quePreguntar([a], String(valor))).length;
       if (motivo) {
@@ -1315,7 +1328,7 @@ function Lista({ lote, pdvs, v, editar, editarGrupo, abierto, algunoAbierto, onT
         <tbody>
           {!agrupar ? pdvs.map(fila) : grupos.map((g) => {
             const abiertoG = !cerradosG.has(g.k);
-            const art = g.pdvs.reduce((n, p) => n + productosDe(p).length, 0);
+            const art = g.pdvs.reduce((n, p) => n + cuantosProductos(p), 0);
             return (
               <Fragment key={`g-${g.k}`}>
                 <tr className="prod-grupo">
@@ -1411,7 +1424,7 @@ const GrupoPdv = memo(function GrupoPdv({ marcados, marcar, p, v, editar, editar
           <Asignados ids={p.asignados} personas={v.personas} editable label={`PDV ${p.npdv}`} nota={NOTA_PDV} onChange={(ids) => editar(p, p.task_id, 'asignados', ids)} />
           <OtrosEnArticulos p={p} personas={v.personas} />
         </span> : <Asignados ids={p.asignados_todos} personas={v.personas} editable={false} label={`PDV ${p.npdv}`} />}</td>}
-        {ver('cantidad') && <td className="numcell muted">{productos.length > 1 ? `${productos.length} art.` : ''}</td>}
+        {ver('cantidad') && <td className="numcell muted">{cuantosProductos(p) > 1 ? `${cuantosProductos(p)} art.` : ''}</td>}
         {ver('pactada') && <td className="prod-pactada" title="Entrega pactada: la que puso el comercial en Finnegans">{pactada ? dia(pactada) : <span className="muted">—</span>}</td>}
         {ver('real') && <td><span className="prod-real"><FechaCelda valor={p.entrega_real} editable={ed} label={`Entrega real del PDV ${p.npdv}`} alerta={atrasado(p.entrega_real)} calculada={p.entrega_editable === false} onChange={(x) => editar(p, p.task_id, 'entrega_real', x)} /><Corrida pactada={pactada} real={p.entrega_real} /></span></td>}
         {/* Las OC del pedido que no tiene ningún producto. */}
@@ -1423,7 +1436,7 @@ const GrupoPdv = memo(function GrupoPdv({ marcados, marcar, p, v, editar, editar
       </tr>
       {abierto && productos.map((x, i) => (x.k === 'art'
         ? (x.a.de && plegados.has(x.a.de) ? null
-          : <FilaArticulo key={x.a.task_id} casilla={casilla([x.a.task_id], `Elegir ${x.a.nombre}`)} marcada={!!mios?.has(x.a.task_id)} a={x.a} p={p} v={v} ed={ed} editar={editar} provs={provs} imps={imps} listo={listo} clic={clic} cls={cls} ocultas={ocultas}
+          : <FilaArticulo key={x.a.task_id} casilla={casilla(x.a.piezas ? [x.a.task_id, ...p.articulos.filter((a) => a.de === x.a.task_id).map((a) => a.task_id)] : [x.a.task_id], `Elegir ${x.a.nombre}${x.a.piezas ? ' (todas sus piezas)' : ''}`)} marcada={!!mios?.has(x.a.task_id)} a={x.a} p={p} v={v} ed={ed} editar={editar} provs={provs} imps={imps} listo={listo} clic={clic} cls={cls} ocultas={ocultas}
             plegado={x.a.piezas ? plegados.has(x.a.task_id) : undefined} onPlegar={() => alternarPlegado(x.a.task_id)}
             ultimoSub={!!x.a.de && (() => { const sig = productos[i + 1]; return !sig || sig.k !== 'art' || sig.a.de !== x.a.de; })()} />)
         : <Fragment key={`g-${x.clave}`}>
@@ -1450,8 +1463,11 @@ function FilaArticulo({ casilla, marcada, a, p, v, ed, editar, provs, imps, list
   const set = (c: Campo) => (x: unknown) => editar(p, a.task_id, c, x);
   const artListo = ['listo para entergar', 'entregados'].includes(a.estado);
   const atras = (f: string | null) => !!f && f < hoyIso() && !artListo && !listo;
+  // Desglosado: en gris, el resumen de sus piezas.
+  const nota = a.piezas ? NOTA_PIEZAS : undefined;
+  const varios = (c: string) => !!a.varios?.includes(c);
   return (
-    <tr className={`prod-art${enGrupo ? ' prod-art-talle' : ''}${a.de ? ' prod-art-sub' : a.kit ? ' prod-art-pieza' : ''}${plegado !== undefined ? ' prod-art-con-sub' : ''}${ultimoSub ? ' ultimo-sub' : ''}${CERRADOS.includes(a.estado) ? ' cerrado' : ''}${marcada ? ' lote' : ''}${cls}`} onClick={clic}>
+    <tr className={`prod-art${a.piezas ? ' prod-art-resumen' : ''}${enGrupo ? ' prod-art-talle' : ''}${a.de ? ' prod-art-sub' : a.kit ? ' prod-art-pieza' : ''}${plegado !== undefined ? ' prod-art-con-sub' : ''}${ultimoSub ? ' ultimo-sub' : ''}${CERRADOS.includes(a.estado) ? ' cerrado' : ''}${marcada ? ' lote' : ''}${cls}`} onClick={clic}>
       {casilla}
       <td className="prod-nombre">{enGrupo
         ? <div className="prod-art-t"><span className="prod-talle grande" title={`Talle ${a.talle}`}>{a.talle}</span><span className="ellipsis muted small" title={a.nombre}>{a.nombre}</span>
@@ -1465,20 +1481,20 @@ function FilaArticulo({ casilla, marcada, a, p, v, ed, editar, provs, imps, list
             {/* Abajo, solo lo que informa. Lo que se acciona va a la derecha del nombre y aparece al pasar el mouse. */}
             <div className="prod-art-linea2"><AccionesArticulo a={a} p={p} v={v} ed={ed} editar={editar} /><QuitadoFin a={a} puede={ed} resolver={(x) => editar(p, a.task_id, 'quitado', x)} /><CantidadFin a={a} puede={ed} resolver={(x) => editar(p, a.task_id, 'cantidad_fin', x)} /><ChipsArticulo a={a} p={p} v={v} onBoceto={ed ? () => editar(p, a.task_id, 'boceto', null) : undefined} /></div></div></div>}</td>
       {ver('creado') && <td />}
-      {ver('estado') && <td title={a.piezas ? 'El estado del kit sale de sus piezas: se cambia el de cada pieza.' : undefined}><EstadoCelda a={a} v={v} editable={ed && !a.piezas} onChange={set('estado')} /></td>}
-      {ver('asignado') && <td><Asignados ids={a.asignados} personas={v.personas} editable={v.puede_editar} onChange={set('asignados')} label={a.nombre} /></td>}
+      {ver('estado') && <td title={nota && `El de la pieza más atrasada. ${NOTA_PIEZAS}`}><EstadoCelda a={a} v={v} editable={ed} onChange={set('estado')} /></td>}
+      {ver('asignado') && <td><Asignados ids={a.asignados} personas={v.personas} editable={v.puede_editar} onChange={set('asignados')} label={a.nombre} nota={a.piezas ? 'Pasa a todas sus piezas.' : undefined} /></td>}
       {ver('cantidad') && <td className="numcell">{a.cantidad != null ? a.cantidad.toLocaleString('es-AR') : <span className="muted">—</span>}</td>}
       {ver('pactada') && <td />}
-      {ver('real') && <td><span className="prod-real"><FechaCelda valor={a.entrega_real} editable={ed} onChange={set('entrega_real')} label={`Entrega real de ${a.nombre}`} alerta={atras(a.entrega_real)} /><Corrida pactada={p.entrega_prometida ? p.entrega_prometida.slice(0, 10) : null} real={a.entrega_real} /></span></td>}
+      {ver('real') && <td><span className="prod-real"><FechaCelda valor={a.entrega_real} editable={ed} onChange={set('entrega_real')} label={`Entrega real de ${a.nombre}`} alerta={atras(a.entrega_real)} nota={nota && `La más alta de sus piezas. ${NOTA_PIEZAS}`} /><Corrida pactada={p.entrega_prometida ? p.entrega_prometida.slice(0, 10) : null} real={a.entrega_real} /></span></td>}
       {/* A un talle la OC se le elige en el renglón de su producto, y a la pieza de un kit, en el del kit. */}
       {ver('oc') && <td><OcCelda ocs={a.oc} libres={p.ocs_libres} editable={ed && !enGrupo && !a.kit && !ANULADOS.includes(a.estado)} onChange={(x) => editar(p, a.task_id, 'oc', x)} nombre={a.nombre} /></td>}
-      {ver('proveedor') && <td className="opcion-cell" title={a.proveedor_sku ? `Por el SKU ${a.proveedor_sku}` : undefined}><OpcionCelda v={v} campo="proveedor" valor={a.proveedor} editable={ed} onChange={set('proveedor')} opciones={provs} label={`Proveedor de ${a.nombre}`} /></td>}
-      {ver('impresor') && <td className="opcion-cell"><OpcionCelda v={v} campo="impresor" valor={a.impresor} editable={ed} onChange={set('impresor')} opciones={imps} label={`Impresor de ${a.nombre}`} /></td>}
-      {ver('ingreso_proveedor') && <td><FechaCelda valor={a.ingreso_proveedor} editable={ed} onChange={set('ingreso_proveedor')} label={`Ingreso del proveedor de ${a.nombre}`} /></td>}
-      {ver('retiro_proveedor') && <td><FechaCelda valor={a.retiro_proveedor} editable={ed} onChange={set('retiro_proveedor')} label={`Retiro del proveedor de ${a.nombre}`} /></td>}
-      {ver('egreso_impresor') && <td><FechaCelda valor={a.egreso_impresor} editable={ed} onChange={set('egreso_impresor')} label={`Egreso al impresor de ${a.nombre}`} /></td>}
-      {ver('retiro_impresor') && <td><FechaCelda valor={a.retiro_impresor} editable={ed} onChange={set('retiro_impresor')} label={`Retiro del impresor de ${a.nombre}`} /></td>}
-      {ver('ingreso_impresor') && <td><FechaCelda valor={a.ingreso_impresor} editable={ed} onChange={set('ingreso_impresor')} label={`Ingreso del impresor de ${a.nombre}`} /></td>}
+      {ver('proveedor') && <td className="opcion-cell" title={nota ?? (a.proveedor_sku ? `Por el SKU ${a.proveedor_sku}` : undefined)}><OpcionCelda v={v} campo="proveedor" valor={a.proveedor} varios={varios('proveedor')} editable={ed} onChange={set('proveedor')} opciones={provs} label={`Proveedor de ${a.nombre}`} /></td>}
+      {ver('impresor') && <td className="opcion-cell" title={nota}><OpcionCelda v={v} campo="impresor" valor={a.impresor} varios={varios('impresor')} editable={ed} onChange={set('impresor')} opciones={imps} label={`Impresor de ${a.nombre}`} /></td>}
+      {ver('ingreso_proveedor') && <td><FechaCelda valor={a.ingreso_proveedor} varias={varios('ingreso_proveedor')} nota={nota} editable={ed} onChange={set('ingreso_proveedor')} label={`Ingreso del proveedor de ${a.nombre}`} /></td>}
+      {ver('retiro_proveedor') && <td><FechaCelda valor={a.retiro_proveedor} varias={varios('retiro_proveedor')} nota={nota} editable={ed} onChange={set('retiro_proveedor')} label={`Retiro del proveedor de ${a.nombre}`} /></td>}
+      {ver('egreso_impresor') && <td><FechaCelda valor={a.egreso_impresor} varias={varios('egreso_impresor')} nota={nota} editable={ed} onChange={set('egreso_impresor')} label={`Egreso al impresor de ${a.nombre}`} /></td>}
+      {ver('retiro_impresor') && <td><FechaCelda valor={a.retiro_impresor} varias={varios('retiro_impresor')} nota={nota} editable={ed} onChange={set('retiro_impresor')} label={`Retiro del impresor de ${a.nombre}`} /></td>}
+      {ver('ingreso_impresor') && <td><FechaCelda valor={a.ingreso_impresor} varias={varios('ingreso_impresor')} nota={nota} editable={ed} onChange={set('ingreso_impresor')} label={`Ingreso del impresor de ${a.nombre}`} /></td>}
       <td />
     </tr>
   );
@@ -1493,14 +1509,14 @@ const llevaBoceto = (a: Articulo, ed: boolean) => ed && !a.piezas && !['listo pa
 function AccionesArticulo({ a, p, v, ed, editar, enGrupo }: { a: Articulo; p: Pdv; v: Vista; ed: boolean; enGrupo?: boolean; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => Promise<void> | void }) {
   const abierto = !CERRADOS.includes(a.estado);
   const pieza = ed && !a.kit && !a.de && !a.grupo && abierto;
-  const mail = v.puede_editar && !!a.impresor && abierto;
+  const mail = v.puede_editar && !!a.impresor && abierto && !a.piezas;   // desglosado: sale desde cada pieza
   const editarSub = ed && !!a.de;
   // Un genérico de Finnegans: solo su nombre, que la ficha no dice (Rodrigo 21/12/2026).
   const nombreGen = ed && !a.de && !!a.generico && abierto;
   return <div className="prod-art-acc" onClick={(e) => e.stopPropagation()}>
     {!enGrupo && editarSub && <BotonEditarSub a={a} editar={(c, x) => editar(p, a.task_id, c, x)} />}
     {!enGrupo && nombreGen && <BotonEditarSub a={a} soloNombre editar={(c, x) => editar(p, a.task_id, c, x)} />}
-    {!enGrupo && pieza && <BotonPieza a={a} agregar={(nombre) => editar(p, a.task_id, 'pieza', nombre)} />}
+    {!enGrupo && pieza && <BotonPieza a={a} agregar={(nombres) => editar(p, a.task_id, 'pieza', nombres)} />}
     {!enGrupo && !a.notas && <Notas a={a} p={p} v={v} icono />}
     {!enGrupo && llevaBoceto(a, ed) && <BotonBoceto nombre={a.nombre} onClick={() => editar(p, a.task_id, 'boceto', null)} />}
     {mail && <BotonMailImpresor a={a} editar={ed ? (t, c, x) => editar(p, t, c, x) : undefined} />}
@@ -1567,30 +1583,41 @@ function BotonEditarSub({ a, editar, soloNombre }: { a: Articulo; editar: (c: Ca
   </>;
 }
 
-// «Agregar pieza» (kits desglosados): un kit que se le compra entero al proveedor y acá se separa en sus piezas para
-// personalizar cada una. La pieza se crea en ClickUp dentro de este artículo, así queda atada al kit y va con su OC.
-function BotonPieza({ a, agregar }: { a: Articulo; agregar: (nombre: string) => Promise<void> | void }) {
+// Desglosar un artículo en sus piezas (un kit que se compra entero y acá se personaliza por partes) o sumarle una. La primera
+// vez se escriben todas juntas, dos como mínimo; cada una arranca con lo que ya tenía cargado el original.
+function BotonPieza({ a, agregar }: { a: Articulo; agregar: (nombres: string[]) => Promise<void> | void }) {
+  const minimo = a.piezas ? 1 : 2;
   const [abierto, setAbierto] = useState(false);
-  const [nombre, setNombre] = useState('');
+  const [nombres, setNombres] = useState<string[]>([]);
   const [enviando, setEnviando] = useState(false);
-  const cerrar = () => { if (!enviando) { setAbierto(false); setNombre(''); } };
+  const caja = useRef<HTMLDivElement>(null);
+  const abrir = () => { setNombres(Array(minimo).fill('')); setAbierto(true); };
+  const cerrar = () => { if (!enviando) setAbierto(false); };
+  const listos = nombres.map((n) => n.trim()).filter(Boolean);
+  const repetido = new Set(listos.map((n) => n.toLowerCase())).size < listos.length;
+  const puede = listos.length >= minimo && !repetido && !enviando;
   const enviar = async () => {
-    if (!nombre.trim() || enviando) return;
+    if (!puede) return;
     setEnviando(true);
-    try { await agregar(nombre.trim()); setAbierto(false); setNombre(''); } catch { /* el aviso ya salió */ } finally { setEnviando(false); }
+    try { await agregar(listos); setAbierto(false); } catch { /* el aviso ya salió */ } finally { setEnviando(false); }
   };
+  // Enter pasa al renglón siguiente; en el último, guarda.
+  const enter = (i: number) => { const sig = caja.current?.querySelectorAll('input')[i + 1]; if (sig) sig.focus(); else void enviar(); };
+  const titulo = a.piezas ? `Agregar piezas a ${a.nombre}` : `Desglosar ${a.nombre}`;
   return <>
-    <button type="button" className="btn ghost xs prod-acc-btn" title="Agregar un subartículo: si es un kit, separarlo en sus piezas para personalizar cada una"
-      aria-label={`Agregar un subartículo a ${a.nombre}`} onClick={(e) => { e.stopPropagation(); setAbierto(true); }}><Icon name="plus" size={14} /></button>
-    {abierto && createPortal(<div onClick={(e) => e.stopPropagation()}><Modal title={`Agregar subartículo a ${a.nombre}`} onClose={cerrar}
+    <button type="button" className="btn ghost xs prod-acc-btn" title={a.piezas ? 'Agregar una pieza' : 'Desglosar en piezas: para personalizar o seguir cada una por separado'}
+      aria-label={a.piezas ? `Agregar una pieza a ${a.nombre}` : `Desglosar ${a.nombre} en piezas`} onClick={(e) => { e.stopPropagation(); abrir(); }}><Icon name="plus" size={14} /></button>
+    {abierto && createPortal(<div onClick={(e) => e.stopPropagation()}><Modal title={titulo} onClose={cerrar}
       footer={<><button className="btn" onClick={cerrar} disabled={enviando}>Cancelar</button>
-        <button className="btn primary" onClick={enviar} disabled={!nombre.trim() || enviando}>{enviando ? 'Creando…' : 'Agregar subartículo'}</button></>}>
-      <p className="small muted" style={{ marginTop: 0 }}>Para un kit que se compra entero (por ejemplo, un set de cuaderno y bolígrafo) y acá se personaliza
-        cada pieza. Queda debajo de este artículo, con su estado, su gente y su cantidad, y va con la misma OC. Después se le puede
-        cambiar el nombre, poner foto o borrar desde «Editar».</p>
-      <label className="field">Nombre del subartículo
-        <input className="input" autoFocus value={nombre} maxLength={120} placeholder="Bolígrafos" onChange={(e) => setNombre(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter') enviar(); }} /></label>
+        <button className="btn primary" onClick={enviar} disabled={!puede}>{enviando ? 'Guardando…' : a.piezas ? 'Agregar' : 'Desglosar'}</button></>}>
+      <p className="small muted" style={{ marginTop: 0 }}>{a.piezas ? 'Arranca con los datos que hoy tienen en común las demás piezas.'
+        : 'Escribí todas las piezas, también la principal. Cada una arranca con las fechas, el proveedor y el impresor ya cargados, y este artículo queda como el resumen de ellas.'}</p>
+      <div className="field" ref={caja}>{nombres.length === 1 ? 'Pieza' : 'Piezas'}
+        {nombres.map((n, i) => <input key={i} className="input" autoFocus={i === 0 || (i >= minimo && i === nombres.length - 1)} value={n} maxLength={120} aria-label={`Pieza ${i + 1}`}
+          placeholder={['Bolígrafo', 'Caja'][i] ?? 'Otra pieza'} onChange={(e) => setNombres((x) => x.map((y, j) => (j === i ? e.target.value : y)))}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); enter(i); } }} />)}</div>
+      {repetido && <p className="small overdue" role="alert">Hay dos piezas con el mismo nombre.</p>}
+      {nombres.length < 20 && <button type="button" className="btn ghost sm" style={{ marginTop: 8 }} disabled={enviando} onClick={() => setNombres((x) => [...x, ''])}><Icon name="plus" size={14} />Otra pieza</button>}
     </Modal></div>, document.body)}
   </>;
 }
@@ -1787,7 +1814,7 @@ function CantidadFin({ a, puede, resolver }: { a: Articulo; puede: boolean; reso
 // La pieza de un kit desglosado: al proveedor se le compra el kit entero (va con la OC del kit), acá se personaliza aparte.
 function KitChip({ a }: { a: Articulo }) {
   if (a.piezas) {
-    const t = `Kit en ${a.piezas === 1 ? '1 pieza' : `${a.piezas} piezas`}: su estado sale de sus piezas (el de la más atrasada) y se cambia el de cada pieza.`;
+    const t = `Kit en ${a.piezas === 1 ? '1 pieza' : `${a.piezas} piezas`}: sus datos salen de sus piezas. Lo que cambiás en el kit va a todas.`;
     return <span className="prod-kit" title={t} aria-label={t}>Kit · {a.piezas === 1 ? '1 pieza' : `${a.piezas} piezas`}</span>;
   }
   if (!a.kit || a.de) return null;   // el subartículo ya se ve debajo de su artículo
@@ -2160,7 +2187,7 @@ function HijoArticulo({ a, p, v, ed, editar }: { a: Articulo; p: Pdv; v: Vista; 
           <CantidadFin a={a} puede={ed} resolver={(x) => editar(p, a.task_id, 'cantidad_fin', x)} />
           {!a.notas && <span className="prod-hijo-nota"><Notas a={a} p={p} v={v} /></span>}
           <div className="small muted ellipsis prod-card-provs">
-            {[a.cantidad != null && `${a.cantidad.toLocaleString('es-AR')} u.`, prov && <NombreProveedor>{prov.label}</NombreProveedor>, imp && <>imp. <NombreProveedor>{imp.label}</NombreProveedor></>,
+            {[a.cantidad != null && `${a.cantidad.toLocaleString('es-AR')} u.`, a.varios?.includes('proveedor') ? 'varios proveedores' : prov && <NombreProveedor>{prov.label}</NombreProveedor>, a.varios?.includes('impresor') ? 'varios impresores' : imp && <>imp. <NombreProveedor>{imp.label}</NombreProveedor></>,
               (!!a.oc?.length || eligeOc) && <OcCelda compacta ocs={a.oc} libres={p.ocs_libres} editable={eligeOc} onChange={(x) => editar(p, a.task_id, 'oc', x)} nombre={a.nombre} />]
               .filter(Boolean).map((x, i) => <Fragment key={i}>{i > 0 && ' · '}{x}</Fragment>)}
           </div>
@@ -2168,7 +2195,7 @@ function HijoArticulo({ a, p, v, ed, editar }: { a: Articulo; p: Pdv; v: Vista; 
       </div>
       <div className="row prod-hijo-pie">
         <EstadoCelda a={a} v={v} editable={ed} onChange={(s) => editar(p, a.task_id, 'estado', s)} />
-        <Asignados ids={a.asignados} personas={v.personas} editable={v.puede_editar} onChange={(ids) => editar(p, a.task_id, 'asignados', ids)} label={a.nombre} />
+        <Asignados ids={a.asignados} personas={v.personas} editable={v.puede_editar} onChange={(ids) => editar(p, a.task_id, 'asignados', ids)} label={a.nombre} nota={a.piezas ? 'Pasa a todas sus piezas.' : undefined} />
       </div>
     </div>
   );

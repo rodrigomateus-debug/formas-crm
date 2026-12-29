@@ -104,7 +104,7 @@ test('en Producción: no le falta boceto; kits, impresor «SIN LOGO», conector 
   assert.equal((await enProd(['Taza'], null)).status, 200);
   assert.deepEqual(await lisos(p, V), ['Gorra', 'Kit']);
   // La pieza de un kit que va liso, también.
-  assert.equal((await call('POST', `/produccion/${id.Kit}/piezas`, { nombre: N('Pieza') }, C)).status, 200);
+  assert.equal((await call('POST', `/produccion/${id.Kit}/piezas`, { nombres: [N('Pieza'), N('Caja')] }, C)).status, 200);
   assert.equal((await art('Pieza')).sin_logo, true);
   // El impresor «SIN LOGO» que ya se usaba dice lo mismo, y se saca cambiando ese impresor.
   assert.equal((await call('PATCH', `/produccion/${id.Botella}`, { campo: 'impresor', valor: `imp-liso-${RUN}` }, C)).status, 200);

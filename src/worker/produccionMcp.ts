@@ -131,7 +131,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
       + '`tareas`: task_id de artículos y/o de PDV (de la herramienta produccion). Un PDV suma sus artículos abiertos (`con_articulos: false` para no sumarlos) y, en asignados, se cambia él también. En entrega_real la fecha va a sus artículos y la del PDV se calcula sola (la más alta). '
       + '`campo`: estado, asignados, proveedor, impresor o una fecha (entrega_real, ingreso_proveedor, retiro_proveedor, egreso_impresor, retiro_impresor, ingreso_impresor); `valor` como en produccion_editar (una fecha en null la borra). '
       + 'En asignados, `modo`: reemplazar (default: quedan esas personas), sumar o sacar (sobre las que ya tiene cada uno). '
-      + 'Cada uno pasa por los mismos permisos, validaciones e historial que de a uno (otra unidad que se trabaja en ClickUp, un kit cuyo estado sale de sus piezas…): '
+      + 'Cada uno pasa por los mismos permisos, validaciones e historial que de a uno (otra unidad que se trabaja en ClickUp, un pedido anulado…). Un artículo desglosado en piezas pasa el cambio a todas las suyas que faltan entregar: '
       + 'devuelve `cambiados`, `fallas` (cuáles no, con el motivo; el resto queda cambiado) y cómo quedaron los PDV. Cambiar entrega_real actualiza la «Fecha real de entrega» de los pedidos y avisa como de a uno. '
       + 'Solo Producción y administradores.',
     inputSchema: {
@@ -173,16 +173,18 @@ export const PRODUCCION_TOOLS: Tool[] = [
   },
   {
     name: 'produccion_agregar_pieza',
-    description: 'Agrega una pieza (subartículo) a un kit que Producción desglosa (por ejemplo «Taza» dentro de «Kit desayuno»): `kit` es el task_id del artículo del kit. '
-      + 'Queda debajo de ese artículo, con `de` = kit. Para renombrarla, ponerle foto o borrarla: produccion_subarticulo. Solo Producción y administradores.',
-    inputSchema: { type: 'object', properties: { kit: { type: 'string' }, nombre: { type: 'string' } }, required: ['kit', 'nombre'] },
-    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', `/produccion/${encodeURIComponent(String(a.kit))}/piezas`, { body: { nombre: a.nombre } }),
+    description: 'Desglosa un artículo en sus piezas (por ejemplo «Bolígrafo» y «Caja»), o le suma piezas a uno ya desglosado: `kit` es el task_id del artículo y `nombres`, las piezas. '
+      + 'La primera vez van todas juntas, dos como mínimo, también la principal: el artículo queda como el resumen de ellas y no es una pieza más. '
+      + 'Cada pieza arranca con las fechas, el proveedor, el impresor, el estado, los asignados y la cantidad que ya tenía el artículo, y queda debajo de él, con `de` = kit. Para renombrarla, ponerle foto o borrarla: produccion_subarticulo. Solo Producción y administradores.',
+    inputSchema: { type: 'object', properties: { kit: { type: 'string' }, nombres: { type: 'array', items: { type: 'string' }, description: 'Los nombres de las piezas: dos o más la primera vez.' },
+      nombre: { type: 'string', description: 'Una sola, para sumarla a un artículo ya desglosado.' } }, required: ['kit'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', `/produccion/${encodeURIComponent(String(a.kit))}/piezas`, { body: a.nombres !== undefined ? { nombres: a.nombres } : { nombre: a.nombre } }),
   },
   {
     name: 'produccion_subarticulo',
     description: 'Edita un subartículo que Producción creó desde otro artículo (una pieza de un kit, con `de` en la herramienta produccion), como el botón «Editar» '
       + 'debajo de su nombre: `accion` "renombrar" (con `nombre`), "foto" (con `base64` y `tipo`, o `url` https de la imagen; JPG, PNG, WebP, GIF o HEIC hasta 5 MB; '
-      + 'reemplaza la que tenga), "sacar_foto" o "borrar" (lo borra del PDV; el estado del kit se recalcula con las piezas que quedan). `tarea`: el task_id del subartículo. '
+      + 'reemplaza la que tenga), "sacar_foto" o "borrar" (lo borra del PDV; los datos del kit se recalculan con las piezas que quedan, y sin ninguna el artículo vuelve a editarse solo, con lo último que tenían). `tarea`: el task_id del subartículo. '
       + 'Un artículo genérico del pedido (en la herramienta produccion viene con `generico`: SKU genérico de Finnegans) solo se renombra, con `accion` "renombrar": '
       + 'se escribe qué producto es, sobre todo si viene con `sin_detalle` (el renglón de Finnegans no lo decía). '
       + 'Los demás artículos que vienen del pedido no se cambian así. Solo Producción y administradores, en las unidades que se editan desde el Hub. Devuelve cómo quedó el PDV.',

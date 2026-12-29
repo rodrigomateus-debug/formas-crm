@@ -32,6 +32,7 @@ interface Control {
 interface Producto {
   id: string; ids: string[]; nombre: string; cantidad: number | null; talles: Array<{ id: string; talle: string; cantidad: number | null }> | null; foto: string | null;
   listo: boolean | null; hecho: boolean; control: Control | null; falta: string | null;
+  piezas?: string[];             // un artículo desglosado sale armado: qué lleva (kits.ts)
   sin_logo?: boolean;            // se entrega liso: sin logo ni boceto (ChipSinLogo)
   np: string | null;   // lo que llega del proveedor o se le va a buscar: el número de pedido que hay que pedir allá
   foto_real?: FotoReal | null;   // la foto que le sacó la mesa al salir o al entrar (opcional; Rodrigo 16/12/2026)
@@ -754,6 +755,7 @@ function ProductoCtl({ t, p, motivos, verifica, controla, bul, onCambio }: { t: 
         <span className="dep-producto-txt">
           <span className="dep-producto-cant">{entra && <small>Esperan</small>}{p.cantidad != null ? num.format(p.cantidad) : '–'}</span>
           <span className="dep-producto-nombre">{lindo(p.nombre)}</span>
+          {!!p.piezas?.length && <small className="muted">Con {p.piezas.map(lindo).join(p.piezas.length === 2 ? ' y ' : ', ')}</small>}
           {p.sin_logo && <ChipSinLogo grande />}
           {p.np && <span className="dep-np" title="NP del proveedor: el número de pedido que hay que pedir allá">NP proveedor <b>{p.np}</b></span>}
           {p.talles && <span className="dep-talles">{p.talles.map((x) => <span key={x.id}><b>{x.talle}</b> {x.cantidad != null ? num.format(x.cantidad) : '–'}</span>)}</span>}

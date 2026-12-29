@@ -23,6 +23,13 @@ marca el chofer (migración `0045_cronograma.sql`). Además, los **encargos** qu
 [Recorridos](RECORRIDOS.md) (llevar o retirar muestras, sobres, mercadería): van en su propio carril de la semana y en la
 parada del mismo lugar en la ruta del día.
 
+## Artículos desglosados en piezas
+
+Un producto desglosado en Producción ([PRODUCCION.md](PRODUCCION.md)) se entrega armado: la tarjeta de entrega muestra el
+original una sola vez, con «Con Bolígrafo y Caja» debajo. Los ingresos, egresos y retiros muestran las piezas, porque cada una
+puede ir a otro lado. Si ninguna pieza tiene esa fecha y el original sí, se ve el original. Mover la entrega cambia la de todas
+sus piezas. El Depósito y los rótulos salen de la misma lista.
+
 ## Semana
 
 - **Barra de semanas**, arriba: trece semanas agrupadas por mes (el mes, corto, a la izquierda de sus semanas). Se

@@ -1209,10 +1209,11 @@ table.grid tr:hover td.name .peek { background: var(--ui-surface); box-shadow: -
 .prod-boceto.esperando_cliente { color: var(--ui-warning-ink); font-weight: 600; }
 .prod-boceto.para_aprobar { color: var(--ui-ink); font-weight: 600; }
 .prod-boceto.sin_dato { color: var(--accent-ink); }
-/* El iconito de bocetos (IconoBoceto, IconoBocetoPdv): verde, asignado; naranja, falta asignar; en el PDV, con la cuenta al lado. */
+/* El iconito de bocetos (IconoBoceto, IconoBocetoPdv): verde, asignado; naranja, falta asignar; rojo, no hay ninguno. En el PDV, con la cuenta al lado. */
 .icono-boceto { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 16px; padding: 0; border: 0; border-radius: 8px; background: none; font: inherit; font-size: 11.5px; font-weight: 600; line-height: 16px; color: var(--ui-ink-2); font-variant-numeric: tabular-nums; }
 .icono-boceto > i { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--ui-positive); color: var(--ui-surface); }
 .icono-boceto.sin_asignar > i { background: var(--ui-pending); }
+.icono-boceto.falta > i { background: var(--ui-negative); }
 .icono-boceto svg, .prod-art-t .icono-boceto svg { color: inherit; stroke-width: 2.4; }
 button.icono-boceto { cursor: pointer; }
 button.icono-boceto:hover { filter: brightness(1.12); }

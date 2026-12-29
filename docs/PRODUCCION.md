@@ -268,31 +268,36 @@ La marca (`src/worker/bocetoRegla.ts`, la misma regla en el servidor y en la pan
 
 ### El iconito de bocetos (28/12/2026)
 
-Un redondel chico delante de la marca. Dice si hay un **archivo**; si está aprobado lo sigue diciendo la marca.
+Un redondel chico delante de la marca. Dice si a ese producto **le falta la información del boceto**. Desde el 29/12/2026 aparece
+siempre que haya algo que decir: antes, sin ningún boceto no se veía nada.
 
 | Iconito | Cuándo |
 | --- | --- |
-| Verde | El producto tiene un boceto asignado (en una prenda, vale para sus talles; las piezas toman el del kit). Queda aunque ya esté listo |
-| Naranja | El producto no tiene, y el PDV tiene alguno **sin asignar** |
-| (nada) | No hay ninguno; o es naranja lo que tocaría, pero no lleva boceto o ya se produjo |
+| Verde | No le falta: tiene un boceto asignado (en una prenda, vale para sus talles; las piezas toman el del kit), «Va sin logo», «No lleva boceto» o aprobado a mano. Queda aunque ya esté listo |
+| Naranja | Le falta, y el PDV tiene alguno **sin asignar** |
+| Rojo | Le falta, y no hay ninguno cargado |
+| (nada) | Está anulado, o ya se produjo o entregó (también en parte) sin boceto: no hay nada que hacer |
 
-En la **fila del PDV** (tabla, tablero y celular; Ro, 28/12/2026), con la cuenta de todo el PDV aunque un filtro muestre algunos productos:
+En la **fila del PDV** (tabla, tablero y celular), con la cuenta de todo el PDV aunque un filtro muestre algunos productos:
 
 | Iconito | Cuándo |
 | --- | --- |
-| Verde | Todos sus productos tienen boceto. Queda verde aunque sobre alguno sin asignar: ya no lo espera ningún producto |
-| Naranja con «2/3» | Solo algunos tienen. Lo mismo si además hay sin asignar: lo dice el texto al pasar el mouse |
-| Naranja sin cuenta | Ninguno tiene, y hay sin asignar |
-| (nada) | No hay ningún boceto |
+| Verde | A ninguno le falta. Queda verde aunque sobre alguno sin asignar: ya no lo espera ningún producto |
+| Naranja con «2/3» | A alguno le falta; los que van sin logo cuentan como resueltos. Lo mismo si además hay sin asignar: lo dice el texto al pasar el mouse |
+| Naranja sin cuenta | Les falta a todos, y hay sin asignar |
+| Rojo | Les falta a todos, y no hay ninguno |
+| (nada) | Ningún producto cuenta |
 
-No cuentan los anulados, los que no llevan boceto ni los que ya se produjeron sin uno. Los talles de una prenda son un solo producto.
+No cuentan los anulados ni los que ya se produjeron sin uno. Los talles de una prenda son un solo producto. En un artículo
+**desglosado**, el iconito del original resume a sus piezas con la misma regla, y en el PDV cuentan las piezas, no el original.
 
 - **Sin asignar:** los cargados en el pedido sin producto (o de un producto que ya no está), y los mandados por la conversación o el chat
   interno con «boceto» en el nombre, como en Depósito. No cuentan los de mensajes borrados ni los que ya se cargaron (mismo nombre).
-- Una marca «Boceto aprobado» puesta a mano, sin archivo, no lo pone en verde.
-- **Al tocarlo:** el verde abre el boceto; el naranja, la lista de los que falta asignar, para verlos y asignarlos
-  (`web/src/pages/BocetosSinAsignar.tsx`). El del PDV muestra a qué productos les falta, los sin asignar y los asignados. En el celular solo se ve.
-- La regla está en `iconoBoceto` e `iconoBocetoPdv` (`src/worker/bocetoRegla.ts`). Lo ve quien ve Producción; asigna quien ya puede cambiar bocetos.
+- **Al tocarlo:** el verde abre el boceto; el naranja y el rojo, una ventana para resolverlo ahí: asignar uno de los que están sin
+  asignar, subir el boceto o marcar «Va sin logo» (`web/src/pages/BocetosSinAsignar.tsx`). El del PDV muestra todos sus productos. En el
+  celular solo se ve.
+- La regla está en `iconoBoceto` e `iconoBocetoPdv` (`src/worker/bocetoRegla.ts`). Lo ve quien ve Producción; sube y asigna quien ya puede
+  cambiar bocetos, y «Va sin logo» lo marcan Producción y los administradores. En el conector, `produccion` con `sin_ningun_boceto`.
   Prueba: `test/pantalla-icono-bocetos.test.mjs`.
 
 Marca Producción y los administradores. La comercial lo ve en los productos de su pedido, cuando falta o está para aprobar.

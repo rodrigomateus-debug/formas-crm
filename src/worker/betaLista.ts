@@ -141,6 +141,16 @@ export const BETA: FuncionBeta[] = [
     ],
   },
   {
+    // Cómo trabaja cada cliente (docs/CLIENTE-PIDE.md): lo que pide en el rótulo, sus códigos y su orden de compra.
+    clave: 'cliente-pide', nombre: 'Cómo trabaja este cliente', desde: '2026-12-29',
+    criterios: [
+      { texto: 'Un cliente que pide sus códigos, impreso con ellos en una entrega de verdad', hecho: false },
+      { texto: 'La orden de compra de Finnegans llega sola a un rótulo', hecho: false },
+      dias('2026-12-29', 14),
+      sinErrores('cliente-pide'),
+    ],
+  },
+  {
     // Quién está usando el Hub ahora (docs/PRESENCIA.md). No se guarda nada, así que el uso no se mide.
     clave: 'presencia', nombre: 'Quién está en el Hub', desde: '2026-12-24',
     criterios: [

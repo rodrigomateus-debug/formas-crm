@@ -23,7 +23,8 @@ verifica o lo devuelve. Después, si hace falta: modo sin señal y etiquetas «B
 
 ## Rótulos de las cajas
 
-En una entrega, «Imprimir rótulos»: uno por bulto, para la Zebra ([ROTULOS.md](ROTULOS.md)).
+En una entrega, «Imprimir rótulos»: uno por bulto, para la Zebra ([ROTULOS.md](ROTULOS.md)). Si el cliente pide su orden de compra, sus códigos o su etiqueta, avisa
+ahí mismo qué falta ([CLIENTE-PIDE.md](CLIENTE-PIDE.md)).
 
 ## Qué ven
 

@@ -7,6 +7,7 @@ import type { Ctx, Env, User } from './env';
 import { HttpError } from './env';
 import { SIN_PIEZAS_SQL } from './kits';
 import { nombreParaImpresor } from './articuloCorto';
+import { clienteDePedido, clienteParaRotular, codigosDe, exigirPide, ponerCodigos } from './clientePide';
 import { entregasDePdv, expresosDeLibreta, hoyBsAs, rutaDelDia, SIN_FECHA, sumarDias } from './cronograma';
 import { conRenglones, tarjetasDeposito, veDeposito } from './deposito';
 import { lugar, mapsConfigurado, sugerencias } from './direcciones';
@@ -60,8 +61,8 @@ export async function pdvParaRotular(env: Env, user: User, q: unknown) {
   const pdv = String(q ?? '').replace(/\D/g, '');
   if (!pdv || pdv.length > 12) throw new HttpError(400, 'Escribí el número de PDV.');
   // Como en Depósito, con el número repetido vale el que se movió último.
-  const cab = await db.prepare(`SELECT task_id, npdv, cliente, unidad FROM produccion WHERE es_pdv = 1 AND npdv IN (?1, ?2) AND ${VIVO} ORDER BY actualizado DESC LIMIT 1`)
-    .bind(pdv, pdv.replace(/^0+/, '')).first<{ task_id: string; npdv: string; cliente: string | null; unidad: string | null }>();
+  const cab = await db.prepare(`SELECT task_id, npdv, cliente, unidad, record_id FROM produccion WHERE es_pdv = 1 AND npdv IN (?1, ?2) AND ${VIVO} ORDER BY actualizado DESC LIMIT 1`)
+    .bind(pdv, pdv.replace(/^0+/, '')).first<{ task_id: string; npdv: string; cliente: string | null; unidad: string | null; record_id: number | null }>();
   if (!cab) throw new HttpError(404, `No está el PDV ${pdv} en Producción.`);
   const movs = await entregasDePdv(db, cab.task_id);
   const [ruta, proveedores] = await Promise.all([rutaDelDia(env, user, hoyBsAs(), { buscar: false, movs }), proveedoresDe(db)]);
@@ -83,7 +84,9 @@ export async function pdvParaRotular(env: Env, user: User, q: unknown) {
     const renglones = uno ? renglonesRotulo(t) : [];
     for (const { d, hecha } of destinos) entregas.push({ ...d, fecha: t.fecha === SIN_FECHA ? null : t.fecha, hecha, renglones, bultos: uno ? totalBultos(t.bultos) || totalRenglones(renglones) || null : null });
   }
-  return { pdv: pdvRotulo(cab.npdv), cliente: limpio(cab.cliente), unidad: unidadRotulo(cab.unidad), hoy: hoyBsAs(), entregas,
+  const unidad = unidadRotulo(cab.unidad);
+  const del_cliente = await clienteParaRotular(env, cab.record_id, limpio(cab.cliente), entregas.flatMap((e) => e.productos), unidad === 'Corporate');
+  return { pdv: pdvRotulo(cab.npdv), cliente: limpio(cab.cliente), unidad, del_cliente, hoy: hoyBsAs(), entregas,
     expresos: [] as string[] };   // la página de antes del 28/12/2026 a la tarde lo lee; ahora la lista se pide aparte (expresosRotulador)
 }
 
@@ -96,11 +99,13 @@ export async function hojaRotulador(env: Env, user: User, q: Record<string, stri
   try { pedidas = q.entregas ? JSON.parse(q.entregas) : r.entregas.map((_, de) => ({ de })).filter((_, i) => !r.entregas[i].hecha); } catch { throw new HttpError(400, 'Las entregas no se entienden.'); }
   if (!Array.isArray(pedidas) || !pedidas.length || pedidas.length > 30) throw new HttpError(400, 'Decí qué entregas van (hasta 30).');
   let total = 0;
+  const cliente = r.del_cliente, conPropios = pedidas.some((x: Record<string, unknown> | null) => Array.isArray(x?.productos));
+  const codigos = conPropios ? await codigosDe(env.DB, await clienteDePedido(env.DB, cliente.record_id, r.cliente)) : [];
   const hojas = pedidas.map((x: Record<string, unknown> | null, i) => {
     const de = x?.de == null ? null : r.entregas[Number(x.de)];
     if (x?.de != null && !de) throw new HttpError(400, `La entrega ${String(x.de)} no existe: el PDV tiene ${r.entregas.length}.`);
     const campo = (k: typeof CAMPOS[number]) => (x?.[k] == null ? de?.[k] ?? '' : limpio(x[k]));
-    const d: DatosRotulo = { destinatario: campo('destinatario'), contacto: campo('contacto'), calle: campo('calle'), localidad: campo('localidad'), expreso: campo('expreso'), pdv: r.pdv, unidad: r.unidad, fragil: x?.fragil === true };
+    const d: DatosRotulo = { destinatario: campo('destinatario'), contacto: campo('contacto'), calle: campo('calle'), localidad: campo('localidad'), expreso: campo('expreso'), pdv: r.pdv, unidad: r.unidad, fragil: x?.fragil === true, oc: cliente.oc.numero ?? '' };
     const propios = Array.isArray(x?.productos);
     // `por_bulto`: cuánto va en cada bulto, dicho a mano. Si uno lo trae, lo tienen que traer todos los que tienen cantidad.
     // `entran`: cuántos entran por bulto; con eso, los bultos se calculan (porBulto.ts).
@@ -111,6 +116,7 @@ export async function hojaRotulador(env: Env, user: User, q: Record<string, stri
       if (Array.isArray(p?.por_bulto)) manual[j] = p.por_bulto.map(Number);
       return { id: String(j), nombre, cantidad, total: de?.productos.find((y) => y.nombre === nombre)?.total ?? null };
     }).filter((p) => p.nombre) : de?.productos ?? [];
+    if (propios) ponerCodigos(productos, codigos, cliente.record_id);
     const aMano = Object.keys(manual).length > 0;
     const calculados = entran.some((k) => k != null) ? productos.map((p): RenglonRotulo => {
       const k = entran[Number(p.id)];
@@ -123,9 +129,10 @@ export async function hojaRotulador(env: Env, user: User, q: Record<string, stri
     const falta = faltaRotulo(d, n) || (sin ? `Falta decir cuánto de ${sin.nombre} va en cada bulto.` : aMano ? faltaReparto(productos, n, manual) : '');
     if (falta) throw new HttpError(400, pedidas.length > 1 ? `Entrega ${i + 1}: ${falta}` : falta);
     total += n;
-    return { d, bultos: armarBultos(productos, calculados ?? (propios ? [] : de?.renglones ?? []), n, { repartir: x?.repartir !== false, manual: aMano ? manual : null }) };
+    return { d, productos, bultos: armarBultos(productos, calculados ?? (propios ? [] : de?.renglones ?? []), n, { repartir: x?.repartir !== false, manual: aMano ? manual : null }) };
   });
   if (total > MAX_ROTULOS) throw new HttpError(400, `Son hasta ${MAX_ROTULOS} rótulos por vez.`);
+  await exigirPide(env.DB, cliente, hojas.map((h) => ({ calle: h.d.calle, productos: h.productos })), q.etiqueta === '1');
   return htmlEntregas(hojas, medidaRotulo(q.medida).id, { barra: true });
 }
 

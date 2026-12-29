@@ -7,6 +7,7 @@
 import type { Env, User } from './env';
 import { HttpError } from './env';
 import { nombreParaImpresor } from './articuloCorto';
+import { clienteParaRotular, exigirPide } from './clientePide';
 import { rutaDelDia, type Parada } from './cronograma';
 import { tarjetaConBultos, type TarjetaDeposito } from './deposito';
 import { armarBultos, faltaReparto, faltaRotulo, htmlRotulos, medidaRotulo, partirDireccion, totalRenglones, type DatosRotulo, type ProductoRotulo, type Reparto } from '../../web/src/rotulo';
@@ -37,7 +38,10 @@ type Totales = Map<string, number | null>;
 
 export function productosDe(t: TarjetaDeposito, proveedores: string[], totales: Totales, ids?: Set<string>): ProductoRotulo[] {
   return t.productos.filter((p) => !ids || p.ids.some((id) => ids.has(id)))
-    .map((p) => ({ id: p.id, cantidad: p.cantidad, total: totalDe(p.ids, totales), ...(p.entran_antes ? { entran_antes: p.entran_antes } : {}), nombre: nombreParaImpresor(limpio(p.nombre), proveedores) + (p.talles && p.talles.length > 1 ? ` (${p.talles.map((x) => `${x.talle} ${x.cantidad ?? '–'}`).join(' · ')})` : '') }));
+    .map((p) => {
+      const base = nombreParaImpresor(limpio(p.nombre), proveedores), talles = p.talles && p.talles.length > 1 ? ` (${p.talles.map((x) => `${x.talle} ${x.cantidad ?? '–'}`).join(' · ')})` : '';
+      return { id: p.id, cantidad: p.cantidad, total: totalDe(p.ids, totales), ...(p.entran_antes ? { entran_antes: p.entran_antes } : {}), nombre: base + talles, ...(talles ? { base } : {}) };
+    });
 }
 
 export function destinoDe(t: TarjetaDeposito, p: Parada, proveedores: string[], totales: Totales): DestinoRotulo {
@@ -71,11 +75,13 @@ export async function datosRotulos(env: Env, user: User, clave: unknown) {
   const paradas = ruta.paradas.filter((p) => p.movimientos.some((m) => ids.has(m.id)));
   const destinos = paradas.map((p) => destinoDe(t, p, proveedores, totales));
   if (!destinos.length) destinos.push(sinParada(t, t.retira_en_formas, proveedores, totales));
-  const renglones = renglonesRotulo(t);
+  const renglones = renglonesRotulo(t), unidad = unidadRotulo(t.unidad);
+  // La orden de compra, los códigos y lo que pide este cliente (clientePide.ts).
+  const cliente = await clienteParaRotular(env, t.pedido_id, limpio(t.cliente), destinos.flatMap((d) => d.productos), unidad === 'Corporate');
   // Con varios lugares en la misma tarjeta, los bultos anotados son de todos juntos: hay que decir cuántos van a cada uno.
   const varios = destinos.length > 1;
   const anotados = varios ? null : totalBultos(t.bultos) || totalRenglones(renglones) || null;
-  return { tarjeta: t.clave, pdv: pdvRotulo(t.pdv), unidad: unidadRotulo(t.unidad), destinos, renglones: varios ? [] : renglones, bultos: anotados,
+  return { tarjeta: t.clave, pdv: pdvRotulo(t.pdv), unidad, cliente, destinos, renglones: varios ? [] : renglones, bultos: anotados,
     avisos: anotados ? [] : [varios ? 'Esta entrega va a varios lugares: elegí uno y poné cuántos bultos van ahí.' : 'Todavía no se anotaron los bultos: poné cuántos son.'] };
 }
 
@@ -99,10 +105,11 @@ export async function hojaRotulos(env: Env, user: User, q: Record<string, string
   const d = r.destinos[Number(q.destino ?? 0)];
   if (!d) throw new HttpError(400, `Ese destino no existe: la entrega tiene ${r.destinos.length}.`);
   const campo = (k: 'destinatario' | 'contacto' | 'calle' | 'localidad' | 'expreso') => (q[k] === undefined ? d[k] : limpio(q[k]));
-  const datos: DatosRotulo = { destinatario: campo('destinatario'), contacto: campo('contacto'), calle: campo('calle'), localidad: campo('localidad'), expreso: campo('expreso'), pdv: r.pdv, unidad: r.unidad, fragil: q.fragil === '1' };
+  const datos: DatosRotulo = { destinatario: campo('destinatario'), contacto: campo('contacto'), calle: campo('calle'), localidad: campo('localidad'), expreso: campo('expreso'), pdv: r.pdv, unidad: r.unidad, fragil: q.fragil === '1', oc: r.cliente.oc.numero ?? '' };
   const n = q.bultos === undefined ? r.bultos ?? 0 : Number(q.bultos);
   const manual = leerReparto(d.productos, q.reparto);
   const falta = faltaRotulo(datos, n) || faltaReparto(d.productos, n, manual);
   if (falta) throw new HttpError(400, falta);
+  await exigirPide(env.DB, r.cliente, [{ calle: datos.calle, productos: d.productos }], q.etiqueta === '1');
   return htmlRotulos(datos, armarBultos(d.productos, r.renglones, n, { repartir: q.repartir !== '0', manual }), medidaRotulo(q.medida).id, { barra: true });
 }

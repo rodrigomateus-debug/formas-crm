@@ -131,14 +131,17 @@ test('rótulos: entran enteros en el papel, a un solo color, con textos largos',
   const largo = { destinatario: 'Cooperativa Inventada de Trabajo, Servicios Generales y Construcciones del Litoral Limitada · Depósito Central', contacto: 'Fulana de Tal Ejemplo, Recepción de mercadería · 11 5555-0000',
     calle: 'Avenida Intendente Municipal Doctor Ejemplo de la Prueba 12345, Parque Industrial Norte, nave 14, portón 3', localidad: 'S3000 Ciudad Inventada del Paraná, Provincia de Santa Fe', expreso: 'Expreso Inventado del Interior y Litoral', pdv: '99999', unidad: 'Formas Shop', fragil: true };
   const items = Array.from({ length: 14 }, (_, i) => ({ id: String(i), nombre: `Producto inventado número ${i + 1} con un nombre bastante largo`, cantidad: 1000 + i }));
-  for (const m of R.MEDIDAS_ROTULO) {
-    await p.setContent(R.htmlRotulos(largo, R.armarBultos(items, [], 120), m.id).replaceAll('url(/', `url(${CRM}/`));
+  // Con el código y el nombre del cliente en cada producto y su orden de compra, también largos.
+  const delCliente = items.map((x, i) => ({ ...x, codigo: `MAT-AR-000012345${i}`, en_cliente: `NOMBRE DEL CLIENTE PARA EL PRODUCTO INVENTADO ${i} TEMPORADA 27` }));
+  const casos = [[largo, items], [{ ...largo, oc: '4500012345 / 4500012399 / 4500012400' }, delCliente], [{ ...largo, oc: '4500012345' }, delCliente.slice(0, 1)]];
+  for (const m of R.MEDIDAS_ROTULO) for (const [datos, items] of casos) {
+    await p.setContent(R.htmlRotulos(datos, R.armarBultos(items, [], 120), m.id).replaceAll('url(/', `url(${CRM}/`));
     await p.waitForFunction(() => document.documentElement.dataset.listo);
-    assert.equal(await p.evaluate(() => document.documentElement.dataset.listo), 'si', m.id);
+    assert.equal(await p.evaluate(() => document.documentElement.dataset.listo), 'si', `${m.id}, ${datos.oc ? 'con orden de compra' : 'sin orden'}`);
     const r = await p.evaluate(() => { const h = document.querySelectorAll('.rotulo'); return { hojas: h.length, mas: h[0].querySelector('li:last-child').textContent, fuera: h[0].scrollHeight > h[0].clientHeight + 1 || h[0].scrollWidth > h[0].clientWidth + 1,
       colores: [...new Set([...h[0].querySelectorAll('*')].map((e) => getComputedStyle(e).color))] }; });
     assert.equal(r.hojas, 120);
-    assert.match(r.mas, /^y \d+ productos más \(ver remito\)$/);
+    if (items.length > 1) assert.match(r.mas, /^y \d+ productos más \(ver remito\)$/, `${m.id}, ${datos.oc ?? 'sin orden'}`);
     assert.equal(r.fuera, false, `${m.id}: nada se sale del papel`);
     assert.ok(r.colores.every((c) => c === 'rgb(0, 0, 0)' || c === 'rgb(255, 255, 255)'), r.colores.join());
   }
@@ -220,7 +223,8 @@ test('rótulos: entran enteros en el papel, a un solo color, con textos largos',
     }
     const modal = q.getByRole('dialog', { name: `Rótulos del PDV ${npdv}` });
     await modal.waitFor();
-    assert.equal(await modal.getByLabel('Destinatario').inputValue(), cliente, donde);
+    await modal.getByText(cliente, { exact: true }).first().waitFor();
+    assert.equal(await modal.getByLabel('Destinatario').count(), 0, 'los datos de entrega se leen; se abren con Cambiar');
     assert.equal(await modal.getByLabel('Bultos', { exact: true }).inputValue(), '3', donde);
     const vista = modal.frameLocator('iframe');
     await vista.locator('html[data-listo="si"]').waitFor({ state: 'attached' });
@@ -237,6 +241,8 @@ test('rótulos: entran enteros en el papel, a un solo color, con textos largos',
     await modal.getByRole('button', { name: 'Imprimir etiqueta de prueba' }).click();
     await q.waitForFunction(() => window.pagina);
     // Sin dirección no se imprime.
+    await modal.getByRole('button', { name: 'Cambiar los datos de entrega' }).click();
+    assert.equal(await modal.getByLabel('Destinatario').inputValue(), cliente, donde);
     await modal.getByLabel('Dirección, piso o depto').fill('');
     assert.equal(await modal.getByRole('button', { name: 'Imprimir 3 rótulos' }).isDisabled(), true, donde);
     await ctx.close();

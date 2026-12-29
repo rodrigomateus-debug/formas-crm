@@ -112,6 +112,7 @@ export const PASA: Regla[] = [
   { tabla: 'darwin_resumenes', col: 'contact_id', tipos: CONTACTO, que: 'Resúmenes de Darwin' },
   { tabla: 'empresa_info', col: 'company_id', tipos: EMPRESA, que: 'Información de la empresa', unica: ['clave'], borrarResto: true },
   { tabla: 'empresa_investigaciones', col: 'company_id', tipos: EMPRESA, que: 'Investigaciones de la empresa' },
+  { tabla: 'investigacion_dia', col: 'company_id', tipos: EMPRESA, que: 'Búsqueda diaria de la empresa', unica: ['dia'], borrarResto: true },
   { tabla: 'mk_segmento_contactos', col: 'contact_id', tipos: CONTACTO, que: 'Listas de Marketing', unica: ['segmento_id'], borrarResto: true },
   { tabla: 'mk_historial', col: 'contact_id', tipos: CONTACTO, que: 'Historial de permisos de Marketing' },
   { tabla: 'mk_envios', col: 'contact_id', tipos: CONTACTO, que: 'Envíos de campañas' },

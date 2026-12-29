@@ -5104,3 +5104,22 @@ button.chip-sin-logo { cursor: pointer; }
   .inv-acc { grid-column: 2; margin-top: 6px; }
   .inv-dat > div { grid-template-columns: 1fr; gap: 0; }
 }
+
+/* «Novedades de tus empresas» en el Inicio (NovedadesEmpresas.tsx) */
+.nov { margin-bottom: 16px; }
+.nov .panel-body > :first-child { margin-top: 0; }
+.nov p { margin: 0 0 12px; }
+.nov ul { list-style: none; margin: 0 0 4px; padding: 0; }
+.nov li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--ui-line); }
+.nov li:last-child { border-bottom: 0; }
+.nov .panel-body > :last-child { margin-bottom: 0; }
+.nov ul:first-child li:first-child { padding-top: 0; }
+.nov ul:last-child li:last-child { padding-bottom: 0; }
+.nov li b { display: block; font-weight: 600; margin-top: 2px; }
+.nov li p { margin: 2px 0 0; color: var(--ui-ink-2); overflow-wrap: anywhere; }
+.nov-acc { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.nov li .nov-acc { gap: 4px; }
+.nov-ajustes { margin-bottom: 12px; }
+.nov-cuantas { display: inline-flex; align-items: center; gap: 8px; }
+.nov-cuantas .input { width: 76px; }
+@media (max-width: 720px) { .nov li { grid-template-columns: 1fr; gap: 8px; } }

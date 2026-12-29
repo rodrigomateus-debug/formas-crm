@@ -1,3 +1,4 @@
+import { BENEFICIO } from '../../web/src/beneficiosRegla';
 import type { Ctx } from './env';
 import { HttpError, now } from './env';
 import { NOMBRE_RENGLON_SQL } from './genericos';
@@ -15,11 +16,17 @@ const json = (v: unknown) => JSON.stringify(v);
 
 interface Marca { id: number; record_id: number; producto: string; producto_nombre: string }
 // Un producto del pedido: un renglón de Finnegans, un artículo de Producción o los dos si están atados.
-interface Producto { record_id: number; pos: number | null; tarea: string | null; kit: string | null; servicio: boolean; grupo: string | null; claves: string[]; nombres: string[]; marcas: number[]; impresor: boolean }
+interface Producto { record_id: number; pos: number | null; tarea: string | null; kit: string | null; servicio: boolean; grupo: string | null; claves: string[]; nombres: string[]; marcas: number[]; impresor: boolean; casa?: boolean }
+
+// Los pedidos de Beneficios al personal (beneficios.ts) que se dan por lisos: los que no tienen un costo de logo en la tienda ni se dijo
+// que llevan logo.
+const LISOS_DE_LA_CASA = `SELECT r.id FROM json_each(?1) j CROSS JOIN records r ON r.id = j.value WHERE json_extract(r.props, '$.tipo_de_pedido') = '${BENEFICIO}'
+  AND NOT EXISTS (SELECT 1 FROM beneficio_pedido b WHERE b.record_id = r.id AND b.con_logo = 1)
+  AND NOT EXISTS (SELECT 1 FROM stp_costos_logo s WHERE s.pedido = json_extract(r.props, '$.pedido_finnegans') AND (s.logo > 0 OR s.setup > 0))`;
 
 async function leer(db: D1Database, recordIds: number[]) {
   const ids = json(recordIds);
-  const [marcas, renglones, arts, bocetos] = await db.batch([
+  const [marcas, renglones, arts, bocetos, logos, casa] = await db.batch([
     db.prepare('SELECT id, record_id, producto, producto_nombre FROM producto_sin_logo WHERE record_id IN (SELECT value FROM json_each(?))').bind(ids),
     db.prepare(`SELECT li.record_id, li.position AS pos, li.clickup_task AS tarea, li.code, li.name, li.grupo_talle AS grupo, ${NOMBRE_RENGLON_SQL()} AS nombre, ${TIPO_SQL()} AS tipo
       FROM line_items li LEFT JOIN products p ON p.code = li.code WHERE li.record_id IN (SELECT value FROM json_each(?)) ORDER BY li.record_id, li.position`).bind(ids),
@@ -27,6 +34,8 @@ async function leer(db: D1Database, recordIds: number[]) {
         COALESCE(a.impresor IN (SELECT option_id FROM produccion_opciones WHERE campo = 'impresor' AND UPPER(TRIM(nombre)) = 'SIN LOGO'), 0) AS impresor
       FROM produccion p JOIN produccion a ON a.pdv_task = p.task_id AND a.es_pdv = 0 WHERE p.es_pdv = 1 AND p.record_id IN (SELECT value FROM json_each(?))`).bind(ids),
     db.prepare('SELECT record_id, producto, producto_nombre FROM bocetos WHERE archived = 0 AND producto IS NOT NULL AND record_id IN (SELECT value FROM json_each(?))').bind(ids),
+    db.prepare('SELECT record_id, producto, NULL AS producto_nombre FROM producto_logos WHERE record_id IN (SELECT value FROM json_each(?))').bind(ids),
+    db.prepare(LISOS_DE_LA_CASA).bind(ids),
   ]);
   type R = { record_id: number; pos: number; tarea: string | null; code: string | null; name: string | null; grupo: string | null; nombre: string; tipo: string };
   type A = { record_id: number; tarea: string; codigo: string | null; nombre: string; grupo: string | null; kit: string | null; estado: string; impresor: number };
@@ -49,6 +58,11 @@ async function leer(db: D1Database, recordIds: number[]) {
   for (const p of productos) { const l = delPedido.get(p.record_id); if (l) l.push(p); else delPedido.set(p.record_id, [p]); }
   for (const m of marcas.results as unknown as Marca[]) {
     for (const p of cualesSon(delPedido.get(m.record_id) ?? [], m.producto, m.producto_nombre)) p.marcas.push(m.id);
+  }
+  // Beneficios al personal: sus productos van sin logo, salvo el que ya tiene un boceto o un logo elegido.
+  for (const { id } of casa.results as unknown as Array<{ id: number }>) for (const p of delPedido.get(id) ?? []) p.casa = !p.servicio;
+  for (const b of [...bocetos.results, ...logos.results] as unknown as Marca[]) {
+    for (const p of cualesSon(delPedido.get(b.record_id) ?? [], b.producto, b.producto_nombre)) p.casa = false;
   }
   // Con un boceto cargado, el impresor «SIN LOGO» no alcanza: taparía ese boceto.
   for (const b of bocetos.results as unknown as Marca[]) {
@@ -73,7 +87,7 @@ function cualesSon(ps: Producto[], producto: string, nombre: string | null | und
 
 // Las piezas de un kit van con el kit; y si todas sus piezas van sin logo, el kit también.
 function resolver(ps: Producto[]): Set<Producto> {
-  const va = new Set(ps.filter((p) => p.marcas.length || p.impresor));
+  const va = new Set(ps.filter((p) => p.marcas.length || p.impresor || p.casa));
   for (const p of ps) if (p.kit && ps.some((k) => k.tarea === p.kit && va.has(k))) va.add(p);
   for (const k of ps) {
     const piezas = k.tarea ? ps.filter((p) => p.kit === k.tarea) : [];
@@ -92,6 +106,7 @@ export async function sinLogoDe(db: D1Database, recordIds: Iterable<number | nul
   if (!ids.length) return out;
   // Son pocos los pedidos con algo sin logo: primero cuáles, y se leen solo los productos de esos.
   const con = (await db.prepare(`SELECT record_id FROM producto_sin_logo WHERE record_id IN (SELECT value FROM json_each(?1))
+      UNION ${LISOS_DE_LA_CASA}
       UNION SELECT p.record_id FROM json_each(?1) j CROSS JOIN produccion p ON p.record_id = j.value AND p.es_pdv = 1 CROSS JOIN produccion a ON a.pdv_task = p.task_id AND a.es_pdv = 0
         WHERE a.impresor IN (SELECT option_id FROM produccion_opciones WHERE campo = 'impresor' AND UPPER(TRIM(nombre)) = 'SIN LOGO')`).bind(json(ids)).all<{ record_id: number }>()).results.map((r) => r.record_id);
   if (!con.length) return out;
@@ -145,6 +160,15 @@ export async function marcarSinLogo(db: D1Database, ctx: Ctx, rec: { id: number;
     ]);
   } else {
     if (cuales.some((p) => p.impresor)) throw new HttpError(409, 'En Producción tiene el impresor «SIN LOGO». Para que lleve logo, Producción tiene que cambiar ese impresor.');
+    // En Beneficios al personal todos iban lisos: este deja de ir, y los otros quedan marcados uno por uno.
+    if (cuales.some((p) => p.casa)) {
+      const otros = ps.filter((p) => p.casa && !cuales.includes(p) && !p.marcas.length && p.claves[0]);
+      await db.batch([
+        ...otros.map((p) => db.prepare('INSERT OR IGNORE INTO producto_sin_logo (record_id, producto, producto_nombre, user_id, at) VALUES (?, ?, ?, ?, ?)').bind(rec.id, p.claves[0], p.nombres[0] ?? '', ctx.user.id, now())),
+        db.prepare('UPDATE beneficio_pedido SET con_logo = 1 WHERE record_id = ?').bind(rec.id),
+      ]);
+      for (const p of ps) p.casa = false;
+    }
     const ids = suyas(ps, cuales);
     if (!ids.length && resolver(ps).has(cuales[0])) throw new HttpError(409, 'Es parte de un kit que va sin logo: cambialo en el kit.');
     await db.batch([db.prepare('DELETE FROM producto_sin_logo WHERE id IN (SELECT value FROM json_each(?))').bind(json(ids)), tocarActividad(db, rec.id)]);

@@ -1,3 +1,4 @@
+import { esBeneficio } from '../../web/src/beneficiosRegla';
 import Anthropic from '@anthropic-ai/sdk';
 import { conAdjuntos, type AdjuntoEnc } from './encargoAdjuntos';
 import { hoyDePrueba } from './reloj';
@@ -105,7 +106,7 @@ function exigir(ctx: Ctx) {
 export interface Movimiento {
   id: string; tipo: Tipo; fecha: string; task_id: string; pdv_task: string; npdv: string | null; cliente: string | null; unidad: string | null;
   record_id: number | null; articulo: string; cantidad: number | null; estado: string; lugar: string | null; company_id: number | null;
-  hecho: boolean; hecho_por: number | null; evento: boolean; avisos: string[]; url: string | null;
+  hecho: boolean; hecho_por: number | null; evento: boolean; beneficio?: boolean; avisos: string[]; url: string | null;
   expreso?: { nombre: string; guia: string | null } | null;   // la entrega va por un expreso (entrega_expresos)
   dominio?: string | null;   // el dominio de la empresa de la tarjeta (el cliente en las entregas; si no, el proveedor o impresor), para su logo
   chofer?: string | null;    // en la semana: el chofer (o expreso) del recorrido del día en el que está su parada
@@ -316,7 +317,7 @@ function armar(filas: FilaMov[], ops: Map<string, Opcion>, hechos: Map<string, {
         id: `${f.task_id}:${tipo}`, tipo, fecha, task_id: f.task_id, pdv_task: f.pdv_task, npdv: f.pdv_npdv ?? f.npdv, cliente: f.cliente ?? f.pdv_cliente,
         unidad: f.pdv_unidad ?? f.unidad, record_id: f.pdv_record ?? f.record_id, articulo: f.es_pdv ? '' : nombreArticulo(f.nombre), cantidad: f.cantidad,
         estado: f.estado, lugar: rol ? op?.empresa ?? op?.nombre ?? null : null, company_id: op?.company_id ?? null,
-        hecho: !!marca || implicito, hecho_por: marca?.user_id ?? null, evento: String(f.evento ?? '').toUpperCase() === 'EVENTO', avisos, url: f.url,
+        hecho: !!marca || implicito, hecho_por: marca?.user_id ?? null, evento: String(f.evento ?? '').toUpperCase() === 'EVENTO', beneficio: esBeneficio(f.evento), avisos, url: f.url,
         owner_id: f.owner_id ?? null,
         ...talleDe(f), ...(tipo === 'entrega' && piezas.length ? { piezas: piezas.map((x) => nombreArticulo(x.nombre)) } : {}),
       });

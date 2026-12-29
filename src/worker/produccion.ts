@@ -1,3 +1,4 @@
+import { esBeneficio } from '../../web/src/beneficiosRegla';
 import { EMPRESA } from '../empresa';
 import { npDeArticulos, npsDistintos } from './npproveedor';
 import { logosDeArticulos } from './logos';
@@ -868,6 +869,7 @@ export interface PdvVista extends ArticuloVista {
   ocs?: OcRef[];   // todas las órdenes de compra del pedido (también las que no se pudieron atar a un producto)
   ocs_libres?: OcRef[];   // las que no tiene ningún producto: las de la fila del PDV y las que se pueden vincular a mano
   creado: string | null;   // fecha de creación del PDV, AAAA-MM-DD (SELECT_PDV)
+  beneficio: boolean;   // lo compró alguien de la casa (Beneficios al personal, docs/BENEFICIOS.md)
   evento: boolean;   // el pedido es un evento (tipo_de_pedido EVENTO, el mismo dato del «★ Evento» del Cronograma)
   // Listo para avanzar (pedido de Rodrigo del 16/12/2026): el comercial pasó el pedido a «Listo para producción» y Producción
   // todavía no movió ningún producto (todos siguen en «pdv» o «ingreso de pedido»). Deja de serlo cuando un producto pasa
@@ -982,7 +984,7 @@ function armarPdv(p: FilaPdv, arts: FilaDb[], editables: string[], verCerrados: 
   const conProducto = new Set(vivos.flatMap((a) => ocDe(a).map((o) => o.ie)));
   return {
     ...articulo(p), estado: ver(p.estado), npdv: p.npdv, unidad: p.unidad, vendedor: p.vendedor, record_id: p.record_id, pedido: p.pedido, owner_id: p.owner_id,
-    entrega_prometida: p.entrega_prometida, creado: p.creado_pdv, evento: String(p.tipo_pedido ?? '').toUpperCase() === 'EVENTO',
+    entrega_prometida: p.entrega_prometida, creado: p.creado_pdv, evento: String(p.tipo_pedido ?? '').toUpperCase() === 'EVENTO', beneficio: esBeneficio(p.tipo_pedido),
     para_avanzar: sinTomar, listo_desde: sinTomar ? p.listo_desde ?? p.creado_pdv : null, etapa, etapa_auto: auto, editable: editables.includes(p.unidad ?? ''),
     listos, total, asignados_todos: [...todos], grupos, entrega_editable: paraEntregaPdv(arts).productos <= 1,
     articulos: ordenarArticulos(visibles).map((a) => ({ ...articulo(a), estado: ver(a.estado), foto: fotos.get(a.task_id) ?? null,

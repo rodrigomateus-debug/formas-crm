@@ -48,7 +48,7 @@ interface FotoReal { adjunto_id: number; quien: string | null; at: string }
 interface Tarjeta {
   pedida?: number;   // cuándo se le pidió al servidor (hora de esta pantalla): lo escrito después no se pisa
   clave: string; sentido: Sentido; tipo: string; que: string; fecha: string; hora: string | null; chofer: string | null; retira_en_formas: boolean;
-  cliente: string | null; pdv: string | null; lugar: string | null; sitio: string | null; parte: string | null; unidad: string | null; evento: boolean; hecho: boolean;
+  cliente: string | null; pdv: string | null; lugar: string | null; sitio: string | null; parte: string | null; unidad: string | null; evento: boolean; beneficio?: boolean; hecho: boolean;
   bultos: Bultos | null; renglones: Renglon[] | null; notas: string[]; avisos: string[]; comercial: string | null; responsables: string[]; productos: Producto[];
   // Con foto (18/12/2026). Las tarjetas guardadas antes en el navegador pueden no traerlos.
   comercial_foto?: string | null; produccion?: { nombre: string; foto: string | null }[];
@@ -427,7 +427,7 @@ function Fila({ t, etiqueta, abierta, onAbrir }: { t: Tarjeta; etiqueta?: boolea
         {/* Orden de importancia (Rodrigo 18/12/2026): el N° de PDV bien grande, el cliente, de dónde viene (el proveedor o el
             impresor), si es evento, y cuántos ítems y cuántas unidades en total. */}
         <span className="dep-fila-pdv">{t.pdv ? <span className="dep-fila-pdv-num"><span className="dep-fila-pdv-l">PDV</span><span className="dep-fila-pdv-n">{t.pdv}</span></span> : <span className="dep-fila-pdv-l">Sin PDV</span>}
-          {t.evento && <span className="dep-evento"><Icon name="star" size={12} />Evento</span>}</span>
+          {t.evento && <span className="dep-evento"><Icon name="star" size={12} />Evento</span>}{t.beneficio && <span className="dep-beneficio" title="Beneficios al personal">Beneficio</span>}</span>
         <span className="dep-fila-titulo">{titulo(t)}</span>
         {t.lugar && t.tipo !== 'entrega' && <span className={`dep-fila-lugar cr-k-${mov(t).k}`}><Icon name={mov(t).icono} size={15} />{lindo(t.lugar)}</span>}
         <span className="dep-fila-cant">{cantidades(t)}</span>
@@ -460,7 +460,7 @@ function Detalle({ t, motivos, chatAparte, onVolver, onChat, onCambio }: { t: Ta
           <span className={`dep-estado grande e-${e.k}`}><span className="dep-estado-i" aria-hidden="true">{e.icono}</span>{e.texto}</span>
           <div>
             <EtiquetaMov t={t} grande />
-            <h2>{titulo(t)}{t.evento && <span className="dep-evento"><Icon name="star" size={14} />Evento</span>}</h2>
+            <h2>{titulo(t)}{t.evento && <span className="dep-evento"><Icon name="star" size={14} />Evento</span>}{t.beneficio && <span className="dep-beneficio" title="Beneficios al personal">Beneficio</span>}</h2>
             <p>{[t.tipo !== 'entrega' && t.lugar ? lindo(t.lugar) : null, t.pdv ? `PDV ${t.pdv}` : null, t.sitio, t.parte ? `Parte ${t.parte}` : null].filter(Boolean).join(' · ')}</p>
           </div>
         </div>

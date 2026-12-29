@@ -1,3 +1,4 @@
+import { esBeneficio } from '../../web/src/beneficiosRegla';
 import type { Env } from './env';
 import { HttpError } from './env';
 import { montosDesdePedidos, type MontosEstado } from './montos';
@@ -46,18 +47,18 @@ export async function aplicarTotales(env: Env, body: { totales?: Record<string, 
   if (body.fechas && typeof body.fechas === 'object' && !Array.isArray(body.fechas)) {
     for (const [k, v] of Object.entries(body.fechas)) { const c = clavePedido(k); if (c && typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) porFecha.set(c, v); }
   }
-  const { results } = await db.prepare(`SELECT id, owner_id, json_extract(props, '$.pedido_finnegans') AS pedido, json_extract(props, '$.hs_total_price') AS total,
+  const { results } = await db.prepare(`SELECT id, owner_id, json_extract(props, '$.tipo_de_pedido') AS tipo, json_extract(props, '$.pedido_finnegans') AS pedido, json_extract(props, '$.hs_total_price') AS total,
       json_extract(props, '$.fecha_pedido') AS fecha
     FROM records WHERE object_type = 'order' AND archived = 0 AND json_extract(props, '$.pedido_finnegans') IS NOT NULL AND (?1 IS NULL OR id = ?1)`)
-    .bind(opts.solo ?? null).all<{ id: number; owner_id: number | null; pedido: string; total: number | string | null; fecha: string | null }>();
+    .bind(opts.solo ?? null).all<{ id: number; owner_id: number | null; tipo: string | null; pedido: string; total: number | string | null; fecha: string | null }>();
   const ts = new Date().toISOString();
   const stmts: D1PreparedStatement[] = [];
   let cruzados = 0, actualizados = 0, propietarios = 0, fechas = 0;
   const cambiados: number[] = [];
   for (const r of results) {
     const k = clavePedido(r.pedido);
-    // El propietario, si no tiene: el vendedor de Finnegans, si es usuario del CRM.
-    const uid = k && !r.owner_id && porVendedor.has(k) ? usuarioPorNombre(users, porVendedor.get(k)!) : null;
+    // El propietario, si no tiene: el vendedor de Finnegans, si es usuario del CRM. Beneficios al personal no lleva.
+    const uid = k && !r.owner_id && !esBeneficio(r.tipo) && porVendedor.has(k) ? usuarioPorNombre(users, porVendedor.get(k)!) : null;
     if (uid) {
       propietarios++;
       stmts.push(

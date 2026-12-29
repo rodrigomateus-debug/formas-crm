@@ -1,3 +1,4 @@
+import { sinBeneficiosSql } from '../../web/src/beneficiosRegla';
 import type { Ctx } from './env';
 import { HttpError } from './env';
 import { UNIDADES } from './records';
@@ -43,7 +44,7 @@ export async function resumenDireccion(db: D1Database, ctx: Ctx, q: Record<strin
   // Pedidos sin negocio (no debería haber): pedidos no anulados, sin ningún negocio asociado. Mismos filtros, por el
   // propietario del pedido y la unidad de negocio del pedido.
   const pedUnidad = (q.unidades ?? '').split(',').filter((k) => UNIDADES[k]).flatMap((k) => UNIDADES[k].pedido);
-  const fo = `o.object_type = 'order' AND o.archived = 0 AND COALESCE(json_extract(o.props, '$.hs_pipeline_stage'), '') != ?
+  const fo = `o.object_type = 'order' AND o.archived = 0 AND ${sinBeneficiosSql('o')} AND COALESCE(json_extract(o.props, '$.hs_pipeline_stage'), '') != ?
     AND NOT EXISTS (SELECT 1 FROM associations a WHERE (a.from_id = o.id AND a.to_type = 'deal') OR (a.to_id = o.id AND a.from_type = 'deal'))${owner ? ' AND o.owner_id = ?' : ''}${pedUnidad.length
     ? ` AND UPPER(COALESCE(json_extract(o.props, '$.unidad_de_negocio'), '')) IN (${pedUnidad.map(() => '?').join(', ')})` : ''}`;
   const fob = [ANULADO, ...(owner ? [owner] : []), ...pedUnidad];

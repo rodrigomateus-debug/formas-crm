@@ -579,7 +579,7 @@ export default function CronogramaRuta({ fecha, semana, hoy, resumen, onFecha, o
                       <div key={l.key} className={`cr-k-${carrilDe(m.tipo).k}${l.hecho ? ' ok' : ''}`}>
                         <i /><span><b>{carrilDe(m.tipo).uno}</b>{m.articulo ? <span className="cr-que">{l.texto}</span> : null}
                           <span className="cr-pdv">{m.record_id ? <button type="button" className="cr-link" onClick={() => onAbrir(m.record_id!)}>PDV {m.npdv}</button> : `PDV ${m.npdv ?? '—'}`}
-                            {m.tipo !== 'entrega' && m.cliente ? ` · ${lindo(m.cliente)}` : ''}{m.evento ? ' · evento' : ''}</span></span>
+                            {m.tipo !== 'entrega' && m.cliente ? ` · ${lindo(m.cliente)}` : ''}{m.evento ? ' · evento' : ''}{m.beneficio ? ' · beneficio' : ''}</span></span>
                       </div>
                     ); })}
                   </div>

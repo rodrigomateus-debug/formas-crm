@@ -1,3 +1,4 @@
+import { BeneficiosConfig } from './Beneficios';
 import { tieneOperaciones, tieneSeccion, NOMBRE_INTERNOS } from '../../../src/empresa';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { Cargando } from '../lib';
@@ -12,7 +13,7 @@ import { LinkedinIntegracion } from './Linkedin';
 import { ThCol, useOrden, filtrarPorTexto, totalTexto } from '../tablas';
 import { BarraPie } from '../vistas';
 
-const TABS: Array<[string, string]> = [['users', 'Usuarios'], ['properties', 'Propiedades'], ['pipelines', 'Pipelines'], ['tags', 'Etiquetas'], ['integrations', 'Integraciones y Claude'], ['facturacion', 'Facturación'], ['inbound', 'Registro de entradas'], ['salud', 'Salud del Hub']];
+const TABS: Array<[string, string]> = [['users', 'Usuarios'], ['properties', 'Propiedades'], ['pipelines', 'Pipelines'], ['tags', 'Etiquetas'], ['integrations', 'Integraciones y Claude'], ['facturacion', 'Facturación'], ['inbound', 'Registro de entradas'], ['beneficios', 'Beneficios al personal'], ['salud', 'Salud del Hub']];
 const TYPES: Array<[string, string]> = [['string', 'Texto corto'], ['text', 'Texto largo'], ['number', 'Número'], ['currency', 'Moneda'], ['date', 'Fecha'], ['datetime', 'Fecha y hora'], ['enum', 'Lista desplegable'], ['multienum', 'Selección múltiple'], ['bool', 'Sí / No'], ['email', 'Email'], ['phone', 'Teléfono'], ['url', 'Link'], ['owner', 'Usuario']];
 
 export default function Settings() {
@@ -31,6 +32,7 @@ export default function Settings() {
       {tab === 'integrations' && <Integrations />}
       {tab === 'facturacion' && <FacturacionConfig />}
       {tab === 'inbound' && <Inbound />}
+      {tab === 'beneficios' && <BeneficiosConfig />}
       {tab === 'salud' && <SaludHub />}
     </div>
   );

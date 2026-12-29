@@ -14,6 +14,7 @@ import { CharlaInicio } from './Charla';
 import { NcInicio } from './NcNumeros';
 import { MuestrasInicio } from './RecorridosMuestras';
 import { EosComercial } from './Eos';
+import { NovedadesEmpresas } from './NovedadesEmpresas';
 
 interface Vendedora {
   estimacion: { semana: number; mes: number; negocios_semana: number; negocios_mes: number; tasa_cierre: number | null; cerrados: number; lag_mediana: number | null;
@@ -137,6 +138,7 @@ function InicioEquipo() {
       {!prod && !mkt && <EosComercial owner={owner} unidades={u} onBloques={setEos} />}
       {/* La charla semanal con la IA, a quien participa (Charla.tsx). */}
       <CharlaInicio />
+      {!prod && !mkt && <NovedadesEmpresas />}
       <div className="kpis">
         <div className="panel kpi"><div className="label">Tareas vencidas</div><div className={`value${d?.tasks.overdue ? ' overdue' : ''}`}>{d?.tasks.overdue ?? '–'}</div><Link className="small" to="/tasks">Ver tareas</Link></div>
         <div className="panel kpi"><div className="label">Para hoy</div><div className="value">{d?.tasks.today ?? '–'}</div></div>

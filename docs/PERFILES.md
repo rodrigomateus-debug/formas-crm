@@ -708,3 +708,6 @@ Los pendientes de cada uno, para la app /prioridades y para Claude ([PRIORIDADES
 La pestaña «Información» de la empresa ([INFORMACION-EMPRESAS.md](INFORMACION-EMPRESAS.md)): la ve quien ve la empresa, menos Producción,
 Logística y Depósito. Investigar, descartar, crear la tarea y aceptar una marca son de quien puede cambiar esa empresa (la propietaria, su back
 office, su gerenta y los administradores; si no tiene propietario, cualquiera del lado comercial). «Solo mira» no cambia nada. Desde Claude, lo mismo.
+
+«Novedades de tus empresas» en el Inicio, con la búsqueda diaria: los perfiles comerciales y los administradores, cada uno la suya. Producción,
+Logística, Depósito y Marketing no la tienen, y «Solo mira» no la puede activar. Los administradores ven, desde Claude, a quién le está corriendo.

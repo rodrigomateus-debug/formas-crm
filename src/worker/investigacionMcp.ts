@@ -1,6 +1,6 @@
 import type { Ctx, Env, User } from './env';
 import { HttpError } from './env';
-import { esOperaciones } from './alcance';
+import { esMarketing, esOperaciones } from './alcance';
 import { llamarApi, type Exec } from './mcpPuente';
 
 // La información de las empresas, desde el Claude de cada ejecutiva (docs/INFORMACION-EMPRESAS.md). Por las mismas rutas que la pantalla,
@@ -11,6 +11,7 @@ interface Tool {
   run: (args: Record<string, any>, ctx: Ctx, env: Env, base: string, exec?: Exec) => Promise<unknown>;
 }
 const ver = (u: User) => !esOperaciones(u);
+const verDiaria = (u: User) => ver(u) && !esMarketing(u);
 const EMPRESA = { type: 'integer', description: 'El id de la empresa en el Hub (search_records, object_type company).' };
 const ruta = (a: Record<string, any>, resto = '') => {
   const id = Number(a.empresa_id);
@@ -69,14 +70,38 @@ export const INVESTIGACION_TOOLS: Tool[] = [
   },
   {
     name: 'investigacion_cambiar',
-    description: 'Cambia un dato de la información de una empresa, solo si el usuario lo pide: descartarlo, restaurarlo, sumar a la ficha una marca propuesta (agregar_marca) '
+    description: 'Cambia un dato de la información de una empresa, solo si el usuario lo pide: descartarlo (no le sirvió), marcar que le sirvió (sirve), restaurarlo, sumar a la ficha una marca propuesta (agregar_marca) '
       + 'o anotar que ya tiene su tarea (tarea, con el `tarea_id` que devolvió create_task).',
     ver,
     inputSchema: {
       type: 'object',
-      properties: { empresa_id: EMPRESA, dato_id: { type: 'integer', description: 'Lo da investigacion_ver.' }, accion: { type: 'string', enum: ['descartar', 'restaurar', 'agregar_marca', 'tarea'] }, tarea_id: { type: 'integer' } },
+      properties: { empresa_id: EMPRESA, dato_id: { type: 'integer', description: 'Lo da investigacion_ver.' }, accion: { type: 'string', enum: ['descartar', 'sirve', 'restaurar', 'agregar_marca', 'tarea'] }, tarea_id: { type: 'integer' } },
       required: ['empresa_id', 'dato_id', 'accion'],
     },
     run: async (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'POST', ruta(a, `/${Number(a.dato_id)}`), { body: { accion: a.accion, tarea_id: a.tarea_id } }),
+  },
+  {
+    name: 'investigacion_hoy',
+    description: 'La búsqueda diaria: qué empresas del usuario tocan hoy, por qué, y cómo hacerlo (`que_hacer`). La llama su tarea programada cada mañana. Si no hay empresas, '
+      + 'terminá ahí. Llamarla de nuevo el mismo día devuelve las que faltan.',
+    ver: verDiaria,
+    inputSchema: { type: 'object', properties: {} },
+    run: async (_a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'POST', '/investigacion/diaria/hoy', { body: {} }),
+  },
+  {
+    name: 'investigacion_diaria',
+    description: 'Cómo viene la búsqueda diaria del usuario (apagada, esperando la primera corrida, andando o parada), cuántas empresas por día y lo que encontró en la última semana '
+      + 'que todavía no revisó. A los administradores les trae también cómo está cada persona (`equipo`).',
+    readOnly: true, ver: verDiaria,
+    inputSchema: { type: 'object', properties: {} },
+    run: async (_a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', '/investigacion/diaria'),
+  },
+  {
+    name: 'investigacion_diaria_cambiar',
+    description: 'Prende o apaga la búsqueda diaria del usuario en el Hub, o cambia cuántas empresas por día (3, 5 o 10), solo si lo pide. Prenderla acá no crea la tarea programada: '
+      + 'creala vos si podés (días hábiles, a las 7:30 de Buenos Aires, que llame a investigacion_hoy y haga lo que dice).',
+    ver: verDiaria,
+    inputSchema: { type: 'object', properties: { activa: { type: 'boolean' }, por_dia: { type: 'integer', enum: [3, 5, 10] } } },
+    run: async (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'PUT', '/investigacion/diaria', { body: { activa: a.activa, por_dia: a.por_dia } }),
   },
 ];

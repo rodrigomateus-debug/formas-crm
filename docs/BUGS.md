@@ -53,7 +53,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   - Un índice poco selectivo que le gana al bueno: buscaba los artículos de un pedido o de un PDV por `es_pdv`, que es
     igual en casi todos.
   - Un `JOIN` que arranca por la tabla grande: para llegar a los pocos mensajes internos o a los negocios de una empresa,
-    recorría miles de fichas. O una comparación que el índice no cubre (`COLLATE NOCASE`, `LIKE 'algo:%'`).
+    recorría miles de fichas (o todas las tareas del Hub, para la próxima actividad de las tarjetas del tablero). O una comparación que el índice no cubre (`COLLATE NOCASE`, `LIKE 'algo:%'`).
 - **Cómo se arregló.** El `OR` pasó a ser dos búsquedas (`UNION ALL` o dos `EXISTS`), cada una por su índice, con
   `CROSS JOIN` cuando hace falta fijar el orden. Para Producción, índices que empiezan por lo que se busca
   (`(pdv_task, es_pdv, estado)`, `(record_id, es_pdv)`). PRs #436, #443, #461, #468, #477, #504 y #506.

@@ -121,7 +121,7 @@ test('Producción: el iconito de bocetos', opciones, async (t) => {
   await lista.getByText('BOCÉTO taza.png').waitFor();
   assert.equal(await lista.getByRole('button', { name: /^Asignar/ }).count(), 3);
   await lista.getByRole('button', { name: 'Asignar frente.png a un producto' }).click();
-  await q.getByRole('dialog').getByLabel('Producto').click();
+  await q.getByRole('dialog').getByLabel('Producto', { exact: true }).click();
   await q.getByRole('option', { name: `Taza ${RUN}` }).click();
   await q.getByText('Producto cambiado').waitFor();
   await q.keyboard.press('Escape');

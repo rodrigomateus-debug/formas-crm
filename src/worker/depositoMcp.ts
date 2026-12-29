@@ -103,10 +103,12 @@ export const DEPOSITO_TOOLS: Tool[] = [
     description: 'Lo que pide el cliente en los rótulos de un pedido (`pedido_id`: `record_id` de deposito_rotulos o deposito_rotulador). Sin nada más, muestra lo que pide. '
       + '`oc`: el número de su orden de compra (vacío: olvida el escrito a mano). `codigos`: cómo llama a cada producto; queda para sus próximos pedidos. '
       + '`igual`: por qué se imprime sin algo que pide; vale 12 horas. `anotar`: algo que pide SIEMPRE (rotulo_oc, rotulo_codigo o rotulo_etiqueta: pegar también la suya), para todas sus entregas (cliente), '
-      + 'las suyas a una dirección (cliente_lugar) o todo lo que va a esa dirección, de quien sea (lugar). `quitar`: el id de uno. Anotá o quitá solo lo que la persona confirmó.',
+      + 'las suyas a una dirección (cliente_lugar) o todo lo que va a esa dirección, de quien sea (lugar). `quitar`: el id de uno. Anotá o quitá solo lo que la persona confirmó. '
+      + 'En `preguntas`, lo que el Hub quiere aprender (con `calle`, también de esa dirección): hacésela a la persona, de a una, y contestá con `contestar`; nunca por tu cuenta. `no_pide`: lo que ya se dijo que no; `olvidar_respuesta` (id) hace que se vuelva a preguntar.',
     ver: veDeposito,
     inputSchema: { type: 'object', properties: {
-      pedido_id: { type: 'number' }, oc: { type: 'string' }, igual: { type: 'string' }, quitar: { type: 'number' },
+      pedido_id: { type: 'number' }, oc: { type: 'string' }, igual: { type: 'string' }, quitar: { type: 'number' }, calle: { type: 'string', description: 'la calle y altura de la entrega' }, olvidar_respuesta: { type: 'number' },
+      contestar: { type: 'object', properties: { clave: { type: 'string', description: 'la de la pregunta' }, respuesta: { type: 'string', enum: ['si', 'no', 'no_se'] } }, required: ['clave', 'respuesta'] },
       codigos: { type: 'array', items: { type: 'object', properties: { producto: { type: 'string', description: 'el nombre nuestro, como lo da deposito_rotulos (`base` si lo tiene; si no, `nombre`)' }, codigo: { type: 'string' }, nombre: { type: 'string', description: 'cómo lo llama el cliente' } }, required: ['producto'] } },
       anotar: { type: 'object', properties: { tipo: { type: 'string', enum: ['rotulo_oc', 'rotulo_codigo', 'rotulo_etiqueta'] }, alcance: { type: 'string', enum: ['cliente', 'cliente_lugar', 'lugar'] }, lugar: { type: 'string', description: 'calle y altura' }, detalle: { type: 'string', description: 'de dónde salió' } }, required: ['tipo'] },
     }, required: ['pedido_id'] },
@@ -115,8 +117,21 @@ export const DEPOSITO_TOOLS: Tool[] = [
       if (a.oc != null || a.codigos != null || a.igual != null) await llamarApi(env, ctx, exec, 'POST', '/deposito/rotulos/cliente', { body: { record_id, ...(a.oc != null ? { oc: a.oc } : {}), ...(a.codigos != null ? { codigos: a.codigos } : {}), ...(a.igual != null ? { igual: { motivo: a.igual } } : {}) } });
       if (a.anotar) await llamarApi(env, ctx, exec, 'POST', '/deposito/rotulos/pide', { body: { ...(a.anotar as Record<string, unknown>), record_id } });
       if (a.quitar != null) await llamarApi(env, ctx, exec, 'DELETE', `/deposito/rotulos/pide/${Number(a.quitar)}`);
-      return llamarApi(env, ctx, exec, 'GET', `/deposito/rotulos/cliente/${record_id}`);
+      const calle = String(a.calle ?? '');
+      if (a.contestar) await llamarApi(env, ctx, exec, 'POST', '/deposito/rotulos/pregunta', { body: { ...(a.contestar as Record<string, unknown>), record_id, calle } });
+      if (a.olvidar_respuesta != null) await llamarApi(env, ctx, exec, 'DELETE', `/deposito/rotulos/respuesta/${Number(a.olvidar_respuesta)}`);
+      return llamarApi(env, ctx, exec, 'GET', `/deposito/rotulos/cliente/${record_id}`, { query: { calle } });
     },
+  },
+  {
+    name: 'deposito_rotulo_leer',
+    description: 'Busca en la orden de compra adjunta del pedido y en los mails recientes del cliente (y del depósito que recibe) el código y el nombre que usa para cada producto, y el número de la orden. '
+      + 'Devuelve una propuesta con su fuente (`producto`: la posición en la lista que mandaste): no guarda nada. Mostrala y, si la persona la confirma, cargala con deposito_rotulo_cliente.',
+    readOnly: false,
+    ver: veDeposito,
+    inputSchema: { type: 'object', properties: { pedido_id: { type: 'number' }, calles: { type: 'array', items: { type: 'string' }, description: 'calle y altura de cada entrega' },
+      productos: { type: 'array', items: { type: 'object', properties: { nombre: { type: 'string' }, cantidad: { type: 'number' } }, required: ['nombre'] } } }, required: ['pedido_id', 'productos'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/deposito/rotulos/leer', { body: { record_id: Number(a.pedido_id), productos: a.productos, calles: a.calles } }),
   },
   {
     name: 'deposito_direccion',

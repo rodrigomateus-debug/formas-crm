@@ -137,5 +137,6 @@ button.rtl-falta { text-decoration: underline; text-underline-offset: 3px; curso
 .rtl-cliente-pide { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 24px; padding: 16px 0; border-top: 1px solid var(--ui-line); }
 .rtl-cliente-pide > .field { width: 300px; max-width: 100%; }
 .rtl-cliente-pide > .rot-fragil { margin-top: 20px; }
+.rtl-cliente-pide > .rot-pregunta { flex: 1 0 100%; }
 .rtl-entregas > .rot-pide { margin-top: 20px; }
 .rtl-imprimir .rot-igual .btn { height: var(--control-h); font-size: 14px; }

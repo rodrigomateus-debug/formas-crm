@@ -16,7 +16,8 @@ try { ({ chromium } = await import('playwright')); } catch (e) { motivo = `sin p
 let navegador = null;
 if (chromium) { try { navegador = await chromium.launch(); } catch (e) { motivo = `sin Chromium (${e.message.split('\n')[0]})`; } }
 if (!navegador && process.env.CI) throw new Error(`Las pruebas de pantalla tienen que correr en CI: ${motivo}`);
-test.after(() => { enLaBase(`UPDATE personal SET borrada_at = '2026-12-29' WHERE doc IN (${GENTE.map((g) => `'${g.doc}'`).join(',')})`); return navegador?.close(); });
+test.after(() => { enLaBase(`UPDATE personal SET borrada_at = '2026-12-29' WHERE doc IN (${GENTE.map((g) => `'${g.doc}'`).join(',')});
+  UPDATE records SET archived = 1 WHERE object_type = 'order' AND json_extract(props, '$.pedido_finnegans') IN (${[0, 1, 2, 3].map((i) => `'PEDVTASTP - ${N0 + i}'`).join(',')})`); return navegador?.close(); });
 
 async function call(method, path, body, headers = {}) {
   const res = await fetch(`${CRM}${path.startsWith('/hooks') ? '' : '/api'}${path}`, { method, headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });

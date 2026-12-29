@@ -37,7 +37,10 @@ async function entra(p, unidad = 'STP') {
 const ver = async (id) => (await call('GET', `/records/order/${id}`)).data.record;
 const marca = async (id, h) => (await call('GET', `/records/order/${id}/beneficio`, undefined, h)).data;
 const A = { nombre: `Zulema Prueba${RUN}`, doc: cuil(dni()) }, B = { nombre: `Horacio Inventado${RUN}` };
-after(() => enLaBase(`UPDATE personal SET borrada_at = '2026-12-29' WHERE nombre LIKE '%${RUN}'`));
+// Al final no queda nada: estos pedidos se restan de la venta por día de Finnegans, que otras pruebas miran.
+const N0 = n;
+after(() => enLaBase(`UPDATE personal SET borrada_at = '2026-12-29' WHERE nombre LIKE '%${RUN}';
+  UPDATE records SET archived = 1 WHERE object_type = 'order' AND json_extract(props, '$.pedido_finnegans') IN (${Array.from({ length: n - N0 }, (_, i) => `'PEDVTASTP - ${N0 + i + 1}'`).join(',')})`));
 
 test('la regla: el documento da seguridad; el nombre y lo raro, dudas', () => {
   assert.equal(dniDe('20-05123456-3'), '5123456'); assert.equal(dniDe('5.123.456'), '5123456');

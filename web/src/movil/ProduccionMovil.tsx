@@ -25,7 +25,7 @@ import { DatosEmpresa, buscarEmpresasElegibles, type EmpresaElegible } from '../
 interface Articulo {
   task_id: string; nombre: string; estado: string; cantidad: number | null; proveedor: string | null; impresor: string | null; entrega_real: string | null;
   ingreso_proveedor: string | null; retiro_proveedor: string | null; egreso_impresor: string | null; retiro_impresor: string | null; ingreso_impresor: string | null; asignados: number[];
-  url: string | null; foto?: string | null; logo?: string | null; kit?: unknown;   // kit: subartículo (sin foto original a la que volver)
+  url: string | null; foto?: string | null; logo?: string | null; kit?: { task_id: string } | null;   // kit: subartículo (sin foto original a la que volver)
   talle?: string | null; grupo?: string | null;   // una prenda en varios talles es un producto (talles.ts)
   piezas?: number; varios?: string[]; de?: string;   // desglosado: el resumen de sus piezas; `varios`, en qué no coinciden (kits.ts)
   sin_logo?: boolean; boceto?: Boceto | null; boceto_id?: number; boceto_archivo?: boolean; boceto_por?: { quien: string | null; at: string };   // cómo está el boceto, aparte del estado (bocetoProduccion.tsx)

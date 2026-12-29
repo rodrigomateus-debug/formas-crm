@@ -16,6 +16,8 @@ export class DatoMalo extends Error {
 const MAX_PRODUCTOS = 100;
 const MAX_OPCIONES = 10;
 
+// Las tiendas de STP: los dominios propios (Formas Shop y NoEstrés) y las que van en un subdominio de STP (Soutex Shop).
+const TIENDAS = ['formas.shop', 'noestres.com.ar', 'stpo.com.ar'];
 // Solo a la tienda: un link que llega de afuera se muestra en el Hub para que lo abra una persona.
 // Con la clave de prueba (`prueba`) entra también el DEV de STP, que es de otro dominio y va sin https: esos links no se le muestran a nadie.
 export function linkDeStp(v: unknown, campo: string, prueba = false): string {
@@ -23,9 +25,9 @@ export function linkDeStp(v: unknown, campo: string, prueba = false): string {
   try { u = new URL(String(v ?? '')); } catch { throw new DatoMalo(campo, `«${campo}» tiene que ser un link completo (https://…).`); }
   const host = u.hostname.toLowerCase();
   const es = (...ds: string[]) => ds.some((d) => host === d || host.endsWith(`.${d}`));
-  const vale = (u.protocol === 'https:' && es('formas.shop', 'stpo.com.ar')) || (prueba && /^https?:$/.test(u.protocol) && es('braintive.com'));
+  const vale = (u.protocol === 'https:' && es(...TIENDAS)) || (prueba && /^https?:$/.test(u.protocol) && es('braintive.com'));
   if (!vale || u.username || u.password || u.port || u.href.length > 1000) {
-    throw new DatoMalo(campo, `«${campo}» tiene que ser un link https de formas.shop o stpo.com.ar.`);
+    throw new DatoMalo(campo, `«${campo}» tiene que ser un link https de formas.shop, noestres.com.ar o stpo.com.ar.`);
   }
   return u.href;
 }

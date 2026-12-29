@@ -1,6 +1,6 @@
 import { aReparto, type RepartoTexto } from '../../src/rotuloReparto';
 import { nombreParaImpresor } from '../../../src/worker/articuloCorto';
-import { bultosPara } from '../../src/porBulto';
+import { bultosPara, type EntranAntes } from '../../src/porBulto';
 import { armarBultos, faltaReparto, totalRenglones, type DatosRotulo, type ProductoRotulo, type RenglonRotulo } from '../../src/rotulo';
 
 // Las entregas del Rotulador: lo que llega del Hub (src/worker/rotulador.ts) y lo que la persona cambia encima. Los cambios se
@@ -46,6 +46,9 @@ export const enBlanco = (): Entrega => ({ id: nuevoId(), grupo: nuevoId(), desti
 // Lo que lleva el PDV entero de cada producto. Sale siempre del Hub, no de lo guardado en el navegador.
 export type Totales = Map<string, number>;
 export const totalesDe = (d: DatosPdv): Totales => new Map(d.entregas.flatMap((e) => e.productos.flatMap((p) => (p.total == null ? [] : [[p.id, p.total] as const]))));
+// Cuántos entraron por bulto otras veces, en la caja que más se usó (entran.ts del servidor). Tampoco se guarda en el navegador.
+export type Antes = Map<string, EntranAntes>;
+export const antesDe = (d: DatosPdv): Antes => new Map(d.entregas.flatMap((e) => e.productos.flatMap((p) => (p.entran_antes?.[0] ? [[p.id, p.entran_antes[0]] as const] : []))));
 export const productosDe = (e: Entrega, totales: Totales): ProductoRotulo[] => e.productos.filter((p) => p.nombre.trim()).map((p) => ({ id: p.id, nombre: p.nombre.trim(), cantidad: aNumero(p.cantidad), total: totales.get(p.id) ?? null }));
 export const bultosDe = (e: Entrega, totales: Totales) => armarBultos(productosDe(e, totales), e.renglones, Number(e.bultos) || 0, { repartir: e.repartir !== false, manual: e.reparto && aReparto(e.reparto) });
 export const faltaEnBultos = (e: Entrega) => (e.reparto ? faltaReparto(productosDe(e, new Map()), Number(e.bultos) || 0, aReparto(e.reparto)) : '');
@@ -110,7 +113,7 @@ const conGrupo = (es: Entrega[], base: EntregaHub[]) => es.map((e) => {
   return { ...e, grupo: i < 0 ? e.id : `h${i}` };
 });
 // La firma de antes no tenía el total de cada producto: se compara sin él, para no avisar que el pedido cambió.
-const sinTotal = (es: EntregaHub[]) => es.map((e) => ({ ...e, productos: e.productos.map((p) => ({ ...p, total: undefined })) }));
+const sinTotal = (es: EntregaHub[]) => es.map((e) => ({ ...e, productos: e.productos.map((p) => ({ ...p, total: undefined, entran_antes: undefined })) }));
 export function leerBorrador(pdv: string): Borrador | null {
   try {
     const b = JSON.parse(localStorage.getItem(CLAVE + pdv) ?? 'null') as Borrador | null;

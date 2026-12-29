@@ -1,17 +1,19 @@
 // Prueba del iconito de bocetos de Producción (28/12/2026; iconoBoceto en bocetoRegla.ts, IconoBoceto en bocetoProduccion.tsx).
 // Con datos inventados controla que:
-// - verde: el producto con un boceto asignado, también si ya está listo; naranja: el que no tiene, si el PDV tiene alguno sin
-//   asignar (cargado sin producto o mandado por la conversación con «boceto» en el nombre); nada si no lleva o ya se produjo;
+// - producto: verde si tiene un boceto asignado (también ya listo), va sin logo o no lleva; naranja si no tiene y el PDV tiene alguno
+//   sin asignar (cargado sin producto o mandado por la conversación con «boceto» en el nombre); rojo si no hay ninguno; nada si ya
+//   se produjo sin boceto;
 // - no cuentan los de mensajes borrados ni los que ya se cargaron; los del chat interno sí (quien ve Producción es del equipo);
-// - la fila del PDV: verde si todos sus productos tienen boceto, naranja con la cuenta si a alguno le falta, naranja sin cuenta si
-//   ninguno tiene y hay sin asignar, nada si no hay; cuenta los de todo el PDV aunque un filtro muestre algunos; ninguna fila pasa
-//   de dos renglones;
+// - la fila del PDV: verde si a ninguno le falta, naranja con la cuenta si a alguno le falta, naranja sin cuenta si les falta a
+//   todos y hay sin asignar, rojo si no hay ninguno; cuenta los de todo el PDV aunque un filtro muestre algunos; ninguna fila pasa
+//   de dos renglones; un artículo desglosado resume a sus piezas;
+// - desde el rojo se sube el boceto (Drive simulado) o se marca «Va sin logo», y pasa a verde; quien no edita Producción no lo marca;
 // - desde el naranja se ve y se asigna, y pasa a verde; el conector (produccion, cargar_usado_antes) da lo mismo;
-// - sin nada cargado no hay iconito.
 // Necesita `npm run build` y `npm run dev` corriendo, como el resto. Sin Chromium se saltea, salvo en CI.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { enLaBase } from './enLaBase.mjs';
+import { googleFalso } from './google-falso.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -91,26 +93,26 @@ test('Producción: el iconito de bocetos', opciones, async (t) => {
   await q.waitForFunction(() => document.querySelectorAll('tr.prod-pdv').length === 2);
   const tr = (n) => q.locator('tr.prod-art', { hasText: `${n} ${RUN}` }).first();
   const icono = async (n) => { const i = tr(n).locator('.icono-boceto'); return (await i.count()) ? (await i.getAttribute('class')).split(' ')[1] : null; };
-  assert.deepEqual([await icono('Gorra'), await icono('Taza'), await icono('Botella'), await icono('Libreta'), await icono('Mochila')], ['asignado', 'sin_asignar', null, null, null]);
+  assert.deepEqual([await icono('Gorra'), await icono('Taza'), await icono('Botella'), await icono('Libreta'), await icono('Mochila')], ['asignado', 'sin_asignar', null, 'asignado', 'falta']);
   for (const n of ['Gorra', 'Taza']) assert.ok(await tr(n).evaluate((x) => x.offsetHeight) <= 44, 'la fila sigue en dos renglones');
   const cab = (n) => q.locator('tr.prod-pdv', { hasText: n });
   const delPdv = cab(uno.npdv).locator('.icono-boceto');
-  assert.equal(await delPdv.getAttribute('aria-label'), '1 de 2 productos tiene boceto. Además hay 3 bocetos sin asignar');
-  assert.deepEqual([await delPdv.innerText(), await delPdv.getAttribute('class')], ['1/2', 'icono-boceto sin_asignar con-cuenta']);
+  assert.equal(await delPdv.getAttribute('aria-label'), '2 de 3 productos tienen resuelto el boceto. Además hay 3 bocetos sin asignar');
+  assert.deepEqual([await delPdv.innerText(), await delPdv.getAttribute('class')], ['2/3', 'icono-boceto sin_asignar con-cuenta']);
   assert.ok(await cab(uno.npdv).evaluate((x) => x.offsetHeight) <= 48, 'la fila del PDV sigue en dos renglones');
   await delPdv.click();
   const todo = q.getByRole('dialog', { name: 'Bocetos del PDV' });
   await todo.getByText('Le falta a un producto').waitFor();
-  await todo.getByText(`Taza ${RUN}.`).waitFor();
+  await todo.getByRole('button', { name: `Taza ${RUN} va sin logo` }).waitFor();
   await todo.getByRole('button', { name: `Ver el boceto de Gorra ${RUN}` }).waitFor();
   assert.equal(await todo.getByRole('button', { name: /^Asignar/ }).count(), 3);
   await todo.getByRole('button', { name: 'Cerrar' }).last().click();
-  assert.equal(await cab(dos.npdv).locator('.icono-boceto').count(), 0);
+  await cab(dos.npdv).getByRole('button', { name: 'Falta el boceto: no hay ninguno cargado' }).waitFor();
 
   const filtro = q.getByRole('button', { name: /^Sin boceto/ });
   await filtro.click();
   await tr('Gorra').waitFor({ state: 'detached' });
-  assert.equal(await delPdv.innerText(), '1/2', 'con el filtro cuenta igual los de todo el PDV');
+  assert.equal(await delPdv.innerText(), '2/3', 'con el filtro cuenta igual los de todo el PDV');
   await filtro.click();
   await tr('Gorra').waitFor();
 
@@ -124,7 +126,7 @@ test('Producción: el iconito de bocetos', opciones, async (t) => {
   await q.getByText('Producto cambiado').waitFor();
   await q.keyboard.press('Escape');
   await tr('Taza').locator('.icono-boceto.asignado').waitFor();
-  await cab(uno.npdv).getByRole('button', { name: 'Todos los productos tienen boceto' }).click();
+  await cab(uno.npdv).getByRole('button', { name: 'No falta ningún boceto' }).click();
   await todo.getByRole('button', { name: `Ver el boceto de Taza ${RUN}` }).waitFor();
   assert.equal(await todo.getByText(/^Les? falta/).count(), 0);
   await todo.getByRole('button', { name: 'Cerrar' }).last().click();
@@ -141,8 +143,80 @@ test('Producción: el iconito de bocetos', opciones, async (t) => {
   const r = (await mcp('produccion', { unidades: ['CORPORATE'], buscar: RUN, bocetos_sin_asignar: true })).structuredContent;
   assert.deepEqual(r.pdvs.map((x) => [x.npdv, x.articulos.length, x.bocetos_pdv]), [[dos.npdv, 1, { icono: 'sin_asignar', con: 0, de: 1 }]]);
   const todos = (await mcp('produccion', { unidades: ['CORPORATE'], buscar: RUN })).structuredContent;
-  assert.deepEqual(todos.pdvs.find((x) => x.npdv === uno.npdv).bocetos_pdv, { icono: 'asignado', con: 2, de: 2 });
+  assert.deepEqual(todos.pdvs.find((x) => x.npdv === uno.npdv).bocetos_pdv, { icono: 'asignado', con: 3, de: 3 });
   await q.reload();
   await q.getByLabel('Buscar', { exact: true }).fill(RUN);
   await cab(dos.npdv).getByRole('button', { name: 'Este PDV tiene un boceto sin asignar' }).waitFor();
+});
+
+test('Producción: el iconito rojo, y resolverlo ahí', opciones, async (t) => {
+  const g = await googleFalso();
+  t.after(() => g.cerrar());
+  const antes = (await call('GET', '/produccion/config')).data;
+  t.after(() => call('PUT', '/produccion/config', { replica_clickup: antes.replica_clickup, unidades: antes.unidades }));
+  await call('PUT', '/produccion/config', { replica_clickup: false });
+  await call('PUT', '/integrations/bocetos', { carpeta: '0ARaizDeBocetos123', usuario: 'rodrigo.mateus@formaspublicitarias.com' });
+  const usuario = async (n, perfil) => (await call('POST', '/users', { email: `${n}.ir.${RUN}@formas.ar`, name: `${n} ${RUN}`, role: 'member', profile: perfil })).data;
+  const ceci = await usuario('ceci', 'produccion'), logi = await usuario('logi', 'logistica'), vende = await usuario('vende', 'comercial');
+  const rojo = await pedido(vende.id, 'Rojo', ['Pelota', 'Silbato', 'Kit']);
+  await call('POST', '/integrations/clickup/sync', {});
+  const pdv = async () => (await call('GET', '/produccion?unidades=CORPORATE')).data.pdvs.find((x) => x.npdv === rojo.npdv);
+  const art = (p, n) => p.articulos.find((a) => a.nombre.startsWith(n));
+  const kit = art(await pdv(), 'Kit').task_id;
+  assert.equal((await call('POST', `/produccion/${kit}/piezas`, { nombres: ['Caja', 'Manta'].map((n) => `${n} ${RUN}`) })).status, 200);
+  const tok = (await call('POST', '/tokens', { name: 'MCP', source: 'mcp', user_id: ceci.id })).data.token;
+  const rojos = async () => (await (await fetch(`${CRM}/mcp/${tok}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
+    params: { name: 'produccion', arguments: { unidades: ['CORPORATE'], buscar: rojo.npdv, sin_ningun_boceto: true } } }) })).json()).result.structuredContent.pdvs.map((x) => x.bocetos_pdv);
+  assert.deepEqual(await rojos(), [{ icono: 'falta', con: 0, de: 4 }], 'el desglosado cuenta por sus dos piezas');
+
+  const abrir = async (u) => {
+    const c = await navegador.newContext({ viewport: { width: 1366, height: 900 }, extraHTTPHeaders: { 'x-dev-user': u.email } });
+    t.after(() => c.close());
+    const q = await c.newPage();
+    q.setDefaultTimeout(15000);
+    await q.goto(`${CRM}/produccion`);
+    await q.getByLabel('Buscar', { exact: true }).fill(rojo.npdv);
+    await q.waitForFunction(() => document.querySelectorAll('tr.prod-pdv').length === 1);
+    return q;
+  };
+  const cab = (q) => q.locator('tr.prod-pdv .icono-boceto');
+  const cerrar = (q) => q.getByRole('dialog').getByRole('button', { name: 'Cerrar' }).last().click();
+  const l = await abrir(logi);
+  await cab(l).click();
+  await l.getByText('Les falta a 4 productos').waitFor();
+  assert.equal(await l.getByRole('button', { name: /va sin logo$/ }).count(), 0, 'Logística no edita Producción');
+
+  const q = await abrir(ceci);
+  const tr = (n) => q.locator('tr.prod-art', { hasText: `${n} ${RUN}` }).first();
+  assert.equal(await cab(q).getAttribute('aria-label'), 'Falta el boceto de todos los productos: no hay ninguno cargado');
+  assert.equal(await tr('Kit').locator('.icono-boceto').getAttribute('aria-label'), 'Falta el boceto de todas las piezas: no hay ninguno cargado');
+  await tr('Pelota').getByRole('button', { name: /^Falta el boceto/ }).click();
+  const una = q.getByRole('dialog', { name: 'Falta el boceto' });
+  const elegir = q.waitForEvent('filechooser');
+  await una.getByRole('button', { name: 'Subir boceto' }).click();
+  await (await elegir).setFiles({ name: 'pelota.png', mimeType: 'image/png', buffer: Buffer.from(PNG.slice(2, -1), 'hex') });
+  await una.getByText('Boceto cargado').waitFor();
+  await cerrar(q);
+  await tr('Pelota').locator('.icono-boceto.asignado').waitFor();
+  assert.ok(art(await pdv(), 'Pelota').boceto_id);
+  assert.equal(await cab(q).innerText(), '1/4');
+  assert.deepEqual(await rojos(), []);
+
+  // Una pieza, por su nombre; el original pasa a naranja con la cuenta de sus piezas.
+  await tr('Caja').getByRole('button', { name: /^Falta el boceto/ }).click();
+  const otro = q.waitForEvent('filechooser');
+  await una.getByRole('button', { name: 'Subir boceto' }).click();
+  await (await otro).setFiles({ name: 'caja.png', mimeType: 'image/png', buffer: Buffer.from(PNG.slice(2, -1), 'hex') });
+  await una.getByText('Boceto cargado').waitFor();
+  await cerrar(q);
+  await tr('Caja').locator('.icono-boceto.asignado').waitFor();
+  assert.equal(await tr('Kit').locator('.icono-boceto').innerText(), '1/2');
+
+  await cab(q).click();
+  for (const n of ['Silbato', 'Manta']) await q.getByRole('button', { name: `${n} ${RUN} va sin logo` }).click();
+  await q.waitForFunction(() => document.querySelectorAll('[role=dialog] [role=status]').length === 2);
+  await cerrar(q);
+  await q.locator('tr.prod-pdv .icono-boceto.asignado').waitFor();
+  assert.equal(await tr('Silbato').locator('.icono-boceto').getAttribute('aria-label'), 'Va sin logo: no falta nada');
+  assert.equal(art(await pdv(), 'Silbato').sin_logo, true);
 });

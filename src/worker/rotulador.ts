@@ -16,6 +16,7 @@ import { destinoDe, limpio, pdvRotulo, proveedoresDe, renglonesRotulo, sinParada
 import { armarBultos, faltaReparto, faltaRotulo, htmlEntregas, MAX_ROTULOS, medidaRotulo, totalRenglones, type DatosRotulo, type ProductoRotulo, type RenglonRotulo, type Reparto } from '../../web/src/rotulo';
 import { totalBultos } from '../../web/src/bultos';
 import { bultosPara } from '../../web/src/porBulto';
+import { conEntranAntes } from './entran';
 
 const exigir = (user: User) => { if (!veDeposito(user)) throw new HttpError(403, 'Los rótulos son de los perfiles Depósito, Logística y Producción.'); };
 const VIVO = "estado NOT IN ('anulado', 'anulada', 'cancelado')";
@@ -66,7 +67,7 @@ export async function pdvParaRotular(env: Env, user: User, q: unknown) {
   const [ruta, proveedores] = await Promise.all([rutaDelDia(env, user, hoyBsAs(), { buscar: false, movs }), proveedoresDe(db)]);
   const retira = new Set(ruta.retiran.filter((m) => !m.parcial).map((m) => m.id));
   const tarjetas = tarjetasDeposito(movs);
-  const [totales] = await Promise.all([totalesDe(db, tarjetas), conRenglones(db, tarjetas)]);
+  const [totales] = await Promise.all([totalesDe(db, tarjetas), conRenglones(db, tarjetas), conEntranAntes(db, tarjetas.flatMap((t) => t.productos))]);
   const entregas: EntregaRotulador[] = [];
   for (const t of tarjetas) {
     const ids = new Set(t.productos.flatMap((p) => p.ids));

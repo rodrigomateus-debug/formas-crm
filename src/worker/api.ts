@@ -115,6 +115,7 @@ import { origenDePedido } from './sobrecargaCuenta';
 import { anotarLectura, type OrigenLectura } from './lecturaFichas';
 import { datosRotulos, hojaRotulos } from './rotulos';
 import { agregarAEmpresa, agregarDesdeRotulo, filaPide, guardarDeRotulo, olvidarCodigo, pideDeEmpresa, pideDePedido, puedeQuitarPide, quitarPide } from './clientePide';
+import { cambiarDato, empezar as empezarInvestigacion, exigirInformacion, guardar as guardarInformacion, informacionDe } from './investigacion';
 import { buscarParaRotular, direccionesRotulador, direccionRotulador, expresosRotulador, hojaRotulador, nuevoExpreso, pdvParaRotular } from './rotulador';
 import { adjuntoDeposito, bocetoDeLaMesa, bultosDeposito, buscarPdv, chatDeposito, controlar, diaDeposito, fotoReal, escribirDeposito, leidoDeposito, MOTIVOS, paraVerificar, veDeposito, verAdjuntoDeposito, verificar } from './deposito';
 import { numeroWhatsapp } from './documentos';
@@ -3070,6 +3071,29 @@ api.delete('/records/company/:id/codigos/:codigo', async (c) => {
   await cambiaPide(c, rec);
   await olvidarCodigo(c.env.DB, rec.id, Number(c.req.param('codigo')));
   return c.json({ ok: true });
+});
+// «Información» de la empresa (investigacion.ts, docs/INFORMACION-EMPRESAS.md): lo que encontró el Claude de cada ejecutiva. Lo ve quien ve la
+// empresa (menos Producción, Logística y Depósito); investiga, descarta y acepta quien la puede cambiar.
+const empresaInfo = async (c: Context<App>, cambia = true) => {
+  exigirInformacion(c.get('ctx').user);
+  const rec = await registroVisible(c, Number(c.req.param('id')), 'company');
+  if (cambia) await puedeOc(c, rec);
+  return rec;
+};
+const verInformacion = async (c: Context<App>, rec: RecordRow) => {
+  const puede = await dejaCargarOc(c, rec);
+  return { ...await informacionDe(c.env.DB, c.get('ctx').user, rec, await hiddenPipelines(c.env.DB, c.get('ctx'))), puede };
+};
+api.get('/records/company/:id/informacion', async (c) => c.json(await verInformacion(c, await empresaInfo(c, false))));
+api.post('/records/company/:id/informacion', async (c) => c.json(await guardarInformacion(c.env.DB, c.get('ctx'), await empresaInfo(c), await c.req.json()), 201));
+api.post('/records/company/:id/informacion/empezar', async (c) => {
+  const rec = await empresaInfo(c);
+  return c.json(await empezarInvestigacion(c.env.DB, c.get('ctx'), rec, await hiddenPipelines(c.env.DB, c.get('ctx')), await c.req.json()));
+});
+api.post('/records/company/:id/informacion/:dato', async (c) => {
+  const rec = await empresaInfo(c);
+  await cambiarDato(c.env.DB, c.get('ctx'), rec.id, Number(c.req.param('dato')), await c.req.json());
+  return c.json(await verInformacion(c, await getRow(c.env.DB, rec.id, 'company')));
 });
 // Parte 2: el control de la mesa por producto y los bultos de la tarjeta. Parte 3: la verificación de Logística (deposito.ts).
 // El Rotulador (web/rotulador, rotulador.ts): los PDV para elegir, las entregas de uno con todo cargado y la hoja para imprimir.

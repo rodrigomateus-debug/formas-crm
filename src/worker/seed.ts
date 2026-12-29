@@ -197,6 +197,7 @@ export const PROPERTIES: Record<string, PropDef[]> = {
     ['hs_lead_status', 'Estado del lead', 'enum', 'Información de la empresa', LEAD_STATUS.slice(0, 8), CORE],
     ['type', 'Tipo', 'enum', 'Información de la empresa', [['PROSPECT', 'Prospecto'], ['PARTNER', 'Socio'], ['RESELLER', 'Revendedor'], ['VENDOR', 'Proveedor'], ['OTHER', 'Otro']], CORE],
     ['industry', 'Industria', 'enum', 'Información de la empresa', INDUSTRIAS, { ...CORE, ...FORM }],
+    ['marcas', 'Marcas', 'string', 'Información de la empresa', [], { ...CORE, description: 'Las marcas que maneja esta empresa, separadas por coma. El buscador la encuentra también por ellas.' }],
     ['description', 'Descripción', 'text', 'Información de la empresa', [], CORE],
     ['linkedin_company_page', 'LinkedIn', 'url', 'Información de la empresa', [], CORE],
     ['city', 'Ciudad', 'string', 'Dirección', [], { ...CORE, ...FORM }],

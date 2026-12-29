@@ -181,6 +181,9 @@ que ya tenía Claude para todos. Prueba: `test/ventas-lo-suyo.test.mjs`.
 | Marketing y «Solo mira» | Las de los negocios que ve | Mirar |
 | Producción, Logística y Depósito | No | No |
 
+Los productos cotizados se ven con el negocio (tarjeta, ficha, vista previa y celular), con los mismos permisos. Si se vendieron o
+no cuando el pedido no alcanza para saberlo, lo contestan un administrador y la comercial (o quien la atiende) en un negocio suyo.
+
 El PDF lo abre quien ve el negocio; sin negocio, su comercial y los administradores. En la tienda, cada comercial elige entre
 sus propios negocios: ni la gerencia ni el back office ven ahí los de otros (en el Hub, sí).
 

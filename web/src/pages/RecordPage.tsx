@@ -24,6 +24,7 @@ import { RemitosCard } from './Remitos';
 import { NcDePedido } from './NoConformidades';
 import { MuestrasCard } from './RecorridosMuestras';
 import { CotizacionesCard } from './Cotizaciones';
+import { CotizadosCard } from './Cotizados';
 import { FacturacionCard, FaltaPdf, type EstadoPdf, useFacturaPendiente } from './Facturacion';
 import { VisitantesCard } from './Documentos';
 import { ConsultasCard } from './Consultas';
@@ -94,6 +95,7 @@ export default function RecordPage() {
           {type === 'company' && <LogosCard companyId={record.id} />}
           {type === 'company' && !esMarketing(yo) && <ComoTrabajaCard key={`pide${record.id}`} companyId={record.id} />}
           {!ventas && type === 'company' && esProveedor(record.props) && <ProduccionProveedorCard companyId={record.id} />}
+          {type === 'deal' && <CotizadosCard key={`cz${record.id}`} record={record} max={5} />}
           {type === 'deal' && <CotizacionesCard record={record} onChange={refresh} />}
           {type === 'deal' && <FacturarCard record={record} />}
           {type === 'deal' && <BocetosNegocioCard dealId={record.id} empresas={claveEmpresas(associations)} />}
@@ -1475,6 +1477,7 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
         {type === 'company' && <ComprasConGrupo record={record} />}
         {type === 'company' && <LogosCard companyId={record.id} />}
         {!esVentas(meta.me) && !esMarketing(meta.me) && type === 'company' && esProveedor(record.props) && <ProduccionProveedorCard companyId={record.id} />}
+        {type === 'deal' && <CotizadosCard key={`cz${record.id}`} record={record} max={3} />}
         {type === 'deal' && <FacturarCard record={record} />}
         {(type === 'order' || type === 'deal' || type === 'company') && <RazonSocialCard type={type} recordId={id} clave={claveEmpresas(associations)} onCambio={changed} />}
         {type === 'order' && <ProductsCard key={id} recordId={id} max={3} onCambio={onChange} empresas={claveEmpresas(associations)} />}

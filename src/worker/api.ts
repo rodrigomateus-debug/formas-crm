@@ -121,6 +121,7 @@ import { numeroWhatsapp } from './documentos';
 import { agenda, buscarDestinos, crearEncargo, diasDelDestino, editarEncargo, encargoPorId, guardarDestino, guardarRecorridosConfig, importarHistorial, listarEncargos,
   numerarRemito, recorridosConfig, remitoEgreso, remitoEgresoHtml, remitoHtml, sugerencias as sugerenciasRecorrido } from './recorridos';
 import { cotizacionesApi } from './cotizaciones';
+import { cotizadosApi, cotizadosDe } from './cotizados';
 import { stpConfigApi } from './stp';
 import { guardarNp, npDelPedido, puedeCargarNp } from './npproveedor';
 import { cargarOc, filaOc, numerarOc, ocsDelPedido, quitarOc, servirOc } from './ocCliente';
@@ -282,6 +283,7 @@ api.route('/', saludBaseApi);   // solidez de la base (saludBase.ts)
 api.route('/', inboundApi);   // LinkedIn: Inbound Tools y el permiso de cada persona (inbound.ts)
 api.route('/', linkedinChatsApi);   // las conversaciones de LinkedIn en la ficha y las sugeridas (linkedinResumen.ts)
 api.route('/', linkedinApi);   // la actividad de LinkedIn por comercial (linkedin.ts); después de inboundApi, que controla el perfil
+api.route('/', cotizadosApi);      // productos cotizados del negocio (cotizados.ts)
 api.route('/', cotizacionesApi);   // cotizaciones de formas.shop (cotizaciones.ts)
 api.route('/', stpConfigApi);   // la conexión con STP: claves y mails (stp.ts)
 api.route('/', bandejaApi);   // Prioridades: la bandeja de cada uno (bandeja.ts)
@@ -1367,8 +1369,9 @@ api.get('/board', async (c) => {
     return c.json({ ids: results.map((r) => r.id) });
   }
   const withInfo = async (rows: RecordRow[]) => {
-    const [info, tags] = await Promise.all([cardInfo(db, rows.map((r) => r.id)), tagsFor(db, ctx, 'deal', rows.map((r) => r.id), meta)]);
-    return rows.map((r) => ({ ...rowToRecord(r), card: info.get(r.id), tags: tags.get(r.id) ?? [] }));
+    const ids = rows.map((r) => r.id);
+    const [info, tags, cotizados] = await Promise.all([cardInfo(db, ids), tagsFor(db, ctx, 'deal', ids, meta), cotizadosDe(db, ids)]);
+    return rows.map((r) => ({ ...rowToRecord(r), card: info.get(r.id), tags: tags.get(r.id) ?? [], cotizados: cotizados.get(r.id)?.productos }));
   };
   // «Cargar más» de una columna: las siguientes tarjetas de esa etapa.
   if (q.stage) {

@@ -47,6 +47,9 @@ export function armarBultos(productos: ProductoRotulo[], renglones: RenglonRotul
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const num = new Intl.NumberFormat('es-AR');
 
+// Una coma suelta («Depósito , Calle 123») queda colgada al empezar el renglón: va pegada a lo de antes, sin repetirse ni en las puntas.
+const comas = (s: string) => s.replace(/\s+/g, ' ').replace(/ ?,(?: ?,)+/g, ',').replace(/ ,(?=\S)/g, ', ').replace(/ ,/g, ',').replace(/^[ ,]+|[ ,]+$/g, '');
+
 // Un teléfono no se parte en dos renglones: los espacios entre números van duros.
 const juntos = (s: string) => s.replace(/(\d) (?=\d)/g, '$1\u00a0');
 
@@ -57,10 +60,10 @@ function hoja(d: DatosRotulo, b: BultoRotulo) {
     <p>Remitente: Formas Publicitarias SA<br>Matienzo 1308 (B1604AVB) Florida Oeste<br>Buenos Aires · Tel. 11 4760-9007</p></header>
   ${d.expreso ? `<div class="expreso">${/^expreso\b/i.test(d.expreso) ? '' : '<span>Expreso</span>'}<b data-ajuste="1">${esc(d.expreso)}</b></div>` : ''}
   <div class="destino" data-bloque>
-    <p class="nombre">${esc(d.destinatario)}</p>
-    ${d.calle ? `<p class="calle">${esc(d.calle)}</p>` : ''}
-    ${d.localidad ? `<p class="localidad">${esc(d.localidad)}</p>` : ''}
-    ${d.contacto ? `<p class="contacto">Recibe: ${esc(juntos(d.contacto))}</p>` : ''}
+    <p class="nombre">${esc(comas(d.destinatario))}</p>
+    ${d.calle ? `<p class="calle">${esc(comas(d.calle))}</p>` : ''}
+    ${d.localidad ? `<p class="localidad">${esc(comas(d.localidad))}</p>` : ''}
+    ${d.contacto ? `<p class="contacto">Recibe: ${esc(juntos(comas(d.contacto)))}</p>` : ''}
   </div>
   <div class="contenido"><p>${b.propio || b.de === 1 ? 'Contenido' : `Contenido de los ${num.format(b.de)} bultos`}</p><ul data-lista>${items}</ul></div>
   <footer>
@@ -151,6 +154,22 @@ export function htmlEntregas(entregas: Array<{ d: DatosRotulo; bultos: BultoRotu
 ${opts.barra ? `<div class="barra"><button type="button" onclick="window.print()">Imprimir</button><span>Papel de ${m.ancho} × ${m.alto} mm, escala 100 % y sin márgenes.</span></div>` : ''}${entregas.flatMap(({ d, bultos }) => bultos.map((b) => hoja(d, b))).join('\n')}
 <script>${AJUSTE}</script>
 </body></html>`;
+}
+
+// La etiqueta de prueba de la impresora (29/12/2026: el driver tenía otro papel y el rótulo salía achicado o cortado): un marco
+// a 3 mm del borde y una línea de 80 mm. Si no se ven los cuatro lados o la línea mide otra cosa, el papel del driver está mal.
+export function htmlPrueba(medida: MedidaRotulo) {
+  const m = medidaRotulo(medida);
+  return `<!doctype html><html lang="es" data-listo="si"><head><meta charset="utf-8"><title>Etiqueta de prueba</title><style>
+  @page { size: ${m.ancho}mm ${m.alto}mm; margin: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { color: #000; background: #fff; font: 700 4.2mm/1.35 Arial, sans-serif; }
+  .prueba { width: ${m.ancho}mm; height: ${m.alto}mm; padding: 3mm; overflow: hidden; }
+  .marco { height: 100%; border: .5mm solid #000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5mm; text-align: center; }
+  .linea { width: 80mm; height: 5mm; border: solid #000; border-width: 0 .5mm .5mm; }
+</style></head><body><section class="prueba"><div class="marco">
+  <p>Etiqueta de prueba<br>${m.ancho} × ${m.alto} mm</p><div class="linea"></div><p>Esta línea mide 80 mm</p><p>Se tienen que ver<br>los cuatro lados del marco</p>
+</div></section></body></html>`;
 }
 
 // Una dirección como la da Google («Calle 123, B1604 Localidad, Provincia, Argentina») en los dos renglones del rótulo: la

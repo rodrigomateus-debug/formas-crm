@@ -56,6 +56,27 @@ test('rótulos: el QR es el de formas.shop', () => {
   assert.equal(createHash('sha256').update(R.QR).digest('hex'), '0a3b0badcc58ae84c6c82e946380d073837c4986e52f0f9009129e124e295e6c');
 });
 
+test('rótulos: una coma suelta en la dirección no queda colgada', () => {
+  const d = { destinatario: 'Cliente Inventado', contacto: '', calle: 'Oficinas - Depósito , Calle Inventada 1170 ,', localidad: ', B1000 Localidad Inventada,, Buenos Aires', expreso: '', pdv: '1', unidad: '', fragil: false };
+  const h = R.htmlRotulos(d, R.armarBultos([{ id: 'a', nombre: 'Taza', cantidad: 1 }], [], 1), '100x100');
+  assert.match(h, /<p class="calle">Oficinas - Depósito, Calle Inventada 1170<\/p>/);
+  assert.match(h, /<p class="localidad">B1000 Localidad Inventada, Buenos Aires<\/p>/);
+});
+
+test('rótulos: una hoja por etiqueta, del tamaño del papel', { skip: navegador ? false : motivo }, async () => {
+  const p = await navegador.newPage();
+  const d = { destinatario: 'Cliente Inventado', contacto: '', calle: 'Calle Inventada 1170', localidad: 'B1000 Localidad Inventada', expreso: '', pdv: '1', unidad: '', fragil: false };
+  for (const m of R.MEDIDAS_ROTULO) {
+    for (const [html, hojas] of [[R.htmlPrueba(m.id), 1], [R.htmlRotulos(d, R.armarBultos([{ id: 'a', nombre: 'Taza', cantidad: 1 }], [], 3), m.id), 3]]) {
+      await p.setContent(html);
+      const pdf = (await p.pdf({ preferCSSPageSize: true })).toString('latin1');
+      const cajas = [...pdf.matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g)].map((x) => [x[1], x[2]].map((v) => Math.round(v / 72 * 25.4)));
+      assert.deepEqual(cajas, Array.from({ length: hojas }, () => [m.ancho, m.alto]), `${m.id}: ${hojas} hojas justas, sin etiquetas de más`);
+    }
+  }
+  await p.close();
+});
+
 test('rótulos: entran enteros en el papel, a un solo color, con textos largos', { skip: navegador ? false : motivo }, async (t) => {
   t.after(() => navegador?.close());
   const p = await navegador.newPage();
@@ -159,6 +180,12 @@ test('rótulos: entran enteros en el papel, a un solo color, con textos largos',
     await modal.getByRole('button', { name: 'Imprimir 3 rótulos' }).click();
     await q.waitForFunction(() => window.impreso);
     assert.deepEqual(await q.evaluate(() => [window.impreso, window.pagina]), [3, '@page { size: 100mm 100mm; margin: 0; }'], donde);
+    // La ayuda de la impresora, con su etiqueta de prueba.
+    await modal.getByText('¿Sale achicado o cortado?').click();
+    if (process.env.CAPTURAS) { await modal.getByRole('button', { name: 'Imprimir etiqueta de prueba' }).scrollIntoViewIfNeeded(); await q.screenshot({ path: `${process.env.CAPTURAS}/rotulos-${donde}-ayuda.png` }); }
+    await q.evaluate(() => { window.pagina = ''; });
+    await modal.getByRole('button', { name: 'Imprimir etiqueta de prueba' }).click();
+    await q.waitForFunction(() => window.pagina);
     // Sin dirección no se imprime.
     await modal.getByLabel('Dirección, piso o depto').fill('');
     assert.equal(await modal.getByRole('button', { name: 'Imprimir 3 rótulos' }).isDisabled(), true, donde);

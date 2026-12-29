@@ -5,6 +5,7 @@ import { Modal } from './components';
 import { Select } from './Select';
 import { armarBultos, avisosVigentes, faltaRotulo, htmlRotulos, MAX_ROTULOS, MEDIDAS_ROTULO, medidaRotulo, type DatosRotulo, type MedidaRotulo, type ProductoRotulo, type RenglonRotulo } from './rotulo';
 import { CampoDireccion, CampoExpreso } from './rotuloCampos';
+import { AyudaImpresora } from './rotuloAyuda';
 import { guardarPapel, imprimir, papelGuardado } from './rotuloImprimir';
 import './rotulos.css';
 
@@ -97,7 +98,8 @@ export function Rotulos({ tarjeta, onCerrar }: { tarjeta: string; onCerrar: () =
                 </Select></label>
             </div>
             <label className="rot-fragil"><input type="checkbox" checked={fragil} onChange={(e) => setFragil(e.target.checked)} />Frágil</label>
-            <p className="rot-nota">{n > MAX_ROTULOS ? falta : 'Lo que cambies acá vale solo para esta impresión. En la impresora: escala 100 % y sin márgenes.'}</p>
+            <p className="rot-nota">{n > MAX_ROTULOS ? falta : 'Lo que cambies acá vale solo para esta impresión.'}</p>
+            <AyudaImpresora medida={medida} />
           </div>
           <div className="rot-vista">
             <iframe title="Vista previa del rótulo" srcDoc={htmlVista} style={{ width: `${papel.ancho}mm`, height: `${papel.alto}mm` }} />

@@ -396,6 +396,12 @@
   .dep-carga .dep-seg.dos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dep-carga .dep-como { flex: 1 1 100%; min-height: 38px; display: flex; align-items: center; }
 }
+/* Con lugar, el texto y los botones van en el mismo renglón: si no entra, el texto baja adentro del suyo. */
+@container (min-width: 440.02px) {
+  .dep-carga .dep-renglon-pie { flex-wrap: nowrap; }
+  .dep-carga .dep-como { flex-basis: 0; }
+  .dep-carga .dep-renglon-acc { flex: none; }
+}
 
 /* Corregir cada bulto: la cuenta queda fija arriba mientras se recorre la lista. */
 .dep-cada-cab { position: sticky; top: -16px; z-index: 1; margin: -16px 0 0; padding: 16px 0 8px; background: var(--ui-surface); }

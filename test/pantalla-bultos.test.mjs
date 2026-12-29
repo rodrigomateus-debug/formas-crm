@@ -88,8 +88,14 @@ test('bultos: volver a la tarjeta con el guardado en camino muestra lo último',
 
 test('bultos: un dato manda y el otro se lee; elegir cómo cargar no cambia nada hasta que se escribe', { skip: navegador ? false : motivo }, async () => {
   const b = await abrir(4, 5000, 50);
-  const alto = () => b.g.evaluate((e) => e.getBoundingClientRect().height), a = await alto();
+  const alto = () => b.g.evaluate((e) => e.getBoundingClientRect().height);
   const mal = [];
+  // En la compu, en una más angosta con letra más ancha (los botones no pueden bajar de renglón) y en el celular.
+  for (const [width, letra] of [[1366, ''], [1200, '15.5px'], [390, '']]) {
+  await b.p.setViewportSize({ width, height: 800 });
+  await b.p.addStyleTag({ content: letra ? `.dep-renglon-pie, .dep-renglon-pie * { font-size: ${letra}; }` : ' ' });
+  await b.modo('Entran'); await b.entran.fill('1'); await b.entran.fill('');
+  const a = await alto();
   // Lo escrito, y lo que tiene que decir abajo.
   for (const [modo, valor, dice] of [['Entran', '300', /^16 bultos de 300 y 1 de 200/], ['Entran', '', /^Poné cuántos entran/], ['Entran', '0', /^Poné cuántos entran/], ['Entran', '9000', /^1 bulto de 5\.000/],
     ['Entran', '250', /^20 bultos de 250/], ['Bultos', null, /^20 bultos de 250/], ['Bultos', '3', /^2 bultos de 1\.667 y 1 de 1\.666/], ['Entran', null, /^2 bultos de 1\.667/], ['Bultos', '6000', /^Hay más bultos que unidades/],
@@ -98,8 +104,9 @@ test('bultos: un dato manda y el otro se lee; elegir cómo cargar no cambia nada
     const campo = modo === 'Entran' ? b.entran : b.bultos;
     if (valor != null) await campo.pressSequentially(valor, { delay: 5 }).then(async () => { if (!valor) await campo.fill(''); else if ((await campo.inputValue()) !== (valor === '0' ? '' : valor)) await campo.fill(valor); });
     const t = await b.pie();
-    if (!dice.test(t)) mal.push(`${modo} ${valor}: ${t}`);
-    if (await alto() !== a) mal.push(`${modo} ${valor}: se corrió`);
+    if (!dice.test(t)) mal.push(`${width}, ${modo} ${valor}: ${t}`);
+    if (await alto() !== a) mal.push(`${width}, ${modo} ${valor}: se corrió`);
+  }
   }
   assert.deepEqual(mal, []);
   await b.quieto();

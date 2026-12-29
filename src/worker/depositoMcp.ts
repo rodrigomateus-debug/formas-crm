@@ -45,13 +45,14 @@ export const DEPOSITO_TOOLS: Tool[] = [
     description: 'Los rótulos de las cajas de una entrega, uno por bulto, para la impresora Zebra (100 × 100 mm). `tarjeta`: la `clave` de la tarjeta '
       + '(deposito_dia o deposito_buscar_pdv; solo las de tipo entrega). Devuelve el destinatario, la dirección, quién recibe, el expreso, los productos, '
       + 'los bultos anotados y en `avisos` lo que falta o no está confirmado; y en `imprimir`, el enlace a la hoja lista para imprimir (se abre con '
-      + 'la sesión del Hub). Si no hay bultos anotados, hay que pasar `bultos`. Lo que se corrige acá (destinatario, dirección…) vale solo para esa '
+      + 'la sesión del Hub). Si no hay bultos anotados, hay que pasar `bultos`. La cantidad se reparte sola en partes iguales entre los bultos (1.200 en 4: 300 en cada uno, y dice el total entre paréntesis); `repartir: false` deja solo el total. Con varios productos y sin saber en qué bultos van, el rótulo dice el contenido de toda la entrega: con `reparto` se dice a mano. Lo que se corrige acá (destinatario, dirección…) vale solo para esa '
       + 'impresión: no cambia el pedido.',
     readOnly: true,
     ver: veDeposito,
     inputSchema: { type: 'object', properties: {
       tarjeta: { type: 'string' }, destino: { type: 'number', description: 'si la tarjeta va a varios lugares, cuál (desde 0)' }, bultos: { type: 'number', description: 'cuántos bultos; por defecto, los anotados' },
-      medida: { type: 'string', enum: ['100x100', '100x150'] }, fragil: { type: 'boolean' },
+      medida: { type: 'string', enum: ['100x100', '100x150'] }, fragil: { type: 'boolean' }, repartir: { type: 'boolean', description: 'por defecto, sí' },
+      reparto: { type: 'object', description: 'cuánto de cada producto va en cada bulto: { id del producto: [bulto 1, bulto 2…] }, con todos los productos; tiene que sumar la cantidad', additionalProperties: { type: 'array', items: { type: 'number' } } },
       destinatario: { type: 'string' }, calle: { type: 'string' }, localidad: { type: 'string', description: 'localidad, CP y provincia' }, contacto: { type: 'string', description: 'quién recibe y su teléfono' }, expreso: { type: 'string' },
     }, required: ['tarjeta'] },
     run: async (a, ctx, env, base, exec) => {
@@ -59,6 +60,8 @@ export const DEPOSITO_TOOLS: Tool[] = [
       const q = new URLSearchParams();
       for (const k of ['tarjeta', 'destino', 'bultos', 'medida', 'destinatario', 'calle', 'localidad', 'contacto', 'expreso']) if (a[k] != null) q.set(k, String(a[k]));
       if (a.fragil) q.set('fragil', '1');
+      if (a.repartir === false) q.set('repartir', '0');
+      if (a.reparto != null) q.set('reparto', JSON.stringify(a.reparto));
       return { ...r, imprimir: `${base}/api/deposito/rotulos/hoja?${q}` };
     },
   },
@@ -66,7 +69,7 @@ export const DEPOSITO_TOOLS: Tool[] = [
     name: 'deposito_rotulador',
     description: 'Los rótulos de las cajas de un PDV entero, tenga o no fecha de entrega (lo mismo que la página Rotulador). Con `pdv` devuelve sus entregas '
       + 'con la dirección, quién recibe, el expreso, los productos, los bultos y en `avisos` lo que falta. Con `entregas` se elige cuáles van y qué cambia en '
-      + 'cada una (`de`: cuál de las del Hub, desde 0); para dividir una entrega, ponerla dos veces con los productos y los bultos de cada parte. En '
+      + 'cada una (`de`: cuál de las del Hub, desde 0); para dividir una entrega, ponerla dos veces con los productos y los bultos de cada parte. La cantidad se reparte sola en partes iguales entre los bultos (1.200 en 4: 300 en cada uno, y dice el total entre paréntesis); `repartir: false` deja solo el total. En '
       + '`imprimir`, el enlace a la hoja (se abre con la sesión del Hub). Con `buscar` en vez de `pdv`, busca PDV por número o cliente; sin nada, los que salen '
       + 'en estos días. Lo que se cambia vale solo para esos rótulos: no toca el pedido ni el Cronograma.',
     readOnly: true,
@@ -74,10 +77,12 @@ export const DEPOSITO_TOOLS: Tool[] = [
     inputSchema: { type: 'object', properties: {
       pdv: { type: 'string' }, buscar: { type: 'string', description: 'número de PDV o cliente' }, medida: { type: 'string', enum: ['100x100', '100x150'] },
       entregas: { type: 'array', items: { type: 'object', properties: {
-        de: { type: 'number', description: 'de cuál de las entregas del Hub sale (desde 0); sin esto, es una armada a mano' }, bultos: { type: 'number' }, fragil: { type: 'boolean' },
+        de: { type: 'number', description: 'de cuál de las entregas del Hub sale (desde 0); sin esto, es una armada a mano' }, bultos: { type: 'number' }, fragil: { type: 'boolean' }, repartir: { type: 'boolean', description: 'por defecto, sí' },
         destinatario: { type: 'string' }, calle: { type: 'string' }, localidad: { type: 'string', description: 'localidad, CP y provincia' }, contacto: { type: 'string', description: 'quién recibe y su teléfono' },
         expreso: { type: 'string', description: 'vacío: no va por expreso' },
-        productos: { type: 'array', description: 'si no va, los del Hub', items: { type: 'object', properties: { nombre: { type: 'string' }, cantidad: { type: 'number' } }, required: ['nombre'] } },
+        productos: { type: 'array', description: 'si no va, los del Hub', items: { type: 'object', properties: { nombre: { type: 'string' }, cantidad: { type: 'number' },
+          entran: { type: 'number', description: 'cuántos entran por bulto; si va en un producto, va en todos, y los bultos se calculan (sin `bultos`)' },
+          por_bulto: { type: 'array', items: { type: 'number' }, description: 'cuánto va en cada bulto, en orden; si va en un producto, va en todos, y tiene que sumar la cantidad' } }, required: ['nombre'] } },
       } } },
     } },
     run: async (a, ctx, env, base, exec) => {
@@ -160,13 +165,13 @@ export const DEPOSITO_TOOLS: Tool[] = [
     name: 'deposito_bultos',
     description: 'Anotar los bultos de una tarjeta de «Hoy en el depósito». Lo mejor: `renglones`, cada uno con cantidad, medida («40x30», «60x40» u '
       + '«otra», con `detalle` como «30x50») y `productos`: los de cada producto llevan su id (uno solo); el total a mano, cuando van '
-      + 'combinados, va sin productos. El total es el de los renglones a mano si hay, si no la suma de los productos; es la misma cuenta '
+      + 'combinados, va sin productos. Con `por_caja` (cuántos entran por bulto, en los de un producto) y sin `cantidad`, los bultos se calculan: 5.000 de a 300 son 17, 16 de 300 y 1 de 200, y así salen en los rótulos. El total es el de los renglones a mano si hay, si no la suma de los productos; es la misma cuenta '
       + 'que ven la Ruta y el Cronograma. Sin renglones, c40/c60/otros (borra el detalle). '
       + 'Una lista vacía saca los bultos.',
     ver: veDeposito,
     inputSchema: { type: 'object', properties: { tarjeta: { type: 'string' }, c40: { type: 'number' }, c60: { type: 'number' }, otros: { type: 'number' },
       renglones: { type: 'array', items: { type: 'object', properties: { cantidad: { type: 'number' }, medida: { type: 'string', enum: ['40x30', '60x40', 'otra'] },
-        detalle: { type: 'string' }, productos: { type: 'array', items: { type: 'string' } } }, required: ['cantidad', 'medida'] } } }, required: ['tarjeta'] },
+        detalle: { type: 'string' }, por_caja: { type: 'number', description: 'cuántos entran por bulto' }, productos: { type: 'array', items: { type: 'string' } } }, required: ['medida'] } } }, required: ['tarjeta'] },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/deposito/bultos', { body: a }),
   },
   {

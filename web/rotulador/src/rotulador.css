@@ -56,10 +56,15 @@ button.rtl-falta { text-decoration: underline; text-underline-offset: 3px; curso
 .rtl-bultos .field { width: 96px; }
 .rtl-bultos .rot-fragil { align-self: flex-end; min-height: var(--control-h); }
 .rtl-productos { margin-top: 16px; }
-.rtl-prod, .rtl-prod-cab { display: grid; grid-template-columns: 96px minmax(0, 1fr) var(--control-h); gap: 8px 16px; }
-.rtl-prod { margin-bottom: 6px; column-gap: 8px; grid-template-columns: 96px minmax(0, 1fr) var(--control-h); }
+.rtl-prod, .rtl-prod-cab { display: grid; grid-template-columns: 96px minmax(0, 1fr) 112px var(--control-h); gap: 8px 16px; }
+.rtl-prod { margin-bottom: 6px; column-gap: 8px; grid-template-columns: 96px minmax(0, 1fr) 112px var(--control-h); }
 /* El nombre se lee entero: baja de renglón en vez de cortarse. */
 .rtl-prod textarea.input { height: auto; min-height: var(--control-h); padding: calc((var(--control-h) - 1.35em) / 2 - 1px) 10px; line-height: 1.35; resize: none; overflow: hidden; field-sizing: content; }
+.rtl-prod .btn, .rtl-prod > button { grid-column: 4; grid-row: 1; }
+.rtl-total { grid-column: 2; font-size: 12px; color: var(--ui-ink-2); margin: -4px 0 2px; }
+.rtl-entran span { display: none; }
+.rtl-ayuda { margin: 8px 0 0; font-size: 13px; color: var(--ui-ink-2); }
+.rtl-productos .rot-reparto { margin-top: 16px; }
 .rtl-prod-cab { column-gap: 8px; margin-bottom: 6px; font-size: 12px; font-weight: 500; color: var(--ui-ink-2); }
 .rtl-dividir { max-width: 640px; }
 .rtl-dividir p { margin: 0 0 8px; }
@@ -111,6 +116,12 @@ button.rtl-falta { text-decoration: underline; text-underline-offset: 3px; curso
   .rtl-dividir .input { width: 80px; }
   .rtl-lado { display: flex; }
   .rtl-prod, .rtl-prod-cab { grid-template-columns: 72px minmax(0, 1fr) var(--control-h); column-gap: 6px; }
+  .rtl-prod .btn, .rtl-prod > button { grid-column: 3; }
+  .rtl-prod-cab span:last-child { display: none; }
+  .rtl-prod { margin-bottom: 14px; }
+  .rtl-entran { grid-column: 2; display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--ui-ink-2); }
+  .rtl-entran span { display: inline; white-space: nowrap; }
+  .rtl-entran .input { width: 88px; }
   .rtl-vista { width: 80mm; max-width: 100%; margin: 0 auto; }
   .rtl-vista iframe { zoom: .8; }
 }

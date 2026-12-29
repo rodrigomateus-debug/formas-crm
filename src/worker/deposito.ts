@@ -20,6 +20,7 @@ import { bultosDePdvs, type TotalBultos } from './produccion';
 import { esDeposito, tienePerfil } from './alcance';
 import { esNombreDeBoceto } from './bocetoRegla';
 import type { Bultos } from '../../web/src/bultos';
+import { bultosPara } from '../../web/src/porBulto';
 
 // Quién ve «Hoy en el depósito»: el perfil Depósito, y Logística, Producción y los administradores (para saber qué ve la
 // mesa, y porque son quienes la arman). Ventas y Marketing, no.
@@ -115,7 +116,7 @@ export interface TarjetaDeposito {
 }
 // Un renglón de bultos (16/12/2026): «3 bultos de 30×40 con las botellas», «2 de 60×40 con mates y gorras».
 // `productos`: ids de productos de la tarjeta; vacío = todo el pedido (general).
-export interface RenglonBultos { cantidad: number; medida: '40x30' | '60x40' | 'otra'; detalle: string | null; productos: string[] }
+export interface RenglonBultos { cantidad: number; medida: '40x30' | '60x40' | 'otra'; detalle: string | null; productos: string[]; por_caja?: number }
 export interface DiaDeposito {
   hoy: string;
   // sale/entra: cuántas tarjetas hay; faltan: las que la mesa todavía no terminó (ni hechas ni con todo controlado);
@@ -668,18 +669,24 @@ export async function bultosDeposito(env: Env, ctx: Ctx, input: { tarjeta?: unkn
 const MEDIDA_RENGLON: Record<string, RenglonBultos['medida']> = { '40x30': '40x30', '30x40': '40x30', '60x40': '60x40', '40x60': '60x40', otra: 'otra' };
 function leerRenglones(t: TarjetaDeposito, v: unknown): RenglonBultos[] {
   if (!Array.isArray(v)) throw new HttpError(400, 'Los renglones van en una lista.');
-  if (v.length > 30) throw new HttpError(400, 'Son demasiados renglones (hasta 30).');
+  if (v.length > 200) throw new HttpError(400, 'Son demasiados renglones (hasta 200).');
   const ids = new Set(t.productos.map((p) => p.id));
   return v.flatMap((x): RenglonBultos[] => {
     const r = (x ?? {}) as Record<string, unknown>;
-    const cantidad = Number(r.cantidad ?? 0);
+    const productos = Array.isArray(r.productos) ? [...new Set(r.productos.map((p) => filaDe(t, p).id))].filter((p) => ids.has(p)) : [];
+    // Cuántos entran por bulto (29/12/2026): solo en los de un producto. Sin `cantidad`, los bultos se calculan.
+    const por = r.por_caja == null ? null : Number(r.por_caja);
+    if (por != null && !(por > 0 && por <= 999999)) throw new HttpError(400, 'Cuántos entran por bulto es un número mayor que 0.');
+    if (por != null && productos.length !== 1) throw new HttpError(400, 'Cuántos entran por bulto se dice de un solo producto.');
+    const lleva = por == null ? null : t.productos.find((p) => p.id === productos[0])?.cantidad ?? null;
+    if (por != null && r.cantidad == null && !lleva) throw new HttpError(400, 'Ese producto no tiene cantidad: decí cuántos bultos son.');
+    const cantidad = r.cantidad == null && por != null ? bultosPara(lleva!, por) : Number(r.cantidad ?? 0);
     if (!Number.isInteger(cantidad) || cantidad < 0 || cantidad > 9999) throw new HttpError(400, 'La cantidad de bultos es un número entero (de 0 a 9999).');
     if (!cantidad) return [];   // un renglón en 0 no cuenta
     const medida = MEDIDA_RENGLON[String(r.medida ?? '').toLowerCase().replace(/[×\s]/g, 'x').replace(/x+/g, 'x')];
     if (!medida) throw new HttpError(400, 'La medida es «40x30», «60x40» u «otra».');
     const detalle = medida === 'otra' ? texto(r.detalle, 30) : null;
-    const productos = Array.isArray(r.productos) ? [...new Set(r.productos.map((p) => filaDe(t, p).id))] : [];
-    return [{ cantidad, medida, detalle, productos: productos.filter((p) => ids.has(p)) }];
+    return [{ cantidad, medida, detalle, productos, ...(por != null ? { por_caja: por } : {}) }];
   });
 }
 // El detalle en renglones de cada tarjeta (deposito_bultos), si el total sigue siendo el de cronograma_bultos.

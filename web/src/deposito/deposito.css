@@ -228,17 +228,26 @@
 .dep-bultos-cab { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .dep-bultos-cab b { font-size: 18px; }
 .dep-bultos-cab span { font-size: 14px; color: var(--ui-ink-2); }
-.dep-renglon { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--r-control); background: var(--ui-surface); border: 1px solid var(--ui-line); }
-.dep-renglon .dep-contador { max-width: 320px; }
-.dep-renglon-op { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.dep-renglon-et { min-width: 34px; font-size: 14px; color: var(--ui-ink-2); }
-.dep-op { min-height: 40px; padding: 0 14px; border: 1px solid var(--ui-line); border-radius: var(--r-pill); background: var(--ui-surface); font-size: 15px; font-weight: 600; cursor: pointer; }
-.dep-op.activo { background: var(--ui-info-soft); border-color: var(--ui-info-ink); color: var(--ui-info-ink); }
-.dep-renglon-detalle { min-height: 40px; width: 120px; padding: 0 10px; border: 1px solid var(--ui-line); border-radius: var(--r-control); font: inherit; background: var(--ui-surface); color: inherit; }
-.dep-renglon-sacar { margin-left: auto; flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: var(--r-control); background: transparent; cursor: pointer; color: var(--ui-ink-2); }
+.dep-renglon { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+.dep-num { display: flex; flex-direction: column; gap: 4px; flex: 1 1 96px; min-width: 0; max-width: 132px; font-size: 14px; font-weight: 500; color: var(--ui-ink-2); }
+.dep-num input, .dep-seg { height: 48px; border: 1px solid var(--ui-line-strong); border-radius: var(--r-control); background: var(--ui-surface); color: var(--ui-ink); }
+.dep-num input { width: 100%; padding: 0 12px; font: 600 19px var(--font); font-variant-numeric: tabular-nums; }
+.dep-num input::placeholder { color: var(--ui-ink-3); font-weight: 500; }
+.dep-caja { flex: 0 0 auto; max-width: none; }
+.dep-seg { display: grid; grid-template-columns: 68px 68px 76px; overflow: hidden; }
+.dep-seg button { min-width: 0; border: 0; border-left: 1px solid var(--ui-line); background: transparent; color: inherit; font: 600 15px var(--font); cursor: pointer; }
+.dep-seg button:first-child { border-left: 0; }
+.dep-seg button.activo { background: var(--ui-info-soft); color: var(--ui-info-ink); }
+.dep-seg button:focus-visible { outline-offset: -3px; }
+.dep-seg input { height: 100%; min-width: 0; padding: 0 8px; border: 0; border-left: 1px solid var(--ui-line); border-radius: 0; background: var(--ui-info-soft); color: var(--ui-info-ink); font-size: 15px; }
+.dep-seg input:focus-visible { outline-offset: -3px; }
+.dep-renglon-sacar { flex: none; width: 44px; height: 48px; display: grid; place-items: center; border: 0; border-radius: var(--r-control); background: transparent; cursor: pointer; color: var(--ui-ink-2); }
 .dep-renglon-sacar:hover { background: var(--ui-surface-sunken); }
-.dep-renglon-pie { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.dep-renglon-mas { display: inline-flex; align-items: center; gap: 6px; }
+/* El alto queda reservado: al aparecer «Otra medida» no se corre nada. */
+.dep-renglon-pie { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; min-height: 44px; font-size: 14px; color: var(--ui-ink-2); }
+.dep-renglon-pie .bien { font-weight: 600; color: var(--ui-ink); }
+.dep-renglon-pie .mal { flex: 1; font-weight: 600; color: var(--ui-negative-ink); }
+.dep-renglon-mas { display: inline-flex; align-items: center; align-self: center; gap: 4px; font-size: 14px; }
 .dep-bultos-fila { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
 .dep-bultos-fila .dep-contador button, .dep-bultos-fila .dep-contador input { background: var(--ui-surface); }
 
@@ -353,16 +362,20 @@
 .dep-bultos-prod { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 1px solid var(--ui-line); border-radius: var(--r-pill);
   background: var(--ui-surface-sunken); font-size: 15px; font-weight: 600; cursor: pointer; }
 .dep-bultos-prod.vacio { border-style: dashed; background: var(--ui-surface); color: var(--ui-ink-2); }
-/* Abierto, el editor de bultos ocupa todo el renglón, debajo de «Foto real» (order), con su título. */
-.dep-bultos-prod-ed { order: 1; flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--r-panel); background: var(--ui-surface-sunken); }
-.dep-bultos-prod-tit { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 600; color: var(--ui-ink-2); }
-.dep-bultos-prod-ed .dep-renglon { background: var(--ui-surface); }
+/* La carga de bultos de cada producto, siempre a la vista (29/12/2026): a todo el ancho, con la «Foto real» abajo. */
+.dep-carga { container-type: inline-size; flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .dep-bultos-pie { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; justify-content: space-between; font-size: 15px; color: var(--ui-ink-2); }
 .dep-bultos-nota { font-size: 14px; color: var(--ui-ink-2); }
 .dep-link { align-self: flex-start; min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--accent-ink); text-decoration: underline; cursor: pointer; font-size: 15px; }
 .dep-pdv-bultos { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; margin: 4px 0 8px; border-radius: var(--r-control); background: var(--ui-surface-sunken); font-size: 15px; }
 
-/* «Foto real» de cada producto al salir o al entrar (Rodrigo 16/12/2026), junto a «+ Bultos». */
+@container (max-width: 440px) {
+  .dep-carga .dep-num { max-width: none; }
+  .dep-carga .dep-caja { flex: 1 1 100%; }
+  .dep-carga .dep-seg { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* «Foto real» de cada producto al salir o al entrar (Rodrigo 16/12/2026), abajo de los bultos. */
 .dep-producto-acc { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .dep-producto-acc:empty { display: none; }
 .dep-foto-real-btn { cursor: pointer; }

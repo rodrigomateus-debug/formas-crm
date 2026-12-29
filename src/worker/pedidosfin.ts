@@ -1,3 +1,4 @@
+import { BENEFICIO } from '../../web/src/beneficiosRegla';
 import { sincroPorPdvNuevo } from './sincrostp';
 import type { Ctx, Env, User } from './env';
 import { Meta } from './meta';
@@ -12,6 +13,7 @@ import { anularPedidos } from './anuladosFin';
 import { anotarFalta } from './eliminadosFin';
 import { esDeSoutex } from '../../scripts/pedidos-totales.mjs';
 import { EMPRESA } from '../empresa';
+import { anotarReconocido, reconocerExistente, reconocerPedido } from './beneficios';
 
 // Pedidos desde Finnegans (pedido de Rodrigo del 13/11/2026). El pedido se carga desde el cotizador, queda en Finnegans y
 // de ahí va a ClickUp; el CRM se enteraba recién cuando ClickUp creaba el PDV. Ahora el pedido se da de alta con lo que
@@ -73,6 +75,7 @@ export async function aplicarPedidos(env: Env, pedidos: Record<string, PedidoFin
       await updateRecord(db, ctx, 'order', id, datos, { system: true, strict: false });
       conRazon.add(id);
       await resolverEmpresa(db, ctx, id).catch(() => undefined);
+      await reconocerExistente(db, ctx, id, { doc: pf.cuit, nombre: pf.cliente, fecha: fecha(pf.fecha) }).catch((e) => console.error('beneficios', id, (e as Error).message));
     };
     const porClave = new Map<string, number>();
     const porNumero = new Map<number, typeof existentes>();
@@ -111,13 +114,17 @@ export async function aplicarPedidos(env: Env, pedidos: Record<string, PedidoFin
       const cliente = String(p.cliente ?? '').trim();
       // Los de Soutex no entran (los que ya estaban se siguen completando como siempre).
       if (vaAlHubDeSoutex(p)) continue;
+      // El vendedor viene como nombre (informe) o como mail (el pedido de Finnegans de la tienda).
+      const comercial = usuarioPorNombre(users, /@/.test(p.vendedor ?? '') ? '' : String(p.vendedor ?? ''), /@/.test(p.vendedor ?? '') ? String(p.vendedor) : '') ?? null;
+      // ¿Lo compró alguien de la casa? (beneficios.ts). Lo que no es seguro entra como siempre y queda para confirmar.
+      const casa = await reconocerPedido(db, { doc: p.cuit, nombre: cliente, fecha: fecha(p.fecha), unidad, comercial: comercial != null }).catch(() => null);
       const row = await createRecord(db, ctx, 'order', {
         hs_order_name: `PDV ${n}${cliente ? ` · ${cliente}` : ''}`, pdv_finnegans: String(n), pedido_finnegans: pedidoFin, unidad_de_negocio: unidad,
-        cliente_clickup: cliente || null, ...facturacion(p), hs_pipeline_stage: STAGE.confirmado, hs_pipeline: pipeline ?? null, tipo_de_pedido: p.evento ? 'EVENTO' : 'PEDIDO NORMAL',
+        cliente_clickup: cliente || null, ...facturacion(p), hs_pipeline_stage: STAGE.confirmado, hs_pipeline: pipeline ?? null, tipo_de_pedido: casa?.seguro ? BENEFICIO : p.evento ? 'EVENTO' : 'PEDIDO NORMAL',
         fecha_de_entrega: fecha(p.entrega), fecha_pedido: fecha(p.fecha),
-        // El vendedor viene como nombre (informe) o como mail (el pedido de Finnegans de la tienda).
-        owner_id: usuarioPorNombre(users, /@/.test(p.vendedor ?? '') ? '' : String(p.vendedor ?? ''), /@/.test(p.vendedor ?? '') ? String(p.vendedor) : '') ?? null,
+        owner_id: comercial,
       }, { system: true, strict: false, createdAt: fecha(p.fecha) ? `${fecha(p.fecha)}T12:00:00.000Z` : undefined });
+      if (casa) await anotarReconocido(db, row.id, casa);
       porClave.set(clave, row.id);
       porNumero.set(n, [...(porNumero.get(n) ?? []), { id: row.id, pedido: pedidoFin, pdv: String(n), unidad, con_razon: 1, nombre: null }]);
       conRazon.add(row.id);
@@ -125,7 +132,7 @@ export async function aplicarPedidos(env: Env, pedidos: Record<string, PedidoFin
       // Su empresa, por el CUIT (razones.ts); con ella se busca su negocio (vinculos.ts), y si el negocio ya tenía otra
       // empresa, queda esa.
       await resolverEmpresa(db, ctx, row.id).catch(() => undefined);
-      if (await vincularPedido(db, ctx, row.id).catch(() => null)) out.con_negocio++;
+      if (!casa?.seguro && await vincularPedido(db, ctx, row.id).catch(() => null)) out.con_negocio++;
     }
   }
   // Los que siguen sin negocio (el número se cargó después en el negocio, o entraron por ClickUp).

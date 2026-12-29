@@ -153,12 +153,63 @@ export const BETA: FuncionBeta[] = [
     ],
   },
   {
+    // Cómo trabaja cada cliente (docs/CLIENTE-PIDE.md): lo que pide en el rótulo, sus códigos y su orden de compra.
+    clave: 'cliente-pide', nombre: 'Cómo trabaja este cliente', desde: '2026-12-29',
+    criterios: [
+      { texto: 'Un cliente que pide sus códigos, impreso con ellos en una entrega de verdad', hecho: false },
+      { texto: 'La orden de compra de Finnegans llega sola a un rótulo', hecho: true },
+      { texto: 'Una pregunta del Hub contestada en el Depósito, en una entrega de verdad', hecho: false },
+      { texto: 'Códigos encontrados en un mail o una orden de compra de verdad, bien emparejados', hecho: false },
+      dias('2026-12-29', 14),
+      sinErrores('cliente-pide'),
+    ],
+  },
+  {
+    // Beneficios al personal (docs/BENEFICIOS.md): los pedidos de la gente de la casa, aparte de las ventas.
+    clave: 'beneficios', nombre: 'Beneficios al personal', desde: '2026-12-29',
+    criterios: [
+      { texto: 'Pedidos nuevos que el Hub reconoció solo', sql: "SELECT COUNT(*) AS n FROM beneficio_pedido WHERE origen = 'auto' AND estado = 'si'", meta: 5 },
+      { texto: 'Pedidos sin confirmar', sql: "SELECT COUNT(*) AS n FROM beneficio_pedido WHERE estado = 'dudoso'", meta: 0, maximo: true },
+      dias('2026-12-29', 14),
+      sinErrores('beneficio'),
+    ],
+  },
+  {
     // Quién está usando el Hub ahora (docs/PRESENCIA.md). No se guarda nada, así que el uso no se mide.
     clave: 'presencia', nombre: 'Quién está en el Hub', desde: '2026-12-24',
     criterios: [
       { texto: 'Mirado un día de trabajo con el equipo: aparecen y desaparecen bien, y la base sigue igual', hecho: false },
       dias('2026-12-24', 14),
       sinErrores('presencia'),
+    ],
+  },
+  {
+    // LinkedIn con Inbound Tools (inbound.ts, docs/LINKEDIN.md): primero la conexión y el permiso de cada persona.
+    // Sin `ruta`: es una pestaña de Analíticas, que no está en beta.
+    clave: 'linkedin', nombre: 'LinkedIn', desde: '2026-12-28',
+    criterios: [
+      { texto: 'Inbound Tools, conectado', sql: 'SELECT COUNT(*) AS n FROM inbound_conexion WHERE error IS NULL', meta: 1 },
+      { texto: 'Comerciales que permitieron leer su LinkedIn', sql: "SELECT COUNT(*) AS n FROM users WHERE linkedin_permiso = 1 AND active = 1 AND role <> 'admin'", meta: 3 },
+      { texto: 'La actividad de cada comercial', hecho: true },
+      { texto: 'Resúmenes del día escritos en contactos', sql: "SELECT COUNT(*) AS n FROM linkedin_resumenes WHERE estado = 'hecho'", meta: 10 },
+      dias('2026-12-28', 14),
+      sinErrores('linkedin'),
+    ],
+  },
+  {
+    // La pestaña «Información» de la empresa (docs/INFORMACION-EMPRESAS.md): lo que investiga el Claude de cada ejecutiva.
+    clave: 'informacion-empresas', nombre: 'Información de las empresas', desde: '2026-12-29',
+    criterios: [
+      { texto: 'Personas que investigaron 3 empresas o más',
+        sql: `SELECT COUNT(*) AS n FROM (SELECT v.user_id FROM empresa_investigaciones v JOIN users u ON u.id = v.user_id
+          WHERE v.terminada_at IS NOT NULL AND u.role <> 'admin' GROUP BY v.user_id HAVING COUNT(DISTINCT v.company_id) >= 3)`, meta: 2 },
+      { texto: 'Posibles pedidos que terminaron en una tarea', sql: 'SELECT COUNT(*) AS n FROM empresa_info WHERE tarea_id IS NOT NULL', meta: 5 },
+      // Si descartan mucho, la lista de lo que hay que buscar está mal. Con menos de 20 datos no dice nada.
+      { texto: 'Posibles pedidos y novedades descartados', pct: true, maximo: true, meta: 30,
+        sql: "SELECT CASE WHEN COUNT(*) >= 20 THEN CAST(100.0 * SUM(estado = 'descartado') / COUNT(*) AS INTEGER) END AS n FROM empresa_info WHERE tipo IN ('disparador', 'novedad')" },
+      dias('2026-12-29', 14),
+      sinErrores('/informacion'),
+      { ...sinErrores('investigacion_'), texto: 'Errores desde Claude en los últimos días' },
     ],
   },
 ];

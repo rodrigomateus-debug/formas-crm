@@ -49,6 +49,14 @@ export const COTIZACIONES_TOOLS: Tool[] = [
     run: (_a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/stp/config'),
   },
   {
+    name: 'stp_pruebas',
+    description: 'Administradores: los últimos 30 envíos que hizo formas.shop con la clave de prueba (hasta 7 días): qué mandó, tal cual, y qué le contestó el Hub, con el error y el campo si algo vino mal. '
+      + 'De los PDF, solo cuánto pesan. Sirve para revisar la integración con quien la arma.',
+    readOnly: true, ver: admin,
+    inputSchema: { type: 'object', properties: {} },
+    run: (_a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/stp/pruebas'),
+  },
+  {
     name: 'stp_clave_activa',
     description: 'Administradores: apaga (activa=false) o vuelve a prender una clave de STP (id de stp_config). Apagada, formas.shop deja de ver negocios y de mandar cotizaciones al instante. Confirmalo antes con la persona.',
     ver: admin,

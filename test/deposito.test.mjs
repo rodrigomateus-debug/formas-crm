@@ -76,7 +76,7 @@ test('perfil Depósito: sin mail, con código, y solo «Hoy en el depósito»', 
   // Claude: con el token de alguien de Depósito, solo deposito_dia.
   const deDep = mcp(await tokenDe(dep));
   const nombres = (await deDep('tools/list', {})).tools.map((t) => t.name);
-  assert.deepEqual(nombres.sort(), ['deposito_boceto', 'deposito_bultos', 'deposito_buscar_pdv', 'deposito_chat', 'deposito_chat_escribir', 'deposito_controlar', 'deposito_dia', 'deposito_direccion', 'deposito_expresos', 'deposito_foto_real', 'deposito_rotulador', 'deposito_rotulos']);
+  assert.deepEqual(nombres.sort(), ['deposito_boceto', 'deposito_bultos', 'deposito_buscar_pdv', 'deposito_chat', 'deposito_chat_escribir', 'deposito_controlar', 'deposito_dia', 'deposito_direccion', 'deposito_expresos', 'deposito_foto_real', 'deposito_rotulador', 'deposito_rotulo_cliente', 'deposito_rotulo_leer', 'deposito_rotulos']);
   const r = await deDep('tools/call', { name: 'deposito_dia', arguments: { fecha: '2026-12-15' } });
   assert.equal(r.isError, undefined, r.content?.[0]?.text);
   assert.equal(JSON.parse(r.content[0].text).hoy, '2026-12-15');
@@ -193,7 +193,7 @@ test('perfil Depósito: el chat interno del pedido, y nada de la conversación d
   // Claude, igual.
   const deDep = mcp(await tokenDe(dep));
   const nombres = (await deDep('tools/list', {})).tools.map((t) => t.name).sort();
-  assert.deepEqual(nombres, ['deposito_boceto', 'deposito_bultos', 'deposito_buscar_pdv', 'deposito_chat', 'deposito_chat_escribir', 'deposito_controlar', 'deposito_dia', 'deposito_direccion', 'deposito_expresos', 'deposito_foto_real', 'deposito_rotulador', 'deposito_rotulos']);
+  assert.deepEqual(nombres, ['deposito_boceto', 'deposito_bultos', 'deposito_buscar_pdv', 'deposito_chat', 'deposito_chat_escribir', 'deposito_controlar', 'deposito_dia', 'deposito_direccion', 'deposito_expresos', 'deposito_foto_real', 'deposito_rotulador', 'deposito_rotulo_cliente', 'deposito_rotulo_leer', 'deposito_rotulos']);
   const leer = await deDep('tools/call', { name: 'deposito_chat', arguments: { pedido_id: pedido.id } });
   assert.equal(leer.isError, undefined, leer.content?.[0]?.text);
   assert.equal(JSON.parse(leer.content[0].text).mensajes.length, 3);
@@ -321,6 +321,19 @@ test('perfil Depósito: control por producto, cuántos llegaron, bultos y verifi
   assert.deepEqual(cronPdv.bultos_pdv.entra, { c40: 4, c60: 2, otros: 0 });
   assert.equal((await bul([{ cantidad: 1, medida: 'gigante' }])).status, 400);
   assert.equal((await bul([{ cantidad: 1, medida: '40x30', productos: ['no-existe:entrega'] }])).status, 404);
+  // Cuántos entran por bulto (29/12/2026): los bultos se calculan, y queda guardado para los rótulos. Solo en los de un producto.
+  const lleva = entra.productos.find((p) => p.id === taza.id).cantidad;
+  r = await bul([{ medida: '40x30', productos: [taza.id], por_caja: lleva - 1 }]);
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual([r.data.renglones[0].cantidad, r.data.renglones[0].por_caja, r.data.bultos.c40], [2, lleva - 1, 2]);
+  conR = (await call('GET', `/deposito/dia?fecha=${DIA}`, undefined, D)).data.tarjetas.find((t) => t.clave === entra.clave);
+  assert.equal(conR.renglones[0].por_caja, lleva - 1);
+  assert.equal((await bul([{ medida: '40x30', productos: [taza.id], por_caja: 0 }])).status, 400);
+  assert.equal((await bul([{ cantidad: 1, medida: '40x30', por_caja: 5 }])).status, 400);
+  // Cuánto va en cada bulto: uno por bulto, mayor que 0, de un solo producto y sin «cuántos entran».
+  r = await bul([{ cantidad: 2, medida: '40x30', productos: [taza.id], por_bulto: [lleva - 3, 3] }]);
+  assert.deepEqual(r.data.renglones[0].por_bulto, [lleva - 3, 3], JSON.stringify(r.data));
+  for (const mal of [{ por_bulto: [1] }, { por_bulto: [0, 5] }, { por_bulto: 'x' }, { por_bulto: [1, 2], por_caja: 3 }, { por_bulto: [1, 2], productos: [] }]) assert.equal((await bul([{ cantidad: 2, medida: '40x30', productos: [taza.id], ...mal }])).status, 400, JSON.stringify(mal));
   // Si Logística cambia los bultos desde el Cronograma, el detalle deja de valer.
   assert.equal((await call('POST', '/cronograma/bultos', { claves: entra.productos.flatMap((p) => p.ids), c40: 4 }, L)).status, 200);
   conR = (await call('GET', `/deposito/dia?fecha=${DIA}`, undefined, D)).data.tarjetas.find((t) => t.clave === entra.clave);
@@ -399,7 +412,7 @@ test('perfil Depósito: control por producto, cuántos llegaron, bultos y verifi
   // Claude.
   const deDep = mcp(await tokenDe(dep));
   const nombres = (await deDep('tools/list', {})).tools.map((t) => t.name).sort();
-  assert.deepEqual(nombres, ['deposito_boceto', 'deposito_bultos', 'deposito_buscar_pdv', 'deposito_chat', 'deposito_chat_escribir', 'deposito_controlar', 'deposito_dia', 'deposito_direccion', 'deposito_expresos', 'deposito_foto_real', 'deposito_rotulador', 'deposito_rotulos']);
+  assert.deepEqual(nombres, ['deposito_boceto', 'deposito_bultos', 'deposito_buscar_pdv', 'deposito_chat', 'deposito_chat_escribir', 'deposito_controlar', 'deposito_dia', 'deposito_direccion', 'deposito_expresos', 'deposito_foto_real', 'deposito_rotulador', 'deposito_rotulo_cliente', 'deposito_rotulo_leer', 'deposito_rotulos']);
   const busMcp = await deDep('tools/call', { name: 'deposito_buscar_pdv', arguments: { pdv: NPDV } });
   assert.ok(JSON.parse(busMcp.content[0].text).tarjetas.length >= 2);
   const viaMcp = await deDep('tools/call', { name: 'deposito_controlar', arguments: { tarjeta: entra.clave, producto: gorraE.id, estado: 'ok', recibido: 100 } });
@@ -409,4 +422,59 @@ test('perfil Depósito: control por producto, cuántos llegaron, bultos y verifi
   assert.ok(JSON.parse(pvMcp.content[0].text).tarjetas.some((t) => t.clave === entra.clave));
   const ver = await deLu('tools/call', { name: 'deposito_verificar', arguments: { tarjeta: entra.clave, accion: 'ok' } });
   assert.equal(ver.isError, undefined, ver.content?.[0]?.text);
+});
+
+// Recordar cuántos entran por bulto (Rodrigo 29/12/2026; docs/DEPOSITO.md): se sugiere en el próximo pedido del mismo producto.
+test('perfil Depósito: recuerda cuántos entran por producto y caja, sin quedarse con un número raro', async () => {
+  const dep = (await call('POST', '/users', { name: `Recuerda ${RUN}`, role: 'member', perfiles: ['deposito'] })).data;
+  const D = { 'x-dev-user': dep.email }, DIA = '2026-11-20', taza = `Taza recordada ${RUN}`;
+  const pdvs = [];
+  for (let i = 0; i < 6; i++) {
+    const n = String(6000000 + ((Date.now() + i) % 900000)), t = `rec${RUN}${i}`;
+    const { id } = (await call('POST', '/records/order', { props: { hs_order_name: `PDV ${n} · Recuerda` } })).data;
+    // El importador al final del nombre no cambia qué producto es.
+    enLaBase(`INSERT INTO produccion (task_id, record_id, pdv_task, es_pdv, nombre, npdv, cliente, estado, entrega_real) VALUES
+      ('${t}', ${id}, '${t}', 1, 'PDV', '${n}', 'Recuerda ${RUN}', 'en produccion', NULL), ('${t}a', ${id}, '${t}', 0, '${taza}${i % 2 ? ' - Zecat' : ''}', NULL, NULL, 'listo para entregar', '${DIA}'),
+      ('${t}g', ${id}, '${t}', 0, 'PRODUCCION SIMPLE HOGAR GENERICO', NULL, NULL, 'listo para entregar', '${DIA}');
+      UPDATE produccion SET cantidad = 1000 WHERE task_id IN ('${t}a', '${t}g')`);
+    pdvs.push(n);
+  }
+  const tarjeta = async (i) => (await call('GET', `/deposito/dia?fecha=${DIA}`, undefined, D)).data.tarjetas.find((t) => t.pdv === pdvs[i] && t.sentido === 'sale');
+  const prod = (t, re = /recordada/) => t.productos.find((p) => re.test(p.nombre));
+  const cargar = async (i, por_caja, medida = '40x30', extra = {}, re) => {
+    const t = await tarjeta(i);
+    const r = await call('POST', '/deposito/bultos', { tarjeta: t.clave, renglones: [{ medida, productos: [prod(t, re).id], por_caja, ...extra }] }, D);
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+  };
+  const antes = async (i = 5) => prod(await tarjeta(i)).entran_antes;
+  assert.equal(await antes(), undefined);
+  // Todo en una sola caja no dice cuántos más entraban, y un genérico sin describir no dice qué producto es.
+  await cargar(0, 5000);
+  assert.equal(await antes(), undefined);
+  await cargar(0, 300, '40x30', {}, /GENERICO/);
+  assert.equal(prod(await tarjeta(5), /GENERICO/).entran_antes, undefined);
+  // Un PDV donde no hay nada para recordar (todo genérico) guarda los bultos igual: la base rechaza un lote vacío.
+  const solo = String(6900000 + (Date.now() % 90000)), ts = `recs${RUN}`;
+  const pedidoSolo = (await call('POST', '/records/order', { props: { hs_order_name: `PDV ${solo} · Genérico` } })).data;
+  enLaBase(`INSERT INTO produccion (task_id, record_id, pdv_task, es_pdv, nombre, npdv, cliente, estado, cantidad, entrega_real) VALUES
+    ('${ts}', ${pedidoSolo.id}, '${ts}', 1, 'PDV', '${solo}', 'Genérico ${RUN}', 'en produccion', NULL, NULL), ('${ts}g', ${pedidoSolo.id}, '${ts}', 0, 'PRODUCCION SIMPLE HOGAR GENERICO', NULL, NULL, 'listo para entregar', 1000, '${DIA}')`);
+  pdvs.push(solo);
+  await cargar(6, 300, '40x30', {}, /GENERICO/);
+  assert.equal((await tarjeta(6)).renglones[0].cantidad, 4);
+  // El autoguardado a medio escribir se pisa: queda lo último.
+  await cargar(0, 30); await cargar(0, 300);
+  assert.deepEqual(await antes(), [{ medida: '40x30', detalle: null, por_caja: 300, veces: 1 }]);
+  await cargar(1, 300);
+  await cargar(2, 7);   // un número raro, y es el más nuevo: no gana
+  assert.deepEqual((await antes())[0], { medida: '40x30', detalle: null, por_caja: 300, veces: 2 });
+  // Cada caja recuerda lo suyo, y la escrita a mano es la misma con o sin espacios.
+  await cargar(3, 450, 'otra', { detalle: '50 × 50' }); await cargar(4, 450, 'otra', { detalle: '50x50' });
+  assert.deepEqual((await antes()).map((a) => [a.medida, a.detalle, a.por_caja, a.veces]), [['40x30', null, 300, 2], ['otra', '50x50', 450, 2]]);
+  // También en el Rotulador y desde Claude; y si se sacan los bultos, no queda.
+  const rtl = (await call('GET', `/deposito/rotulador/pdv?pdv=${pdvs[5]}`, undefined, D)).data;
+  assert.equal(rtl.entregas.flatMap((e) => e.productos).find((p) => /recordada/.test(p.nombre)).entran_antes[0].por_caja, 300);
+  const claude = await mcp(await tokenDe(dep))('tools/call', { name: 'deposito_dia', arguments: { fecha: DIA } });
+  assert.match(JSON.stringify(claude), /entran_antes/);
+  for (const i of [0, 1, 2]) await call('POST', '/deposito/bultos', { tarjeta: (await tarjeta(i)).clave, renglones: [] }, D);
+  assert.deepEqual((await antes()).map((a) => a.medida), ['otra']);
 });

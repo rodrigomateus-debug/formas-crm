@@ -249,6 +249,11 @@ deja elegido. Al subirlo se revisa si los textos están en curvas. Con el boceto
 misma subtarea, y Producción avisa «Sin logo» o «Logo» (con textos o no vectorial) en los artículos que faltan producir.
 Detalle en [docs/LOGOS.md](docs/LOGOS.md).
 
+## Beneficios al personal
+
+Los pedidos de quienes trabajan en la empresa se reconocen al entrar, siguen el proceso y quedan sin comercial y fuera de las ventas.
+Detalle en [docs/BENEFICIOS.md](docs/BENEFICIOS.md).
+
 ## Notas de productos
 
 Producción anota lo que pasa con un producto de importador («la serigrafía se sale», «el bordado tapa el bolsillo», «la

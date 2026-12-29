@@ -44,7 +44,7 @@
 .dep-chat-col .dep-chat-lista { flex: 1; max-height: none; }
 
 /* Sale / Entra. */
-.dep-sentidos { display: grid; grid-template-columns: 1fr 1fr; flex: none; border-bottom: 1px solid var(--ui-line); }
+.dep-sentidos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); flex: none; border-bottom: 1px solid var(--ui-line); }
 .dep-sentido { height: var(--dep-toque); display: flex; align-items: center; justify-content: center; gap: 8px; border: 0; border-bottom: 3px solid transparent; background: transparent;
   font-size: 18px; font-weight: 700; color: var(--ui-ink-2); cursor: pointer; letter-spacing: .02em; text-transform: uppercase; }
 .dep-sentido.on { color: var(--accent-ink); border-bottom-color: var(--accent-ink); }
@@ -62,6 +62,17 @@
 .dep-plegado { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 48px; margin-top: 12px; padding: 0 12px; border: 0; border-radius: var(--r-panel);
   background: var(--ui-surface-sunken); color: var(--ui-ink-2); font-weight: 500; cursor: pointer; }
 
+/* Los bloques: lo del cliente y lo del impresor, separados (29/12/2026). El título queda fijo al bajar, con el color de su
+   movimiento en el Cronograma (.cr-k-*, styles.css), su ícono y cuántas hay. */
+.dep-bloque + .dep-bloque { margin-top: 22px; }
+.dep-bloque-t { position: sticky; top: -4px; z-index: 1; display: flex; align-items: center; gap: 8px; margin: 8px 0; padding: 10px 12px; border-radius: var(--r-control);
+  background: var(--kb); color: var(--k); font-size: 17px; font-weight: 700; line-height: 1.3; }
+.dep-bloque-t span { margin-left: auto; font-variant-numeric: tabular-nums; }
+.dep-bloque .dep-grupo h3 { margin-top: 10px; }
+.dep-mov { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; margin-bottom: 2px; padding: 3px 10px 3px 8px; border-radius: var(--r-control);
+  background: var(--k); color: var(--ui-surface); font-size: 14px; font-weight: 700; line-height: 1.3; }
+.dep-mov.grande { margin-bottom: 6px; padding: 5px 12px 5px 10px; font-size: 16px; }
+
 /* Una tarjeta de la lista: el estado a la izquierda (color, ícono y palabra) y lo que hay que saber. */
 .dep-fila { display: flex; align-items: stretch; width: 100%; min-height: 92px; margin: 6px 0; padding: 0; text-align: left; border: 1px solid var(--ui-line); border-radius: var(--r-panel);
   background: var(--ui-surface); overflow: hidden; cursor: pointer; transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
@@ -75,7 +86,7 @@
 .dep-fila-pdv-num { display: inline-flex; align-items: baseline; gap: 5px; }
 .dep-fila-pdv-n { font-size: 24px; font-weight: 800; line-height: 1.1; letter-spacing: .01em; color: var(--ui-ink); font-variant-numeric: tabular-nums; }
 .dep-fila-pdv-l { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--ui-ink-2); }
-.dep-fila-lugar { display: inline-flex; align-items: center; gap: 5px; font-size: 14.5px; font-weight: 500; color: var(--ui-ink); }
+.dep-fila-lugar { display: inline-flex; align-items: center; gap: 5px; font-size: 14.5px; font-weight: 700; color: var(--k); }
 .dep-fila-cant { font-size: 14.5px; font-weight: 600; color: var(--ui-ink-2); font-variant-numeric: tabular-nums; }
 .dep-fila-sub { font-size: 14px; color: var(--ui-ink-2); line-height: 1.35; }
 .dep-fila-pie { display: flex; align-items: center; gap: 10px; font-size: 14px; }
@@ -84,6 +95,8 @@
 .dep-bultos.sin { font-weight: 400; color: var(--text-3); }
 .dep-evento { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 2px 9px; border-radius: var(--r-pill); background: var(--ui-warning-soft);
   color: var(--ui-warning-ink); font-size: 13px; font-weight: 700; vertical-align: middle; white-space: nowrap; }
+.dep-beneficio { display: inline-block; margin-left: 8px; padding: 2px 9px; border-radius: var(--r-pill); background: var(--ui-info-soft); color: var(--ui-info-ink); font-size: 13px;
+  font-weight: 700; vertical-align: middle; white-space: nowrap; }
 
 /* El estado: los colores de la planilla, con ícono y palabra. */
 .dep-estado { width: 104px; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 8px 4px; text-align: center;
@@ -228,17 +241,33 @@
 .dep-bultos-cab { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .dep-bultos-cab b { font-size: 18px; }
 .dep-bultos-cab span { font-size: 14px; color: var(--ui-ink-2); }
-.dep-renglon { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--r-control); background: var(--ui-surface); border: 1px solid var(--ui-line); }
-.dep-renglon .dep-contador { max-width: 320px; }
-.dep-renglon-op { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.dep-renglon-et { min-width: 34px; font-size: 14px; color: var(--ui-ink-2); }
-.dep-op { min-height: 40px; padding: 0 14px; border: 1px solid var(--ui-line); border-radius: var(--r-pill); background: var(--ui-surface); font-size: 15px; font-weight: 600; cursor: pointer; }
-.dep-op.activo { background: var(--ui-info-soft); border-color: var(--ui-info-ink); color: var(--ui-info-ink); }
-.dep-renglon-detalle { min-height: 40px; width: 120px; padding: 0 10px; border: 1px solid var(--ui-line); border-radius: var(--r-control); font: inherit; background: var(--ui-surface); color: inherit; }
-.dep-renglon-sacar { margin-left: auto; flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: var(--r-control); background: transparent; cursor: pointer; color: var(--ui-ink-2); }
+.dep-renglon { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+.dep-num { display: flex; flex-direction: column; gap: 4px; flex: 1 1 96px; min-width: 0; max-width: 132px; font-size: 14px; font-weight: 500; color: var(--ui-ink-2); }
+.dep-num input, .dep-seg { height: 48px; border: 1px solid var(--ui-line-strong); border-radius: var(--r-control); background: var(--ui-surface); color: var(--ui-ink); }
+.dep-num input { width: 100%; padding: 0 12px; font: 600 19px var(--font); font-variant-numeric: tabular-nums; }
+.dep-num input::placeholder { color: var(--ui-ink-3); font-weight: 500; }
+.dep-caja { flex: 0 0 auto; max-width: none; }
+.dep-seg { display: grid; grid-template-columns: 68px 68px 76px; overflow: hidden; }
+.dep-seg.dos { grid-template-columns: 76px 76px; }
+.dep-modo { flex: 0 0 auto; max-width: none; }
+.dep-seg button { min-width: 0; border: 0; border-left: 1px solid var(--ui-line); background: transparent; color: inherit; font: 600 15px var(--font); cursor: pointer; }
+.dep-seg button:first-child { border-left: 0; }
+.dep-seg button.activo { background: var(--ui-info-soft); color: var(--ui-info-ink); }
+.dep-seg button:focus-visible { outline-offset: -3px; }
+.dep-seg input { height: 100%; min-width: 0; padding: 0 8px; border: 0; border-left: 1px solid var(--ui-line); border-radius: 0; background: var(--ui-info-soft); color: var(--ui-info-ink); font-size: 15px; }
+.dep-seg input:focus-visible { outline-offset: -3px; }
+.dep-renglon-sacar { flex: none; width: 44px; height: 48px; display: grid; place-items: center; border: 0; border-radius: var(--r-control); background: transparent; cursor: pointer; color: var(--ui-ink-2); }
 .dep-renglon-sacar:hover { background: var(--ui-surface-sunken); }
-.dep-renglon-pie { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.dep-renglon-mas { display: inline-flex; align-items: center; gap: 6px; }
+/* El alto queda reservado: al aparecer «Otra medida» no se corre nada. */
+.dep-renglon-pie { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; min-height: 44px; font-size: 14px; color: var(--ui-ink-2); }
+/* El alto de dos renglones queda reservado: al escribir cambia el texto y no se corre nada. */
+.dep-como { flex: 1 1 200px; min-width: 0; line-height: 1.35; }
+.dep-renglon-acc { display: flex; align-items: center; gap: 0 12px; min-height: 44px; }
+.dep-renglon-acc .dep-link { align-self: center; font-size: 14px; white-space: nowrap; }
+.dep-renglon-pie .dep-usar { min-height: 44px; }
+.dep-renglon-pie .bien { font-weight: 600; color: var(--ui-ink); }
+.dep-renglon-pie .mal { font-weight: 600; color: var(--ui-negative-ink); }
+.dep-renglon-mas { display: inline-flex; align-items: center; align-self: center; gap: 4px; font-size: 14px; }
 .dep-bultos-fila { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
 .dep-bultos-fila .dep-contador button, .dep-bultos-fila .dep-contador input { background: var(--ui-surface); }
 
@@ -278,7 +307,8 @@
   .dep-dia-nombre { font-size: 15px; }
   .dep-dia-n { font-size: 24px; }
   .dep-dia-fecha { display: none; }
-  .dep-cuerpo { grid-template-columns: 1fr; }
+  .dep-cuerpo { grid-template-columns: minmax(0, 1fr); }
+  .dep-sentido { padding: 0 4px; }
   .dep-lista { border-right: 0; }
   .dep-detalle { display: none; }
   .dep-abierta .dep-lista, .dep-abierta .dep-dias { display: none; }
@@ -353,16 +383,38 @@
 .dep-bultos-prod { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 1px solid var(--ui-line); border-radius: var(--r-pill);
   background: var(--ui-surface-sunken); font-size: 15px; font-weight: 600; cursor: pointer; }
 .dep-bultos-prod.vacio { border-style: dashed; background: var(--ui-surface); color: var(--ui-ink-2); }
-/* Abierto, el editor de bultos ocupa todo el renglón, debajo de «Foto real» (order), con su título. */
-.dep-bultos-prod-ed { order: 1; flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--r-panel); background: var(--ui-surface-sunken); }
-.dep-bultos-prod-tit { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 600; color: var(--ui-ink-2); }
-.dep-bultos-prod-ed .dep-renglon { background: var(--ui-surface); }
+/* La carga de bultos de cada producto, siempre a la vista (29/12/2026): a todo el ancho, con la «Foto real» abajo. */
+.dep-carga { container-type: inline-size; flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .dep-bultos-pie { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; justify-content: space-between; font-size: 15px; color: var(--ui-ink-2); }
 .dep-bultos-nota { font-size: 14px; color: var(--ui-ink-2); }
 .dep-link { align-self: flex-start; min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--accent-ink); text-decoration: underline; cursor: pointer; font-size: 15px; }
 .dep-pdv-bultos { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; margin: 4px 0 8px; border-radius: var(--r-control); background: var(--ui-surface-sunken); font-size: 15px; }
 
-/* «Foto real» de cada producto al salir o al entrar (Rodrigo 16/12/2026), junto a «+ Bultos». */
+@container (max-width: 440px) {
+  .dep-carga .dep-num { max-width: none; }
+  .dep-carga .dep-caja { flex: 1 1 100%; }
+  .dep-carga .dep-seg { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .dep-carga .dep-modo { flex: 1 1 140px; }
+  .dep-carga .dep-seg.dos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dep-carga .dep-como { flex: 1 1 100%; min-height: 38px; display: flex; align-items: center; }
+}
+/* Con lugar, el texto y los botones van en el mismo renglón: si no entra, el texto baja adentro del suyo. */
+@container (min-width: 440.02px) {
+  .dep-carga .dep-renglon-pie { flex-wrap: nowrap; }
+  .dep-carga .dep-como { flex-basis: 0; }
+  .dep-carga .dep-renglon-acc { flex: none; }
+}
+
+/* Corregir cada bulto: la cuenta queda fija arriba mientras se recorre la lista. */
+.dep-cada-cab { position: sticky; top: -16px; z-index: 1; margin: -16px 0 0; padding: 16px 0 8px; background: var(--ui-surface); }
+.dep-cada-cab p { margin: 0; }
+.dep-cada-falta { display: flex; align-items: center; gap: 12px; min-height: 44px; font-weight: 600; }
+.dep-cada-falta .mal { color: var(--ui-negative-ink); }
+.dep-cada-falta .dep-link { align-self: center; }
+.dep-cada-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 12px; }
+.dep-cada-lista .dep-num { max-width: none; }
+
+/* «Foto real» de cada producto al salir o al entrar (Rodrigo 16/12/2026), abajo de los bultos. */
 .dep-producto-acc { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .dep-producto-acc:empty { display: none; }
 .dep-foto-real-btn { cursor: pointer; }

@@ -10,7 +10,7 @@ import { ensureSeeded } from './meta';
 import { api } from './api';
 import { compat } from './compat';
 import { hooks } from './hooks';
-import { stpHook } from './stp';
+import { limpiarPruebasStp, stpHook } from './stp';
 import { handleMcp } from './mcp';
 import { servirArchivoFirmado } from './bocetosClaude';
 import { migrate } from './migrate';
@@ -45,6 +45,9 @@ import { leerPendientes } from './remitos';
 import { cerrarPendientes } from './rendimiento';
 import { login } from './login';
 import { resumirPendientes } from './darwin';
+import { inboundVuelta } from './inbound';
+import { leerActividad } from './linkedin';
+import { leerConversaciones } from './linkedinResumen';
 import { crearCharlasDeLaSemana, procesarPendientes as procesarCharlas } from './charlas';
 import { cerrarVisitas, documentosApi, visor } from './documentos';
 import { destinoDeClic, PIXEL, registrarApertura, registrarClic, type Visita } from './seguimiento';
@@ -145,6 +148,7 @@ app.route('/hooks', hooks);
 // porque algunos clientes (conectores personalizados de claude.ai) solo dejan cargar una URL.
 // «Conectar con Claude» (conectar.ts): OAuth para que cada uno conecte su Claude sin copiar tokens. Sin token (o vencido),
 // /mcp contesta 401 diciendo dónde pedir permiso, y Claude hace el resto.
+app.route('/', inboundVuelta);   // la vuelta de conectar Inbound Tools (inbound.ts)
 app.route('/', conectar);
 app.all('/mcp', async (c) => {
   const conToken = /^Bearer\s+\S/.test(c.req.header('authorization') ?? '');
@@ -342,6 +346,10 @@ export default {
         // movimiento, de a 15 por corrida (cada una es una consulta a Claude).
         const horaUtc = new Date(event.scheduledTime).getUTCHours();
         if (horaUtc >= 3 && horaUtc < 9) await safe(() => resumirPendientes(env, { budget: b, max: 15 }));
+        // LinkedIn (linkedin.ts): a la misma hora, la actividad de ayer de cada comercial que lo permite, con lo que quede del tope.
+        if (horaUtc >= 3 && horaUtc < 9 && !medida.ocupada) await safe(() => leerActividad(env, { budget: b, max: 15 }));
+        // Y el resumen del día de sus conversaciones (linkedinResumen.ts), de a 10 por corrida.
+        if (horaUtc >= 3 && horaUtc < 9 && !medida.ocupada) await safe(() => leerConversaciones(env, { budget: b, max: 10 }));
         // Los avisos con horario mantienen la prioridad. Alternar quién empieza para que
         // un Gmail atrasado no deje siempre a Calendar sin cupo. Con D1 ocupada se retoma luego.
         const correo = () => syncAll(env, b);
@@ -358,7 +366,7 @@ export default {
         const barrido = hora === 6;
         if (!tieneOperaciones) {
           // Sin Finnegans, ClickUp ni facturación: solo el cuidado de la base y las visitas a Documentos, a las mismas horas.
-          if (turno === 1 && hora === 7) for (const paso of [() => limpiarErrores(env.DB), () => limpiarCorridas(env.DB), () => limpiarCambios(env.DB)]) await safe(paso);
+          if (turno === 1 && hora === 7) for (const paso of [() => limpiarErrores(env.DB), () => limpiarCorridas(env.DB), () => limpiarCambios(env.DB), () => limpiarPruebasStp(env.DB)]) await safe(paso);
           if (turno === 2 && hora === 7) await safe(() => correrChequeos(env.DB));
           await safe(() => cerrarVisitas(env));
           return;
@@ -391,6 +399,8 @@ export default {
         if (turno === 1 && hora === 7) await safe(() => limpiarCorridas(env.DB));
         // Guardar aunque la base esté ocupada: las claves de cambios ya hechos de más de 3 días (cambiosUnicos.ts).
         if (turno === 1 && hora === 7) await safe(() => limpiarCambios(env.DB));
+        // Los envíos de prueba de formas.shop de más de 7 días (stp.ts).
+        if (turno === 1 && hora === 7) await safe(() => limpiarPruebasStp(env.DB));
         // Salud del Hub, parte 2: los chequeos de datos (chequeos.ts), a las 4:20 de Buenos Aires, cuando nadie usa el Hub.
         if (turno === 2 && hora === 7) await safe(() => correrChequeos(env.DB));
         // Lo que está en beta: avisa cuando una función ya cumplió todo para sacarle la etiqueta (beta.ts).

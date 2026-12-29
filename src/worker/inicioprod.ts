@@ -1,3 +1,4 @@
+import { sinBeneficiosSql } from '../../web/src/beneficiosRegla';
 import type { Ctx } from './env';
 import { HttpError } from './env';
 import { UNIDADES, ORDER_READY } from './records';
@@ -46,7 +47,7 @@ export async function inicioProduccion(db: D1Database, ctx: Ctx, q: Record<strin
   const unidades = (q.unidades ?? '').split(',').filter((k) => UNIDADES[k]).flatMap((k) => UNIDADES[k].pedido);
   const en7 = new Date(Date.parse(`${hoy}T12:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
 
-  // Los pedidos que importan: ingresados o entregados en el período, o abiertos hoy.
+  // Los pedidos que importan: ingresados o entregados en el período, o abiertos hoy. Sin Beneficios al personal (docs/BENEFICIOS.md).
   const { results } = await db.prepare(`SELECT r.id, r.name, r.owner_id, r.amount,
       UPPER(json_extract(r.props, '$.unidad_de_negocio')) AS unidad, json_extract(r.props, '$.hs_pipeline_stage') AS etapa,
       json_extract(r.props, '$.cliente_clickup') AS cliente,
@@ -55,7 +56,7 @@ export async function inicioProduccion(db: D1Database, ctx: Ctx, q: Record<strin
       json_extract(r.props, '$.estado_entrega') AS estado_entrega, json_extract(r.props, '$.tipo_de_pedido') AS tipo,
       (SELECT MIN(c.changed_at) FROM changes c WHERE c.record_id = r.id AND c.prop = 'hs_pipeline_stage' AND c.new_value IN (${EN_PRODUCCION.map(() => '?').join(', ')})) AS inicio_prod
     FROM records r
-    WHERE r.object_type = 'order' AND r.archived = 0 AND COALESCE(json_extract(r.props, '$.hs_pipeline_stage'), '') != ?
+    WHERE r.object_type = 'order' AND r.archived = 0 AND ${sinBeneficiosSql()} AND COALESCE(json_extract(r.props, '$.hs_pipeline_stage'), '') != ?
       ${unidades.length ? `AND UPPER(COALESCE(json_extract(r.props, '$.unidad_de_negocio'), '')) IN (${unidades.map(() => '?').join(', ')})` : ''}
       AND (COALESCE(json_extract(r.props, '$.hs_pipeline_stage'), '') != ?
         OR substr(json_extract(r.props, '$.entregado_el'), 1, 10) BETWEEN ? AND ?

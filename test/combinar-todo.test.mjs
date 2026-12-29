@@ -27,7 +27,7 @@ const tablasDe = (db) => db.prepare("SELECT name FROM sqlite_master WHERE type =
 // Columnas que terminan en «_id» y NO son un registro (contacto, empresa, negocio o pedido): apuntan a otra cosa.
 const OTRA_COSA = new Set([
   // personas y equipos
-  'user_id', 'team_id', 'owner_id', 'vendedor_id', 'responsable_id', 'comercial_id', 'jefe_id', 'obs_user_id', 'asignada_user_id',
+  'user_id', 'persona_id', 'team_id', 'owner_id', 'vendedor_id', 'responsable_id', 'comercial_id', 'jefe_id', 'obs_user_id', 'asignada_user_id',
   'remitente_user_id', 'cargo_id', 'usuario_id', 'clickup_id', 'hs_owner_id',
   // actividades (tareas, notas) y mensajes: activity_links y mensajes pasan con su registro
   'activity_id', 'tarea_id', 'agradecer_tarea_id', 'nota_id', 'mensaje_id', 'aviso_id', 'comentario_id', 'thread_id',
@@ -37,7 +37,7 @@ const OTRA_COSA = new Set([
   'plantilla_id', 'campana_id', 'envio_id', 'charla_id', 'option_id', 'tanda_id', 'cotizacion_id', 'clave_id', 'boceto_id', 'mail_id',
   // de afuera del Hub
   'hs_id', 'external_id', 'client_id', 'task_id', 'drive_id', 'datos_drive_id', 'foto_drive_id', 'place_id', 'transaccion_id', 'conversation_id',
-  'oc_id', 'studio_id', 'stp_id', 'mov_id', 'message_id', 'gmail_id',
+  'oc_id', 'studio_id', 'stp_id', 'mov_id', 'message_id', 'gmail_id', 'inbound_id', 'chat_id',
 ]);
 
 test('toda columna que apunta a un registro está en PASA o en NO_PASA', () => {

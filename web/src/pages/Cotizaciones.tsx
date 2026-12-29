@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Cargando, esOperaciones, fmtFechaCorta, fmtMoneyExact, fmtNumber, http, ladoComercial, missingFor, qs, safeUrl, soloMira, useAsync, useMeta, useToast, type CrmRecord, type Stage } from '../lib';
+import { Cargando, esOperaciones, fmtDate, fmtFechaCorta, fmtMoneyExact, fmtNumber, http, ladoComercial, missingFor, qs, safeUrl, soloMira, useAsync, useMeta, useToast, type CrmRecord, type Stage } from '../lib';
 import { CreateRecord, Modal, RecordPicker, userOption } from '../components';
 import { MostrarOcultar } from '../botones';
 import { MenuMas, type AccionMas } from '../MenuMas';
@@ -190,6 +190,31 @@ interface Config {
   mails: Array<{ mail: string; user_id: number }>; sin_persona: Array<{ mail: string; cotizaciones: number }>;
 }
 
+interface Envio { id: number; at: string; ruta: string; estado: number; cuerpo: string | null; largo: number | null; cortado: boolean; respuesta: string }
+const prolijo = (s: string) => { try { return JSON.stringify(JSON.parse(s), null, 2); } catch { return s; } };
+
+// Lo que mandó la tienda con la clave de prueba, para revisarlo con quien la integra.
+function EnviosDePrueba() {
+  const res = useAsync(() => http<{ dias: number; envios: Envio[] }>('GET', '/stp/pruebas'), []);
+  const d = res.data;
+  return (
+    <div className="stack">
+      <div className="row"><b className="grow">Últimos envíos de prueba</b><button className="btn sm" onClick={res.reload}>Actualizar</button></div>
+      {res.error && <div className="muted">No se pudieron cargar. Probá con «Actualizar».</div>}
+      {d && !d.envios.length && <div className="muted">Todavía no llegó ninguno.</div>}
+      {d?.envios.map((e) => (
+        <details key={e.id} className="cot-clave cot-envio">
+          <summary>{e.ruta.endsWith('/pdf') ? 'PDF' : 'Cotización'} · {fmtDate(e.at, true)} · {e.estado === 200 ? 'recibido bien' : <b>con error ({e.estado})</b>}</summary>
+          <div className="muted">Lo que llegó{e.cortado && ' (cortado: es muy largo)'}</div>
+          <pre>{e.cuerpo != null ? (e.cortado ? e.cuerpo : prolijo(e.cuerpo)) : e.largo != null ? `Un archivo de ${fmtNumber(Math.ceil(e.largo / 1024))} KB` : 'No se leyó: era demasiado grande.'}</pre>
+          <div className="muted">Lo que contestó el Hub</div>
+          <pre>{prolijo(e.respuesta)}</pre>
+        </details>
+      ))}
+    </div>
+  );
+}
+
 export function StpIntegracion() {
   const { meta } = useMeta();
   const toast = useToast();
@@ -237,8 +262,9 @@ export function StpIntegracion() {
         <div className="row wrap">
           <button className="btn sm" disabled={busy} onClick={() => crear(true)}>Crear clave de prueba</button>
           <button className="btn sm" disabled={busy} onClick={() => crear(false)}>Crear clave de verdad</button>
-          <span className="muted">La de prueba contesta con negocios inventados y no guarda nada.</span>
+          <span className="muted">La de prueba contesta con negocios inventados y no toca ningún negocio. Lo que llega con ella se ve acá 7 días.</span>
         </div>
+        {d?.claves.some((k) => k.prueba) && <EnviosDePrueba />}
         {!!d?.sin_persona.length && <div className="stack">
           <b>¿De quién son estos mails?</b>
           {d.sin_persona.map((s) => (

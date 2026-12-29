@@ -56,7 +56,7 @@ async function contexto(db: D1Database, ctx: Ctx, t: Tarea, para: Para) {
   const otros = (t.links ?? []).filter((l) => l.type !== 'contact' && l.name).map((l) => `${l.type === 'deal' ? 'Negocio' : l.type === 'order' ? 'Pedido' : 'Empresa'}: ${l.name}`);
   lineas.push(...otros);
   // Lo último con ese contacto que quien manda puede ver (mails según permisos, alcance.ts).
-  const h = await timeline(db, para.contacto_id, { types: ['email', 'note', 'call', 'whatsapp', 'meeting'], limit: 6, user: ctx.user });
+  const h = await timeline(db, para.contacto_id, { types: ['email', 'note', 'linkedin', 'call', 'whatsapp', 'meeting'], limit: 6, user: ctx.user });
   const previas = (h.activities as Array<Record<string, any>>).filter((a) => a.id !== t.id).map((a) =>
     `- ${String(a.occurred_at ?? '').slice(0, 10)} ${a.type}${a.direction === 'in' ? ' (del cliente)' : ''}: ${String(a.subject ?? '').slice(0, 120)} ${String(a.body ?? '').replace(/\s+/g, ' ').slice(0, 400)}`);
   if (previas.length) lineas.push('Lo último que se habló:', ...previas);

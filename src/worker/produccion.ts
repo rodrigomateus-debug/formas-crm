@@ -1,3 +1,4 @@
+import { esBeneficio } from '../../web/src/beneficiosRegla';
 import { EMPRESA } from '../empresa';
 import { npDeArticulos, npsDistintos } from './npproveedor';
 import { logosDeArticulos } from './logos';
@@ -20,6 +21,8 @@ import { cargarFichasGenericas, tipoDeArticulo, type TipoGenerico } from './gene
 import { compararTalles, costoLogoDeGrupo, esGenerico, nombreSinTalle, raizTalle, talleCanonico, TALLES_VERSION, type CostoLogoTalles } from './talles';
 import { relacionesDe } from './relacion';
 import { likeContiene } from './like';
+import { CAMPOS_KIT, esCampoKit, pasarMarcas, piezasQueVan, resumenDePiezas, resumirKit, SIN_DESGLOSAR_SQL } from './kits';
+import { NOMBRE_DATO_KIT, pisaPiezas } from './kitsRegla';
 import { calcularEntregaPdv, ENTREGA_PDV_CALCULADA, fijarSinFecha, paraEntregaPdv } from './entregaPdv';
 import { actualizarEntregaReal } from './entregaReal';
 import { anotarBoceto, bocetosDePdvs, controlarBoceto, leerBocetos, leerMarca, type BocetoArticulo } from './bocetoProduccion';
@@ -690,15 +693,18 @@ export async function quedaronSinProveedor(db: D1Database) {
 
 // Sin réplica a ClickUp (desde el 10/12/2026): se escribe solo en el Hub. Corre al armar el PDV (crearPdvsDelHub), al
 // sumarse un producto (cambiosFinnegans.ts) y cada 10 minutos (syncClickup), por si el SKU llegó después. No cambia el
-// estado ni las fechas, y no avisa a nadie. Las piezas de un kit no tienen SKU: el proveedor queda en el artículo del kit.
+// estado ni las fechas, y no avisa a nadie. Las piezas de un kit no tienen SKU: llevan el del artículo del kit.
 export async function completarProveedoresHub(db: D1Database) {
   const cfg = await produccionConfig(db);
   if (cfg.replica_clickup) return { completados: 0 };
   const porOpcion = new Map<string, string[]>();
   for (const c of await sinProveedor(db, cfg)) porOpcion.set(c.op, [...(porOpcion.get(c.op) ?? []), c.task_id]);
   if (!porOpcion.size) return { completados: 0 };
-  const rs = await db.batch([...porOpcion].map(([op, ids]) => db.prepare(`UPDATE produccion SET proveedor = ?1, proveedor_auto = ?1, leido_at = ?2
-      WHERE task_id IN (SELECT value FROM json_each(?3)) AND proveedor IS NULL AND (proveedor_auto IS NULL OR proveedor_auto = 'error')`).bind(op, now(), JSON.stringify(ids))));
+  const poner = (col: 'task_id' | 'kit_task') => [...porOpcion].map(([op, ids]) => db.prepare(`UPDATE produccion SET proveedor = ?1, proveedor_auto = ?1, leido_at = ?2
+      WHERE ${col} IN (SELECT value FROM json_each(?3)) AND proveedor IS NULL AND (proveedor_auto IS NULL OR proveedor_auto = 'error')`).bind(op, now(), JSON.stringify(ids)));
+  const rs = await db.batch(poner('task_id'));
+  // Si el SKU llegó después de desglosarlo, también a sus piezas: el original toma los datos de ellas (kits.ts).
+  await db.batch(poner('kit_task'));
   return { completados: rs.reduce((n, r) => n + (r.meta.changes ?? 0), 0) };
 }
 
@@ -839,6 +845,7 @@ export interface ArticuloVista {
   oc?: OcRef[];                    // sus órdenes de compra de Finnegans (ordenescompra.ts)
   talle?: string | null;           // su talle, si es una prenda con talles (talles.ts)
   grupo?: string | null;           // los talles del mismo producto comparten esta clave (vienen juntos, en el orden de los talles)
+  varios?: string[];      // en un artículo con piezas: los datos en los que sus piezas no coinciden («Varios»; kits.ts)
   kit?: { task_id: string; nombre: string } | null;   // si es una pieza de un kit desglosado: el artículo del kit (kitsDesglosados)
   piezas?: number;   // si es un kit con piezas: cuántas; su estado sale de ellas (estadoDeKit) y no se cambia a mano
   np?: string | null;   // el NP del proveedor: el del producto o el general del pedido (npproveedor.ts)
@@ -862,6 +869,7 @@ export interface PdvVista extends ArticuloVista {
   ocs?: OcRef[];   // todas las órdenes de compra del pedido (también las que no se pudieron atar a un producto)
   ocs_libres?: OcRef[];   // las que no tiene ningún producto: las de la fila del PDV y las que se pueden vincular a mano
   creado: string | null;   // fecha de creación del PDV, AAAA-MM-DD (SELECT_PDV)
+  beneficio: boolean;   // lo compró alguien de la casa (Beneficios al personal, docs/BENEFICIOS.md)
   evento: boolean;   // el pedido es un evento (tipo_de_pedido EVENTO, el mismo dato del «★ Evento» del Cronograma)
   // Listo para avanzar (pedido de Rodrigo del 16/12/2026): el comercial pasó el pedido a «Listo para producción» y Producción
   // todavía no movió ningún producto (todos siguen en «pdv» o «ingreso de pedido»). Deja de serlo cuando un producto pasa
@@ -942,7 +950,15 @@ function armarPdv(p: FilaPdv, arts: FilaDb[], editables: string[], verCerrados: 
   arts = arts.filter((a) => !servicios.has(a.task_id));
   // El kit con piezas: su estado sale de ellas (estadoDeKit) y no cuenta como un artículo más (cuentan las piezas).
   const piezas = piezasPorKit(arts);
-  arts = arts.map((a) => { const ps = piezas.get(a.task_id); return ps ? { ...a, estado: estadoDeKit(ps.map((x) => x.estado), orden) ?? a.estado } : a; });
+  // El resto de sus datos, también (kits.ts); la entrega real ya está guardada en él.
+  const varios = new Map<string, string[]>();
+  arts = arts.map((a) => {
+    const ps = piezas.get(a.task_id);
+    if (!ps) return a;
+    const { varios: vs, ...datos } = resumenDePiezas(a, ps);
+    varios.set(a.task_id, vs);
+    return { ...a, ...datos, estado: estadoDeKit(ps.map((x) => x.estado), orden) ?? a.estado };
+  });
   const vivos = arts.filter((a) => !CERRADOS.slice(1).includes(a.estado));
   const { etapa, auto } = etapaPdv(p.estado, arts.map((a) => a.estado), p.etapa_pedido);
   const visibles = verCerrados ? arts : arts.filter((a) => !CERRADOS.includes(a.estado));
@@ -968,13 +984,13 @@ function armarPdv(p: FilaPdv, arts: FilaDb[], editables: string[], verCerrados: 
   const conProducto = new Set(vivos.flatMap((a) => ocDe(a).map((o) => o.ie)));
   return {
     ...articulo(p), estado: ver(p.estado), npdv: p.npdv, unidad: p.unidad, vendedor: p.vendedor, record_id: p.record_id, pedido: p.pedido, owner_id: p.owner_id,
-    entrega_prometida: p.entrega_prometida, creado: p.creado_pdv, evento: String(p.tipo_pedido ?? '').toUpperCase() === 'EVENTO',
+    entrega_prometida: p.entrega_prometida, creado: p.creado_pdv, evento: String(p.tipo_pedido ?? '').toUpperCase() === 'EVENTO', beneficio: esBeneficio(p.tipo_pedido),
     para_avanzar: sinTomar, listo_desde: sinTomar ? p.listo_desde ?? p.creado_pdv : null, etapa, etapa_auto: auto, editable: editables.includes(p.unidad ?? ''),
     listos, total, asignados_todos: [...todos], grupos, entrega_editable: paraEntregaPdv(arts).productos <= 1,
     articulos: ordenarArticulos(visibles).map((a) => ({ ...articulo(a), estado: ver(a.estado), foto: fotos.get(a.task_id) ?? null,
       // El aviso del logo, solo mientras falta producirlo (ya listo, entregado o anulado no importa).
       logo: LISTOS.includes(a.estado) || CERRADOS.includes(a.estado) ? null : logos.get(a.task_id) ?? null, ...notasDe(notas, a.task_id),
-      costo_logo: costos.get(a.task_id) ?? null, ...(piezas.has(a.task_id) ? { piezas: piezas.get(a.task_id)!.length } : {}),
+      costo_logo: costos.get(a.task_id) ?? null, ...(piezas.has(a.task_id) ? { piezas: piezas.get(a.task_id)!.length, varios: varios.get(a.task_id) ?? [] } : {}),
       // Subartículo creado desde otro artículo (pieza de un kit): se puede renombrar, borrar y ponerle foto (renombrarPieza…).
       ...(a.kit_task && arts.some((x) => x.task_id === a.kit_task) ? { de: a.kit_task } : {}),
       ...(kits.has(a.task_id) ? { kit: kits.get(a.task_id) } : {}), oc: ocDe(a) })),
@@ -1030,6 +1046,8 @@ export async function sincronizarKit(env: Env, kitTask: string) {
   const db = env.DB;
   const kit = await db.prepare('SELECT task_id, estado FROM produccion WHERE task_id = ?').bind(kitTask).first<{ task_id: string; estado: string }>();
   if (!kit) return;
+  // La entrega real es la de las piezas que faltan: si se entregó o se anuló una, puede ser otra.
+  await resumirKit(db, kitTask, ['entrega_real'], true).run();
   const piezas = (await db.prepare('SELECT estado FROM produccion WHERE kit_task = ?').bind(kitTask).all<{ estado: string }>()).results;
   const e = estadoDeKit(piezas.map((p) => p.estado), (await estadosPec(db)).map((x) => x.status));
   if (!e || e === kit.estado) return;
@@ -1038,6 +1056,10 @@ export async function sincronizarKit(env: Env, kitTask: string) {
     await db.prepare('UPDATE produccion SET estado = ?, leido_at = ? WHERE task_id = ?').bind(e, now(), kitTask).run();
   } catch (err) { console.error('produccion: estado del kit', kitTask, (err as Error).message); }
 }
+// Después de cambiar varias piezas a la vez: cada una dejó el estado del kit como estaban las demás en ese momento.
+const sincronizarKits = async (env: Env, filas: Array<{ kit_task: string | null }>) => {
+  for (const k of new Set(filas.map((f) => f.kit_task))) if (k) await sincronizarKit(env, k);
+};
 // Los kits de un PDV, a como salen de sus piezas (después de leerlo de ClickUp, por si cambiaron una pieza allá).
 export async function sincronizarKitsDePdv(env: Env, pdvTask: string) {
   const kits = (await env.DB.prepare('SELECT DISTINCT kit_task FROM produccion WHERE pdv_task = ? AND kit_task IS NOT NULL').bind(pdvTask).all<{ kit_task: string }>()).results;
@@ -1280,19 +1302,28 @@ export async function editarProduccion(env: Env, ctx: Ctx, taskId: string, campo
   const path = `/task/${encodeURIComponent(taskId)}`;
   let local: Record<string, unknown> = {};
   let control: Awaited<ReturnType<typeof controlarBoceto>> = null, dice: MarcaBoceto | undefined;
-  // El estado de un kit con piezas sale de ellas. Desde el cronograma (Logística marca lo hecho), pasa a sus piezas.
-  const piezas = c === 'estado' && !fila.es_pdv ? (await db.prepare('SELECT task_id, estado FROM produccion WHERE kit_task = ?').bind(taskId).all<{ task_id: string; estado: string }>()).results : [];
+  // Un artículo desglosado es el resumen de sus piezas (kits.ts): lo que se le pone va a todas las que faltan entregar.
+  const piezas = c !== 'cantidad_controlada' && !fila.es_pdv ? (await db.prepare('SELECT task_id, estado, nombre FROM produccion WHERE kit_task = ? ORDER BY orden, task_id')
+    .bind(taskId).all<{ task_id: string; estado: string; nombre: string }>()).results : [];
   if (piezas.length) {
-    if (!opts.libre) throw new HttpError(409, `El estado de ${fila.nombre} sale de sus piezas: cambiá el de cada pieza.`);
-    for (const x of piezas) if (!CERRADOS.slice(1).includes(x.estado)) await editarProduccion(env, ctx, x.task_id, campo, valor, { ...opts, sinRefrescar: true });
-    if (!opts.sinRefrescar) await refrescarPdv(env, ctx, fila.pdv_task).catch((e) => console.error('produccion: refrescar', fila.pdv_task, (e as Error).message));
-    return pdvVista(db, fila.pdv_task);
+    const van = piezasQueVan(piezas);
+    const juntos = [taskId, ...van.map((x) => x.task_id), ...(opts.juntos ?? [])];
+    const fallas: Array<{ nombre: string; error: unknown }> = [];
+    for (const x of van) {
+      try { await editarProduccion(env, ctx, x.task_id, campo, valor, { ...opts, juntos, sinRefrescar: true, sinVista: true }); } catch (error) { fallas.push({ nombre: x.nombre, error }); }
+    }
+    if (fallas.length === van.length) throw fallas[0].error;
+    if (!opts.sinRefrescar && (c === 'estado' || c === 'entrega_real')) await refrescarPdv(env, ctx, fila.pdv_task).catch((e) => console.error('produccion: refrescar', fila.pdv_task, (e as Error).message));
+    // Alguna no se pudo (el boceto, por ejemplo): las demás quedaron, y se dice cuál no y por qué.
+    if (fallas.length) throw new HttpError(fallas[0].error instanceof HttpError ? fallas[0].error.status : 502, `Las demás piezas cambiaron, pero ${fallas.map((f) => `«${f.nombre}»`).join(', ')} no: ${(fallas[0].error as Error).message}`,
+      fallas[0].error instanceof HttpError ? fallas[0].error.extra : undefined);
+    return opts.sinVista ? null : pdvVista(db, fila.pdv_task);
   }
   // La entrega real del PDV se calcula de sus artículos: ponérsela al PDV es ponérsela a su único producto (con sus talles).
   if (c === 'entrega_real' && fila.es_pdv) {
     const servicios = await tareasServicio(db, [fila.record_id]);
-    const { van, productos } = paraEntregaPdv((await db.prepare('SELECT task_id, estado, grupo_talle FROM produccion WHERE es_pdv = 0 AND pdv_task = ?').bind(taskId)
-      .all<Pick<FilaDb, 'task_id' | 'estado' | 'grupo_talle'>>()).results.filter((a) => !servicios.has(a.task_id)));
+    const { van, productos } = paraEntregaPdv((await db.prepare('SELECT task_id, estado, grupo_talle, kit_task FROM produccion WHERE es_pdv = 0 AND pdv_task = ?').bind(taskId)
+      .all<Pick<FilaDb, 'task_id' | 'estado' | 'grupo_talle' | 'kit_task'>>()).results.filter((a) => !servicios.has(a.task_id)));
     if (productos > 1) throw new HttpError(409, ENTREGA_PDV_CALCULADA);
     if (van.length) {
       const juntos = van.map((a) => a.task_id);
@@ -1367,7 +1398,11 @@ export async function editarProduccion(env: Env, ctx: Ctx, taskId: string, campo
   const cambio = db.prepare(`UPDATE produccion SET ${cols.map((k) => `${k} = ?`).join(', ')}, leido_at = ? WHERE task_id = ?`).bind(...cols.map((k) => local[k] ?? null), now(), taskId);
   // Con la fecha del artículo cambia, en la misma tanda, la de su PDV.
   if (c === 'entrega_real' && !fila.es_pdv) {
-    await db.batch([fijarSinFecha(db, fila.pdv_task, [taskId, ...(opts.juntos ?? [])], !!opts.cadaUno), cambio, calcularEntregaPdv(db, fila.pdv_task)]);
+    await db.batch([fijarSinFecha(db, fila.pdv_task, [taskId, ...(opts.juntos ?? [])], !!opts.cadaUno), cambio,
+      ...(fila.kit_task ? [resumirKit(db, fila.kit_task, ['entrega_real'])] : []), calcularEntregaPdv(db, fila.pdv_task)]);
+  } else if (fila.kit_task && esCampoKit(c)) {
+    // El original sigue a sus piezas. El proveedor lo eligió una persona: tampoco ahí lo completa el SKU.
+    await db.batch([cambio, resumirKit(db, fila.kit_task, [c]), ...(c === 'proveedor' ? [db.prepare("UPDATE produccion SET proveedor_auto = 'persona' WHERE task_id = ?").bind(fila.kit_task)] : [])]);
   } else await cambio.run();
   if (c === 'estado' && !fila.es_pdv) await anotarBoceto(db, ctx, taskId, String(local.estado), control, dice);
   // El cambio de estado, en la conversación del pedido, a nombre de quien lo hizo.
@@ -1379,13 +1414,38 @@ export async function editarProduccion(env: Env, ctx: Ctx, taskId: string, campo
         ctx.actor?.via ?? 'crm').run();
   }
   // La pieza de un kit cambió de estado: el kit también (estadoDeKit), en ClickUp y acá.
-  if (c === 'estado' && fila.kit_task) await sincronizarKit(env, fila.kit_task);
+  if (c === 'estado' && fila.kit_task) {
+    // Anular una pieza (o volverla atrás) cambia cuáles cuentan para los datos del original.
+    if (CERRADOS.slice(1).includes(fila.estado) !== CERRADOS.slice(1).includes(String(local.estado))) await resumirKit(db, fila.kit_task, CAMPOS_KIT, true).run();
+    await sincronizarKit(env, fila.kit_task);
+  }
   // El estado (o la fecha real de entrega) del PDV cambia el pedido: se relee el PDV y se actualiza ya, sin esperar la
   // sincronización. Si falla, queda para la próxima corrida.
   if (!opts.sinRefrescar && (c === 'estado' || c === 'entrega_real')) {
     await refrescarPdv(env, ctx, fila.pdv_task).catch((e) => console.error('produccion: refrescar', fila.pdv_task, (e as Error).message));
   }
   return opts.sinVista ? null : pdvVista(db, fila.pdv_task);
+}
+
+// Lo que se elige en un artículo desglosado va a todas sus piezas: si tienen datos distintos, se pide confirmar (409 con
+// `confirmar`) y se dice cuál tiene cada una. La pantalla pregunta antes con su ventana; esto cuida el conector y lo demás.
+export async function confirmarPiezas(env: Env, ctx: Ctx, taskId: string, campo: string, valor: unknown) {
+  if (!esCampoKit(campo) || !puedeEditarProduccion(ctx.user)) return;
+  const piezas = piezasQueVan((await env.DB.prepare(`SELECT nombre, estado, ${campo} AS valor FROM produccion WHERE kit_task = ? ORDER BY orden, task_id`)
+    .bind(taskId).all<{ nombre: string; estado: string; valor: string | null }>()).results);
+  if (piezas.length < 2) return;
+  const nuevo = valor == null ? '' : String(valor);
+  const opcion = campo === 'proveedor' || campo === 'impresor';
+  let texto = (x: string) => (x ? `${x.slice(8, 10)}/${x.slice(5, 7)}` : '');
+  if (opcion) {
+    // Dos opciones de la misma empresa son la misma, como en la pantalla.
+    const ops = new Map((await env.DB.prepare(`SELECT o.option_id, COALESCE(r.name, o.nombre) AS nombre FROM produccion_opciones o LEFT JOIN records r ON r.id = o.company_id
+      WHERE o.campo = ? AND o.option_id IN (SELECT value FROM json_each(?))`).bind(campo, JSON.stringify([nuevo, ...piezas.map((p) => p.valor ?? '')])).all<{ option_id: string; nombre: string }>()).results.map((o) => [o.option_id, o.nombre]));
+    texto = (x) => (x ? ops.get(x) ?? x : '');
+  }
+  const hoy = piezas.map((p) => texto(p.valor ?? ''));
+  if (!(opcion ? pisaPiezas(hoy, texto(nuevo)) : pisaPiezas(piezas.map((p) => (p.valor ?? '').slice(0, 10)), nuevo.slice(0, 10)))) return;
+  throw new HttpError(409, `Las piezas tienen datos distintos en ${NOMBRE_DATO_KIT[campo]} (${piezas.map((p, i) => `${p.nombre}: ${hoy[i] || 'sin dato'}`).join('; ')}). ${nuevo ? `¿Poner «${texto(nuevo)}» en todas?` : '¿Borrarlo de todas?'}`, { confirmar: 'piezas' });
 }
 
 // Un producto con talles (talles.ts) se edita entero, desde su renglón: el mismo cambio en cada talle (cada uno es su
@@ -1396,8 +1456,8 @@ export async function editarProduccionGrupo(env: Env, ctx: Ctx, tareas: unknown,
   const ids = [...new Set((Array.isArray(tareas) ? tareas : []).map((t) => String(t ?? '').trim()).filter(Boolean))];
   if (!ids.length) throw new HttpError(400, 'Faltan los talles del producto.');
   if (ids.length > 40) throw new HttpError(400, 'Son demasiados artículos juntos.');
-  const filas = (await db.prepare('SELECT task_id, pdv_task, es_pdv FROM produccion WHERE task_id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids))
-    .all<{ task_id: string; pdv_task: string; es_pdv: number }>()).results;
+  const filas = (await db.prepare('SELECT task_id, pdv_task, es_pdv, kit_task FROM produccion WHERE task_id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids))
+    .all<{ task_id: string; pdv_task: string; es_pdv: number; kit_task: string | null }>()).results;
   if (filas.length !== ids.length) throw new HttpError(404, 'Algún talle ya no está en ClickUp: actualizá la pantalla.');
   const pdvTask = filas[0].pdv_task;
   if (filas.some((f) => f.es_pdv || f.pdv_task !== pdvTask)) throw new HttpError(400, 'Los talles tienen que ser artículos del mismo PDV.');
@@ -1406,6 +1466,7 @@ export async function editarProduccionGrupo(env: Env, ctx: Ctx, tareas: unknown,
   const fallas = res.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
   // Si no se pudo ninguno (sin permiso, otra unidad, un valor que no va), el mismo error que con uno solo.
   if (fallas.length === ids.length) throw fallas[0].reason;
+  if (campo === 'estado') await sincronizarKits(env, filas);
   if (campo === 'estado' || campo === 'entrega_real') await refrescarPdv(env, ctx, pdvTask).catch((e) => console.error('produccion: refrescar', pdvTask, (e as Error).message));
   const error = fallas.length
     ? `${fallas.length === 1 ? 'Un talle quedó' : `${fallas.length} talles quedaron`} como estaba${fallas.length === 1 ? '' : 'n'}: ${(fallas[0].reason as Error).message}`
@@ -1445,14 +1506,14 @@ export async function editarProduccionLote(env: Env, ctx: Ctx, b: { tareas?: unk
     const suyos = (await sel('pdv_task', pdvs.map((p) => p.task_id))).filter((f) => !f.es_pdv && !CERRADOS.includes(f.estado));
     arts = [...arts, ...suyos.filter((f) => !arts.some((a) => a.task_id === f.task_id))];
   }
-  // Un kit con piezas no cambia de estado a mano: sale de sus piezas (si están elegidas, se cambian ellas).
-  let objetivo = [...(DEL_PDV.includes(campo) ? pdvs : []), ...arts];
-  if (campo === 'estado') {
-    const conPiezas = new Set((await db.prepare('SELECT DISTINCT kit_task FROM produccion WHERE kit_task IN (SELECT value FROM json_each(?))')
-      .bind(JSON.stringify(arts.map((a) => a.task_id))).all<{ kit_task: string }>()).results.map((r) => r.kit_task));
-    for (const a of arts) if (conPiezas.has(a.task_id)) fallas.push({ task_id: a.task_id, nombre: a.nombre, error: 'Es un kit: su estado sale de sus piezas.' });
-    objetivo = objetivo.filter((a) => !conPiezas.has(a.task_id));
+  // Un artículo desglosado es el resumen de sus piezas (kits.ts): elegirlo es elegir todas las que faltan entregar.
+  const elegidos = arts.map((a) => a.task_id);
+  const porKit = piezasPorKit(arts.length ? await sel('kit_task', elegidos) : []);
+  if (porKit.size) {
+    const suyas = [...porKit.values()].flatMap((ps) => piezasQueVan(ps)).filter((f) => !elegidos.includes(f.task_id));
+    arts = [...arts.filter((a) => !porKit.has(a.task_id)), ...suyas];
   }
+  let objetivo = [...(DEL_PDV.includes(campo) ? pdvs : []), ...arts];
   // La entrega real de un PDV con artículos sale de ellos: si alguno está elegido, el PDV se calcula solo; si no, se avisa.
   if (campo === 'entrega_real' && pdvs.length) {
     const conArts = new Set((await sel('pdv_task', pdvs.map((p) => p.task_id))).filter((f) => !f.es_pdv && !CERRADOS.slice(1).includes(f.estado)).map((f) => f.pdv_task));
@@ -1484,6 +1545,7 @@ export async function editarProduccionLote(env: Env, ctx: Ctx, b: { tareas?: unk
   }
   // Si no se pudo ninguno y todos por lo mismo (otra unidad, un valor que no va), el mismo error que con uno solo.
   if (!cambiados && errores.length && errores.length === objetivo.length && fallas.every((f) => f.error === fallas[0].error)) throw errores[0];
+  if (campo === 'estado') await sincronizarKits(env, objetivo);
   const tocados = [...new Set(objetivo.map((f) => f.pdv_task))];
   if (cambiados && (campo === 'estado' || campo === 'entrega_real')) {
     for (const t of tocados) await refrescarPdv(env, ctx, t).catch((e) => console.error('produccion: refrescar', t, (e as Error).message));
@@ -1494,12 +1556,17 @@ export async function editarProduccionLote(env: Env, ctx: Ctx, b: { tareas?: unk
 
 // «Agregar pieza» (kits desglosados, pedido de Rodrigo del 02/12/2026): Producción separa un kit que se compra entero en
 // sus piezas para personalizar cada una. La pieza se crea en ClickUp como subtarea del artículo del kit, con el estado, la
-// gente, la cantidad y los datos del PDV del kit; así queda atada a ese kit (kit_task) y va con su OC.
-export async function agregarPieza(env: Env, ctx: Ctx, kitTask: string, nombre: unknown) {
+// gente, la cantidad y los datos del PDV del kit; así queda atada a ese kit (kit_task) y va con su OC. Desde el 29/12/2026
+// hereda también lo ya cargado (fechas, proveedor, impresor) y, la primera vez, se cargan todas las piezas juntas: con una
+// sola, el original pasaría a hacer de la otra.
+export const PIEZAS_MAX = 20;
+export async function agregarPiezas(env: Env, ctx: Ctx, kitTask: string, nombres: unknown) {
   const db = env.DB;
   if (!puedeEditarProduccion(ctx.user)) throw new HttpError(403, 'Producción la editan las usuarias con perfil Producción y los administradores.');
-  const n = String(nombre ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
-  if (!n) throw new HttpError(400, 'Falta el nombre de la pieza.');
+  const ns = (Array.isArray(nombres) ? nombres : [nombres]).map((x) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, 120)).filter(Boolean);
+  if (!ns.length) throw new HttpError(400, 'Falta el nombre de la pieza.');
+  if (ns.length > PIEZAS_MAX) throw new HttpError(400, `Son demasiadas piezas juntas: hasta ${PIEZAS_MAX}.`);
+  if (new Set(ns.map((x) => x.toLowerCase())).size < ns.length) throw new HttpError(400, 'Hay dos piezas con el mismo nombre.');
   const kit = await db.prepare('SELECT * FROM produccion WHERE task_id = ?').bind(kitTask).first<FilaDb>();
   if (!kit) throw new HttpError(404, 'No está ese artículo (puede que lo hayan borrado en ClickUp).');
   if (kit.es_pdv) throw new HttpError(400, 'La pieza se agrega en el artículo del kit, no en el PDV.');
@@ -1509,18 +1576,31 @@ export async function agregarPieza(env: Env, ctx: Ctx, kitTask: string, nombre: 
   if (!cfg.unidades.includes(pdv?.unidad ?? kit.unidad ?? '')) {
     throw new HttpError(409, `Los PDV de ${pdv?.unidad ?? kit.unidad ?? 'esta unidad'} todavía se trabajan en ClickUp. Desde el CRM se editan: ${cfg.unidades.join(', ') || 'ninguna unidad'}.`);
   }
+  const antes = (await db.prepare('SELECT COUNT(*) AS n FROM produccion WHERE kit_task = ?').bind(kitTask).first<{ n: number }>())?.n ?? 0;
+  if (!antes && ns.length < 2) throw new HttpError(400, 'Un artículo se separa en dos piezas o más: escribilas todas juntas. El original queda como el resumen de ellas.');
   const campos: Array<{ id: string; value: unknown }> = [];
   if (pdv?.npdv) campos.push({ id: CAMPOS.npdv.id, value: `PDV - ${pdv.npdv}` });
   if (kit.cliente ?? pdv?.cliente) campos.push({ id: CAMPOS.cliente.id, value: kit.cliente ?? pdv?.cliente });
   if (kit.vendedor ?? pdv?.vendedor) campos.push({ id: CAMPOS.vendedor.id, value: kit.vendedor ?? pdv?.vendedor });
   if (kit.cantidad != null) campos.push({ id: CAMPOS.cantidad.id, value: kit.cantidad });
-  const body = {
+  for (const c of FECHAS) if (kit[c]) campos.push({ id: CAMPOS[c].id, value: msDe(kit[c]!) });
+  for (const c of ['proveedor', 'impresor'] as const) if (kit[c] && !kit[c]!.startsWith('hub-')) campos.push({ id: CAMPOS[c].id, value: kit[c] });
+  const body = (n: string) => ({
     name: n, parent: kitTask, status: kit.estado || undefined, assignees: lista(kit.asignados).map(Number),
     due_date: kit.vence ? msDe(kit.vence) : undefined, due_date_time: false, custom_fields: campos,
     description: `Pieza del kit «${kit.nombre}»${pdv?.npdv ? ` del PDV ${pdv.npdv}` : ''}: se compra con el kit y se personaliza aparte (agregada desde el CRM por ${ctx.user.name}).`,
-  };
-  const t = await crear(env, `/list/${LIST}/task`, body);
-  await guardarTareas(db, [{ ...t, parent: kitTask, top_level_parent: kit.pdv_task }]);
+  });
+  const nuevas: CuTask[] = [];
+  for (const n of ns) nuevas.push(await crear(env, `/list/${LIST}/task`, body(n)));
+  await guardarTareas(db, nuevas.map((t) => ({ ...t, parent: kitTask, top_level_parent: kit.pdv_task })));
+  // Todo lo cargado en el original, tal cual, y el orden en que se escribieron.
+  const ids = nuevas.map((t) => t.id);
+  await db.batch([
+    ...ids.map((id, i) => db.prepare(`UPDATE produccion SET (${CAMPOS_KIT.join(', ')}, proveedor_auto) = (SELECT ${CAMPOS_KIT.join(', ')}, proveedor_auto FROM produccion WHERE task_id = ?1), orden = ?3 WHERE task_id = ?2`)
+      .bind(kitTask, id, antes + i + 1)),
+    ...(antes ? [] : pasarMarcas(db, kitTask, ids)),
+    resumirKit(db, kitTask, CAMPOS_KIT, true),
+  ]);
   await sincronizarKit(env, kitTask);
   return { pdv: await pdvVista(db, kit.pdv_task) };
 }
@@ -1570,6 +1650,10 @@ export async function borrarPieza(env: Env, ctx: Ctx, taskId: string) {
     env.DB.prepare('DELETE FROM produccion WHERE task_id = ?').bind(taskId),
   ]);
   if (foto) await borrarArchivosFoto(env, f.pdv_task, [foto.r2_key]);
+  const quedan = (await env.DB.prepare('SELECT COUNT(*) AS n FROM produccion WHERE kit_task = ?').bind(f.kit_task).first<{ n: number }>())?.n ?? 0;
+  if (quedan) await resumirKit(env.DB, f.kit_task!, CAMPOS_KIT, true).run();
+  // Era la última: el original se vuelve a editar, con los datos que ya tenía de ella, su gente y sus marcas del Cronograma.
+  else await env.DB.batch([env.DB.prepare('UPDATE produccion SET asignados = ? WHERE task_id = ?').bind(f.asignados, f.kit_task), ...pasarMarcas(env.DB, taskId, [f.kit_task!])]);
   await sincronizarKit(env, f.kit_task!);
   await recalcularEntregaPdv(env, ctx, f.pdv_task);
   return { pdv: await pdvVista(env.DB, f.pdv_task), borrado: f.nombre };
@@ -1728,7 +1812,7 @@ export async function produccionDeEmpresa(db: D1Database, companyId: number) {
     FROM produccion a JOIN produccion p ON p.task_id = a.pdv_task
       LEFT JOIN produccion_opciones op ON op.campo = 'proveedor' AND op.option_id = a.proveedor
       LEFT JOIN produccion_opciones oi ON oi.campo = 'impresor' AND oi.option_id = a.impresor
-    WHERE a.es_pdv = 0 AND a.estado NOT IN ('entregados', 'anulado') AND (op.company_id = ?1 OR oi.company_id = ?1)
+    WHERE a.es_pdv = 0 AND a.estado NOT IN ('entregados', 'anulado') AND (op.company_id = ?1 OR oi.company_id = ?1) AND ${SIN_DESGLOSAR_SQL('a')}
     ORDER BY COALESCE(p.entrega_real, '9999'), p.npdv LIMIT 200`).bind(companyId).all<{ nombre: string; estado: string; grupo: string | null; pdv_unidad: string | null; pdv_etapa: string | null }>();
   return { articulos: results.map(({ pdv_unidad, pdv_etapa, ...a }) => ({ ...a, estado: estadoVisible(a.estado, pdv_etapa, pdv_unidad), producto: a.grupo ? nombreSinTalle(a.nombre) : null })),
     estados: estadosVisibles(await estadosPec(db)) };

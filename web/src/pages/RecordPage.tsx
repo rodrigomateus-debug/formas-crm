@@ -1,8 +1,13 @@
+import { BENEFICIO, esBeneficio } from '../beneficiosRegla';
+import { BeneficioDelPedido, type Beneficio } from './Beneficios';
+import { ChipBeneficio } from '../components';
 import { EMPRESA } from '../../../src/empresa';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ProductsCard } from './ProductosPedido';
 import { EncargosCard } from './Recorridos';
 import { juntarTalles, textoTalles } from '../talles';
+import { LinkedinLogo } from '../LinkedinLogo';
+import { LinkedinCard } from './Linkedin';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { http, qs, useMeta, SIN_CREAR_PEDIDOS, esVentas, esMarketing, esOperaciones, soloLogistica, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, recordUrl, stageOf, fmtDate, fmtHaceDias, fmtFechaCorta, fmtMoney, cobroPedido, facturacionPedido, Icon, ACTIVITY_LABEL, safeUrl, TagChips, type Activity, type CrmRecord, type ObjectType, type Property, missingFor, type Stage, whatsappUrl, Cargando, KEY_PROPS, keyPropsFor, soloMira, puedeIntentarBorrar, usaTipo } from '../lib';
 import { MarcasRelacion, esProveedor, marcasDe } from '../relacionMarcas';
@@ -13,6 +18,8 @@ import { AvisoEliminado, type PedidoEliminado } from '../EliminadoFinnegans';
 import { Avatar, EditarEnLinea, alEsc, useCierreAlta, ChatDarwin, ChatWhatsApp, telDeDarwin, CreateRecord, Drawer, EstadoCliente, EtapaPedido, Modal, PropertyInput, QuienProduce, MultiPick, RecordPicker, StageSelect, toLocalInput, UserChip, userOption, ValorEditable, NombreEditable, WhatsAppLink, type PersonaProduccion } from '../components';
 import { StageProps } from './Board';
 import { LogosCard } from './Logos';
+import { ComoTrabajaCard } from './ComoTrabaja';
+import { InformacionEmpresa } from './InformacionEmpresa';
 import { MarketingCard } from './EmailMarketing';
 import { BocetosNegocioCard, claveEmpresas } from './Bocetos';
 import { Select, useFloating } from '../Select';
@@ -79,7 +86,11 @@ export default function RecordPage() {
             ? <CentroConConversacion type={type} record={record}>
               <Timeline key={tlKey} type={type} record={record} associations={associations} onChange={refresh} />
             </CentroConConversacion>
-            : <Timeline key={tlKey} type={type} record={record} associations={associations} onChange={refresh} />}
+            : type === 'company' && !operaciones
+              ? <CentroConInformacion record={record} onChange={refresh}>
+                <Timeline key={tlKey} type={type} record={record} associations={associations} onChange={refresh} />
+              </CentroConInformacion>
+              : <Timeline key={tlKey} type={type} record={record} associations={associations} onChange={refresh} />}
         </section>
         <aside className="right">
           {/* Facturación va primero hasta que el pedido tenga la factura adjunta; después, en su lugar de siempre. */}
@@ -87,8 +98,10 @@ export default function RecordPage() {
           {type === 'company' && <ComprasCard record={record} grupo={grupoRes.data?.grupo ?? null} />}
           {(type === 'contact' || type === 'company') && <ConsultasCard type={type} id={record.id} />}
           {/* Email marketing (marketing.ts): si puede recibir, con qué permiso, o si se dio de baja. No en Producción ni Logística. */}
+          {type === 'contact' && !operaciones && !esMarketing(yo) && <LinkedinCard id={record.id} />}
           {type === 'contact' && !operaciones && <MarketingCard contactId={record.id} />}
           {type === 'company' && <LogosCard companyId={record.id} />}
+          {type === 'company' && !esMarketing(yo) && <ComoTrabajaCard key={`pide${record.id}`} companyId={record.id} />}
           {!ventas && type === 'company' && esProveedor(record.props) && <ProduccionProveedorCard companyId={record.id} />}
           {type === 'deal' && <CotizacionesCard record={record} onChange={refresh} />}
           {type === 'deal' && <FacturarCard record={record} />}
@@ -102,7 +115,7 @@ export default function RecordPage() {
           {(type === 'deal' || type === 'order') && !esMarketing(yo) && <EncargosCard tipo={type} record={record} />}
           {type === 'order' && <PagoFinnegansCard record={record} onChange={refresh} />}
           {type === 'order' && <OcClienteCard key={`oc${record.id}`} recordId={record.id} />}
-          {(type === 'order' || type === 'deal' || type === 'company') && <RazonSocialCard type={type} recordId={record.id} clave={claveEmpresas(associations)} onCambio={refresh} />}
+          {((type === 'order' && !esBeneficio(record.props.tipo_de_pedido)) || type === 'deal' || type === 'company') && <RazonSocialCard type={type} recordId={record.id} clave={claveEmpresas(associations)} onCambio={refresh} />}
           {type === 'order' && <ProductsCard key={record.id} recordId={record.id} max={5} empresas={claveEmpresas(associations)} />}
           {type === 'order' && !facturaPendiente && <div className="solo-ancho"><FacturacionCard record={record} /></div>}
           {type === 'order' && <RemitosCard record={record} onChange={refresh} />}
@@ -149,6 +162,24 @@ function CentroConConversacion({ type, record, children }: { type: ObjectType; r
         <button className={`tab ${tab === 'actividad' ? 'on' : ''}`} onClick={() => setTab('actividad')}><Icon name="history" size={14} />Actividad</button>
       </div>
       {tab === 'conversacion' ? <ConversacionPanel type={type} recordId={record.id} className="en-ficha" mensaje={mensaje} /> : children}
+    </>
+  );
+}
+
+// En las empresas: la actividad de siempre y lo que investigó el Claude de cada ejecutiva (InformacionEmpresa.tsx).
+function CentroConInformacion({ record, onChange, children }: { record: CrmRecord; onChange: () => void; children: ReactNode }) {
+  const [tab, setTabState] = useState<'actividad' | 'informacion'>(() => {
+    try { if (localStorage.getItem('crm:centro-company') === 'informacion') return 'informacion'; } catch { /* sin memoria */ }
+    return 'actividad';
+  });
+  const setTab = (t: 'actividad' | 'informacion') => { setTabState(t); try { localStorage.setItem('crm:centro-company', t); } catch { /* sin memoria */ } };
+  return (
+    <>
+      <div className="tabs centro-tabs">
+        <button className={`tab ${tab === 'actividad' ? 'on' : ''}`} onClick={() => setTab('actividad')}><Icon name="history" size={14} />Actividad</button>
+        <button className={`tab ${tab === 'informacion' ? 'on' : ''}`} onClick={() => setTab('informacion')}><Icon name="search" size={14} />Información</button>
+      </div>
+      {tab === 'informacion' ? <div className="panel"><InformacionEmpresa key={record.id} empresa={record} onChange={onChange} /></div> : children}
     </>
   );
 }
@@ -225,6 +256,15 @@ function LeftPanel({ type, record, associations, onChange, produccion, soloVer }
   const [hist, setHist] = useState<string | null>(null);
   const [merge, setMerge] = useState(false);
   const [editNombre, setEditNombre] = useState(false);
+  const beneficio = useAsync(() => (type === 'order' ? http<Beneficio>('GET', `/records/order/${record.id}/beneficio`) : Promise.resolve(undefined)), [type, record.id, record.props.tipo_de_pedido]);
+  const cambiarBeneficio = async (si: boolean) => {
+    if (si && record.props.owner_id && !confirm('El pedido queda sin comercial y deja de contar como venta. Se puede volver atrás.')) return;
+    try {
+      await http('PUT', `/records/order/${record.id}/beneficio`, { beneficio: si });
+      toast(si ? 'Pasó a Beneficios al personal' : 'Ya no es de Beneficios al personal');
+      beneficio.reload(); onChange();
+    } catch (e) { toast((e as Error).message, true); }
+  };
   const [filter, setFilter] = useState('');
   const groups = useMemo(() => {
     const m = new Map<string, Property[]>();
@@ -270,6 +310,7 @@ function LeftPanel({ type, record, associations, onChange, produccion, soloVer }
                 {produccion && <QuienProduce {...produccion} />}
               </div>
             )}
+            {type === 'order' && <BeneficioDelPedido record={record} b={beneficio.data} onCambio={cambiarBeneficio} />}
             {(type === 'company' || type === 'contact') && <MarcasRelacion props={record.props} />}
             <TagChips meta={meta} ids={record.tags} />
             {type === 'company' && esIntermediario(record.props.intermediario) && <span className="tag info" style={{ marginTop: 6 }} title="Compra a nombre de marcas: su venta se suma a cada cliente final">Intermediario de compra</span>}
@@ -278,6 +319,9 @@ function LeftPanel({ type, record, associations, onChange, produccion, soloVer }
           <RecordMenu items={[
             ...(!soloMira(meta) ? [{ label: 'Cambiar nombre', icon: 'edit', onClick: () => setEditNombre(true) },
               { label: 'Combinar con otro…', icon: 'merge', onClick: () => setMerge(true) }] : []),
+            ...(beneficio.data?.puede && !soloMira(meta) ? [beneficio.data.beneficio
+              ? { label: 'Sacar de Beneficios al personal', icon: 'user', title: 'Vuelve a ser un pedido común, con el comercial que tenía', onClick: () => void cambiarBeneficio(false) }
+              : { label: 'Es de Beneficios al personal', icon: 'user', title: 'Lo compró alguien que trabaja acá: queda sin comercial y fuera de ventas', onClick: () => void cambiarBeneficio(true) }] : []),
             ...(type === 'deal' && !soloMira(meta) ? [{
               label: 'Clonar', icon: 'plus', title: 'Crea una copia con los mismos datos y asociaciones, en la primera etapa', onClick: async () => {
                 try { const r = await http<CrmRecord>('POST', `/records/deal/${record.id}/clone`); toast('Negocio clonado'); navigate(recordUrl('deal', r.id)); }
@@ -495,7 +539,7 @@ function StageBar({ record, onChange }: { record: CrmRecord; onChange: () => voi
 
 // ---------- Línea de tiempo y registro de actividades ----------
 
-const FILTERS: Array<[string, string]> = [['', 'Actividad'], ['note', 'Notas'], ['email', 'Emails'], ['campana', 'Campañas'], ['call', 'Llamadas'], ['task', 'Tareas'], ['meeting', 'Reuniones'], ['whatsapp', 'WhatsApp']];
+const FILTERS: Array<[string, string]> = [['', 'Actividad'], ['note', 'Notas'], ['email', 'Emails'], ['campana', 'Campañas'], ['call', 'Llamadas'], ['task', 'Tareas'], ['meeting', 'Reuniones'], ['whatsapp', 'WhatsApp'], ['linkedin', 'LinkedIn']];
 // De dónde vino un cambio, como se lee en el historial.
 const SOURCE_LABEL: Record<string, string> = { clickup: 'ClickUp', finnegans: 'Finnegans', mcp: 'Claude', hubspot: 'HubSpot', api: 'API', chofer: 'app del chofer', stp: 'formas.shop' };
 const CHANGE_LABEL: Record<string, string> = { dealstage: 'Etapa', pipeline: 'Pipeline', owner_id: 'Propietario', lifecyclestage: 'Ciclo de vida', amount: 'Monto', archived: 'Borrado', merged: 'Combinado con', hs_pipeline_stage: 'Estado del pedido', factura_numero: 'Factura', oc_cliente: 'Orden de compra del cliente' };
@@ -528,8 +572,8 @@ function Timeline({ type, record, associations, onChange }: { type: ObjectType; 
   return (
     <>
       <div className="tabs">
-        {/* «Campañas» aparece solo si recibió alguna. */}
-        {FILTERS.filter(([k]) => k !== 'campana' || filter === k || !!tl.data?.counts[k]).map(([k, l]) => (
+        {/* «Campañas» y «LinkedIn» aparecen solo si hay. */}
+        {FILTERS.filter(([k]) => !['campana', 'linkedin'].includes(k) || filter === k || !!tl.data?.counts[k]).map(([k, l]) => (
           <button key={k} className={`tab ${filter === k ? 'on' : ''}`} onClick={() => setFilter(k)}>{l}{k && tl.data?.counts[k] ? <span className="count">{tl.data.counts[k]}</span> : null}</button>
         ))}
       </div>
@@ -608,7 +652,7 @@ function ActivityItem({ a, currentId, onChange }: { a: Activity; currentId: numb
       : a.type === 'call' ? `Llamada${a.outcome ? ` · ${a.outcome}` : ''}`
         : a.type === 'meeting' ? `Reunión${a.subject ? `: ${a.subject}` : ''}`
           : a.type === 'whatsapp' ? (a.meta?.darwin ? 'Resumen del día' : `WhatsApp ${a.direction === 'in' ? 'recibido' : 'enviado'}`)
-            : `Nota`;
+            : a.meta?.linkedin ? 'Resumen del día en LinkedIn' : `Nota`;
   const toggle = async () => {
     try { await http('PATCH', `/activities/${a.id}`, { status: done ? 'NOT_STARTED' : 'COMPLETED' }); onChange(); } catch (e) { toast((e as Error).message, true); }
   };
@@ -623,8 +667,9 @@ function ActivityItem({ a, currentId, onChange }: { a: Activity; currentId: numb
           ? <button className={`check-round${done ? ' on' : ''}`} onClick={toggle} aria-label={done ? 'Marcar pendiente' : 'Completar'}>{done && <Icon name="check" />}</button>
           : a.meta?.darwin
             ? <span className="ic darwin-ic"><img src="/darwin.png" alt="Darwin" width={16} height={16} /></span>
+            : a.meta?.linkedin ? <span className="ic darwin-ic"><LinkedinLogo size={16} /></span>
             : <span className="ic"><Icon name={a.type} /></span>}
-        <span className="subj grow ellipsis"><b>{title}</b> <span className="muted">· <UserChip id={a.owner_id} size="xs" />{a.colaboradores?.length ? ` +${a.colaboradores.length}` : ''}{a.source !== 'crm' ? ` · ${a.source === 'stp' ? SOURCE_LABEL.stp : a.source}` : ''}</span></span>
+        <span className="subj grow ellipsis"><b>{title}</b> <span className="muted">· <UserChip id={a.owner_id} size="xs" />{a.colaboradores?.length ? ` +${a.colaboradores.length}` : ''}{a.source !== 'crm' && !a.meta?.linkedin ? ` · ${a.source === 'stp' ? SOURCE_LABEL.stp : a.source}` : ''}</span></span>
         {a.type === 'task' && !!a.comentarios && <span className={`tarea-cuenta${a.sin_leer ? ' sin-leer' : ' muted small'}`} title={a.sin_leer ? `${a.sin_leer} sin leer` : 'Comentarios'}><Icon name="chat" size={12} />{a.comentarios}</span>}
         <span className={`when${overdue ? ' overdue' : ''}`}>{a.type === 'task' ? `Vence ${fmtDate(a.due_at, true)}` : fmtDate(a.occurred_at, true)}</span>
         <button className="btn ghost sm" onClick={pin} title={a.meta?.pinned ? 'Desfijar' : 'Fijar arriba de todo'}>{a.meta?.pinned ? 'Desfijar' : 'Fijar'}</button>
@@ -633,6 +678,7 @@ function ActivityItem({ a, currentId, onChange }: { a: Activity; currentId: numb
           ? gmailUrl(a) && <a className="btn ghost sm" href={gmailUrl(a)!} target="_blank" rel="noopener noreferrer" title={a.meta?.gmail_id ? 'Abrir el hilo en Gmail' : 'Buscar este mail en Gmail'}><Icon name="external" size={13} />Ver en Gmail</a>
           : a.meta?.darwin
             ? typeof a.meta.link === 'string' && <a className="btn ghost sm" href={a.meta.link} target="_blank" rel="noopener noreferrer" title="Abrir la conversación en Darwin"><img src="/darwin.png" alt="" width={13} height={13} />Darwin</a>
+            : a.meta?.linkedin ? typeof a.meta.link === 'string' && <a className="btn ghost sm" href={safeUrl(a.meta.link)} target="_blank" rel="noopener noreferrer" title="Abrir el perfil en LinkedIn"><LinkedinLogo size={13} />Ver perfil</a>
             : <button className="btn ghost sm" onClick={() => setEdit(true)}>{a.type === 'task' ? 'Abrir' : 'Editar'}</button>}
       </div>
       {/* Reuniones de Google Calendar (calendar.ts): hasta qué hora, dónde, el Meet y el evento. */}
@@ -657,6 +703,8 @@ function ActivityItem({ a, currentId, onChange }: { a: Activity; currentId: numb
           <span className="darwin-de"><img src="/darwin.png" alt="" width={14} height={14} />De la conversación en Darwin{a.meta.atendio ? ` · atendió ${a.meta.atendio}` : ''}</span>
         </div>
       )}
+      {/* Resumen del día de LinkedIn (linkedinResumen.ts). */}
+      {a.meta?.linkedin && <div className="darwin-sello"><span className="tag ia"><Icon name="spark" size={12} />Hecho con IA</span></div>}
       {/* Los mails, como en un cliente de correo (MailActividad.tsx): remitente, destinatarios, formato, cita plegada y adjuntos. */}
       {a.type === 'email' ? <MailActividad a={a} />
         : a.body && <div className={`b${open ? ' open' : ''}`} onClick={() => setOpen(true)}>{a.body}</div>}
@@ -1418,7 +1466,7 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
     // Quién lo tiene en producción (asignados en ClickUp), como en la tarjeta del tablero y en la ficha.
     ...(data.data?.produccion ? [['Producción', <QuienProduce key="prod" {...data.data.produccion} />] as [string, ReactNode]] : []),
     // «Evento» va como marca al lado de la etapa y el pedido normal no lleva nada; cualquier otro tipo, acá.
-    ...(record.props.tipo_de_pedido && !['EVENTO', 'PEDIDO NORMAL'].includes(record.props.tipo_de_pedido) ? [['Tipo', record.props.tipo_de_pedido] as [string, ReactNode]] : []),
+    ...(record.props.tipo_de_pedido && !['EVENTO', 'PEDIDO NORMAL', BENEFICIO].includes(record.props.tipo_de_pedido) ? [['Tipo', record.props.tipo_de_pedido] as [string, ReactNode]] : []),
     ...(comprador ? [['Comprador', comprador] as [string, ReactNode]] : []),
     // El número ya está en el título: acá queda solo el acceso a Finnegans, si lo tiene.
     ...(safeUrl(record.props.url_pdv_finnegans) ? [['Finnegans', <a key="pdv" href={safeUrl(record.props.url_pdv_finnegans)} target="_blank" rel="noreferrer">Abrir el PDV {record.props.pdv_finnegans || ''}</a>] as [string, ReactNode]] : []),
@@ -1443,6 +1491,7 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
             {type === 'order' ? <div className="preview-marcas">
               {record.props.hs_pipeline_stage ? <EtapaPedido value={record.props.hs_pipeline_stage} label={formatValue(meta, 'order', 'hs_pipeline_stage', record.props.hs_pipeline_stage, record.props)} /> : null}
               {record.props.tipo_de_pedido === 'EVENTO' && <span className="chip-evento con-icono"><Icon name="star" size={11} />Evento</span>}
+              {esBeneficio(record.props.tipo_de_pedido) && <ChipBeneficio />}
             </div> : <div className="preview-sum">
               {summary.map(([k, v]) => <div key={k}><span className="muted">{k}:</span> {v}</div>)}
             </div>}
@@ -1472,7 +1521,7 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
         {type === 'company' && <LogosCard companyId={record.id} />}
         {!esVentas(meta.me) && !esMarketing(meta.me) && type === 'company' && esProveedor(record.props) && <ProduccionProveedorCard companyId={record.id} />}
         {type === 'deal' && <FacturarCard record={record} />}
-        {(type === 'order' || type === 'deal' || type === 'company') && <RazonSocialCard type={type} recordId={id} clave={claveEmpresas(associations)} onCambio={changed} />}
+        {((type === 'order' && !esBeneficio(record.props.tipo_de_pedido)) || type === 'deal' || type === 'company') && <RazonSocialCard type={type} recordId={id} clave={claveEmpresas(associations)} onCambio={changed} />}
         {type === 'order' && <ProductsCard key={id} recordId={id} max={3} onCambio={onChange} empresas={claveEmpresas(associations)} />}
         {type === 'order' && !facturaPendiente && <FacturacionCard record={record} />}
         {/* Los remitos y qué falta entregar, igual que en la ficha (el camioncito de la tarjeta del tablero los cuenta). */}

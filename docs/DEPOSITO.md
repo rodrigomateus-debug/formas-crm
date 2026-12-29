@@ -23,7 +23,8 @@ verifica o lo devuelve. Después, si hace falta: modo sin señal y etiquetas «B
 
 ## Rótulos de las cajas
 
-En una entrega, «Imprimir rótulos»: uno por bulto, para la Zebra ([ROTULOS.md](ROTULOS.md)).
+En una entrega, «Imprimir rótulos»: uno por bulto, para la Zebra ([ROTULOS.md](ROTULOS.md)). Si el cliente pide su orden de compra, sus códigos o su etiqueta, avisa
+ahí mismo qué falta ([CLIENTE-PIDE.md](CLIENTE-PIDE.md)).
 
 ## Qué ven
 
@@ -32,6 +33,12 @@ Una sola pantalla, **Hoy en el depósito** (`web/src/deposito/`), en la compu, l
 - **Atrasado · Hoy · Mañana** (mañana es el próximo día hábil; atrasado, lo que quedó sin hacer en la última semana).
 - **Sale / Entra**: lo que sale (entregas, lo que retira el cliente en Formas, lo que va al impresor) y lo que entra (lo
   que trae el proveedor o el impresor, lo que se va a buscar). Agrupado por chofer o expreso, por hora.
+- **En bloques que no se mezclan** (Rodrigo 29/12/2026: una entrega se confundía con un envío al impresor). En Sale,
+  «Entregas al cliente» y después «Van al impresor»; en Entra, «Lo traen al depósito» y «Lo va a buscar nuestro chofer».
+  Adentro, por chofer. El título queda fijo al bajar, con el color de ese movimiento en el Cronograma, su ícono y cuántas hay.
+  Donde no hay bloques (Terminadas, «Para verificar», buscar un PDV) y en la tarjeta abierta, una etiqueta lo dice. Las palabras,
+  los íconos y los colores salen de `web/src/movimientos.ts`, que también usa la app del chofer. Prueba:
+  `test/pantalla-tipos-movimiento.test.mjs`.
 - Cada tarjeta es la misma del Cronograma (PDV, movimiento, día y lugar): cliente o proveedor, PDV, hora fijada, chofer,
   unidad (con su logo, `UnidadBadge`), ★ evento, parte de una entrega dividida, anotaciones de Logística, bultos anotados y los productos con foto,
   cantidad, talles y si Producción ya los terminó. Estado con color, ícono y palabra (Para preparar, En producción, Por
@@ -88,9 +95,8 @@ Lo que antes era la planilla con colores. En cada producto de la tarjeta, dos bo
   pasa al estado de «ingreso» como si Logística tocara «Hecho». Un problema no lo marca. Deshacer el control lo vuelve a
   «por llegar». Si falla (por ejemplo, ClickUp), el control queda y Logística lo marca a mano.
 - **En lo que entra, el título es el cliente** y abajo de dónde viene («Lo trae nuestro chofer del impresor · Win»).
-- **Grupos sin repetir:** el servidor ordena por el mismo grupo que muestra la pantalla. En lo que sale, por chofer
-  («Sin chofer asignado» y «Lo retira el cliente en Formas» al final); en lo que entra, «Lo traen al depósito» y «Lo va a
-  buscar nuestro chofer».
+- **Grupos sin repetir:** el servidor ordena por grupo y la pantalla los pone adentro de su bloque. En lo que sale, por chofer
+  («Sin chofer asignado» y «Lo retira el cliente en Formas» al final).
 - **Por qué falta cada producto** en lo que sale: «Falta que llegue de Textil Oeste» o «En producción» (del estado de
   despacho del Cronograma, sin lo de la plata). Arriba, «Llegó todo: se puede armar» o «Faltan 1 de 2 productos».
 - **Comercial y responsable de Producción** de cada pedido (Rodrigo 16/12: «el depo también debería ver de qué comercial es
@@ -102,8 +108,18 @@ Lo que antes era la planilla con colores. En cada producto de la tarjeta, dos bo
 
 «100 botellas vienen en 3 bultos de 30x40 y los 50 mates en 2 bultos, o a veces vienen combinados». Rodrigo, al verlo:
 «en cada producto la opción de agregar bultos, y los totales abajo: la suma de los productos o se pone ahí».
-- Cada producto tiene **«+ Bultos»**: cantidad y medida (40×30, 60×40 u otra escrita a mano); si viene en dos medidas,
-  «+ Otra medida». Queda a la vista: «3 bultos: 3 de 40×30».
+- Cada producto tiene la carga **siempre a la vista** (Rodrigo 29/12/2026: «tocás agregar bultos y se arrastra todo para abajo»): la caja (40×30,
+  60×40 u otra escrita a mano), y **un solo dato, el que se elige en «Cargar por»**. Al cargar no se corre nada. Antes era un «+ Bultos» que se abría.
+- **Un dato manda y el otro se lee** (Rodrigo 29/12/2026; antes eran dos campos que se pisaban, [BUGS.md #25](BUGS.md#25-los-bultos-parpadeaban-al-escribir-y-borrar)).
+  «Entran»: los bultos se calculan y abajo dice «16 bultos de 300 y 1 de 200». «Bultos»: se reparte parejo, y **«Corregir cada bulto»** deja decir
+  cuántos van en cada uno (hasta 100 bultos); arriba dice cuánto falta o sobra, y no se guarda hasta que suma. Cambiar de una a otra no cambia
+  nada hasta que se escribe.
+- **Recuerda cuántos entraron otras veces** (Rodrigo 29/12/2026): en el próximo pedido del mismo producto propone la caja más usada y dice
+  «Otras veces entraron 300», con «Usar 300». No se carga solo y se puede poner otro número. Es por producto (el nombre, sin el importador) y
+  por caja. Para no aprender un número raro: solo cuenta si se llenó al menos una caja y siguió otra, y de las últimas 5 entregas vale el
+  que más se repite. Un genérico sin describir no se recuerda. Si se sacan los bultos, eso se olvida (`deposito_entran`, migración 0238; `entran.ts`).
+- Si va en dos medidas, «Otra medida» suma un renglón: en el primero se dicen los dos datos, y el otro lleva lo que falta. Si algo no
+  cierra, lo dice («Faltan 2.000…»), pero igual se guarda.
 - Abajo, **«Bultos totales»**: la suma de los productos. Si van combinados (un bulto con varios productos), «Poner el total
   a mano»: ese es el total, y «Volver a la suma de los productos» lo saca.
 - Se guarda solo, en renglones (`deposito_bultos`, migración 0153): los de un producto llevan su id; los del total a mano,
@@ -146,7 +162,7 @@ y «Verificar todo» por tarjeta. Si la mesa cambia el control, la verificación
 
 ## Foto real de cada producto (Rodrigo 16/12/2026: «por cada producto una foto», por ahora opcional)
 
-En cada producto, junto a «+ Bultos», el botón **Foto real** abre la cámara. Hay una por producto al salir y otra al entrar
+En cada producto, abajo de los bultos, el botón **Foto real** abre la cámara. Hay una por producto al salir y otra al entrar
 (son movimientos distintos). Se guarda en `deposito_foto` (migración 0155, en el primer movimiento del producto) y deja un
 aviso «📷 Foto real de … al salir/al entrar» con la foto en el chat interno del pedido: así la ve la ficha del pedido
 (pestaña 🔒 Interno). En Producción, cada PDV con fotos muestra «📷 N», que se abre con las fotos. Logística la ve en el
@@ -157,14 +173,14 @@ producto al verificar. Se puede cambiar o sacar (sacarla no borra el aviso del c
 Cada producto es una grilla fija, igual en todas las variantes (por llegar, a entregar, controlado, con problema):
 
 1. Foto, cantidad, nombre, NP, talles y estado.
-2. Un renglón propio con **+ Bultos** y **Foto real** (44 px, el mismo estilo). Al abrir los bultos, el editor ocupa todo
-   ese renglón, debajo de «Foto real», con «Agregar otra medida» a la izquierda y «Listo» a la derecha.
+2. Un renglón propio con los **bultos**, siempre a la vista (caja, cuántos entran, bultos y cómo quedan), y abajo **Foto real**. En una columna
+   angosta la caja ocupa todo el ancho y los dos números van abajo. El alto del renglón que dice cómo quedan está reservado.
 3. El control: lo marcado, «¿Cuántos llegaron?», «Todo OK»/«Problema», o lo que marcó la mesa.
 
 Con pocos productos y lugar (la lista de productos de 760 px o más, medido con una consulta de contenedor) el control va
 en una columna a la derecha, arrancando a la altura de la foto; si no, abajo. Todas las columnas van con `minmax(0, …)`:
 antes, abrir los bultos ensanchaba la columna, el «+» pisaba «Contá primero» y en el celular la tarjeta se salía de la
-pantalla. Lo cuida `test/pantalla-deposito.test.mjs` (celular, compu y compu ancha, con los bultos abiertos).
+pantalla. Lo cuida `test/pantalla-deposito.test.mjs` (celular, compu y compu ancha, con los bultos cargados).
 
 ## Bocetos del pedido (Rodrigo 17/12/2026: «para control del depo»)
 
@@ -172,7 +188,7 @@ El producto que se entrega liso lleva la marca «Va sin logo» (28/12/2026; [LOG
 
 Si el pedido tiene bocetos cargados (bocetos.ts), la tarjeta los muestra para que la mesa controle contra ellos:
 
-- **Atado a un producto**: en ese producto, entre el nombre y «+ Bultos». Se busca como en el mail al impresor: por el código
+- **Atado a un producto**: en ese producto, entre el nombre y los bultos. Se busca como en el mail al impresor: por el código
   del artículo en Producción o porque su nombre empieza con el del producto del pedido.
 - **Generales**: arriba de los productos, «Bocetos del PDV». Son los que no tienen producto y los atados a uno que no se
   encuentra en Producción (para que no se pierdan). Uno atado a un artículo que se mueve otro día queda en esa tarjeta.
@@ -218,7 +234,7 @@ Todo lo demás, incluido lo que se agregue al Hub después, contesta 403.
 
 `depositoMcp.ts`: `deposito_dia` (el día, con `fecha` opcional), `deposito_buscar_pdv` (un PDV en toda la base), `deposito_chat` (leer el chat interno de un pedido,
 `marcar_leido`), `deposito_chat_escribir`, `deposito_controlar` (OK o problema por producto, con `recibido`),
-`deposito_bultos` (con `renglones`: cantidad, medida, detalle y productos), `deposito_foto_real` (poner o sacar la foto real de un producto, con una imagen ya subida), y para Logística y admin `deposito_para_verificar` y `deposito_verificar`. Pasan por las mismas rutas (`llamarApi`), con los mismos permisos. Al
+`deposito_bultos` (con `renglones`: cantidad, medida, detalle, productos y `por_caja`, cuántos entran, o `por_bulto`, cuánto va en cada uno), `deposito_foto_real` (poner o sacar la foto real de un producto, con una imagen ya subida), y para Logística y admin `deposito_para_verificar` y `deposito_verificar`. Pasan por las mismas rutas (`llamarApi`), con los mismos permisos. Al
 perfil Depósito el conector le muestra solo las `deposito_*` que le tocan (`mcp.ts`, `alcanza`).
 
 ## Pruebas

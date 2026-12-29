@@ -7,7 +7,8 @@ link y, cuando se genera, el PDF.
 - Dirección: `https://hub.formas.ar/hooks/stp`
 - Los pedidos salen **del servidor de la tienda**, nunca del navegador: la clave no tiene que llegar a la página.
 - Clave: en la cabecera `Authorization: Bearer <clave>`. Hay dos y las entrega Formas por separado:
-  - **de prueba** (`fstp_prueba_…`): contesta con negocios inventados, valida igual que la de verdad y no guarda nada.
+  - **de prueba** (`fstp_prueba_…`): contesta con negocios inventados, valida igual que la de verdad y no toca ningún
+    negocio. Lo que se manda con ella queda 7 días a la vista de los administradores del Hub, para revisar juntos que llegue bien.
   - **de verdad** (`fstp_…`): solo para producción.
 - Hasta 120 pedidos por minuto en total.
 
@@ -94,7 +95,7 @@ Content-Type: application/json
 | `comercial` | Obligatorio. El mismo mail del pedido anterior. |
 | `negocio` | El `numero` que eligió, o `null`. |
 | `cliente` | La «Razón Social» de la cotización, como quedó escrita, o `null` si está vacía. |
-| `link` | Obligatorio. El que abre directo **esa** cotización en la tienda, también si primero hay que iniciar sesión. `https`, de formas.shop o stpo.com.ar. |
+| `link` | Obligatorio. El que abre directo **esa** cotización en la tienda, también si primero hay que iniciar sesión. `https`, de formas.shop, noestres.com.ar o stpo.com.ar (también sus subdominios). Con la clave de prueba se aceptan también los links de DEV, con o sin `https`. |
 | `moneda` | `ARS` (si no viene) o `USD`. |
 | `estado` | `vigente` (si no viene) o `anulada`. |
 | `actualizada` | Cuándo se cambió, con zona horaria. Si llega una más vieja que la guardada, no la pisa. |
@@ -173,6 +174,9 @@ curl -X POST -H "Authorization: Bearer $CLAVE" -H "Content-Type: application/pdf
 ## Qué hace el Hub con cada cotización
 
 (Para el equipo; `src/worker/cotizaciones.ts` y `stp.ts`.)
+
+- Con la clave de prueba: Configuración → Integraciones, «Últimos envíos de prueba» (o `stp_pruebas` en el conector), muestra el JSON que llegó y
+  lo que se contestó. Se guardan los últimos 100, hasta 7 días. Con la de verdad, el cuerpo no se guarda.
 
 - En el negocio queda la tarjeta «Cotizaciones de formas.shop» con el link, el PDF, los productos y las versiones, una nota en la
   actividad y «Cotización adjuntada al negocio» en Sí.

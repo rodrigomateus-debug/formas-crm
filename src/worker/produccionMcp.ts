@@ -1,6 +1,6 @@
 import type { Ctx, Env } from './env';
 import { HttpError } from './env';
-import { iconoBoceto, iconoBocetoPdv, sinBoceto, type Boceto, type BocetosSueltos } from './bocetoRegla';
+import { iconoBoceto, iconoBocetoPdv, sinBoceto, type Boceto, type BocetosSueltos, type IconoPdv } from './bocetoRegla';
 import { llamarApi, type Exec } from './mcpPuente';
 
 // Producción desde Claude (produccion.ts). Pasa por las mismas rutas que la pantalla (mcpPuente.ts), así que valen los
@@ -22,7 +22,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
       + 'las opciones de proveedor e impresor y los estados posibles. Un producto que Producción todavía no movió trae el estado del pedido en ventas: «pedido confirmado», '
       + '«pendiente de anticipo», «pendiente boceto digital» (en Corporate, «pendiente de boceto u oc») o «listo para producción», que es el que Producción tiene que tomar; al moverlo, el de Producción. '
       + 'En `estados`, los que tienen `de_ventas` no se eligen: los cambia ventas en el pedido. Filtros: `buscar` (texto en el PDV, el cliente o el artículo), `pedido` (id del pedido), '
-      + '`unidades` (FORMAS SHOP, CORPORATE, NO ESTRÉS, MERCADO LIBRE; sin elegir, Formas Shop, Corporate y NoEstres, como al entrar a la pantalla), `creado_desde` y `creado_hasta` (AAAA-MM-DD: solo los PDV creados en ese rango, con la fecha de creación de la pantalla; sin rango, todas las fechas, como la pantalla por defecto), `entrega_desde` y `entrega_hasta` (AAAA-MM-DD: los PDV que se entregan en ese rango, por sus entregas reales, del PDV o de sus productos sin entregar, o si no tiene ninguna la pactada; como el botón «Entrega»), `cerrados` (también los entregados y anulados, todos los creados en ese rango; sin rango, todos), `eventos` (solo los PDV de pedidos que son evento), `para_avanzar` (solo los nuevos sin tomar, como el botón «Nuevos sin tomar»), `con_mensajes` (solo los PDV cuyo pedido tiene mensajes, los de más discusión primero, como el botón «Con mensajes»), `limite` de PDV (default 30). '
+      + '`unidades` (FORMAS SHOP, CORPORATE, NO ESTRÉS, MERCADO LIBRE; sin elegir, Formas Shop, Corporate y NoEstres, como al entrar a la pantalla), `creado_desde` y `creado_hasta` (AAAA-MM-DD: solo los PDV creados en ese rango, con la fecha de creación de la pantalla; sin rango, todas las fechas, como la pantalla por defecto), `entrega_desde` y `entrega_hasta` (AAAA-MM-DD: los PDV que se entregan en ese rango, por sus entregas reales, del PDV o de sus productos sin entregar, o si no tiene ninguna la pactada; como el botón «Entrega»), `cerrados` (también los entregados y anulados, todos los creados en ese rango; sin rango, todos), `eventos` (solo los PDV de pedidos que son evento), `beneficios` (solo los de Beneficios al personal, que traen `beneficio: true`; false: todos menos esos), `para_avanzar` (solo los nuevos sin tomar, como el botón «Nuevos sin tomar»), `con_mensajes` (solo los PDV cuyo pedido tiene mensajes, los de más discusión primero, como el botón «Con mensajes»), `limite` de PDV (default 30). '
       + '`comercial` (id de usuario: los PDV de los pedidos de esa persona; es el dueño del pedido, `owner_id`, el «Comercial» de la pantalla y el «Propietario» de Pedidos), '
       + '`asignado` (id de usuario: los PDV con algo asignado a esa persona de Producción, `asignados_todos`, que son ids de `personas`). '
       + 'Un artículo con `quitado_fin` (fecha) es uno cuyo producto se sacó del pedido en Finnegans: se resuelve con produccion_quitado_finnegans. '
@@ -37,8 +37,8 @@ export const PRODUCCION_TOOLS: Tool[] = [
       + '`sin_logo: true` en un artículo: se entrega liso al cliente («Va sin logo»), no le falta logo ni boceto. Que falte el logo no quiere decir que vaya sin logo. '
       + 'Cada artículo trae `boceto`, aparte del estado: falta, para_aprobar (el último cargado en el pedido está mal y hay que corregirlo), esperando_cliente (se le mandó al cliente y todavía no lo aprobó), aprobado (así arranca todo boceto que se carga), no_lleva, sin_dato (ya está en el impresor y nadie dijo nada) '
       + 'o null (todavía no importa); con `boceto_por` si lo marcó alguien en Producción. Un producto puede avanzar sin boceto; `sin_boceto: true` deja solo los que no lo tienen aprobado. Se marca con produccion_boceto. '
-      + '`boceto_id` es el último boceto cargado de ese producto (el iconito verde de la pantalla). `bocetos_sin_asignar` del PDV (null si no hay) son los que nadie asignó a un producto: `bocetos` (ids, los del pedido) y '
-      + '`conversacion` (adjuntos mandados por la conversación con «boceto» en el nombre); un producto sin `boceto_id` en un PDV que los tiene lleva el iconito naranja. `bocetos_pdv` es el iconito de la fila del PDV: `icono` asignado (verde: todos sus productos tienen boceto) o sin_asignar (naranja: a alguno le falta, o ninguno tiene y hay sin asignar), `con` de `de` productos con boceto, sin contar anulados ni los que no llevan; null si no hay ninguno. Se ven con boceto_archivo («boceto:<id>» o «adjunto:<id>») y se asignan con '
+      + '`boceto_id` es el último boceto cargado de ese producto (con él, el iconito del producto va verde). `bocetos_sin_asignar` del PDV (null si no hay) son los que nadie asignó a un producto: `bocetos` (ids, los del pedido) y '
+      + '`conversacion` (adjuntos mandados por la conversación con «boceto» en el nombre); un producto sin `boceto_id` en un PDV que los tiene lleva el iconito naranja. `bocetos_pdv` es el iconito de la fila del PDV: `icono` asignado (verde: a ningún producto le falta, porque tiene boceto, va sin logo, no lleva o está aprobado a mano), sin_asignar (naranja: a alguno le falta, o a todos y hay sin asignar) o falta (rojo: no hay ningún boceto, ni asignado ni cargado); `con` de `de` productos resueltos, sin contar anulados ni los que ya se produjeron sin boceto; null si no queda ninguno por contar. Los rojos se filtran con `sin_ningun_boceto`; se resuelven cargando el boceto o con produccion_boceto (`sin_logo`). Se ven con boceto_archivo («boceto:<id>» o «adjunto:<id>») y se asignan con '
       + 'boceto_cambiar (`producto`, la clave de productos_logo_boceto); los de la conversación, con cargar_usado_antes. '
       + '`oc` son las órdenes de compra de cada artículo (con `manual` si la vinculó una persona) y, en el PDV, `ocs_libres` las del pedido que no tiene ningún producto: se vinculan con produccion_oc. '
       + 'Con `agrupar: "estado_producto"` devuelve en cambio `grupos`: los productos por su estado (como el tablero «Agrupar por: Estado del producto»), '
@@ -49,10 +49,11 @@ export const PRODUCCION_TOOLS: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: { buscar: { type: 'string' }, pedido: { type: 'integer' }, unidades: { type: 'array', items: { type: 'string' } }, cerrados: { type: 'boolean' },
-        creado_desde: { type: 'string', description: 'AAAA-MM-DD: PDV creados desde ese día.' }, creado_hasta: { type: 'string', description: 'AAAA-MM-DD: PDV creados hasta ese día.' }, eventos: { type: 'boolean', description: 'Solo los PDV de pedidos que son evento.' },
+        creado_desde: { type: 'string', description: 'AAAA-MM-DD: PDV creados desde ese día.' }, creado_hasta: { type: 'string', description: 'AAAA-MM-DD: PDV creados hasta ese día.' }, eventos: { type: 'boolean', description: 'Solo los PDV de pedidos que son evento.' }, beneficios: { type: 'boolean', description: 'true: solo los pedidos de quienes trabajan en la empresa; false: sin ellos.' },
         con_mensajes: { type: 'boolean', description: 'Solo los PDV cuyo pedido tiene mensajes (conversación o, para el equipo, chat interno), los de más mensajes primero.' },
         fechas_estado: { type: 'boolean', description: 'Suma desde cuándo está cada artículo en su estado (estado_desde; null si no cambió desde noviembre de 2026) y el «Entregado el» del pedido (entregado_el).' },
         sin_boceto: { type: 'boolean', description: 'Solo los productos sin un boceto aprobado, en el estado que estén (falta, para_aprobar, esperando_cliente o sin_dato): el botón «Sin boceto».' },
+        sin_ningun_boceto: { type: 'boolean', description: 'Solo los PDV sin ningún boceto, ni asignado ni cargado, y que no van sin logo (el iconito rojo de la fila del PDV).' },
         bocetos_sin_asignar: { type: 'boolean', description: 'Solo los productos sin boceto cuyo PDV tiene bocetos cargados sin asignar (el iconito naranja).' },
         para_avanzar: { type: 'boolean', description: 'Solo los PDV listos para avanzar, que Producción todavía no arrancó (pedido en «Listo para producción» y ningún producto movido de «pdv»).' },
         entrega_desde: { type: 'string', description: 'AAAA-MM-DD: PDV con entrega (real o, si no tiene, pactada) desde ese día.' }, entrega_hasta: { type: 'string', description: 'AAAA-MM-DD: PDV con entrega hasta ese día.' },
@@ -69,8 +70,10 @@ export const PRODUCCION_TOOLS: Tool[] = [
       if (a.pedido != null) pdvs = pdvs.filter((p) => Number(p.record_id) === Number(a.pedido));
       if (texto) pdvs = pdvs.filter((p) => JSON.stringify(p).toLowerCase().includes(texto));
       if (a.eventos) pdvs = pdvs.filter((p) => p.evento === true);
+      if (typeof a.beneficios === 'boolean') pdvs = pdvs.filter((p) => !!p.beneficio === a.beneficios);
       if (a.para_avanzar) pdvs = pdvs.filter((p) => p.para_avanzar === true);
       if (a.sin_boceto) pdvs = pdvs.map((p) => ({ ...p, articulos: ((p.articulos ?? []) as Array<{ boceto?: Boceto | null }>).filter((x) => sinBoceto(x.boceto)) })).filter((p) => p.articulos.length);
+      if (a.sin_ningun_boceto) pdvs = pdvs.filter((p) => (p.bocetos_pdv as IconoPdv | null)?.icono === 'falta');
       if (a.bocetos_sin_asignar) pdvs = pdvs.map((p) => ({ ...p, articulos: ((p.articulos ?? []) as ArtMcp[]).filter((x) => iconoBoceto(x, p.bocetos_sin_asignar as BocetosSueltos | null) === 'sin_asignar') })).filter((p) => p.articulos.length);
       const charla = (p: Record<string, unknown>) => Number((p.mensajes as { total?: number } | null)?.total ?? 0);
       if (a.con_mensajes) pdvs = pdvs.filter((p) => charla(p) > 0);
@@ -113,16 +116,17 @@ export const PRODUCCION_TOOLS: Tool[] = [
       + 'o una fecha (ingreso_proveedor, retiro_proveedor, egreso_impresor, retiro_impresor, ingreso_impresor o entrega_real; AAAA-MM-DD o null). La entrega_real del PDV se calcula sola: es la más alta de sus artículos sin entregar. Se cambia en cada artículo; en el PDV solo si tiene un único producto (`entrega_editable` en la herramienta produccion), y va a ese producto. '
       + 'Con `tareas` (lista) cambia todos los talles de un producto a la vez. '
       + 'Al pasar un producto a «impresión aprobada» (o «articulo con logo») sin un boceto aprobado, el Hub pide decir cómo está: preguntáselo a la persona y mandá `boceto` (aprobado, no_lleva o falta: pasarlo igual). '
-      + 'Al sacarlo de «boceto pendiente» para que siga, `boceto` dice si ya está; sin decirlo queda que falta. Solo Producción y administradores.',
+      + 'Al sacarlo de «boceto pendiente» para que siga, `boceto` dice si ya está; sin decirlo queda que falta. '
+      + 'En un artículo desglosado (`piezas`), el cambio va a todas sus piezas; si tienen datos distintos, el Hub contesta cuál tiene cada una: mostráselo a la persona y, si acepta, mandá `pisar_piezas: true`. Para una sola, usá la `tarea` de esa pieza. Solo Producción y administradores.',
     inputSchema: {
       type: 'object',
-      properties: { tarea: { type: 'string' }, tareas: { type: 'array', items: { type: 'string' } }, campo: { type: 'string' }, valor: {}, boceto: BOCETO },
+      properties: { tarea: { type: 'string' }, tareas: { type: 'array', items: { type: 'string' } }, campo: { type: 'string' }, valor: {}, boceto: BOCETO, pisar_piezas: { type: 'boolean', description: 'La persona ya aceptó cambiar todas las piezas aunque tengan datos distintos.' } },
       required: ['campo'],
     },
     run: (a, ctx, env, _base, exec) => {
       if (Array.isArray(a.tareas) && a.tareas.length) return llamarApi(env, ctx, exec, 'PATCH', '/produccion/grupo', { body: { tareas: a.tareas, campo: a.campo, valor: a.valor ?? null, boceto: a.boceto } });
       if (!a.tarea) throw new HttpError(400, 'Falta `tarea` (o `tareas` para todos los talles de un producto).');
-      return llamarApi(env, ctx, exec, 'PATCH', `/produccion/${encodeURIComponent(String(a.tarea))}`, { body: { campo: a.campo, valor: a.valor ?? null, boceto: a.boceto } });
+      return llamarApi(env, ctx, exec, 'PATCH', `/produccion/${encodeURIComponent(String(a.tarea))}`, { body: { campo: a.campo, valor: a.valor ?? null, boceto: a.boceto, pisar_piezas: a.pisar_piezas === true } });
     },
   },
   {
@@ -131,7 +135,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
       + '`tareas`: task_id de artículos y/o de PDV (de la herramienta produccion). Un PDV suma sus artículos abiertos (`con_articulos: false` para no sumarlos) y, en asignados, se cambia él también. En entrega_real la fecha va a sus artículos y la del PDV se calcula sola (la más alta). '
       + '`campo`: estado, asignados, proveedor, impresor o una fecha (entrega_real, ingreso_proveedor, retiro_proveedor, egreso_impresor, retiro_impresor, ingreso_impresor); `valor` como en produccion_editar (una fecha en null la borra). '
       + 'En asignados, `modo`: reemplazar (default: quedan esas personas), sumar o sacar (sobre las que ya tiene cada uno). '
-      + 'Cada uno pasa por los mismos permisos, validaciones e historial que de a uno (otra unidad que se trabaja en ClickUp, un kit cuyo estado sale de sus piezas…): '
+      + 'Cada uno pasa por los mismos permisos, validaciones e historial que de a uno (otra unidad que se trabaja en ClickUp, un pedido anulado…). Un artículo desglosado en piezas pasa el cambio a todas las suyas que faltan entregar: '
       + 'devuelve `cambiados`, `fallas` (cuáles no, con el motivo; el resto queda cambiado) y cómo quedaron los PDV. Cambiar entrega_real actualiza la «Fecha real de entrega» de los pedidos y avisa como de a uno. '
       + 'Solo Producción y administradores.',
     inputSchema: {
@@ -173,16 +177,18 @@ export const PRODUCCION_TOOLS: Tool[] = [
   },
   {
     name: 'produccion_agregar_pieza',
-    description: 'Agrega una pieza (subartículo) a un kit que Producción desglosa (por ejemplo «Taza» dentro de «Kit desayuno»): `kit` es el task_id del artículo del kit. '
-      + 'Queda debajo de ese artículo, con `de` = kit. Para renombrarla, ponerle foto o borrarla: produccion_subarticulo. Solo Producción y administradores.',
-    inputSchema: { type: 'object', properties: { kit: { type: 'string' }, nombre: { type: 'string' } }, required: ['kit', 'nombre'] },
-    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', `/produccion/${encodeURIComponent(String(a.kit))}/piezas`, { body: { nombre: a.nombre } }),
+    description: 'Desglosa un artículo en sus piezas (por ejemplo «Bolígrafo» y «Caja»), o le suma piezas a uno ya desglosado: `kit` es el task_id del artículo y `nombres`, las piezas. '
+      + 'La primera vez van todas juntas, dos como mínimo, también la principal: el artículo queda como el resumen de ellas y no es una pieza más. '
+      + 'Cada pieza arranca con las fechas, el proveedor, el impresor, el estado, los asignados y la cantidad que ya tenía el artículo, y queda debajo de él, con `de` = kit. Para renombrarla, ponerle foto o borrarla: produccion_subarticulo. Solo Producción y administradores.',
+    inputSchema: { type: 'object', properties: { kit: { type: 'string' }, nombres: { type: 'array', items: { type: 'string' }, description: 'Los nombres de las piezas: dos o más la primera vez.' },
+      nombre: { type: 'string', description: 'Una sola, para sumarla a un artículo ya desglosado.' } }, required: ['kit'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', `/produccion/${encodeURIComponent(String(a.kit))}/piezas`, { body: a.nombres !== undefined ? { nombres: a.nombres } : { nombre: a.nombre } }),
   },
   {
     name: 'produccion_subarticulo',
     description: 'Edita un subartículo que Producción creó desde otro artículo (una pieza de un kit, con `de` en la herramienta produccion), como el botón «Editar» '
       + 'debajo de su nombre: `accion` "renombrar" (con `nombre`), "foto" (con `base64` y `tipo`, o `url` https de la imagen; JPG, PNG, WebP, GIF o HEIC hasta 5 MB; '
-      + 'reemplaza la que tenga), "sacar_foto" o "borrar" (lo borra del PDV; el estado del kit se recalcula con las piezas que quedan). `tarea`: el task_id del subartículo. '
+      + 'reemplaza la que tenga), "sacar_foto" o "borrar" (lo borra del PDV; los datos del kit se recalculan con las piezas que quedan, y sin ninguna el artículo vuelve a editarse solo, con lo último que tenían). `tarea`: el task_id del subartículo. '
       + 'Un artículo genérico del pedido (en la herramienta produccion viene con `generico`: SKU genérico de Finnegans) solo se renombra, con `accion` "renombrar": '
       + 'se escribe qué producto es, sobre todo si viene con `sin_detalle` (el renglón de Finnegans no lo decía). '
       + 'Los demás artículos que vienen del pedido no se cambian así. Solo Producción y administradores, en las unidades que se editan desde el Hub. Devuelve cómo quedó el PDV.',

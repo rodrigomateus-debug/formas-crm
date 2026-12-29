@@ -1,5 +1,5 @@
 // Prueba de PANTALLA (navegador de verdad) de la tarjeta de Depósito (Rodrigo 17/12/2026: «está todo descuajeringado»).
-// Al abrir «+ Bultos» en un producto, el editor se salía de su columna: el «+» pisaba «Contá primero» en la compu y en el
+// Al cargar los bultos de un producto, el editor se salía de su columna: el «+» pisaba «Contá primero» en la compu y en el
 // celular la tarjeta entera quedaba más ancha que la pantalla. Esta prueba abre la tarjeta como la mesa, en el celular y
 // en la compu, con los bultos abiertos y en las variantes (por llegar, a entregar, controlado y con problema), y controla:
 // - que nada se salga a lo ancho (sin barra horizontal en la tarjeta abierta);
@@ -93,7 +93,8 @@ test('Depósito: la tarjeta abierta no se monta ni se sale, en el celular y en l
   const [uno, varios, sale] = [n(1), n(2), n(3)];
   const pUno = await pdv(`Uno ${RUN}`, uno, [['Set de asado de madera', 400]], true, 'NO ESTRÉS');
   const pVarios = await pdv(`Varios ${RUN}`, varios, [['Gorra bordada', 100], ['Botella térmica', 60], ['Mochila', 40], ['Cuaderno A5', 80]], true, 'FORMAS SHOP');
-  const pSale = await pdv(`Sale ${RUN}`, sale, [['Taza blanca', 120], ['Lapicera', 300]], false, 'CORPORATE');
+  const pSale = await pdv(`Sale ${RUN}`, sale, [['Taza blanca', 120], [`Lapicera ${RUN}`, 300]], false, 'CORPORATE');
+  sql(`INSERT INTO deposito_entran (producto, caja, tarea, por_caja, at) VALUES ('lapicera ${RUN}', '40x30', 'otra${RUN}', 100, '2026-12-01'), ('lapicera ${RUN}', '40x30', 'otrb${RUN}', 100, '2026-12-01')`);
   // Bocetos (17/12/2026): uno en el producto, uno en un producto de la grilla y uno general (PDF).
   boceto(pUno, 'Set de asado de madera');
   boceto(pVarios, 'Mochila');
@@ -159,11 +160,32 @@ test('Depósito: la tarjeta abierta no se monta ni se sale, en el celular y en l
       } else assert.equal(await p.locator('.dep-producto .dep-boceto').count(), 1, `${donde}: el boceto en su producto`);
       await revisar(p, donde);
       if (abrirBultos) {
-        // El último producto (el primero puede estar controlado): abrir «+ Bultos» y sumar otra medida.
-        await p.locator('.dep-producto').last().getByRole('button', { name: '+ Bultos' }).click();
-        await p.locator('.dep-producto').last().getByRole('button', { name: /otra medida/i }).click();
-        await revisar(p, `${donde}, con los bultos abiertos`);
-        await p.locator('.dep-producto').last().getByRole('button', { name: 'Listo', exact: true }).click();
+        // El último producto (el primero puede estar controlado): poner los bultos no corre nada; después, otra medida.
+        const ultimo = p.locator('.dep-producto').last(), alto = () => ultimo.evaluate((e) => e.getBoundingClientRect().height);
+        // Lo que dejó la pantalla anterior, afuera.
+        while (await ultimo.getByRole('button', { name: /^Sacar esta medida/ }).count()) await ultimo.getByRole('button', { name: /^Sacar esta medida/ }).last().click();
+        await ultimo.getByRole('button', { name: 'Entran', exact: true }).click(); await ultimo.getByLabel(/^Entran por bulto/).fill('1'); await ultimo.getByLabel(/^Entran por bulto/).fill('');
+        const antes = await alto(), lleva = Number((await ultimo.locator('.dep-producto-cant').innerText()).replace(/\D/g, ''));
+        if (cliente.startsWith('Sale')) {
+          // Lo que entró otras veces se sugiere (no se carga solo), y usarlo tampoco corre nada.
+          assert.match(await ultimo.locator('.dep-renglon-pie').innerText(), /Otras veces entraron 100/, `${donde}: dice cuántos entraron`);
+          await ultimo.getByRole('button', { name: 'Usar 100' }).click();
+          assert.match(await ultimo.locator('.dep-renglon-pie').innerText(), /3 bultos de 100/, `${donde}: con la sugerencia, los bultos se calculan`);
+          assert.equal(await alto(), antes, `${donde}: al usar la sugerencia no se corre nada`);
+        }
+        await ultimo.getByLabel(/^Entran por bulto/).fill(String(lleva - 1));
+        assert.match(await ultimo.locator('.dep-renglon-pie').innerText(), /1 bulto de [\d.]+ y 1 de 1/, `${donde}: dice cómo quedan`);
+        assert.equal(await alto(), antes, `${donde}: al cargar los bultos no se corre nada`);
+        assert.equal(await ultimo.getByLabel(/^Cuántos bultos/).count(), 0, `${donde}: un solo dato para escribir`);
+        // Dos medidas: en la primera se dicen los dos datos, y el resto va en la otra.
+        await ultimo.getByRole('button', { name: /otra medida/i }).click();
+        await ultimo.getByLabel(/^Cuántos bultos/).fill('1');
+        assert.match(await ultimo.locator('.dep-renglon-pie').innerText(), /Faltan 1:/, `${donde}: avisa lo que falta`);
+        await ultimo.getByRole('button', { name: 'Otra', exact: true }).last().click();
+        await ultimo.getByLabel(/^Qué medida/).fill('30x50');
+        await ultimo.getByLabel(/^Entran por bulto/).last().fill('10');
+        assert.match(await ultimo.locator('.dep-renglon-pie').innerText(), /1 bulto de [\d.]+ y 1 de 1/, `${donde}: la otra medida lleva lo que falta`);
+        await revisar(p, `${donde}, con dos medidas`);
       }
       if (nombre === 'celular') await p.locator('.dep-volver').click();
     }

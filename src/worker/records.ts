@@ -12,6 +12,7 @@ import { checkCreate, checkMove, requireCompany, stageAutomation, visiblePipelin
 import { RELACIONES, esProveedorSql, propagarRelacion, relacionSola, tieneRelacionSql } from './relacion';
 import { PROP_ANTERIORES, recalcularPropietarios } from './propietarios';
 import { likeContiene } from './like';
+import { esBeneficio } from '../../web/src/beneficiosRegla';
 import { pedidosConProducto, type Coincidencia } from './pedidosProducto';
 import { assertCrearPedido } from './pedidosAMano';
 import { FACTURACION_ABIERTA, pasarSql } from './combinar';
@@ -460,6 +461,8 @@ export async function createRecord(db: D1Database, ctx: Ctx, type: ObjectType, i
     const auto = await relacionSola(db, type, props);
     if (auto) props.tipo_de_relacion = auto;
   }
+  // Beneficios al personal (beneficios.ts): no lleva comercial, venga de donde venga.
+  if (type === 'order' && esBeneficio(props.tipo_de_pedido)) delete props.owner_id;
   const c = promote(type, props);
   const ts = opts.createdAt ?? now();
   const row = await db.prepare(
@@ -487,6 +490,16 @@ export async function updateRecord(db: D1Database, ctx: Ctx, type: ObjectType, i
     checkOrderStage(ctx, opts, current.hs_pipeline_stage, props.hs_pipeline_stage, 'unidad_de_negocio' in props ? props.unidad_de_negocio : current.unidad_de_negocio);
   }
   const next: Props = { ...current, ...props };
+  // Beneficios al personal (beneficios.ts): se pone y se saca desde su botón, que guarda cómo estaba, y mientras tanto no lleva comercial.
+  if (type === 'order' && (esBeneficio(next.tipo_de_pedido) || esBeneficio(current.tipo_de_pedido))) {
+    if (!opts.system && esBeneficio(next.tipo_de_pedido) !== esBeneficio(current.tipo_de_pedido)) {
+      throw new HttpError(400, '«Beneficios al personal» se pone y se saca desde el menú «⋯» del pedido (administradores y Back office).');
+    }
+    if (esBeneficio(next.tipo_de_pedido)) {
+      if (!opts.system && props.owner_id != null) throw new HttpError(409, 'Es un pedido de Beneficios al personal: no lleva comercial.');
+      next.owner_id = null;
+    }
+  }
   if (type === 'deal' && ('pipeline' in props || 'dealstage' in props)) {
     const stagePart: Props = { pipeline: props.pipeline ?? current.pipeline, dealstage: props.dealstage };
     await checkDealStage(meta, stagePart, current);

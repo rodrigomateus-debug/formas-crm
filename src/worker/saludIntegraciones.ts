@@ -1,9 +1,11 @@
 import type { Env } from './env';
 import { finnegansToken, finnegansState } from './finnegans';
 import { serviceToken } from './google';
-import { suscripcionDarwin } from './darwin';
+import { MODELO_RESUMEN, suscripcionDarwin } from './darwin';
 import { cuentaSes, leerEnvio } from './envio';
 import { cu } from './clickup';
+import { BAJAS_CLAUDE, BAJAS_OPENAI, evaluarBoceteador, leerBajas, modelosBoceteador, textoBajas } from './modelosIa';
+import { MODELO } from './remitos';
 import { avisoFinnegans, type Integracion } from './saludBaseCalc';
 
 // Salud del Hub, PR B del plan unificado (pedido de Rodrigo del 17/12/2026: «nunca debería dejar de funcionar»; docs/SALUD.md):
@@ -11,7 +13,7 @@ import { avisoFinnegans, type Integracion } from './saludBaseCalc';
 // confirma que la clave sirve, y se mira si lo que llega de ese servicio sigue llegando. Así una clave vencida, una
 // suscripción que se cayó o una cuota por terminarse se ven antes de que alguien note que «no entran los mails».
 //
-// Ninguna prueba cambia nada: piden un token, leen la cuenta o una lista. Cada una tiene su tope de tiempo y si falla
+// Ninguna prueba cambia nada afuera: piden un token, leen la cuenta o una lista. Cada una tiene su tope de tiempo y si falla
 // sigue la próxima.
 
 const ESPERA_MS = 12_000;
@@ -75,11 +77,31 @@ export async function probarIntegraciones(env: Env): Promise<Integracion[]> {
     if (c.max_24h && c.enviados_24h != null && c.enviados_24h / c.max_24h >= 0.8) return { aviso: `Usó ${c.enviados_24h} de ${c.max_24h} mails del día.` };
   });
 
-  // Claude (Anthropic): remitos, resúmenes de Darwin, la charla semanal. La clave, sin gastar (lista de modelos).
+  // Claude (Anthropic): remitos, resúmenes de Darwin, la charla semanal. La clave y que los modelos que usa el Hub
+  // sigan vigentes, sin gastar (la ficha de cada modelo).
   await probar('anthropic', 'Claude (API)', false, !!env.ANTHROPIC_API_KEY, async () => {
-    const r = await fetch(`${(env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com').replace(/\/$/, '')}/v1/models?limit=1`, { headers: { 'x-api-key': env.ANTHROPIC_API_KEY!, 'anthropic-version': '2023-06-01' } });
-    if (r.status === 401 || r.status === 403) throw new Error('Rechazó la clave');
-    if (!r.ok) throw new Error(`Contestó ${r.status}`);
+    const base = (env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com').replace(/\/$/, '');
+    const modelos = [...new Set([MODELO, MODELO_RESUMEN])];
+    const caidos: string[] = [];
+    for (const m of modelos) {
+      const r = await fetch(`${base}/v1/models/${m}`, { headers: { 'x-api-key': env.ANTHROPIC_API_KEY!, 'anthropic-version': '2023-06-01' } });
+      if (r.status === 401 || r.status === 403) throw new Error('Rechazó la clave');
+      if (r.status === 404) { caidos.push(m); continue; }
+      if (!r.ok) throw new Error(`Contestó ${r.status}`);
+    }
+    if (caidos.length) return { ok: false, detalle: `Ya no existe el modelo ${caidos.join(' ni ')}: cambiarlo en el código (MODELO en remitos.ts, MODELO_RESUMEN en darwin.ts).` };
+    const bajas = await leerBajas(BAJAS_CLAUDE, modelos);
+    if (bajas.length) return { aviso: `${textoBajas(bajas)}. Hay que cambiarlo en el código antes (MODELO en remitos.ts, MODELO_RESUMEN en darwin.ts).` };
+  });
+
+  // La IA del Boceteador (OpenAI): que sus modelos sigan vigentes, y avisar si cambió solo a uno más nuevo (modelosIa.ts).
+  await probar('boceteador_ia', 'IA del Boceteador (OpenAI)', false, env.APP_URL === 'https://hub.formas.ar' && !env.DEV_USER_EMAIL, async () => {
+    const e = await modelosBoceteador();
+    const clave = 'boceteador_ia_modelo';
+    const antes = await env.DB.prepare('SELECT value FROM settings WHERE key = ?').bind(clave).first<{ value: string }>();
+    const r = evaluarBoceteador(e, await leerBajas(BAJAS_OPENAI, e.modelos), antes?.value ?? null);
+    if (e.leida && antes?.value !== e.en_uso) await env.DB.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').bind(clave, e.en_uso).run();
+    return r;
   });
 
   // ElevenLabs (la charla semanal): la clave y cuántos caracteres quedan del mes.

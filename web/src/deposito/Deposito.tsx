@@ -6,11 +6,15 @@ import { Rotulos } from '../Rotulos';
 import { ChipSinLogo } from '../bocetoProduccion';
 import { useTema } from '../theme';
 import { useInstalar } from '../instalar';
+import { cadaBulto, cajaPlana, conBultos, conCadaBulto, conEntran, MAX_A_MANO, modoDe, partes, recalcular, resumenBultos, textoAntes, type EntranAntes, type Modo } from '../porBulto';
+import { crearCola } from './guardarBultos';
+import { createPortal } from 'react-dom';
 import { MEDIDAS, textoBultos, textoTotalPdv, totalBultos, type Bultos, type TotalBultosPdv } from '../bultos';
 import { BotonCerrar } from '../botones';
 import { VistaPdf } from '../pages/Bocetos';
 import { AmpliarFoto } from '../FotoProducto';
-import { Avatar, nombreEstado, UnidadBadge } from '../components';
+import { Avatar, Modal, nombreEstado, UnidadBadge } from '../components';
+import { movVista, type CarrilMov } from '../movimientos';
 import './deposito.css';
 
 // «Hoy en el depósito» (perfil Depósito, pedido de Rodrigo del 15/12/2026; src/worker/deposito.ts, docs/DEPOSITO.md). La única
@@ -30,8 +34,10 @@ interface Control {
 interface Producto {
   id: string; ids: string[]; nombre: string; cantidad: number | null; talles: Array<{ id: string; talle: string; cantidad: number | null }> | null; foto: string | null;
   listo: boolean | null; hecho: boolean; control: Control | null; falta: string | null;
+  piezas?: string[];             // un artículo desglosado sale armado: qué lleva (kits.ts)
   sin_logo?: boolean;            // se entrega liso: sin logo ni boceto (ChipSinLogo)
   np: string | null;   // lo que llega del proveedor o se le va a buscar: el número de pedido que hay que pedir allá
+  entran_antes?: EntranAntes[];  // cuántos entraron por bulto otras veces, por caja (29/12/2026)
   foto_real?: FotoReal | null;   // la foto que le sacó la mesa al salir o al entrar (opcional; Rodrigo 16/12/2026)
   bocetos?: Boceto[];            // los bocetos del pedido atados a este producto (Rodrigo 17/12/2026)
 }
@@ -40,8 +46,9 @@ interface Boceto { id: number; nombre: string; tipo: string; estado: string; ver
   origen?: 'conversacion'; enviado?: { quien: string | null; at: string } | null }   // conversacion: mandado por el chat, sin cargar en un producto
 interface FotoReal { adjunto_id: number; quien: string | null; at: string }
 interface Tarjeta {
+  pedida?: number;   // cuándo se le pidió al servidor (hora de esta pantalla): lo escrito después no se pisa
   clave: string; sentido: Sentido; tipo: string; que: string; fecha: string; hora: string | null; chofer: string | null; retira_en_formas: boolean;
-  cliente: string | null; pdv: string | null; lugar: string | null; sitio: string | null; parte: string | null; unidad: string | null; evento: boolean; hecho: boolean;
+  cliente: string | null; pdv: string | null; lugar: string | null; sitio: string | null; parte: string | null; unidad: string | null; evento: boolean; beneficio?: boolean; hecho: boolean;
   bultos: Bultos | null; renglones: Renglon[] | null; notas: string[]; avisos: string[]; comercial: string | null; responsables: string[]; productos: Producto[];
   // Con foto (18/12/2026). Las tarjetas guardadas antes en el navegador pueden no traerlos.
   comercial_foto?: string | null; produccion?: { nombre: string; foto: string | null }[];
@@ -50,7 +57,7 @@ interface Tarjeta {
 }
 // Un renglón de bultos (16/12/2026): cantidad + medida + a qué productos va (ninguno = todo el pedido; varios = combinados).
 type Medida = '40x30' | '60x40' | 'otra';
-interface Renglon { cantidad: number | null; medida: Medida; detalle: string | null; productos: string[] }
+interface Renglon { cantidad: number | null; medida: Medida; detalle: string | null; productos: string[]; por_caja?: number | null; por_bulto?: number[] | null; modo?: Modo }
 interface Dia { fecha: string; nombre: NombreDia; sale: number; entra: number; pendientes: number; total: number; faltan: number; problemas: number }
 interface DiaDeposito { hoy: string; dias: Dia[]; tarjetas: Tarjeta[]; motivos: string[] }
 
@@ -65,13 +72,21 @@ const lindo = (s: string | null | undefined) => {
 // El título es el cliente (también en lo que entra: tres tarjetas «Win» no se distinguían, crítica del 16/12/2026); en lo que
 // va al impresor o entra, el lugar va abajo («Vuelve de Win»).
 const titulo = (t: Tarjeta) => lindo(t.cliente) || lindo(t.lugar) || (t.pdv ? `PDV ${t.pdv}` : 'Sin nombre');
-const deDonde = (t: Tarjeta) => (t.tipo === 'entrega' || !t.lugar ? t.que : `${t.que} · ${lindo(t.lugar)}`);
+const mov = (t: Tarjeta) => movVista(t.tipo, { retiraEnFormas: t.retira_en_formas });
 // Lo que la mesa ya terminó: hecho, o con todo controlado (como terminada() de deposito.ts).
 const terminada = (t: Tarjeta) => t.hecho || (t.productos.length > 0 && t.productos.every((p) => p.control));
 const diasDesde = (fecha: string, hoy: string) => Math.round((Date.parse(`${hoy}T12:00:00Z`) - Date.parse(`${fecha}T12:00:00Z`)) / 86400_000);
 // El grupo de la lista, como grupoDe() de deposito.ts (el servidor ya las manda ordenadas así: cada grupo sale una vez).
 const grupoDe = (t: Tarjeta) => (t.sentido === 'entra' ? (t.tipo === 'ingreso' || t.tipo === 'ingreso_impresor' ? 'Lo traen al depósito' : 'Lo va a buscar nuestro chofer')
   : t.retira_en_formas ? 'Lo retira el cliente en Formas' : t.chofer ? lindo(t.chofer) : 'Sin chofer asignado');
+
+// Los bloques de la lista (Rodrigo 29/12/2026: «las entregas deberían estar bien diferenciadas de lo que envías al impresor»):
+// lo que va al cliente y lo que va al impresor, nunca mezclados; en lo que entra, lo que traen y lo que se va a buscar.
+const BLOQUES: Array<{ k: CarrilMov; icono: string; titulo: string }> = [
+  { k: 'E', icono: 'company', titulo: 'Entregas al cliente' }, { k: 'G', icono: 'printer', titulo: 'Van al impresor' },
+  { k: 'I', icono: 'box', titulo: 'Lo traen al depósito' }, { k: 'R', icono: 'truck', titulo: 'Lo va a buscar nuestro chofer' },
+];
+const nBloque = (t: Tarjeta) => BLOQUES.findIndex((b) => b.k === mov(t).k);
 
 // El estado de la tarjeta, como los colores de la planilla pero con ícono y palabra. En la parte 1 sale de lo que ya sabe el
 // Hub: si se hizo y, en lo que sale, si Producción ya terminó todo. El control del depósito (OK o problema) llega después.
@@ -99,9 +114,11 @@ function useDia() {
   const [error, setError] = useState('');
   const [cuando, setCuando] = useState<Date | null>(null);
   const [cargando, setCargando] = useState(false);
+  const vista = useRef(0);   // de cuándo es lo que se ve: una respuesta más vieja que llega tarde no lo pisa
   const pedir = useCallback(async () => {
     setCargando(true);
-    try { setDatos(await http<DiaDeposito>('GET', '/deposito/dia')); setError(''); setCuando(new Date()); } catch (e) { setError((e as Error).message || 'No se pudo cargar.'); } finally { setCargando(false); }
+    const pedida = Date.now();
+    try { const d = await http<DiaDeposito>('GET', '/deposito/dia'); if (pedida >= vista.current) { vista.current = pedida; setDatos({ ...d, tarjetas: d.tarjetas.map((t) => ({ ...t, pedida })) }); } setError(''); setCuando(new Date()); } catch (e) { setError((e as Error).message || 'No se pudo cargar.'); } finally { setCargando(false); }
   }, []);
   useEffect(() => {
     pedir();
@@ -146,7 +163,9 @@ export default function Deposito({ embebido = false }: { embebido?: boolean }) {
     .filter((t) => !q || [t.cliente, t.lugar, t.pdv, t.chofer, ...t.productos.flatMap((p) => [p.nombre, p.np])].some((x) => (x ?? '').toLowerCase().includes(q))), [datos, delDia, sentido, q, soloVerificar]);
   const nVerificar = (datos?.tarjetas ?? []).filter(porVerificar).length;
   // Lo terminado (hecho o con todo controlado) va plegado al final: arriba queda solo lo que falta.
-  const pendientes = visibles.filter((t) => !terminada(t));
+  // En el orden de los bloques que se ven (menos en «Para verificar», que va por día): las flechas del teclado lo siguen.
+  const sueltas = visibles.filter((t) => !terminada(t));
+  const pendientes = soloVerificar ? sueltas : [...sueltas].sort((a, b) => nBloque(a) - nBloque(b));
   const hechas = visibles.filter((t) => terminada(t));
   const navegables = verHechas ? [...pendientes, ...hechas] : pendientes;
   const pdvBuscado = usePdv(q);
@@ -182,7 +201,7 @@ export default function Deposito({ embebido = false }: { embebido?: boolean }) {
         const b = document.querySelector<HTMLButtonElement>(`.dep-detalle [data-ctl="${e.key.toLowerCase() === 'o' ? 'ok' : 'problema'}"]:not(:disabled)`);
         if (b) { e.preventDefault(); b.scrollIntoView({ block: 'center' }); b.click(); }
       } else if (e.key.toLowerCase() === 'b') {
-        const x = document.querySelector<HTMLInputElement>('.dep-detalle .dep-bultos-ctl input');
+        const x = document.querySelector<HTMLInputElement>('.dep-detalle .dep-carga input[inputmode="numeric"]');
         if (x) { e.preventDefault(); x.scrollIntoView({ block: 'center' }); x.focus(); }
       } else if (e.key === '?') setAyuda((v) => !v);
     };
@@ -195,7 +214,8 @@ export default function Deposito({ embebido = false }: { embebido?: boolean }) {
     const out: Array<{ titulo: string; ts: Tarjeta[] }> = [];
     for (const t of ts) {
       const g = grupoDe(t);
-      const conFecha = soloVerificar ? `${t.fecha === datos?.hoy ? 'Hoy' : fechaLarga(t.fecha)} · ${t.sentido === 'sale' ? 'Sale' : 'Entra'}` : dia === 'atrasado' ? `${fechaLarga(t.fecha)} · ${g}` : g;
+      // En lo que entra, el grupo ya lo dice el título del bloque.
+      const conFecha = soloVerificar ? `${t.fecha === datos?.hoy ? 'Hoy' : fechaLarga(t.fecha)} · ${t.sentido === 'sale' ? 'Sale' : 'Entra'}` : [dia === 'atrasado' ? fechaLarga(t.fecha) : null, t.sentido === 'sale' ? g : null].filter(Boolean).join(' · ');
       const ya = out.find((x) => x.titulo === conFecha);
       if (ya) ya.ts.push(t); else out.push({ titulo: conFecha, ts: [t] });
     }
@@ -268,17 +288,21 @@ export default function Deposito({ embebido = false }: { embebido?: boolean }) {
             {pdvBuscado.pdv && <PdvEnTodos b={pdvBuscado} abierta={abierta} onAbrir={setAbierta} />}
             {datos && !visibles.length && !pdvBuscado.pdv && <div className="dep-vacio">{q ? 'No hay nada con esa búsqueda.' : sentido === 'sale' ? 'No sale nada este día.' : 'No entra nada este día.'}</div>}
             {datos && !visibles.length && pdvBuscado.pdv && <div className="dep-vacio chico">Nada de esto en {dia === 'hoy' ? 'hoy' : dia === 'manana' ? 'mañana' : 'lo atrasado'} ({sentido === 'sale' ? 'Sale' : 'Entra'}).</div>}
-            {grupos(pendientes).map((g) => (
-              <div key={g.titulo} className="dep-grupo">
-                <h3>{g.titulo}</h3>
-                {g.ts.map((t) => <Fila key={t.clave} t={t} abierta={t.clave === abierta} onAbrir={() => setAbierta(t.clave)} />)}
-              </div>
-            ))}
+            {soloVerificar ? grupos(pendientes).map((g) => <Grupo key={g.titulo} g={g} etiqueta abierta={abierta} onAbrir={setAbierta} />)
+              : BLOQUES.map((b) => {
+                const ts = pendientes.filter((t) => mov(t).k === b.k);
+                return ts.length > 0 && (
+                  <section key={b.k} className={`dep-bloque cr-k-${b.k}`} aria-label={b.titulo}>
+                    <h2 className="dep-bloque-t"><Icon name={b.icono} size={20} />{b.titulo}<span>{ts.length}</span></h2>
+                    {grupos(ts).map((g) => <Grupo key={g.titulo} g={g} abierta={abierta} onAbrir={setAbierta} />)}
+                  </section>
+                );
+              })}
             {!!hechas.length && (
               <div className="dep-grupo">
                 <button type="button" className="dep-plegado" aria-expanded={verHechas} onClick={() => setVerHechas(!verHechas)}>
                   <Icon name={verHechas ? 'down' : 'chevron'} size={16} />Terminadas: controladas, {sentido === 'sale' ? 'ya salieron' : 'ya llegaron'} ({hechas.length})</button>
-                {verHechas && hechas.map((t) => <Fila key={t.clave} t={t} abierta={t.clave === abierta} onAbrir={() => setAbierta(t.clave)} />)}
+                {verHechas && hechas.map((t) => <Fila key={t.clave} t={t} etiqueta abierta={t.clave === abierta} onAbrir={() => setAbierta(t.clave)} />)}
               </div>
             )}
           </div>
@@ -315,7 +339,8 @@ function usePdv(q: string): PdvBuscado {
     let vivo = true;
     setSt((x) => ({ ...x, cargando: !x.res || x.res.pdv !== pdv, error: '' }));
     const h = window.setTimeout(() => {
-      http<BusquedaPdv>('GET', `/deposito/buscar?pdv=${pdv}`).then((res) => { if (vivo) setSt({ res, cargando: false, error: '' }); },
+      const pedida = Date.now();
+      http<BusquedaPdv>('GET', `/deposito/buscar?pdv=${pdv}`).then((res) => { if (vivo) setSt({ res: { ...res, tarjetas: res.tarjetas.map((t) => ({ ...t, pedida })) }, cargando: false, error: '' }); },
         (e: Error) => { if (vivo) setSt({ res: null, cargando: false, error: e.message }); });
     }, 350);
     return () => { vivo = false; window.clearTimeout(h); };
@@ -340,7 +365,7 @@ function PdvEnTodos({ b, abierta, onAbrir }: { b: PdvBuscado; abierta: string | 
           <div key={t.clave} className="dep-pdv-fila">
             {(i === 0 || r.tarjetas[i - 1].fecha !== t.fecha || (r.tarjetas[i - 1].hora || '') !== (t.hora || '')) &&
               <span className={`dep-pdv-fecha${t.fecha === r.hoy ? ' hoy' : t.fecha < r.hoy ? ' antes' : ''}`}>{t.fecha === r.hoy ? 'Hoy' : fechaLarga(t.fecha)}{t.hora ? ` · ${t.hora}` : ''}</span>}
-            <Fila t={t} abierta={t.clave === abierta} onAbrir={() => onAbrir(t.clave)} />
+            <Fila t={t} etiqueta abierta={t.clave === abierta} onAbrir={() => onAbrir(t.clave)} />
           </div>
         ))}
         {r.sin_fecha.length > 0 && <div className="dep-nota"><Icon name="calendar" size={16} />
@@ -376,7 +401,21 @@ const cantidades = (t: Pick<Tarjeta, 'productos'>) => {
   return `${items} ítem${items === 1 ? '' : 's'}${total ? ` · ${num.format(total)} producto${total === 1 ? '' : 's'}` : ''}`;
 };
 
-function Fila({ t, abierta, onAbrir }: { t: Tarjeta; abierta: boolean; onAbrir: () => void }) {
+// Qué movimiento es: color del Cronograma, ícono y palabra (movimientos.ts). En la tarjeta abierta y en las listas sin bloques.
+function EtiquetaMov({ t, grande }: { t: Tarjeta; grande?: boolean }) {
+  const m = mov(t);
+  return <span className={`dep-mov cr-k-${m.k}${grande ? ' grande' : ''}`}><Icon name={m.icono} size={grande ? 18 : 15} />{m.texto}</span>;
+}
+function Grupo({ g, etiqueta, abierta, onAbrir }: { g: { titulo: string; ts: Tarjeta[] }; etiqueta?: boolean; abierta: string | null; onAbrir: (c: string) => void }) {
+  return (
+    <div className="dep-grupo">
+      {g.titulo && <h3>{g.titulo}</h3>}
+      {g.ts.map((t) => <Fila key={t.clave} t={t} etiqueta={etiqueta} abierta={t.clave === abierta} onAbrir={() => onAbrir(t.clave)} />)}
+    </div>
+  );
+}
+// etiqueta: la fila dice qué movimiento es; adentro de un bloque ya lo dice el título.
+function Fila({ t, etiqueta, abierta, onAbrir }: { t: Tarjeta; etiqueta?: boolean; abierta: boolean; onAbrir: () => void }) {
   const { hoy } = useContext(HoyCtx);
   const e = estadoDe(t, hoy);
   const b = totalBultos(t.bultos);
@@ -384,14 +423,15 @@ function Fila({ t, abierta, onAbrir }: { t: Tarjeta; abierta: boolean; onAbrir: 
     <button type="button" data-clave={t.clave} className={`dep-fila${abierta ? ' on' : ''}`} aria-current={abierta || undefined} onClick={onAbrir}>
       <span className={`dep-estado e-${e.k}`}><span className="dep-estado-i" aria-hidden="true">{e.icono}</span>{e.texto}</span>
       <span className="dep-fila-txt">
+        {etiqueta && <EtiquetaMov t={t} />}
         {/* Orden de importancia (Rodrigo 18/12/2026): el N° de PDV bien grande, el cliente, de dónde viene (el proveedor o el
             impresor), si es evento, y cuántos ítems y cuántas unidades en total. */}
         <span className="dep-fila-pdv">{t.pdv ? <span className="dep-fila-pdv-num"><span className="dep-fila-pdv-l">PDV</span><span className="dep-fila-pdv-n">{t.pdv}</span></span> : <span className="dep-fila-pdv-l">Sin PDV</span>}
-          {t.evento && <span className="dep-evento"><Icon name="star" size={12} />Evento</span>}</span>
+          {t.evento && <span className="dep-evento"><Icon name="star" size={12} />Evento</span>}{t.beneficio && <span className="dep-beneficio" title="Beneficios al personal">Beneficio</span>}</span>
         <span className="dep-fila-titulo">{titulo(t)}</span>
-        {t.lugar && t.tipo !== 'entrega' && <span className="dep-fila-lugar"><Icon name={t.sentido === 'entra' ? 'truck' : 'printer'} size={14} />{lindo(t.lugar)}</span>}
+        {t.lugar && t.tipo !== 'entrega' && <span className={`dep-fila-lugar cr-k-${mov(t).k}`}><Icon name={mov(t).icono} size={15} />{lindo(t.lugar)}</span>}
         <span className="dep-fila-cant">{cantidades(t)}</span>
-        <span className="dep-fila-sub">{[t.que, t.sitio, t.parte ? `Parte ${t.parte}` : null, controlados(t)].filter(Boolean).join(' · ')}</span>
+        {(t.sitio || t.parte || controlados(t)) && <span className="dep-fila-sub">{[t.sitio, t.parte ? `Parte ${t.parte}` : null, controlados(t)].filter(Boolean).join(' · ')}</span>}
         <span className="dep-fila-pie">{t.hora && <span className="dep-hora">{t.hora}</span>}
           {(b || t.sentido === 'sale') && <span className={b ? 'dep-bultos' : 'dep-bultos sin'}><Icon name="box" size={15} />{b ? textoBultos(b) : 'Sin bultos'}</span>}
           {t.notas.length > 0 && <span className="dep-chat-hay" title={t.notas.join(' · ')}><Icon name="note" size={15} />Nota</span>}
@@ -419,8 +459,9 @@ function Detalle({ t, motivos, chatAparte, onVolver, onChat, onCambio }: { t: Ta
         <div className="dep-det-titulo">
           <span className={`dep-estado grande e-${e.k}`}><span className="dep-estado-i" aria-hidden="true">{e.icono}</span>{e.texto}</span>
           <div>
-            <h2>{titulo(t)}{t.evento && <span className="dep-evento"><Icon name="star" size={14} />Evento</span>}</h2>
-            <p>{[deDonde(t), t.pdv ? `PDV ${t.pdv}` : null, t.sitio, t.parte ? `Parte ${t.parte}` : null].filter(Boolean).join(' · ')}</p>
+            <EtiquetaMov t={t} grande />
+            <h2>{titulo(t)}{t.evento && <span className="dep-evento"><Icon name="star" size={14} />Evento</span>}{t.beneficio && <span className="dep-beneficio" title="Beneficios al personal">Beneficio</span>}</h2>
+            <p>{[t.tipo !== 'entrega' && t.lugar ? lindo(t.lugar) : null, t.pdv ? `PDV ${t.pdv}` : null, t.sitio, t.parte ? `Parte ${t.parte}` : null].filter(Boolean).join(' · ')}</p>
           </div>
         </div>
         <div className="dep-det-datos">
@@ -721,6 +762,7 @@ function ProductoCtl({ t, p, motivos, verifica, controla, bul, onCambio }: { t: 
         <span className="dep-producto-txt">
           <span className="dep-producto-cant">{entra && <small>Esperan</small>}{p.cantidad != null ? num.format(p.cantidad) : '–'}</span>
           <span className="dep-producto-nombre">{lindo(p.nombre)}</span>
+          {!!p.piezas?.length && <small className="muted">Con {p.piezas.map(lindo).join(p.piezas.length === 2 ? ' y ' : ', ')}</small>}
           {p.sin_logo && <ChipSinLogo grande />}
           {p.np && <span className="dep-np" title="NP del proveedor: el número de pedido que hay que pedir allá">NP proveedor <b>{p.np}</b></span>}
           {p.talles && <span className="dep-talles">{p.talles.map((x) => <span key={x.id}><b>{x.talle}</b> {x.cantidad != null ? num.format(x.cantidad) : '–'}</span>)}</span>}
@@ -732,7 +774,7 @@ function ProductoCtl({ t, p, motivos, verifica, controla, bul, onCambio }: { t: 
       {p.bocetos && p.bocetos.length > 0 && <div className="dep-producto-bocetos"><BocetosLista lista={p.bocetos} /></div>}
       {/* Bultos y foto real del producto: su propio renglón, a todo el ancho de la columna (antes iban dentro del texto, al
           lado de la foto, y el editor de bultos se salía de la tarjeta; Rodrigo 17/12/2026: «todo descuajeringado»). */}
-      <div className="dep-producto-acc"><BultosProducto p={p} bul={bul} /><FotoRealCtl t={t} p={p} controla={controla} onCambio={onCambio} /></div>
+      <div className="dep-producto-acc"><div className="dep-carga"><Renglones bul={bul} p={p} /></div><FotoRealCtl t={t} p={p} controla={controla} onCambio={onCambio} /></div>
 
       {/* El control (lo marcado, contar, OK/Problema): en la compu, a la derecha de la foto y los bultos; en el celular, abajo. */}
       <div className="dep-producto-ctl">
@@ -835,85 +877,157 @@ function ProductoCtl({ t, p, motivos, verifica, controla, bul, onCambio }: { t: 
 }
 
 // ---------- Bultos (Rodrigo 16/12/2026: «en cada producto la opción de agregar bultos, y los totales abajo») ----------
-// Cada producto tiene su «+ Bultos» (cantidad y medida; si viene en dos medidas, dos renglones). Abajo, «Bultos totales»: la
-// suma de los productos, o a mano cuando van combinados (un bulto con varios productos). Se guarda todo junto en la tarjeta
-// (POST /deposito/bultos con renglones: los de un producto llevan su id; los del total a mano, ninguno).
+// Cada producto tiene su carga siempre a la vista (29/12/2026, opción A): caja, cuántos entran y bultos; nada se abre ni corre lo
+// de abajo. Con cuántos entran, los bultos salen solos (porBulto.ts); si va en dos medidas, dos renglones. Abajo, «Bultos
+// totales»: la suma de los productos, o a mano cuando van combinados (un bulto con varios productos). Se guarda todo junto en la
+// tarjeta (POST /deposito/bultos con renglones: los de un producto llevan su id; los del total a mano, ninguno).
 const MEDIDAS_RENGLON: Array<{ k: Medida; nombre: string }> = [{ k: '40x30', nombre: '40×30' }, { k: '60x40', nombre: '60×40' }, { k: 'otra', nombre: 'Otra' }];
-// Lo que había sin detalle (anotado desde la Ruta o el Cronograma): el total a mano, un renglón por medida.
+// Lo que había sin detalle (anotado desde la Ruta o el Cronograma): el total a mano, un renglón por medida. Con un solo producto,
+// todos los bultos son de ese.
 function renglonesDe(t: Tarjeta): Renglon[] {
-  if (t.renglones?.length) return t.renglones.map((r) => ({ ...r }));
   const b = t.bultos;
-  return b ? MEDIDAS.flatMap((m, i) => (b[m.k] ? [{ cantidad: b[m.k], medida: MEDIDAS_RENGLON[i].k, detalle: null, productos: [] }] : [])) : [];
+  const rs: Renglon[] = t.renglones?.length ? t.renglones.map((r) => ({ ...r }))
+    : b ? MEDIDAS.flatMap((m, i) => (b[m.k] ? [{ cantidad: b[m.k], medida: MEDIDAS_RENGLON[i].k, detalle: null, productos: [] }] : [])) : [];
+  return t.productos.length === 1 ? rs.map((r) => (r.productos.length ? r : { ...r, productos: [t.productos[0].id] })) : rs;
 }
+const paraGuardar = (rs: Renglon[]) => rs.filter((r) => r.cantidad).map((r) => ({ cantidad: r.cantidad, medida: r.medida, detalle: r.detalle, productos: r.productos, ...(r.por_caja ? { por_caja: r.por_caja } : {}), ...(r.por_bulto ? { por_bulto: r.por_bulto } : {}) }));
 const medidaTexto = (r: Renglon) => (r.medida === 'otra' ? (r.detalle ? r.detalle.replace(/x/gi, '×') : 'otra medida') : r.medida.replace('x', '×'));
 const esManual = (r: Renglon) => r.productos.length !== 1;
 const textoRenglones = (rs: Renglon[]) => rs.filter((r) => r.cantidad).map((r) => `${num.format(r.cantidad!)} de ${medidaTexto(r)}`).join(' · ');
 
 // El estado de los bultos de la tarjeta abierta, con guardado solo (un segundo después del último cambio, y al cambiar de tarjeta).
+// Lo que se escribe manda: una respuesta del servidor nunca lo pisa si es de antes de guardarlo (guardarBultos.ts).
+const colaBultos = crearCola<Renglon[]>((clave, rs) => http('POST', '/deposito/bultos', { tarjeta: clave, renglones: paraGuardar(rs) }));
+const iguales = (a: Renglon[], b: Renglon[]) => JSON.stringify(paraGuardar(a)) === JSON.stringify(paraGuardar(b));
 function useBultos(t: Tarjeta, onCambio: () => void) {
   const toast = useToast();
-  const [rs, setRs] = useState<Renglon[]>(() => renglonesDe(t));
+  const clave = t.clave, pedida = t.pedida ?? 0;
+  const delServidor = () => colaBultos.propio(clave, pedida) ?? renglonesDe(t);
+  const [rs, setRs] = useState<Renglon[]>(delServidor);
   const [estado, setEstado] = useState<'' | 'guardando' | 'guardado'>('');
-  const pendiente = useRef<{ clave: string; rs: Renglon[] } | null>(null);
   const timer = useRef<number>();
-  const enviar = useCallback(() => {
-    const x = pendiente.current; pendiente.current = null; window.clearTimeout(timer.current);
-    if (!x) return;
-    setEstado('guardando');
-    const renglones = x.rs.filter((r) => r.cantidad).map((r) => ({ cantidad: r.cantidad, medida: r.medida, detalle: r.detalle, productos: r.productos }));
-    http('POST', '/deposito/bultos', { tarjeta: x.clave, renglones }).then(() => { setEstado('guardado'); onCambio(); },
-      (e: Error) => { setEstado(''); toast(`No se guardaron los bultos: ${e.message}`, true); });
-  }, [onCambio, toast]);
-  const firma = JSON.stringify([t.bultos, t.renglones]);
-  useEffect(() => { if (!pendiente.current) setRs(renglonesDe(t)); }, [firma]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setEstado(''); setRs(renglonesDe(t)); return () => enviar(); }, [t.clave]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cambio = useRef(onCambio); cambio.current = onCambio;
+  useEffect(() => colaBultos.escuchar({ estado: (k, e) => { if (k === clave) setEstado(e); }, listo: () => cambio.current(),
+    error: (m) => toast(`No se guardaron los bultos: ${m}`, true) }), [clave, toast]);
+  useEffect(() => { setEstado(''); setRs(delServidor()); return () => { window.clearTimeout(timer.current); colaBultos.enviar(); }; }, [clave]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Llegó algo nuevo del servidor. Si es lo mismo que hay, no se toca nada; lo que está a medio cargar (la caja elegida, sin los
+  // bultos) tampoco se pierde, salvo que ese producto ya venga con sus bultos.
+  useEffect(() => {
+    if (colaBultos.propio(clave, pedida)) return;
+    const nuevos = renglonesDe(t);
+    setRs((antes) => (iguales(nuevos, antes) ? antes : [...nuevos, ...antes.filter((r) => !r.cantidad && !nuevos.some((n) => n.productos.join() === r.productos.join()))]));
+  }, [clave, pedida, JSON.stringify([t.bultos, t.renglones])]); // eslint-disable-line react-hooks/exhaustive-deps
   const cambiar = (n: Renglon[], ya = false) => {
-    setRs(n); setEstado('');
-    pendiente.current = { clave: t.clave, rs: n };
+    setRs(n);
+    if (!colaBultos.pendiente(clave) && iguales(n, rs)) return;   // nada nuevo para guardar
+    setEstado('');
+    colaBultos.poner(clave, n);
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(enviar, ya ? 0 : 1000);
+    timer.current = window.setTimeout(colaBultos.enviar, ya ? 0 : 1000);
   };
-  return { rs, cambiar, estado, sinGuardar: !!pendiente.current };
+  return { rs, cambiar, estado, sinGuardar: colaBultos.pendiente(clave) };
 }
 type BultosEstado = ReturnType<typeof useBultos>;
 
-// Un renglón: cantidad y medida (y cuál, si es «Otra»).
-function RenglonBultos({ r, onCambio, onSacar }: { r: Renglon; onCambio: (c: Partial<Renglon>) => void; onSacar?: () => void }) {
+// Un número que se escribe (con el teclado numérico en el celular).
+function Numero({ etiqueta, valor, onCambio, nombre, foco }: { etiqueta: string; valor: number | null; onCambio: (n: number | null) => void; nombre: string; foco?: boolean }) {
+  return <label className="dep-num">{etiqueta}<input inputMode="numeric" autoFocus={foco} value={valor || ''} placeholder="0" aria-label={`${etiqueta}${nombre}`} onFocus={(e) => e.target.select()}
+    onChange={(e) => { const d = e.target.value.replace(/\D/g, '').slice(0, 6); onCambio(Number(d) || null); }} /></label>;
+}
+
+// Un renglón: la caja (y cuál, si es «Otra») y un dato, el que se elige: cuántos entran por bulto o cuántos bultos son. El otro se lee
+// abajo y nunca se escribe solo. En dos medidas, la primera pide los dos: lo que no entra ahí va en la que sigue.
+function RenglonBultos({ r, nombre, onCambio, onEntran, onBultos, onSacar, ultimo }: { r: Renglon; nombre: string; onCambio: (c: Partial<Renglon>) => void; onEntran?: (n: number | null) => void; onBultos: (n: number | null) => void; onSacar?: () => void; ultimo: boolean }) {
+  const modo = onEntran ? modoDe(r) : 'bultos';
+  const [eligio, setEligio] = useState(false);   // al elegir cómo cargar, el cursor va al campo
   return (
     <div className="dep-renglon">
-      <Contador etiqueta="Bultos" esperado={null} valor={r.cantidad} onCambio={(v) => onCambio({ cantidad: v })} />
-      <div className="dep-renglon-op" role="group" aria-label="Medida">
-        <span className="dep-renglon-et">de</span>
-        {MEDIDAS_RENGLON.map((m) => (
-          <button key={m.k} type="button" className={`dep-op${r.medida === m.k ? ' activo' : ''}`} aria-pressed={r.medida === m.k}
-            onClick={() => onCambio({ medida: m.k, detalle: m.k === 'otra' ? r.detalle : null })}>{m.nombre}</button>
-        ))}
-        {r.medida === 'otra' && <input className="dep-renglon-detalle" value={r.detalle ?? ''} placeholder="Ej.: 30x50" maxLength={30} aria-label="Qué medida"
-          onChange={(e) => onCambio({ detalle: e.target.value || null })} />}
-        {/* Sacar el renglón: al final de la fila de medidas, dentro del renglón (antes flotaba arriba a la derecha y en
-            pantallas angostas pisaba el «+»). */}
-        {onSacar && <button type="button" className="dep-renglon-sacar" aria-label="Sacar este renglón" title="Sacar este renglón" onClick={onSacar}><Icon name="trash" size={18} /></button>}
+      <div className="dep-num dep-caja"><span>Caja</span>
+        <div className="dep-seg" role="group" aria-label={`Caja${nombre}`}>
+          {MEDIDAS_RENGLON.map((m) => (m.k === 'otra' && r.medida === 'otra'
+            ? <input key={m.k} autoFocus={!r.detalle && !r.cantidad} value={r.detalle ?? ''} placeholder="30x50" maxLength={30} aria-label={`Qué medida${nombre}`} onChange={(e) => onCambio({ detalle: e.target.value || null })} />
+            : <button key={m.k} type="button" className={r.medida === m.k ? 'activo' : undefined} aria-pressed={r.medida === m.k} onClick={() => onCambio({ medida: m.k, detalle: null })}>{m.nombre}</button>))}
+        </div>
       </div>
+      {onEntran && ultimo && <div className="dep-num dep-modo"><span>Cargar por</span>
+        <div className="dep-seg dos" role="group" aria-label={`Cargar por${nombre}`}>
+          {([['entran', 'Entran'], ['bultos', 'Bultos']] as const).map(([k, n]) => <button key={k} type="button" className={modo === k ? 'activo' : undefined} aria-pressed={modo === k} onClick={() => { setEligio(true); onCambio({ modo: k }); }}>{n}</button>)}
+        </div>
+      </div>}
+      {onEntran && (!ultimo || modo === 'entran') && <Numero key="entran" etiqueta="Entran por bulto" valor={r.por_caja ?? null} onCambio={onEntran} nombre={nombre} foco={eligio} />}
+      {(!ultimo || modo === 'bultos') && <Numero key="bultos" etiqueta="Cuántos bultos" valor={r.cantidad} onCambio={onBultos} nombre={nombre} foco={eligio} />}
+      {onSacar && <button type="button" className="dep-renglon-sacar" aria-label={`Sacar esta medida${nombre}`} title="Sacar esta medida" onClick={onSacar}><Icon name="trash" size={18} /></button>}
     </div>
   );
 }
 
-// Los renglones de un grupo (los de un producto, o los del total a mano), editables, con «+ otra medida».
-// Abajo, en un mismo renglón: «Agregar otra medida» (liviano, docs/BOTONES.md tipo 9) a la izquierda y lo que cierra
-// (`pie`: «Listo», o «Volver a la suma…») a la derecha.
-function Renglones({ bul, de, nuevo, pie }: { bul: BultosEstado; de: (r: Renglon) => boolean; nuevo: () => Renglon; pie?: ReactNode }) {
-  const mios = bul.rs.map((r, i) => ({ r, i })).filter((x) => de(x.r));
-  const editar = (i: number, c: Partial<Renglon>) => bul.cambiar(bul.rs.map((r, k) => (k === i ? { ...r, ...c } : r)));
+// Los renglones de un grupo: los de un producto (`p`), o los del total a mano. Siempre hay uno a la vista, aunque esté vacío.
+function Renglones({ bul, p, pie }: { bul: BultosEstado; p?: Producto; pie?: ReactNode }) {
+  const [cada, setCada] = useState(false);
+  const mios = bul.rs.flatMap((r, i) => ((p ? r.productos.length === 1 && r.productos[0] === p.id : esManual(r)) ? [i] : []));
+  // La primera vez, la caja que más se usó con este producto; si no, 40×30.
+  const usual = mios.length ? undefined : p?.entran_antes?.[0];
+  const nuevo: Renglon = { cantidad: null, medida: usual?.medida ?? '40x30', detalle: usual?.detalle ?? null, productos: p ? [p.id] : [] };
+  const ver = mios.length ? mios.map((i) => bul.rs[i]) : [nuevo];
+  const total = p?.cantidad ?? null;
+  // Los míos quedan en su lugar; uno nuevo va al final.
+  const poner = (n: Renglon[]) => bul.cambiar([...bul.rs.flatMap((r, i) => { const k = mios.indexOf(i); return k < 0 ? [r] : n[k] ? [n[k]] : []; }), ...n.slice(mios.length)]);
+  const editar = (k: number, c: Partial<Renglon>) => poner((p ? recalcular<Renglon> : (_: number | null, x: Renglon[]) => x)(total, ver.map((r, i) => (i === k ? { ...r, ...c } : r))));
+  const nombre = p ? ` de ${lindo(p.nombre)}` : '';
+  // Cuántos entraron otras veces en la caja elegida: se sugiere, y se usa con un toque.
+  const antes = p?.cantidad && ver.every((r) => !r.cantidad && !r.por_caja)
+    ? p.entran_antes?.find((a) => a.medida === ver[0].medida && (a.medida !== 'otra' || !ver[0].detalle || a.detalle === cajaPlana(ver[0].detalle))) : undefined;
+  const como = p ? resumenBultos(total, ver) : null;
+  const hay = ver.reduce((a, r) => a + (r.cantidad ?? 0), 0);
+  const aMano = !!total && hay > 1 && hay <= Math.min(MAX_A_MANO, total) && ver.some((r) => r.cantidad && !r.por_caja);
   return (
     <>
-      {mios.map(({ r, i }) => <RenglonBultos key={i} r={r} onCambio={(c) => editar(i, c)} onSacar={() => bul.cambiar(bul.rs.filter((_, k) => k !== i), true)} />)}
+      {ver.map((r, k) => <RenglonBultos key={k} r={r} nombre={k ? `${nombre}, medida ${k + 1}` : nombre} ultimo={k === ver.length - 1} onCambio={(c) => editar(k, c)}
+        onEntran={total ? (n) => editar(k, conEntran(total, ver, k, n)) : undefined} onBultos={(n) => editar(k, p ? conBultos(ver, k, n) : { cantidad: n })}
+        onSacar={ver.length > 1 ? () => bul.cambiar(bul.rs.filter((_, i) => i !== mios[k]), true) : undefined} />)}
       <div className="dep-renglon-pie">
-        <button type="button" className="dep-link dep-renglon-mas" onClick={() => bul.cambiar([...bul.rs, nuevo()])}>
-          <Icon name="plus" size={18} />{mios.length ? 'Agregar otra medida' : 'Agregar bultos'}</button>
+        {antes ? <>
+          <span className="dep-como">{textoAntes(antes)}</span>
+          <button type="button" className="dep-b dep-usar" onClick={() => editar(0, { ...conEntran(total, ver, 0, antes.por_caja), detalle: ver[0].detalle ?? antes.detalle })}>Usar {num.format(antes.por_caja)}</button>
+        </> : <>
+          {como && <span className={`dep-como${como.mal ? ' mal' : hay ? ' bien' : ''}`} role="status">{como.texto}</span>}
+          <span className="dep-renglon-acc">
+            {aMano && <button type="button" className="dep-link" onClick={() => setCada(true)}>Corregir cada bulto</button>}
+            {hay > 0 && <button type="button" className="dep-link dep-renglon-mas" onClick={() => poner([...ver, { cantidad: null, medida: ver.some((r) => r.medida === '40x30') ? '60x40' : '40x30', detalle: null, productos: nuevo.productos }])}><Icon name="plus" size={16} />Otra medida</button>}
+          </span>
+        </>}
         {pie}
       </div>
+      {cada && p && total && <CadaBulto p={p} total={total} rs={ver} onCerrar={() => setCada(false)} onListo={(xs) => { setCada(false); poner(conCadaBulto(ver, xs)); }} />}
     </>
   );
+}
+
+// Cuántos van en cada bulto (Rodrigo 29/12/2026): arranca como está repartido y se corrige el que haga falta. Tiene que sumar lo que
+// lleva el producto: arriba dice siempre cuánto falta o sobra.
+function CadaBulto({ p, total, rs, onCerrar, onListo }: { p: Producto; total: number; rs: Renglon[]; onCerrar: () => void; onListo: (xs: number[]) => void }) {
+  const [xs, setXs] = useState<number[]>(() => cadaBulto(total, rs));
+  const cajas = rs.flatMap((r) => Array.from({ length: r.cantidad ?? 0 }, () => medidaTexto(r)));
+  const falta = total - xs.reduce((a, b) => a + b, 0), vacios = xs.filter((x) => !x).length;
+  const ultimo = xs[xs.length - 1] + falta;
+  const bien = !falta && !vacios;
+  // En el body: adentro de la carga (un contenedor que mide su ancho) la ventana quedaría recortada.
+  return createPortal(
+    <Modal title="Cuántos van en cada bulto" onClose={onCerrar} footer={<>
+      <button type="button" className="btn" onClick={onCerrar}>Cancelar</button>
+      <button type="button" className="btn primary" disabled={!bien} onClick={() => onListo(xs)}>Listo</button></>}>
+      <div className="dep-cada">
+        <div className="dep-cada-cab">
+          <p>{lindo(p.nombre)}: <b>{num.format(total)}</b> en {xs.length} bultos</p>
+          <div className="dep-cada-falta"><span className={bien ? 'bien' : 'mal'} role="status">{falta > 0 ? `Faltan ${num.format(falta)}` : falta < 0 ? `Sobran ${num.format(-falta)}` : vacios ? 'Hay un bulto vacío' : 'Suma justo'}</span>
+            {falta !== 0 && ultimo > 0 && <button type="button" className="dep-link" onClick={() => setXs([...xs.slice(0, -1), ultimo])}>{falta > 0 ? 'Sumarlos al último' : 'Sacarlos del último'}</button>}
+            {!falta && total >= xs.length && <button type="button" className="dep-link" onClick={() => setXs(partes(total, xs.length))}>Repartir parejo</button>}</div>
+        </div>
+        <div className="dep-cada-lista">
+          {xs.map((x, i) => <Numero key={i} etiqueta={`Bulto ${i + 1}`} nombre={rs.length > 1 ? `, ${cajas[i]}` : ''} valor={x} onCambio={(n) => setXs(xs.map((y, k) => (k === i ? n ?? 0 : y)))} />)}
+        </div>
+      </div>
+    </Modal>, document.body);
 }
 
 // En cada producto, además de los bultos: la «Foto real» al salir o al entrar (Rodrigo 16/12/2026: «por cada producto una
@@ -1042,26 +1156,6 @@ function VisorBoceto({ b, onClose }: { b: Boceto; onClose: () => void }) {
   );
 }
 
-// En cada producto: «+ Bultos», o lo anotado («3 de 40×30»), que se abre para cambiarlo.
-function BultosProducto({ p, bul }: { p: Producto; bul: BultosEstado }) {
-  const mios = bul.rs.filter((r) => r.productos.length === 1 && r.productos[0] === p.id);
-  const [abierto, setAbierto] = useState(false);
-  const n = mios.reduce((a, r) => a + (r.cantidad ?? 0), 0);
-  if (!abierto) {
-    return <button type="button" className={`dep-bultos-prod${n ? '' : ' vacio'}`} onClick={() => {
-      if (!mios.length) bul.cambiar([...bul.rs, { cantidad: null, medida: '40x30', detalle: null, productos: [p.id] }]);
-      setAbierto(true);
-    }}><Icon name="box" size={18} />{n ? `${textoBultos(n)}: ${textoRenglones(mios)}` : '+ Bultos'}</button>;
-  }
-  return (
-    <div className="dep-bultos-prod-ed">
-      <span className="dep-bultos-prod-tit"><Icon name="box" size={18} />Bultos de este producto</span>
-      <Renglones bul={bul} de={(r) => r.productos.length === 1 && r.productos[0] === p.id} nuevo={() => ({ cantidad: null, medida: '40x30', detalle: null, productos: [p.id] })}
-        pie={<button type="button" className="dep-b" onClick={() => setAbierto(false)}>Listo</button>} />
-    </div>
-  );
-}
-
 // Abajo: «Bultos totales». La suma de los productos; o a mano, cuando van combinados (un bulto con varios productos).
 function BultosCtl({ t, bul }: { t: Tarjeta; bul: BultosEstado }) {
   const manual = bul.rs.filter(esManual);
@@ -1075,16 +1169,16 @@ function BultosCtl({ t, bul }: { t: Tarjeta; bul: BultosEstado }) {
   return (
     <div className="dep-bultos-ctl" data-sin-guardar={bul.sinGuardar || undefined}>
       <div className="dep-bultos-cab"><Icon name="box" size={22} /><b>{total ? `Bultos totales: ${num.format(total)}` : 'Bultos totales'}</b>
-        <span>{total ? textoRenglones(cuentan) : 'Todavía no se anotaron: tocá «+ Bultos» en cada producto'}</span>
+        <span>{total ? textoRenglones(cuentan) : 'Todavía no se anotaron: van en cada producto'}</span>
         <span className="dep-bultos-estado" role="status">{bul.estado === 'guardando' ? 'Guardando…' : bul.estado === 'guardado' ? '✓ Guardado' : bul.sinGuardar ? 'Sin guardar…' : ''}</span></div>
-      {!aMano && !editando && <div className="dep-bultos-pie">
+      {!aMano && !editando && t.productos.length > 1 && <div className="dep-bultos-pie">
         <span>{deProductos ? 'Es la suma de los productos.' : ''}</span>
-        <button type="button" className="dep-b" onClick={() => { setEditando(true); if (!manual.length) bul.cambiar([...bul.rs, { cantidad: null, medida: '40x30', detalle: null, productos: [] }]); }}>
+        <button type="button" className="dep-b" onClick={() => setEditando(true)}>
           Poner el total a mano (van combinados)</button>
       </div>}
       {(aMano || editando) && <>
         <span className="dep-bultos-nota">A mano: cuando un bulto lleva varios productos. Este es el total que ven la Ruta y el Cronograma{deProductos ? ` (los productos suman ${num.format(deProductos)})` : ''}.</span>
-        <Renglones bul={bul} de={esManual} nuevo={() => ({ cantidad: null, medida: '40x30', detalle: null, productos: [] })}
+        <Renglones bul={bul}
           pie={<button type="button" className="dep-link" onClick={() => { setEditando(false); bul.cambiar(bul.rs.filter((r) => !esManual(r)), true); }}>
             Volver a la suma de los productos</button>} />
       </>}

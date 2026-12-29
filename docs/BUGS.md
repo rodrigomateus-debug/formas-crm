@@ -40,7 +40,12 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 | Agregar un aviso de Salud del Hub | Compares contra la hora en que se midió y sepas cada cuánto tiene que pasar | [20](#20-un-aviso-que-suena-todos-los-días) |
 | Dibujar una marca, un ícono o un color | Salga de la empresa (`src/empresa.ts`, `web/temas/`, `LogoCarga.tsx`), no fijo en la pantalla | [21](#21-un-hub-con-la-marca-del-otro) |
 | Escribir una prueba | Los números de PDV salgan de un rango que no use otra; las fechas «hace N horas» valgan a cualquier hora; el SQL vaya por `test/enLaBase.mjs` | [16](#16-pruebas-que-fallan-al-azar) |
+| Imprimir algo en un papel que no es A4 | Haya una prueba para medir: el papel lo decide el driver, no la página | [23](#23-el-rótulo-salía-achicado-o-cortado) |
+| Dividir algo que después se puede borrar | Lo que llevaba la parte borrada vuelva a la otra: la suma no puede cambiar | [24](#24-al-borrar-una-entrega-dividida-se-perdía-la-cantidad) |
+| Guardar solo mientras se escribe | Una respuesta vieja no pise lo escrito y los guardados vayan de a uno | [25](#25-los-bultos-parpadeaban-al-escribir-y-borrar) |
+| Sumar o listar artículos de Producción | Un artículo desglosado y sus piezas no se cuenten los dos (`src/worker/kits.ts`) | [26](#26-el-artículo-desglosado-se-contaba-dos-veces) |
 | Armar una redirección con algo que mandó el usuario | Sea una ruta interna: no alcanza con que empiece con barra, validá el destino | [22](#22-la-vuelta-del-login-tiene-que-ser-una-ruta-interna) |
+| Usar un modelo de IA | Sea `MODELO` o `MODELO_RESUMEN`, que se controlan todos los días | [27](#27-un-modelo-de-ia-que-el-proveedor-dio-de-baja) |
 
 ## Base de datos (D1)
 
@@ -53,7 +58,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   - Un índice poco selectivo que le gana al bueno: buscaba los artículos de un pedido o de un PDV por `es_pdv`, que es
     igual en casi todos.
   - Un `JOIN` que arranca por la tabla grande: para llegar a los pocos mensajes internos o a los negocios de una empresa,
-    recorría miles de fichas. O una comparación que el índice no cubre (`COLLATE NOCASE`, `LIKE 'algo:%'`).
+    recorría miles de fichas (o todas las tareas del Hub, para la próxima actividad de las tarjetas del tablero). O una comparación que el índice no cubre (`COLLATE NOCASE`, `LIKE 'algo:%'`).
 - **Cómo se arregló.** El `OR` pasó a ser dos búsquedas (`UNION ALL` o dos `EXISTS`), cada una por su índice, con
   `CROSS JOIN` cuando hace falta fijar el orden. Para Producción, índices que empiezan por lo que se busca
   (`(pdv_task, es_pdv, estado)`, `(record_id, es_pdv)`). PRs #436, #443, #461, #468, #477, #504 y #506.
@@ -271,6 +276,8 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **El pie de las columnas no se alcanzaba.** En una notebook Full HD con Windows al 150 % (1280 × 600) los filtros ocupaban el alto, el
   tablero tiene un mínimo y la página no se desplazaba (`overflow: hidden`): el total de cada etapa y la barra para correrlo quedaban
   afuera. Los filtros ocupan menos y, si igual no entra, la página se desplaza (`web/src/pantallaChica.css`).
+- **Depósito se corría 6 px de costado en el celular (29/12/2026).** Una columna `1fr` no baja del ancho de lo que tiene adentro: «Sale» y
+  «Entra» la ensanchaban. Va `minmax(0, 1fr)`. Prueba: `test/pantalla-tipos-movimiento.test.mjs`.
 - **Achicar una foto le ponía fondo negro (28/12/2026).** Un PNG transparente pasado a JPEG quedaba en negro: `achicarImagen` pinta
   primero de blanco (#608). Todavía no tiene prueba.
 - **Qué cuidar.** Usar `useFloating` para lo que flota. Probar con textos largos, ancho de celular y poco alto (1280 × 600).
@@ -409,6 +416,58 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   que empiece con barra, validá el destino. Las vueltas de OAuth (`src/worker/conectar.ts`) van contra la lista que registró
   Claude.
 - **Prueba.** `test/login.test.mjs` (el bucle «No se vuelve a otro sitio»).
+
+### 23. El rótulo salía achicado o cortado
+
+- **Qué pasó.** En la primera prueba en la Zebra (29/12/2026) el rótulo salió a la mitad del tamaño, o entero pero cortado a la derecha.
+- **Por qué.** El driver tenía cargado un papel de unos 50 mm de ancho en un rollo de 100. La hoja pide su tamaño (`@page`), pero el
+  navegador la acomoda al papel del driver. Con un papel de 2 × 4 pulgadas se repite el mismo dibujo achicado.
+- **Cómo se arregló.** Se configura en cada computadora. La pantalla suma los pasos y una etiqueta de prueba para medir con regla.
+  De paso, «Depósito , Calle» dejaba la coma colgada al empezar el renglón: se acomoda al dibujar.
+- **Qué cuidar.** Un PDF correcto no prueba que la impresora esté bien: medir la etiqueta impresa.
+- **Prueba.** `test/rotulos.test.mjs` («una hoja por etiqueta», «una coma suelta»).
+
+### 24. Al borrar una entrega dividida se perdía la cantidad
+
+- **Qué pasó.** En el Rotulador, al dividir una entrega y borrar una de las dos, el PDV quedaba con menos productos que los del pedido (29/12/2026).
+- **Por qué.** Borrar sacaba la entrega de la lista sin mirar que lo que llevaba había salido de otra.
+- **Cómo se arregló.** Cada entrega recuerda de cuál salió (`grupo`) y al borrarla lo suyo vuelve a otra del mismo grupo. PR #633.
+- **Qué cuidar.** Lo guardado en el navegador antes del cambio no trae `grupo`: se deduce al leerlo. Una entrega que ya vino separada del Hub solo se saca.
+- **Pruebas.** `test/rotulador.test.mjs`.
+
+### 25. Los bultos parpadeaban al escribir y borrar
+
+- **Qué pasó.** En Depósito, al escribir y borrar «Entran por bulto» o «Bultos», los campos se vaciaban y volvían a llenarse solos (29/12/2026).
+- **Por qué.** Cada guardado volvía a pedir el día. Si mientras tanto se seguía escribiendo, esa respuesta traía lo de antes y pisaba lo escrito, hasta
+  que llegaba la siguiente. Además, dos guardados podían viajar juntos y llegar al revés.
+- **Cómo se arregló.** Se guarda de a uno y en orden, y una respuesta pedida antes de terminar de guardar no toca lo escrito
+  (`web/src/deposito/guardarBultos.ts`). Si no se pudo guardar, lo escrito queda en la pantalla y se vuelve a mandar con el próximo cambio.
+- **Qué cuidar.** Un campo con guardado solo no se llena con cualquier respuesta: hay que saber cuándo se pidió. Probarlo con conexión lenta; en local,
+  con todo rápido, no se ve. Y dos campos no se escriben uno al otro: uno manda y el otro se muestra como resultado.
+- **De paso.** Al recordar cuántos entran, una tarjeta con todos los productos genéricos mandaba un `batch` vacío y D1 contestaba «No SQL
+  statements detected»: antes de `db.batch(lista)`, mirar que la lista tenga algo. Se vio al juntar los PRs, antes de publicar.
+- **Pruebas.** `test/pantalla-bultos.test.mjs` y `test/deposito.test.mjs` («recuerda cuántos entran»).
+
+### 26. El artículo desglosado se contaba dos veces
+
+- **Qué pasó.** Con un producto desglosado en piezas, el Cronograma, el Depósito y los rótulos mostraban en la entrega el original y
+  también cada pieza: 100 unidades en 3 piezas salían como 400. Y había que cargar las mismas fechas en el original y en cada pieza.
+- **Por qué.** El original y sus piezas son filas iguales de `produccion`; cada consulta tenía que acordarse de separarlas y casi
+  ninguna lo hacía.
+- **Cómo se arregló.** El original es el resumen de sus piezas (`src/worker/kits.ts`): en una entrega va solo él y en lo demás, solo las piezas.
+- **Qué cuidar.** Una consulta nueva sobre `produccion` que sume o liste artículos usa `SIN_PIEZAS_SQL` (el producto) o
+  `SIN_DESGLOSAR_SQL` (lo que se trabaja), nunca los dos juntos.
+- **Pruebas.** `test/kits-resumen.test.mjs`.
+
+### 27. Un modelo de IA que el proveedor dio de baja
+
+- **Qué pasó.** La IA del Boceteador contestaba «The model `gpt-5-mini` has been deprecated» y nadie podía modificar logos ni fotos (29/12/2026).
+- **Por qué.** El modelo estaba escrito fijo en el código. OpenAI había avisado la baja seis meses antes y nada la miraba.
+- **Cómo se arregló.** El Boceteador usa el modelo más nuevo vigente y, si uno cae, prueba el siguiente. Salud del Hub controla todos los días que
+  los modelos del Hub y del Boceteador existan y si ya tienen fecha de baja (`src/worker/modelosIa.ts`).
+- **Qué cuidar.** Un modelo nuevo en el Hub usa `MODELO` (remitos.ts) o `MODELO_RESUMEN` (darwin.ts), que son los que se controlan. Reintentar con
+  otro modelo solo si el error es del modelo: por saldo, límite o contenido se gasta dos veces. El error del proveedor nunca va a la pantalla.
+- **Pruebas.** `test/modelos-ia.test.mjs`.
 
 ## Para sumar una entrada
 

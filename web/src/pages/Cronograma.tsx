@@ -1,3 +1,4 @@
+import { ChipBeneficio } from '../components';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Cargando } from '../lib';
 import { createPortal } from 'react-dom';
@@ -40,7 +41,7 @@ export const llega = (t: Tipo) => t === 'ingreso' || t === 'ingreso_impresor';
 export interface Mov {
   id: string; tipo: Tipo; fecha: string; task_id: string; pdv_task: string; npdv: string | null; cliente: string | null; unidad: string | null;
   record_id: number | null; articulo: string; cantidad: number | null; estado: string; lugar: string | null; company_id: number | null;
-  hecho: boolean; hecho_por: number | null; evento: boolean; avisos: string[]; url: string | null; dominio?: string | null;
+  hecho: boolean; hecho_por: number | null; evento: boolean; beneficio?: boolean; avisos: string[]; url: string | null; dominio?: string | null;
   expreso?: { nombre: string; guia: string | null } | null;
   chofer?: string | null;     // quién hace la parada ese día (el chofer o el expreso de su recorrido); no viene en los ingresos
   retira_en?: string | null;  // lo retira el cliente en Formas: no es parada de nadie
@@ -60,6 +61,7 @@ export interface Mov {
   // Una prenda en varios talles es un producto (talles.ts): su talle, la clave del producto y el nombre sin el talle. La
   // tarjeta los muestra en un renglón, con el desglose de talles.
   talle?: string | null; grupo?: string | null; producto?: string | null;
+  piezas?: string[];          // la entrega de un artículo desglosado: qué lleva armado (kits.ts)
   // Para la vendedora, lo de un pedido que no es suyo (cronogramaVentas.ts): sin cliente, PDV ni productos, con la zona.
   ajeno?: boolean; zona?: string | null;
   owner_id?: number | null;   // el comercial: el dueño del pedido (filtro «Comercial»)
@@ -130,9 +132,12 @@ export function lindo(s: string | null | undefined): string {
 export const idsYLugares = (movs: Array<Pick<Mov, 'task_id' | 'dir'>>) => ({ ids: movs.map((m) => m.task_id), dirs: movs.map((m) => m.dir ?? null) });
 export const cantidad = (m: { cantidad: number | null; articulo: string; enviado?: { cantidad: number } | null }) => { const c = m.enviado?.cantidad ?? m.cantidad; return [c != null ? num.format(c) : '', m.articulo].filter(Boolean).join(' '); };
 
+// «Bolígrafo y Caja», «Taza, Mate y Bolsa»: las piezas que lleva armadas un producto.
+export const enumerar = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}` : xs[0] ?? '');
+
 // Una tarjeta: los artículos de un PDV que tienen el mismo movimiento, el mismo día, en el mismo lugar.
 // `parada`: va en la ruta del día (no es un ingreso ni lo retira el cliente), así que se le elige el chofer.
-export interface Tarjeta { key: string; tipo: Tipo; fecha: string; titulo: string; pdv: string; para: string; movs: Mov[]; hecho: boolean; evento: boolean; avisos: string[]; record_id: number | null; dominio: string | null; crudo: string;
+export interface Tarjeta { key: string; tipo: Tipo; fecha: string; titulo: string; pdv: string; para: string; movs: Mov[]; hecho: boolean; evento: boolean; beneficio?: boolean; avisos: string[]; record_id: number | null; dominio: string | null; crudo: string;
   parada: boolean; chofer: string | null; retira_en: string | null }
 export function tarjetas(movs: Mov[]): Tarjeta[] {
   const m = new Map<string, Tarjeta>();
@@ -152,6 +157,7 @@ export function tarjetas(movs: Mov[]): Tarjeta[] {
     t.movs.push(x);
     t.hecho = t.hecho && x.hecho;
     t.evento = t.evento || x.evento;
+    t.beneficio = t.beneficio || x.beneficio;
     for (const a of x.avisos) if (!t.avisos.includes(a)) t.avisos.push(a);
   }
   // Primero lo pendiente y, adentro, los eventos; lo hecho al final.
@@ -872,7 +878,7 @@ function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando
         })()}
         {t.retira_en && <span className="cr-tag" title="Lo retira el cliente: no es parada de ningún recorrido">Retira en {t.retira_en}</span>}
         {t.movs[0]?.hora && <span className="cr-tag fija" title="Hora fijada en la ruta del día"><Icon name="timer" size={11} />{t.movs[0].hora}</span>}
-        {t.evento && <ChipEvento />}<ChipInterno recordId={t.record_id} />
+        {t.evento && <ChipEvento />}{t.beneficio && <ChipBeneficio />}<ChipInterno recordId={t.record_id} />
       </div>
       {desp && <FilaDespacho d={desp} tipo={t.tipo} reloj={colgado ? null : reloj} reprogramar={!!colgado && (desp.estado === 'listo' || desp.estado === 'remitido')}
         sincro={t.tipo === 'entrega' && t.record_id ? <BotonSincronizar chico id={t.record_id} onListo={onSincronizado} /> : undefined} />}
@@ -920,7 +926,8 @@ function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando
                 {expandida && <FotoProducto url={m.foto} nombre={m.articulo} />}
                 {puede && onEnviado ? <button type="button" className="cr-t-cant num" title={m.enviado ? `Se ${t.tipo === 'egreso' ? 'mandan' : 'reciben'} ${num.format(m.enviado.cantidad)} (el pedido es de ${m.cantidad != null ? num.format(m.cantidad) : '—'})${m.enviado.motivo ? `: ${m.enviado.motivo}` : ''}${m.enviado.por ? ` · ${m.enviado.por.split(' ')[0]}` : ''}. Clic para cambiarlo.` : 'Anotar la cantidad que realmente va (demasía)'}
                   onClick={() => onEnviado(m)}>{cant}</button> : <b className="num">{cant}</b>}
-                <span>{m.articulo}{m.dir != null && <LugarEntrega m={m} />}{npDe(m)}{m.enviado && dif !== 0 && <em className="cr-t-demasia">{dif > 0 ? `+${num.format(dif)} de más` : `${num.format(dif)}`}</em>}</span>
+                <span>{m.articulo}{m.dir != null && <LugarEntrega m={m} />}{npDe(m)}{m.enviado && dif !== 0 && <em className="cr-t-demasia">{dif > 0 ? `+${num.format(dif)} de más` : `${num.format(dif)}`}</em>}
+                  {!!m.piezas?.length && <small className="cr-t-piezas">Con {enumerar(m.piezas)}</small>}</span>
               </div>
             );
           })}

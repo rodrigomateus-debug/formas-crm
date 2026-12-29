@@ -1,3 +1,4 @@
+import { sinBeneficiosSql } from '../../web/src/beneficiosRegla';
 import type { Ctx } from './env';
 import { HttpError } from './env';
 import { associate } from './associations';
@@ -118,7 +119,7 @@ export async function vincularPedido(db: D1Database, ctx: Ctx, orderId: number, 
 
 // Los pedidos recientes que siguen sin negocio (por si el número se cargó después, o el pedido llegó antes que su empresa).
 export async function vincularPendientes(db: D1Database, ctx: Ctx, dias = 30, max = 60) {
-  const { results } = await db.prepare(`SELECT r.id FROM records r WHERE r.object_type = 'order' AND r.archived = 0 AND r.created_at >= ?
+  const { results } = await db.prepare(`SELECT r.id FROM records r WHERE r.object_type = 'order' AND r.archived = 0 AND ${sinBeneficiosSql()} AND r.created_at >= ?
       AND NOT EXISTS (SELECT 1 FROM associations x JOIN records d ON d.id = x.to_id AND d.archived = 0 WHERE x.from_id = r.id AND x.to_type = 'deal')
     ORDER BY r.created_at DESC LIMIT ?`).bind(new Date(Date.now() - dias * 86_400_000).toISOString(), max).all<{ id: number }>();
   let asociados = 0;

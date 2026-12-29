@@ -233,6 +233,13 @@ textarea.input { height: auto; min-height: 90px; padding: 8px 10px; resize: vert
 .input.select-like:disabled::after { background: var(--ui-ink-3); }
 .select-pop { z-index: 200; display: flex; flex-direction: column; background: var(--ui-surface); border-radius: var(--r-panel); box-shadow: var(--shadow-pop); overflow: hidden;
   font-size: 13px; color: var(--ui-ink); animation: pop-in var(--dur) var(--ease-out); }
+.select-aviso { flex: none; padding: 8px 14px 4px; font-size: 12px; color: var(--ui-ink-2); }
+.cal-pop > .select-aviso { padding: 4px 6px 8px; }
+.piezas-hoy { margin: 0; display: grid; gap: 6px; }
+.piezas-hoy > div { display: flex; justify-content: space-between; gap: 16px; }
+.piezas-hoy dt { min-width: 0; overflow-wrap: anywhere; }
+.piezas-hoy dd { margin: 0; text-align: right; font-weight: 500; }
+.piezas-hoy dd.muted { font-weight: 400; }
 .select-search { padding: 6px 6px 2px; flex: none; }
 .select-list { position: relative; padding: 4px; overflow-y: auto; min-height: 0; flex: 1; overscroll-behavior: contain; }
 .select-opt { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 6px 10px; border-radius: var(--r-control); cursor: pointer; line-height: 1.3; }
@@ -600,6 +607,9 @@ th.numcol > .th-orden { justify-content: flex-end; }
 .saldo-barra { height: 6px; border-radius: 999px; background: color-mix(in srgb, var(--s) 22%, var(--ui-surface)); overflow: hidden; }
 .saldo-barra i { display: block; height: 100%; border-radius: 999px; background: var(--s); }
 .saldo-caja-det { font-size: 12.5px; color: var(--ui-ink); }
+.chip-beneficio { flex: none; font-size: 11px; font-weight: 600; line-height: 18px; padding: 0 7px; border-radius: var(--r-pill); background: var(--ui-info-soft); color: var(--ui-info-ink); white-space: nowrap; }
+.beneficio-aviso { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 8px; }
+.beneficio-aviso p { margin: 0; flex: 1 1 100%; }
 .chip-evento.con-icono { display: inline-flex; align-items: center; gap: 3px; }
 /* «Chat en Darwin» (components.tsx): el ícono en el verde de WhatsApp, para que se entienda adónde lleva. */
 /* Botones de chat con los colores de cada marca (ChatDarwin y ChatWhatsApp en components.tsx): Darwin en su azul
@@ -1211,10 +1221,11 @@ table.grid tr:hover td.name .peek { background: var(--ui-surface); box-shadow: -
 .prod-boceto.esperando_cliente { color: var(--ui-warning-ink); font-weight: 600; }
 .prod-boceto.para_aprobar { color: var(--ui-ink); font-weight: 600; }
 .prod-boceto.sin_dato { color: var(--accent-ink); }
-/* El iconito de bocetos (IconoBoceto, IconoBocetoPdv): verde, asignado; naranja, falta asignar; en el PDV, con la cuenta al lado. */
+/* El iconito de bocetos (IconoBoceto, IconoBocetoPdv): verde, asignado; naranja, falta asignar; rojo, no hay ninguno. En el PDV, con la cuenta al lado. */
 .icono-boceto { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 16px; padding: 0; border: 0; border-radius: 8px; background: none; font: inherit; font-size: 11.5px; font-weight: 600; line-height: 16px; color: var(--ui-ink-2); font-variant-numeric: tabular-nums; }
 .icono-boceto > i { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--ui-positive); color: var(--ui-surface); }
 .icono-boceto.sin_asignar > i { background: var(--ui-pending); }
+.icono-boceto.falta > i { background: var(--ui-negative); }
 .icono-boceto svg, .prod-art-t .icono-boceto svg { color: inherit; stroke-width: 2.4; }
 button.icono-boceto { cursor: pointer; }
 button.icono-boceto:hover { filter: brightness(1.12); }
@@ -1420,6 +1431,10 @@ table.prod-grid tr.prod-art-pieza td.prod-nombre::after { width: calc(var(--sub)
 table.prod-grid tr.prod-art .prod-sub-btn { position: absolute; left: 35px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; z-index: 1;
   background: var(--ui-surface); border-radius: var(--r-pill); }
 table.prod-grid tr.prod-art:hover .prod-sub-btn { background: var(--row-hover); }
+/* Un artículo desglosado es el resumen de sus piezas: se lee en gris, sin competir con lo que se carga en ellas. */
+table.prod-grid tr.prod-art-resumen .prod-art-txt > .ellipsis, table.prod-grid tr.prod-art-resumen .fecha-btn, table.prod-grid tr.prod-art-resumen td.numcell,
+table.prod-grid tr.prod-art-resumen td.opcion-cell .input { color: var(--ui-ink-2); font-weight: 400; }
+table.prod-grid tr.prod-art-resumen .fecha-btn.fecha-alerta { color: var(--ui-negative-ink); }
 table.prod-grid tr.prod-art-sub .prod-art-t { padding-left: var(--sub); }
 table.prod-grid tr.prod-art-sub td.prod-nombre::after { left: calc(var(--sg) + 23px); width: calc(var(--sub) - var(--sg) - 17px); }
 table.prod-grid tr.prod-art-sub td.prod-nombre .prod-art-t::before { content: ''; position: absolute; left: calc(var(--sg) + 23px); top: 0; bottom: 0; border-left: 1.5px solid var(--ui-line-strong); }
@@ -1440,7 +1455,7 @@ table.prod-grid tr.prod-art-con-sub:not(:has(+ tr.prod-art-sub)) td.prod-nombre 
 @media (hover: hover) {
   .prod-al-pasar { opacity: 0; }
   tr:hover > td > .prod-al-pasar, .prod-al-pasar:focus-visible { opacity: 1; }
-  table.prod-grid .prod-art-acc { position: absolute; top: 1px; bottom: 1px; right: 0; margin: 0; padding: 0 8px; opacity: 0; }
+  table.prod-grid .prod-art-acc { position: absolute; top: 1px; bottom: 1px; right: 0; margin: 0; padding: 0 4px; opacity: 0; }
   table.prod-grid tr.prod-art:hover .prod-art-acc, table.prod-grid .prod-art-acc:has(:focus-visible) { opacity: 1; }
   table.prod-grid tr.prod-art .prod-art-t, table.prod-grid tr.prod-art .prod-art-txt, table.prod-grid tr.prod-art .prod-art-linea2, table.prod-grid .prod-art-acc { background: inherit; }
   .prod-wrap:not([data-corrida]) .con-creado tr.prod-art td.prod-nombre { overflow: visible; }
@@ -3878,6 +3893,7 @@ body.movil .chispin-zona .chispin-lugar { transform: scale(.8); transform-origin
 
 /* Productos con talle en las tarjetas del cronograma (Cronograma.tsx): el producto con la suma y, abajo, cada talle con lo
    que va de ese talle; con permiso, un clic anota su demasía. */
+.cr-t-prods .cr-t-piezas { display: block; color: var(--ui-ink-2); font-size: 11.5px; }
 .cr-t-talles { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 2px; }
 .cr-t-prods .cr-t-talles span, .cr-t-talle { overflow-wrap: normal; }
 .cr-t-talle { display: inline-flex; align-items: baseline; gap: 3px; padding: 0 5px; border: 1px solid color-mix(in srgb, var(--k) 35%, var(--ui-line));
@@ -5043,6 +5059,8 @@ textarea.input.sec-texto { min-height: 280px; font-size: 14px; line-height: 1.5;
 .cot-movil .cot-linea.elegible { font-size: 14px; }
 @media (max-width: 640px) { .cot-sin .cot-cab { flex-wrap: wrap; } .cot-sin .cot-cab .grow { flex-basis: 100%; } .cot-linea.elegible { min-height: 44px; } }
 .cot-clave { padding: 8px 0; border-top: 1px solid var(--ui-line); }
+.cot-envio summary { cursor: pointer; }
+.cot-envio pre { margin: 4px 0 8px; padding: 8px; max-height: 320px; overflow: auto; background: var(--ui-surface-sunken); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* «Va sin logo» (Ro, 28/12/2026): el producto se entrega liso. */
 .producto-casillero.sin-logo { grid-column: 1 / -1; border: 1px solid transparent; background: var(--ui-surface-sunken); }
@@ -5050,3 +5068,44 @@ textarea.input.sec-texto { min-height: 280px; font-size: 14px; line-height: 1.5;
 .chip-sin-logo { display: inline-flex; align-items: center; flex: none; padding: 1px 7px; border: 0; border-radius: var(--r-pill); font: inherit; font-size: 11.5px; line-height: 16px; font-weight: 600; white-space: nowrap; background: var(--ui-ink); color: var(--ui-surface, #fff); }
 button.chip-sin-logo { cursor: pointer; }
 .chip-sin-logo.grande { align-self: flex-start; font-size: 14px; line-height: 20px; padding: 2px 10px; }
+
+/* «Cómo trabaja este cliente», en la ficha de la empresa (pages/ComoTrabaja.tsx). */
+.como-trabaja { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
+.como-trabaja p { margin: 0; }
+.como-trabaja ul { list-style: none; margin: 0; padding: 0; }
+.como-trabaja li { display: flex; align-items: flex-start; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--ui-line); }
+.como-trabaja li:last-child { border-bottom: 0; }
+.como-trabaja li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.como-trabaja b { font-weight: 600; }
+.como-trabaja small { display: block; font-size: 12px; color: var(--ui-ink-2); }
+.como-trabaja .mostrar { align-self: flex-start; }
+.como-trabaja-alta { display: flex; flex-direction: column; gap: 10px; }
+.como-trabaja-alta .input { width: 100%; }
+.como-trabaja-grupo { display: flex; align-items: center; gap: 8px; }
+.como-trabaja-botones { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* «Información» de la empresa (InformacionEmpresa.tsx) */
+.inv-cab { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.inv-cab .input { flex: 1 1 220px; min-width: 0; }
+.inv-estado { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; }
+.inv-estado .beta { margin-left: 0; }
+.inv-sec { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--ui-line); }
+.inv-sec h3 { margin: 0 0 8px; }
+.inv-sec > p { margin: 0; }
+.inv-sec ul { list-style: none; margin: 0; padding: 0; }
+.inv-it { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; column-gap: 12px; align-items: start; padding: 8px 0; }
+.inv-f { color: var(--text-3); font-size: 12px; line-height: 20px; white-space: nowrap; }
+.inv-it b { font-weight: 600; }
+.inv-it p { margin: 2px 0 0; color: var(--ui-ink-2); overflow-wrap: anywhere; }
+.inv-acc { display: flex; align-items: center; gap: 4px; }
+.inv-dat { margin: 0; display: grid; gap: 8px; }
+.inv-dat > div { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; }
+.inv-dat dt { color: var(--text-3); }
+.inv-dat dd { margin: 0; overflow-wrap: anywhere; }
+.inv-marcas, .inv-propuesta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+@media (max-width: 720px) {
+  .inv-cab .btn { flex: 1 1 100%; justify-content: center; }
+  .inv-it { grid-template-columns: 72px minmax(0, 1fr); }
+  .inv-acc { grid-column: 2; margin-top: 6px; }
+  .inv-dat > div { grid-template-columns: 1fr; gap: 0; }
+}

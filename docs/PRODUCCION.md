@@ -268,31 +268,36 @@ La marca (`src/worker/bocetoRegla.ts`, la misma regla en el servidor y en la pan
 
 ### El iconito de bocetos (28/12/2026)
 
-Un redondel chico delante de la marca. Dice si hay un **archivo**; si está aprobado lo sigue diciendo la marca.
+Un redondel chico delante de la marca. Dice si a ese producto **le falta la información del boceto**. Desde el 29/12/2026 aparece
+siempre que haya algo que decir: antes, sin ningún boceto no se veía nada.
 
 | Iconito | Cuándo |
 | --- | --- |
-| Verde | El producto tiene un boceto asignado (en una prenda, vale para sus talles; las piezas toman el del kit). Queda aunque ya esté listo |
-| Naranja | El producto no tiene, y el PDV tiene alguno **sin asignar** |
-| (nada) | No hay ninguno; o es naranja lo que tocaría, pero no lleva boceto o ya se produjo |
+| Verde | No le falta: tiene un boceto asignado (en una prenda, vale para sus talles; las piezas toman el del kit), «Va sin logo», «No lleva boceto» o aprobado a mano. Queda aunque ya esté listo |
+| Naranja | Le falta, y el PDV tiene alguno **sin asignar** |
+| Rojo | Le falta, y no hay ninguno cargado |
+| (nada) | Está anulado, o ya se produjo o entregó (también en parte) sin boceto: no hay nada que hacer |
 
-En la **fila del PDV** (tabla, tablero y celular; Ro, 28/12/2026), con la cuenta de todo el PDV aunque un filtro muestre algunos productos:
+En la **fila del PDV** (tabla, tablero y celular), con la cuenta de todo el PDV aunque un filtro muestre algunos productos:
 
 | Iconito | Cuándo |
 | --- | --- |
-| Verde | Todos sus productos tienen boceto. Queda verde aunque sobre alguno sin asignar: ya no lo espera ningún producto |
-| Naranja con «2/3» | Solo algunos tienen. Lo mismo si además hay sin asignar: lo dice el texto al pasar el mouse |
-| Naranja sin cuenta | Ninguno tiene, y hay sin asignar |
-| (nada) | No hay ningún boceto |
+| Verde | A ninguno le falta. Queda verde aunque sobre alguno sin asignar: ya no lo espera ningún producto |
+| Naranja con «2/3» | A alguno le falta; los que van sin logo cuentan como resueltos. Lo mismo si además hay sin asignar: lo dice el texto al pasar el mouse |
+| Naranja sin cuenta | Les falta a todos, y hay sin asignar |
+| Rojo | Les falta a todos, y no hay ninguno |
+| (nada) | Ningún producto cuenta |
 
-No cuentan los anulados, los que no llevan boceto ni los que ya se produjeron sin uno. Los talles de una prenda son un solo producto.
+No cuentan los anulados ni los que ya se produjeron sin uno. Los talles de una prenda son un solo producto. En un artículo
+**desglosado**, el iconito del original resume a sus piezas con la misma regla, y en el PDV cuentan las piezas, no el original.
 
 - **Sin asignar:** los cargados en el pedido sin producto (o de un producto que ya no está), y los mandados por la conversación o el chat
   interno con «boceto» en el nombre, como en Depósito. No cuentan los de mensajes borrados ni los que ya se cargaron (mismo nombre).
-- Una marca «Boceto aprobado» puesta a mano, sin archivo, no lo pone en verde.
-- **Al tocarlo:** el verde abre el boceto; el naranja, la lista de los que falta asignar, para verlos y asignarlos
-  (`web/src/pages/BocetosSinAsignar.tsx`). El del PDV muestra a qué productos les falta, los sin asignar y los asignados. En el celular solo se ve.
-- La regla está en `iconoBoceto` e `iconoBocetoPdv` (`src/worker/bocetoRegla.ts`). Lo ve quien ve Producción; asigna quien ya puede cambiar bocetos.
+- **Al tocarlo:** el verde abre el boceto; el naranja y el rojo, una ventana para resolverlo ahí: asignar uno de los que están sin
+  asignar, subir el boceto o marcar «Va sin logo» (`web/src/pages/BocetosSinAsignar.tsx`). El del PDV muestra todos sus productos. En el
+  celular solo se ve.
+- La regla está en `iconoBoceto` e `iconoBocetoPdv` (`src/worker/bocetoRegla.ts`). Lo ve quien ve Producción; sube y asigna quien ya puede
+  cambiar bocetos, y «Va sin logo» lo marcan Producción y los administradores. En el conector, `produccion` con `sin_ningun_boceto`.
   Prueba: `test/pantalla-icono-bocetos.test.mjs`.
 
 Marca Producción y los administradores. La comercial lo ve en los productos de su pedido, cuando falta o está para aprobar.
@@ -407,7 +412,7 @@ el Hub le pone ese proveedor:
   el Hub, o `persona` si alguien eligió o vació el proveedor: desde ahí el Hub no lo toca más.
 - **No cuenta como arrancado:** si el producto se saca o cambia de cantidad en Finnegans, un proveedor que puso el Hub no
   frena el cambio automático (`cambiosFinnegans.ts`); uno que eligió una persona, sí.
-- **Los subartículos** no tienen SKU: el proveedor queda en el artículo del kit. Cada talle tiene el suyo.
+- **Los subartículos** no tienen SKU: el proveedor del artículo del kit pasa a sus piezas. Cada talle tiene el suyo.
 - **La opción:** la del desplegable con ese nombre o, si no, la atada a esa empresa del CRM (`PROVEEDOR_POR_SKU` en
   `produccion.ts`). Si no hay, no se hace nada hasta que se agregue. Las combinadas en otra no se usan.
 - **Si algo falla:** el chequeo `sku_sin_proveedor` de Salud del Hub cuenta los que siguen vacíos.
@@ -561,7 +566,7 @@ del mismo PDV estén en estados distintos (un producto con talles es una sola ta
   reclamar a cada uno). Los que no tienen la empresa cargada, al final («Sin proveedor», «Sin impresor»). En los demás
   estados, por PDV.
 - **Arrastrar** una tarjeta a otra columna le cambia el estado, como elegirlo en el desplegable (quien puede editar
-  Producción). Un kit con piezas y lo que espera el anticipo no se arrastran.
+  Producción). Un artículo desglosado (se arrastran sus piezas) y lo que espera el anticipo no se arrastran.
 - **Tabla**: un grupo por estado y empresa, con los PDV y solo sus productos en ese estado.
 - Se ven todas las columnas de estados, también las vacías («Colapsar vacías» las achica); entregados y anulados, solo
   si hay (con «Ver entregados»).
@@ -651,6 +656,37 @@ primero el valor del logo, después los avisos y al final los talles (`TallesEnL
   lista con todos, su cantidad y su estado (`MasGlobo` en `components.tsx`, el mismo de las órdenes de compra).
 - Un producto sin valor de logo muestra los talles directamente.
 - En las tarjetas del tablero los talles siguen bajando de renglón: ahí el alto no es fijo.
+
+## Artículos desglosados en piezas (29/12/2026)
+
+Un artículo que se compra entero y se trabaja por partes (un bolígrafo con su caja) se desglosa en piezas. Desde ahí el
+original es el resumen de ellas, como el PDV lo es de sus artículos (`src/worker/kits.ts`): se ve en gris y no lleva datos propios.
+
+| Dato del original | De dónde sale |
+| --- | --- |
+| Estado | El de la pieza más atrasada (`estadoDeKit`) |
+| Entrega real | La más alta de sus piezas |
+| Proveedor, impresor y las demás fechas | El de las piezas si coinciden; si no, «Varios» (`varios` en la API) |
+| Asignados | Todos los de sus piezas |
+| Cantidad | La del pedido |
+
+- **Lo que se cambia en el original va a todas las piezas** que faltan entregar, en la tabla, en lote, en el celular y desde
+  Claude. Si una no se puede cambiar, las demás quedan cambiadas y el aviso dice cuál no.
+- **Se avisa antes** (29/12/2026): al abrir un dato del original dice «Cambia las N piezas». En proveedor, impresor y fechas, si
+  las piezas tienen datos distintos y alguna perdería el suyo, una ventana muestra cuál tiene cada una y pide confirmar
+  (`src/worker/kitsRegla.ts`). Si todas tienen el mismo o solo se completa la que faltaba, no pregunta. La API contesta 409
+  (`confirmar: 'piezas'`) si no se le manda `pisar_piezas: true`; desde Claude es igual. En lote no se pregunta: se eligió a propósito.
+- **Desglosar** pide todas las piezas juntas, dos como mínimo, también la principal: el original no es una pieza más. Cada una
+  arranca con lo que ya tenía cargado, también lo marcado en el Cronograma. Sumar otra después toma lo que las demás tienen en común.
+- **Si ninguna pieza tiene un dato** y el original sí (lo desglosado antes de este cambio), se sigue viendo el del original.
+- **Al borrar la última pieza** el original se vuelve a editar, con lo último que tenían.
+- **El mail al impresor** sale desde cada pieza, no desde el original.
+- **Los totales de artículos** cuentan el producto una vez. «Listos» sigue contando las piezas, que son lo que se trabaja.
+- **Entregas:** el producto sale armado, así que en el Cronograma, el Depósito y los rótulos la entrega es la del original; los
+  ingresos, egresos y retiros son de las piezas ([CRONOGRAMA.md](CRONOGRAMA.md)).
+- **Quién:** ven y editan los mismos de siempre (Producción y administradores editan; Logística mira). Desde Claude:
+  `produccion_agregar_pieza` (con `nombres`), `produccion_editar` y `produccion_editar_lote`.
+- **Pruebas:** `test/kits.test.mjs`, `test/kits-resumen.test.mjs` y `test/pantalla-kits.test.mjs`.
 
 ## Mail al impresor (23/12/2026)
 

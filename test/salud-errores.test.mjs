@@ -112,3 +112,12 @@ test('salud desde Claude: salud_errores y salud_error_marcar, solo administrador
   const no = await deVera('tools/call', { name: 'salud_errores', arguments: {} });
   assert.equal(no.isError, true);
 });
+
+test('salud: el Boceteador avisa que falló su IA, sin clave y sin texto libre', async () => {
+  const avisar = (b) => fetch(`${CRM}/hooks/boceteador-ia`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) });
+  assert.equal((await avisar({ tipo: `cualquier texto ${TAG}` })).status, 400);
+  assert.equal((await avisar({ tipo: 'modelo', modelo: 'gpt-image-2.6-sunburst', estado: 404 })).status, 200);
+  const e = await buscar((x) => x.ruta === '/boceteador/ia' && x.mensaje.includes('un modelo se dio de baja'));
+  assert.ok(e);
+  assert.equal(e.origen, 'servidor');
+});

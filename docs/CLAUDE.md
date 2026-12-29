@@ -95,6 +95,10 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   `salud_chequeo_arreglar` (solo los de arreglo seguro y solo si el usuario lo pide), `salud_humo` (la última prueba de
   humo) y `salud_base` (solidez de la base: semáforo, consultas pesadas o sin índice, tablas que crecen, tamaño y tareas
   programadas que se pisan). Solo administradores.
+- **LinkedIn** (`inboundMcp.ts`, [LINKEDIN.md](LINKEDIN.md)): `linkedin_permiso` (si la persona permite que el Hub lea lo suyo; solo lo propio) y
+  `linkedin_estado` (administradores: la conexión y qué contestó cada comercial).
+  `linkedin_actividad`: los números por comercial. `linkedin_contacto`: cómo está la conversación con un contacto. `linkedin_sugeridas`: confirmar
+  quién es cada persona. `linkedin_vincular` y `linkedin_actualizar`: administradores. Conectar Inbound Tools, solo en la pantalla.
 - **Beta** (`betaMcp.ts`, [BETA.md](BETA.md)): `funciones_beta` (qué está en prueba; a los administradores, qué le falta a cada una) y
   `beta_cambiar` (sacarla o volver a ponerla: superadmins y solo si el usuario lo pide).
 - **Quién está en el Hub** (`presenciaMcp.ts`, [PRESENCIA.md](PRESENCIA.md)): `quien_esta_en_el_hub`, lo mismo que las fotos de arriba a la
@@ -108,7 +112,7 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   `produccion_editar_lote` (editar en lote: el mismo cambio en varios artículos o PDV, como la barra de selección de la
   tabla; asignados con sumar o sacar; devuelve cuáles no y por qué),
   `produccion_boceto` (cómo está el boceto de uno o varios artículos, aparte del estado: falta, aprobado, no lleva o va sin logo; al aprobar la
-  impresión, `produccion_editar` y `produccion_editar_lote` lo piden en `boceto`; `produccion` filtra con `sin_boceto` y, los que tienen bocetos del PDV sin asignar, con `bocetos_sin_asignar`; uno de la conversación se asigna con `cargar_usado_antes`),
+  impresión, `produccion_editar` y `produccion_editar_lote` lo piden en `boceto`; `produccion` filtra con `sin_boceto` y, los que tienen bocetos del PDV sin asignar, con `bocetos_sin_asignar`, y los PDV sin ninguno (iconito rojo), con `sin_ningun_boceto`; uno de la conversación se asigna con `cargar_usado_antes`),
   `produccion_oc` (vincular a mano una OC suelta del pedido a un producto, o sacarla),
   `produccion_avisos_boceto` (administradores: manda ya los avisos de «falta el boceto» a las comerciales),
   `produccion_avisos_nuevos` (administradores: manda ya el aviso a Producción de los pedidos listos para avanzar y el recordatorio),
@@ -131,9 +135,11 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   `entregas_colgadas_avisar` (admin, 17/12/2026: revisa ya lo colgado y manda los recordatorios que tocan). Editan
   Logística, Producción y admin; Ventas mira la semana, anota en la entrega de sus pedidos y ve sus remitos de entrega;
   Marketing no lo tiene.
+- **Información de las empresas** ([INFORMACION-EMPRESAS.md](INFORMACION-EMPRESAS.md), beta): `investigacion_empezar` (qué buscar y qué ya se sabe), `investigacion_guardar`, `investigacion_ver` e
+  `investigacion_cambiar` (descartar, restaurar, aceptar una marca, anotar la tarea). Los perfiles comerciales y los administradores; cambia quien puede cambiar la empresa.
 - **Hoy en el depósito** (`depositoMcp.ts`, perfil Depósito, 15/12/2026): `deposito_dia`, `deposito_chat`,
   `deposito_chat_escribir` (solo el chat interno), `deposito_controlar` y `deposito_bultos` (16/12). Depósito, Logística,
-  Producción y admin. `deposito_rotulos`: los rótulos de las cajas de una entrega ([ROTULOS.md](ROTULOS.md)). `deposito_rotulador`: los de un PDV entero, con o sin fecha, y con la entrega dividida. `deposito_direccion`: completar una dirección con Google. `deposito_expresos`: los expresos de la libreta, y cargar uno nuevo. `deposito_para_verificar` y `deposito_verificar`: Logística y admin. Al Claude de alguien de
+  Producción y admin. `deposito_rotulos`: los rótulos de las cajas de una entrega ([ROTULOS.md](ROTULOS.md)). `deposito_rotulador`: los de un PDV entero, con o sin fecha, y con la entrega dividida. `deposito_rotulo_cliente`: la orden de compra, los códigos y lo que pide el cliente en el rótulo, y contestar lo que pregunta el Hub ([CLIENTE-PIDE.md](CLIENTE-PIDE.md)). `deposito_rotulo_leer`: busca esos códigos en la orden adjunta y los mails, y los propone. `deposito_direccion`: completar una dirección con Google. `deposito_expresos`: los expresos de la libreta, y cargar uno nuevo. `deposito_para_verificar` y `deposito_verificar`: Logística y admin. Al Claude de alguien de
   Depósito el conector le muestra solo las suyas ([DEPOSITO.md](DEPOSITO.md)).
 - **Conversación de las fichas y tareas** (`conversacionMcp.ts`): `conversacion_ficha`, `escribir_en_ficha` (con
   @menciones), `mensaje_ficha` (editar, borrar o reaccionar; solo los propios), `conversaciones` (la bandeja),
@@ -164,7 +170,7 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
 - **Cotizaciones de formas.shop** (`cotizacionesMcp.ts`, 23/12/2026, [STP-API.md](STP-API.md)): `cotizaciones_shop` (las de un
   negocio, o las que esperan uno), `cotizacion_shop_vincular` (ponerla en un negocio, sacarla o descartarla),
   `cotizacion_shop_monto` (qué opciones son el monto del negocio) y, para
-  administradores, `stp_config`, `stp_clave_activa` y `stp_mail_persona`. Crear una clave se hace solo en la pantalla, porque
+  administradores, `stp_config`, `stp_pruebas` (lo que mandó la tienda con la clave de prueba), `stp_clave_activa` y `stp_mail_persona`. Crear una clave se hace solo en la pantalla, porque
   se muestra una única vez.
 - **Charla semanal con la IA** (`charlasMcp.ts`, [CHARLAS.md](CHARLAS.md)): `charlas`, `charla` (agenda, transcripción,
   resumen y propuestas), `charla_rearmar_agenda`, `charla_propuesta` (aprobar con correcciones o descartar),

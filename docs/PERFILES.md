@@ -10,7 +10,7 @@ ve). Se eligen en Configuración → Usuarios.
 | Back office | Lo mismo, y lo de las personas que atiende lo ve **y lo edita**: les asigna, carga a su nombre y pide encargos por ellas. |
 | Producción | Lo suyo: pedidos, Producción, Entregas y Cronograma (ver abajo). Edita Producción. |
 | Logística | Producción, Entregas, Recorridos y Cronograma (ver abajo; sin la pantalla Pedidos desde el 10/12/2026). Revisa remitos y cierra entregas. |
-| Depósito | Solo «Hoy en el depósito» (lo que sale y entra, sin montos) y el chat interno de esos pedidos con Producción y Logística. Imprime los rótulos de las cajas de las entregas, que llevan la dirección, también desde el Rotulador (`/rotulador/`), donde elige cualquier PDV y puede sumar un expreso a la libreta ([ROTULOS.md](ROTULOS.md)). Entra con código de 8 números ([DEPOSITO.md](DEPOSITO.md)). Va solo. |
+| Depósito | Solo «Hoy en el depósito» (lo que sale y entra, sin montos) y el chat interno de esos pedidos con Producción y Logística. Al imprimir completa la orden de compra y los códigos del cliente, anota lo que pide siempre, contesta lo que pregunta el Hub y busca los códigos en la orden adjunta y los mails, sin ver los mails ([CLIENTE-PIDE.md](CLIENTE-PIDE.md)). Imprime los rótulos de las cajas de las entregas, que llevan la dirección, también desde el Rotulador (`/rotulador/`), donde elige cualquier PDV y puede sumar un expreso a la libreta ([ROTULOS.md](ROTULOS.md)). Entra con código de 8 números ([DEPOSITO.md](DEPOSITO.md)). Va solo. |
 | Marketing | Contactos, empresas y negocios de todos, Documentos y Consultas por WhatsApp; sin pedidos ni operaciones ([ver abajo](#perfil-marketing-pedido-de-rodrigo-del-01122026)). Va solo. |
 
 Permisos (para los que no son Admin): **Edita** crea y edita, y borra los negocios y pedidos que creó él mismo
@@ -176,13 +176,23 @@ que ya tenía Claude para todos. Prueba: `test/ventas-lo-suyo.test.mjs`.
 
 | Quién | Qué ve | Qué puede hacer |
 |---|---|---|
-| Admin | Las de cualquier negocio, las sin negocio de todos y la conexión con la tienda | Ponerlas en un negocio, sacarlas, descartarlas, elegir qué opciones son el monto, crear y apagar claves, decir de quién es un mail |
+| Admin | Las de cualquier negocio, las sin negocio de todos y la conexión con la tienda | Ponerlas en un negocio, sacarlas, descartarlas, elegir qué opciones son el monto, crear y apagar claves, ver los envíos de prueba, decir de quién es un mail |
 | Comercial y Back office | Las de los negocios que ve; sin negocio, las suyas y las de quienes atiende | Ponerlas en un negocio suyo, sacarlas, descartarlas o elegir qué opciones son el monto |
 | Marketing y «Solo mira» | Las de los negocios que ve | Mirar |
 | Producción, Logística y Depósito | No | No |
 
 El PDF lo abre quien ve el negocio; sin negocio, su comercial y los administradores. En la tienda, cada comercial elige entre
 sus propios negocios: ni la gerencia ni el back office ven ahí los de otros (en el Hub, sí).
+
+## LinkedIn (28/12/2026, [LINKEDIN.md](LINKEDIN.md))
+
+| Quién | Qué ve | Qué puede hacer |
+|---|---|---|
+| Admin | La actividad de quienes lo permiten, qué contestó cada comercial y la conexión con Inbound Tools | Conectar, probar y desconectar; leer lo que falta; decir quién es cada persona; permitir lo propio |
+| Comercial y Back office | Su propia actividad, su permiso y sus conversaciones sin vincular | Permitir o no que el Hub lea lo suyo; confirmar si una persona es un contacto suyo |
+| Los demás perfiles | No | No |
+
+El permiso lo da cada persona. Ni un administrador lo cambia por otra. El resumen del día y la tarjeta de LinkedIn los ve quien ve el contacto.
 
 ## Mails según permisos (pedido de Rodrigo del 09/12/2026)
 
@@ -230,6 +240,8 @@ Producción trabaja con los pedidos, no con la parte comercial:
   cambiarlo, y Ventas en los productos de sus pedidos, cuando falta o está para aprobar.
 - **«Va sin logo»** (28/12/2026): lo ve quien ve el pedido, Producción o Depósito. Lo marca y lo saca quien puede cambiar el logo de ese
   pedido; desde la pantalla de Producción, el perfil Producción y los administradores. «Solo mira» y Depósito, no. Desde Claude, igual.
+- **Beneficios al personal** (29/12/2026, [BENEFICIOS.md](BENEFICIOS.md)): la marca la ve quien ve el pedido, Producción o Depósito. Lo ponen y lo
+  sacan, y manejan la lista de personas, los administradores y Back office; la pestaña de Configuración es de administradores.
 - **Iconito de bocetos** (28/12/2026): lo ven en Producción los que ya la ven (Producción, Logística y administradores). Asignar un boceto desde ahí
   usa los permisos de siempre: quien puede cambiar los bocetos del pedido; «Solo mira» no.
 - **OC vinculada a mano a un producto** (24/12/2026): la eligen y la sacan Producción y los administradores. La ven los mismos que ya
@@ -689,3 +701,9 @@ Los pendientes de cada uno, para la app /prioridades y para Claude ([PRIORIDADES
   en sus unidades, sin objetivo (es de la unidad) ni vendedoras ni total. Solo lectura: nadie crea, edita ni borra.
 - **Claude**: `bandeja`, `bandeja_cargar`, `bandeja_descartar`, `bandeja_borrador`, `bandeja_mandar`, `bandeja_posponer`,
   `bandeja_resolver`, `bandeja_negocio`, `bandeja_whatsapp_borrador`, `bandeja_whatsapp_mandar` y `bandeja_plata`, por las mismas rutas.
+
+## Información de las empresas (pedido de Rodrigo del 29/12/2026)
+
+La pestaña «Información» de la empresa ([INFORMACION-EMPRESAS.md](INFORMACION-EMPRESAS.md)): la ve quien ve la empresa, menos Producción,
+Logística y Depósito. Investigar, descartar, crear la tarea y aceptar una marca son de quien puede cambiar esa empresa (la propietaria, su back
+office, su gerenta y los administradores; si no tiene propietario, cualquiera del lado comercial). «Solo mira» no cambia nada. Desde Claude, lo mismo.

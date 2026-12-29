@@ -17,8 +17,8 @@ const deIso = (s: string) => { const [y, m, d] = s.split('-').map(Number); retur
 const sumar = (d: Date, dias: number) => { const x = new Date(d); x.setDate(x.getDate() + dias); return x; };
 const hoyDia = () => { const d = new Date(); d.setHours(12, 0, 0, 0); return d; };
 
-export function SelectorFecha({ valor, onElegir, label, children, className, title }: {
-  valor: string | null; onElegir: (v: string) => void; label: string; children: React.ReactNode; className?: string; title?: string;
+export function SelectorFecha({ valor, onElegir, label, children, className, title, aviso }: {
+  valor: string | null; onElegir: (v: string) => void; label: string; children: React.ReactNode; className?: string; title?: string; aviso?: string;
 }) {
   const [open, setOpen] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
@@ -41,6 +41,7 @@ export function SelectorFecha({ valor, onElegir, label, children, className, tit
       {open && createPortal(
         <div ref={pop} className="popover cal-pop" role="dialog" aria-label={label} style={{ ...style, minWidth: 0, maxHeight: 'none' }}
           onMouseDown={(e) => e.stopPropagation()}>
+          {aviso && <div className="select-aviso">{aviso}</div>}
           <Calendario valor={valor} onElegir={elegir} onCerrar={() => cerrar()} />
         </div>,
         document.body,

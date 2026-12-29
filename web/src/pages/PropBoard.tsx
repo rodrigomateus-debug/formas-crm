@@ -1,3 +1,5 @@
+import { esBeneficio } from '../beneficiosRegla';
+import { ChipBeneficio } from '../components';
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { http, qs, useMeta, useToast, useAsync, olvidarMemoria, fmtMoney, fmtMoneyExact, cobroPedido, facturacionPedido, fmtRelative, recordUrl, userName, propsOf, propOf, formatValue, Icon, Cargando, AvisoError, unidadesDe, type Activity, type CrmRecord, type ObjectType, type Filter, type Meta } from '../lib';
@@ -42,7 +44,7 @@ export function SinFacturar({ r }: { r: CrmRecord }) {
 function OrderLine({ r }: { r: CrmRecord }) {
   const { meta } = useMeta();
   const p = r.props;
-  const evento = p.tipo_de_pedido === 'EVENTO';
+  const evento = p.tipo_de_pedido === 'EVENTO', beneficio = esBeneficio(p.tipo_de_pedido);
   let when: { text: string; cls: string; title: string } | null = null;
   if (p.hs_pipeline_stage === ENTREGADO) {
     if (p.entregado_el) when = { text: `Entregado ${fullDate(p.entregado_el)}`, cls: '', title: 'Fecha real de entrega' };
@@ -56,11 +58,12 @@ function OrderLine({ r }: { r: CrmRecord }) {
   }
   const unidad = unidadesDe(meta, 'order', p)[0];
   const sinFacturar = !!facturacionPedido(p);
-  if (!evento && !when && !unidad && !sinFacturar) return null;
+  if (!evento && !beneficio && !when && !unidad && !sinFacturar) return null;
   return (
     <div className="meta order-line">
       {unidad && <UnidadBadge k={unidad} compact />}
       {evento && <span className="chip-evento">Evento</span>}
+      {beneficio && <ChipBeneficio />}
       <SinFacturar r={r} />
       {when && <span className={`when${when.cls}`} title={when.title}><Icon name="meeting" size={13} /><span className="ellipsis">{when.text}</span></span>}
     </div>

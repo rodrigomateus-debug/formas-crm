@@ -20,6 +20,8 @@ import { bultosDePdvs, type TotalBultos } from './produccion';
 import { esDeposito, tienePerfil } from './alcance';
 import { esNombreDeBoceto } from './bocetoRegla';
 import type { Bultos } from '../../web/src/bultos';
+import { bultosPara } from '../../web/src/porBulto';
+import { conEntranAntes, recordarEntran, type EntranAntes } from './entran';
 
 // Quién ve «Hoy en el depósito»: el perfil Depósito, y Logística, Producción y los administradores (para saber qué ve la
 // mesa, y porque son quienes la arman). Ventas y Marketing, no.
@@ -38,6 +40,7 @@ const QUE: Record<Tipo, string> = {
 const LISTOS = ['listo para entergar', 'listo para entregar', 'parcial entregado', 'entregados'];
 
 export interface ProductoDeposito {
+  piezas?: string[];         // un artículo desglosado sale armado: qué lleva (kits.ts)
   sin_logo?: true;           // se entrega liso (sinLogo.ts)
   id: string;                // el movimiento («tarea:tipo» o «tarea:tipo@dir»), la clave de su control y sus bultos
   nombre: string;            // el producto, sin el talle
@@ -51,6 +54,7 @@ export interface ProductoDeposito {
   falta: string | null;      // en lo que sale y no está listo: por qué («No llegó del proveedor (Textil Oeste)», «En producción»)
   np: string | null;         // en lo que llega del proveedor o se le va a buscar: el NP del proveedor (npproveedor.ts)
   foto_real?: FotoReal | null;   // la foto que le sacó la mesa al salir o al entrar (opcional; deposito_foto)
+  entran_antes?: EntranAntes[];   // cuántos entraron por bulto otras veces, por caja: para sugerirlo (entran.ts)
   bocetos?: BocetoDeposito[];    // los bocetos del pedido atados a este producto (Rodrigo 17/12/2026, para control)
 }
 // Un boceto del pedido, para que la mesa lo mire al controlar (Rodrigo 17/12/2026: «que aparezcan los BOCETOS siempre que
@@ -98,6 +102,7 @@ export interface TarjetaDeposito {
   parte: string | null;      // una entrega dividida: «2 de 3»
   unidad: string | null;     // la unidad de negocio (Formas Shop, Corporate, NoEstrés)
   evento: boolean;
+  beneficio: boolean;   // Beneficios al personal
   hecho: boolean;            // Logística (o el chofer) ya lo marcó hecho
   bultos: Bultos | null;     // los que se anotaron en la tarjeta (cronograma_bultos), por medida
   renglones: RenglonBultos[] | null;   // el detalle de la mesa: cantidad + medida + qué productos (deposito_bultos)
@@ -115,7 +120,7 @@ export interface TarjetaDeposito {
 }
 // Un renglón de bultos (16/12/2026): «3 bultos de 30×40 con las botellas», «2 de 60×40 con mates y gorras».
 // `productos`: ids de productos de la tarjeta; vacío = todo el pedido (general).
-export interface RenglonBultos { cantidad: number; medida: '40x30' | '60x40' | 'otra'; detalle: string | null; productos: string[] }
+export interface RenglonBultos { cantidad: number; medida: '40x30' | '60x40' | 'otra'; detalle: string | null; productos: string[]; por_caja?: number; por_bulto?: number[] }
 export interface DiaDeposito {
   hoy: string;
   // sale/entra: cuántas tarjetas hay; faltan: las que la mesa todavía no terminó (ni hechas ni con todo controlado);
@@ -154,7 +159,7 @@ export function tarjetasDeposito(movs: Movimiento[]): TarjetaDeposito[] {
         clave, pedido_id: m.record_id ?? null, chat: null, sentido: sentido(m.tipo), tipo: m.tipo, que: m.retira_en ? 'Lo retira el cliente' : QUE[m.tipo], fecha: m.fecha, hora: m.hora ?? null,
         chofer: m.expreso?.nombre ?? m.chofer ?? null, retira_en_formas: !!m.retira_en, cliente: m.cliente ?? null, pdv: m.npdv ?? null,
         lugar: m.tipo === 'entrega' ? null : m.lugar ?? null, sitio: m.sitio ?? null, parte: m.parte && m.partes ? `${m.parte} de ${m.partes}` : null,
-        unidad: m.unidad ?? null, evento: false, hecho: true, bultos: null, renglones: null, notas: [], avisos: [], comercial: null, comercial_foto: null, responsables: [], produccion: [], pdv_task: m.pdv_task, productos: [],
+        unidad: m.unidad ?? null, evento: false, beneficio: !!m.beneficio, hecho: true, bultos: null, renglones: null, notas: [], avisos: [], comercial: null, comercial_foto: null, responsables: [], produccion: [], pdv_task: m.pdv_task, productos: [],
       };
       out.set(clave, t);
     }
@@ -184,7 +189,7 @@ export function tarjetasDeposito(movs: Movimiento[]): TarjetaDeposito[] {
     }
     const p: ProductoDeposito = {
       id: m.id, nombre: (g ? m.producto : null) || m.articulo || 'Producto', cantidad: cant, talles: g ? [{ id: m.id, talle: m.talle!, cantidad: cant }] : null, ids: [m.id], control: null,
-      foto: m.foto ?? null, listo, hecho: m.hecho, falta, np: m.np ?? null,
+      foto: m.foto ?? null, listo, hecho: m.hecho, falta, np: m.np ?? null, ...(m.piezas ? { piezas: m.piezas } : {}),
     };
     if (g) grupos.set(g, p);
     t.productos.push(p);
@@ -217,7 +222,7 @@ export async function diaDeposito(db: D1Database, user: User, fecha?: string): P
   const todas = tarjetasDeposito(v.movimientos.filter((m) => m.fecha === hoy || m.fecha === manana || m.fecha < hoy));
   await conControl(db, todas);
   const tarjetas = todas.filter((t) => t.fecha >= hoy || !t.hecho || t.productos.some((p) => p.control && !p.control.verificado));
-  await Promise.all([conChat(db, user, tarjetas), conPersonas(db, tarjetas), conRenglones(db, tarjetas), conBocetos(db, tarjetas)]);
+  await Promise.all([conChat(db, user, tarjetas), conPersonas(db, tarjetas), conRenglones(db, tarjetas), conBocetos(db, tarjetas), conEntranAntes(db, tarjetas.flatMap((t) => t.productos))]);
   const cuenta = (filtro: (t: TarjetaDeposito) => boolean) => {
     const ts = tarjetas.filter(filtro);
     return { sale: ts.filter((t) => t.sentido === 'sale').length, entra: ts.filter((t) => t.sentido === 'entra').length, pendientes: ts.filter((t) => !t.hecho).length,
@@ -257,22 +262,23 @@ export async function buscarPdv(db: D1Database, user: User, q: unknown): Promise
       FROM produccion p LEFT JOIN records r ON r.id = p.record_id WHERE p.es_pdv = 1 AND p.npdv = ? ORDER BY p.actualizado DESC LIMIT 1`).bind(pdv)
     .first<{ task_id: string; cliente: string | null; estado: string; unidad: string | null; etapa: string | null }>();
   if (!cab) return { pdv, encontrado: false, cliente: null, estado: null, hoy, tarjetas: [], bultos: null, sin_fecha: [] };
-  const filas = (await db.prepare(`SELECT nombre, cantidad, estado, entrega_real, ingreso_proveedor, retiro_proveedor, egreso_impresor, retiro_impresor, ingreso_impresor
+  const filas = (await db.prepare(`SELECT task_id, kit_task, nombre, cantidad, estado, entrega_real, ingreso_proveedor, retiro_proveedor, egreso_impresor, retiro_impresor, ingreso_impresor
       FROM produccion WHERE pdv_task = ? AND es_pdv = 0 AND estado NOT IN ('anulado', 'anulada', 'cancelado')`).bind(cab.task_id)
-    .all<{ nombre: string; cantidad: number | null; estado: string } & Record<'entrega_real' | 'ingreso_proveedor' | 'retiro_proveedor' | 'egreso_impresor' | 'retiro_impresor' | 'ingreso_impresor', string | null>>()).results;
+    .all<{ task_id: string; kit_task: string | null; nombre: string; cantidad: number | null; estado: string } & Record<'entrega_real' | 'ingreso_proveedor' | 'retiro_proveedor' | 'egreso_impresor' | 'retiro_impresor' | 'ingreso_impresor', string | null>>()).results;
   // La entrega del PDV puede estar en el PDV y no en el artículo (COALESCE(a.entrega_real, p.entrega_real) del Cronograma).
   const pdvEntrega = (await db.prepare('SELECT entrega_real FROM produccion WHERE task_id = ?').bind(cab.task_id).first<{ entrega_real: string | null }>())?.entrega_real ?? null;
   const fechasDe = (f: typeof filas[number]) => [f.entrega_real ?? pdvEntrega, f.ingreso_proveedor, f.retiro_proveedor, f.egreso_impresor, f.retiro_impresor, f.ingreso_impresor]
     .map((x) => (x ?? '').slice(0, 10)).filter(esDia);
   const fechas = filas.flatMap(fechasDe).sort();
-  const sin_fecha = filas.filter((f) => !fechasDe(f).length).map((f) => ({ nombre: f.nombre, cantidad: f.cantidad, estado: estadoVisible(f.estado, cab.etapa, cab.unidad) }));
+  // Las piezas de un artículo desglosado van con él.
+  const sin_fecha = filas.filter((f) => !fechasDe(f).length && !filas.some((k) => k.task_id === f.kit_task)).map((f) => ({ nombre: f.nombre, cantidad: f.cantidad, estado: estadoVisible(f.estado, cab.etapa, cab.unidad) }));
   let tarjetas: TarjetaDeposito[] = [];
   if (fechas.length) {
     const hasta = fechas.at(-1)!;
     const desde = fechas[0] < masDias(hasta, -199) ? masDias(hasta, -199) : fechas[0];
     const v = await vistaCronograma(db, user, { desde, hasta });
     tarjetas = tarjetasDeposito(v.movimientos.filter((m) => m.pdv_task === cab.task_id));
-    await Promise.all([conChat(db, user, tarjetas), conControl(db, tarjetas), conPersonas(db, tarjetas), conRenglones(db, tarjetas), conBocetos(db, tarjetas)]);
+    await Promise.all([conChat(db, user, tarjetas), conControl(db, tarjetas), conPersonas(db, tarjetas), conRenglones(db, tarjetas), conBocetos(db, tarjetas), conEntranAntes(db, tarjetas.flatMap((t) => t.productos))]);
   }
   const bultos = (await bultosDePdvs(db, [cab.task_id])).get(cab.task_id) ?? null;
   return { pdv, encontrado: true, cliente: cab.cliente, estado: estadoVisible(cab.estado, cab.etapa, cab.unidad), hoy, tarjetas, bultos, sin_fecha };
@@ -663,23 +669,36 @@ export async function bultosDeposito(env: Env, ctx: Ctx, input: { tarjeta?: unkn
     await env.DB.prepare('INSERT OR REPLACE INTO deposito_bultos (clave, renglones, user_id, at) VALUES (?, ?, ?, ?)')
       .bind(res.clave, JSON.stringify(renglones), ctx.user.id, now()).run();
   }
+  // Vacío si no hay nada que recordar (todo genérico): la base rechaza un lote sin sentencias.
+  const recuerdo = recordarEntran(env.DB, ctx.user.id, t.productos, renglones);
+  if (recuerdo.length) await env.DB.batch(recuerdo);
   return { ...res, renglones: renglones.length ? renglones : null };
 }
 const MEDIDA_RENGLON: Record<string, RenglonBultos['medida']> = { '40x30': '40x30', '30x40': '40x30', '60x40': '60x40', '40x60': '60x40', otra: 'otra' };
 function leerRenglones(t: TarjetaDeposito, v: unknown): RenglonBultos[] {
   if (!Array.isArray(v)) throw new HttpError(400, 'Los renglones van en una lista.');
-  if (v.length > 30) throw new HttpError(400, 'Son demasiados renglones (hasta 30).');
+  if (v.length > 200) throw new HttpError(400, 'Son demasiados renglones (hasta 200).');
   const ids = new Set(t.productos.map((p) => p.id));
   return v.flatMap((x): RenglonBultos[] => {
     const r = (x ?? {}) as Record<string, unknown>;
-    const cantidad = Number(r.cantidad ?? 0);
+    const productos = Array.isArray(r.productos) ? [...new Set(r.productos.map((p) => filaDe(t, p).id))].filter((p) => ids.has(p)) : [];
+    // Cuántos entran por bulto (29/12/2026): solo en los de un producto. Sin `cantidad`, los bultos se calculan.
+    const por = r.por_caja == null ? null : Number(r.por_caja);
+    if (por != null && !(por > 0 && por <= 999999)) throw new HttpError(400, 'Cuántos entran por bulto es un número mayor que 0.');
+    if (por != null && productos.length !== 1) throw new HttpError(400, 'Cuántos entran por bulto se dice de un solo producto.');
+    const lleva = por == null ? null : t.productos.find((p) => p.id === productos[0])?.cantidad ?? null;
+    if (por != null && r.cantidad == null && !lleva) throw new HttpError(400, 'Ese producto no tiene cantidad: decí cuántos bultos son.');
+    const cantidad = r.cantidad == null && por != null ? bultosPara(lleva!, por) : Number(r.cantidad ?? 0);
     if (!Number.isInteger(cantidad) || cantidad < 0 || cantidad > 9999) throw new HttpError(400, 'La cantidad de bultos es un número entero (de 0 a 9999).');
     if (!cantidad) return [];   // un renglón en 0 no cuenta
+    // Cuánto va en cada bulto, corregido a mano (29/12/2026): tiene que sumar bien al imprimir; acá, uno por bulto.
+    const cada = r.por_bulto == null ? null : Array.isArray(r.por_bulto) ? r.por_bulto.map(Number) : [];
+    if (cada && (cada.length !== cantidad || cada.length > 200 || cada.some((n) => !(n > 0 && n <= 999999)))) throw new HttpError(400, '`por_bulto` lleva un número mayor que 0 por cada bulto (hasta 200).');
+    if (cada && (por != null || productos.length !== 1)) throw new HttpError(400, 'Cuánto va en cada bulto se dice de un solo producto, y sin cuántos entran.');
     const medida = MEDIDA_RENGLON[String(r.medida ?? '').toLowerCase().replace(/[×\s]/g, 'x').replace(/x+/g, 'x')];
     if (!medida) throw new HttpError(400, 'La medida es «40x30», «60x40» u «otra».');
     const detalle = medida === 'otra' ? texto(r.detalle, 30) : null;
-    const productos = Array.isArray(r.productos) ? [...new Set(r.productos.map((p) => filaDe(t, p).id))] : [];
-    return [{ cantidad, medida, detalle, productos: productos.filter((p) => ids.has(p)) }];
+    return [{ cantidad, medida, detalle, productos, ...(por != null ? { por_caja: por } : {}), ...(cada ? { por_bulto: cada } : {}) }];
   });
 }
 // El detalle en renglones de cada tarjeta (deposito_bultos), si el total sigue siendo el de cronograma_bultos.

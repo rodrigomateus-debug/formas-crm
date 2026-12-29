@@ -48,6 +48,10 @@ import { SALUD_TOOLS } from './saludMcp';
 import { senalClaude } from './presencia';
 import { PRESENCIA_TOOLS } from './presenciaMcp';
 import { BETA_TOOLS } from './betaMcp';
+import { BENEFICIOS_TOOLS } from './beneficiosMcp';
+import { BENEFICIO, esBeneficio, sinBeneficiosSql } from '../../web/src/beneficiosRegla';
+import { LINKEDIN_TOOLS } from './inboundMcp';
+import { INVESTIGACION_TOOLS } from './investigacionMcp';
 import { anotarFalla, esFalla } from './errores';
 import { TAREAS_AUTO_TOOLS } from './tareasAutoMcp';
 import { BANDEJA_TOOLS } from './bandejaMcp';
@@ -595,7 +599,7 @@ const TODAS: Tool[] = [
         pedidos: assoc.order.slice(0, 10).map((o) => ({ id: o.id, name: o.name, estado: o.props.hs_pipeline_stage == null ? null
           : nombreEtapaPedido(o.props.hs_pipeline_stage, orderStage.get(String(o.props.hs_pipeline_stage)) ?? String(o.props.hs_pipeline_stage), [o.props.unidad_de_negocio]),
           entrega_prometida: o.props.fecha_de_entrega ?? null, entregado_el: o.props.entregado_el ?? null, detalle_produccion: detalleLegible(o.props.detalle_produccion),
-          evento: o.props.tipo_de_pedido === 'EVENTO', factura: o.props.factura_numero ?? null, facturacion: facturacionPedido(o.props), url: link(base, 'order', o.id) })),
+          evento: o.props.tipo_de_pedido === 'EVENTO', beneficio_al_personal: esBeneficio(o.props.tipo_de_pedido), factura: o.props.factura_numero ?? null, facturacion: facturacionPedido(o.props), url: link(base, 'order', o.id) })),
         tareas_abiertas: tl.activities.filter((x) => x.type === 'task' && x.status !== 'COMPLETED').map((x) => ({ id: x.id, subject: x.subject, vence: x.due_at, owner_id: x.owner_id })),
         actividad_reciente: tl.activities.filter((x) => x.type !== 'task').map((x) => ({ id: x.id, type: x.type, when: x.occurred_at, direction: x.direction, subject: x.subject, body: x.body.slice(0, 700) })),
         // Mails automáticos de marketing: no son un contacto de la comercial.
@@ -727,6 +731,10 @@ const TODAS: Tool[] = [
   // Salud del Hub (saludMcp.ts, errores.ts): los errores anotados y marcarlos resueltos. Solo administradores.
   ...SALUD_TOOLS,
   ...BETA_TOOLS,
+  ...BENEFICIOS_TOOLS,
+  // LinkedIn (inboundMcp.ts): el permiso de cada persona y cómo está la conexión con Inbound Tools.
+  ...LINKEDIN_TOOLS,
+  ...INVESTIGACION_TOOLS,
   // Quién tiene el Hub abierto ahora (presenciaMcp.ts).
   ...PRESENCIA_TOOLS,
   // Charla semanal con la IA (charlasMcp.ts): agenda, transcripción y aprobar o descartar lo que propone.
@@ -921,8 +929,11 @@ export async function report(db: D1Database, ctx: Ctx, type: ObjectType, groupBy
     else cols.push((await sqlFor(meta, type, g)).expr);
   }
   const sumExpr = sumProp ? (await sqlFor(meta, type, sumProp)).expr : type === 'deal' || type === 'order' ? 'r.amount' : null;
-  const ids = await searchRecords(db, ctx, type, { filters, limit: 1 });
-  const where: string[] = ['r.object_type = ?', 'r.archived = 0', visibleSql('r', ctx.user)];
+  // Beneficios al personal no es venta (docs/BENEFICIOS.md): afuera, salvo que se pregunte por el tipo de pedido.
+  const sinBeneficios = type === 'order' && !groupBy.includes('tipo_de_pedido') && !filters.some((f) => f.prop === 'tipo_de_pedido');
+  if (sinBeneficios && filters.length) filters = [...filters, { prop: 'tipo_de_pedido', op: 'neq', value: BENEFICIO }];
+  const ids = await searchRecords(db, ctx, type, { filters: sinBeneficios && !filters.length ? [{ prop: 'tipo_de_pedido', op: 'neq', value: BENEFICIO }] : filters, limit: 1 });
+  const where: string[] = ['r.object_type = ?', 'r.archived = 0', visibleSql('r', ctx.user), ...(sinBeneficios ? [sinBeneficiosSql()] : [])];
   const binds: unknown[] = [type];
   // Reutiliza el armado de filtros de la búsqueda: subconsulta por ids que cumplen.
   if (filters.length) {
@@ -938,6 +949,7 @@ export async function report(db: D1Database, ctx: Ctx, type: ObjectType, groupBy
   return {
     total: ids.total,
     group_by: groupBy,
+    ...(sinBeneficios ? { sin: 'No cuenta los pedidos de Beneficios al personal: para verlos, agrupá o filtrá por tipo_de_pedido.' } : {}),
     groups: results.map((r) => ({ keys: cols.map((_, i) => r[`g${i}`]), count: r.count, ...(sumExpr ? { sum: r.sum } : {}) })),
   };
 }
@@ -1013,7 +1025,7 @@ async function soloLoSuyo(tool: string, a: Record<string, any>, ctx: Ctx, env: E
 const nombres = (...grupos: Tool[][]) => grupos.flat().map((t) => t.name);
 const APAGADAS = new Set([
   ...(tieneOperaciones ? [] : [
-    ...nombres(NC_TOOLS, PRODUCCION_TOOLS, CRONOGRAMA_TOOLS, DEPOSITO_TOOLS, RECORRIDOS_TOOLS, MUESTRAS_TOOLS, PEDIDOS_TOOLS, ANALITICAS_TOOLS, BANDEJA_TOOLS, TAREAS_AUTO_TOOLS, COTIZACIONES_TOOLS),
+    ...nombres(NC_TOOLS, PRODUCCION_TOOLS, CRONOGRAMA_TOOLS, DEPOSITO_TOOLS, RECORRIDOS_TOOLS, MUESTRAS_TOOLS, PEDIDOS_TOOLS, ANALITICAS_TOOLS, BANDEJA_TOOLS, TAREAS_AUTO_TOOLS, COTIZACIONES_TOOLS, LINKEDIN_TOOLS),
     ...nombres(TODAS.filter((t) => /^(facturacion_|bocetos?(_|$)|logos?(_|$)|productos_|notas?_de_producto|darwin_|hubspot_|tareas_viejas_|usados_|usar_de_|cargar_usado|cargar_conversacion_darwin|chat_interno_pedidos|mensajes_cliente|tarea_contactar_cliente)/.test(t.name))),
   ]),
   ...(tieneSeccion('deals') ? [] : ['list_pipelines', 'pipeline_tarea_etapa', 'buscar_consultas', 'pendientes_de_respuesta', 'cargar_referido']),
@@ -1055,6 +1067,7 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
           + 'Secuencias (un mail con catálogo a muchos contactos propios, desde la casilla de cada comercial): herramientas secuencia*; antes de programar, mostrá siempre el mail y a cuántos sale. Los interesados que no contestaron: secuencia_seguimientos. '
           + 'Bocetos: bocetos_buscar encuentra uno por cliente, PDV o producto; boceto_archivo lo muestra y da el link para bajarlo; boceto_mandar lo manda por mail con el archivo adjunto (primero el borrador, y sale solo si la persona lo confirma); usar_de_antes lo pone en la conversación. '
           + 'Salud del Hub (administradores): errores anotados del servidor, la pantalla, las tareas y el conector con salud_errores y salud_error_marcar; chequeos de datos con salud_chequeos (arreglar con salud_chequeo_arreglar, solo si el usuario lo pide); la prueba de humo con salud_humo; la solidez de la base (consultas pesadas, índices que faltan, tablas que crecen, tamaño, tareas que se pisan) con salud_base; todo junto y el riesgo de falla en 7 días con salud_resumen (empezar por ahí). '
+          + 'Información de una empresa (novedades, posibles pedidos, marcas): investigacion_ver; para investigarla, investigacion_empezar. '
           + 'Valen los mismos permisos de perfil que en la pantalla: si una herramienta contesta que algo no está en tu perfil, es así también en el Hub.',
       });
     case 'ping':

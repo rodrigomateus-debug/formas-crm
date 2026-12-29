@@ -18,6 +18,7 @@ import { serviceToken } from './google';
 import { elegirLogo, empresaDe, EXTENSIONES, subirLogo } from './logos';
 import { esPruebaDeMail, fotosConPropias, mailDeEmpresaSql, puedeEditarProduccion, type FilaDb } from './produccion';
 import { otrasFotos } from './productos';
+import { SIN_DESGLOSAR_SQL } from './kits';
 import { compararTalles, nombreSinTalle, talleCanonico } from './talles';
 
 // El mail al impresor (lo que hacía el bot de ClickUp para Ceci y Sole). Desde un artículo, junta los del mismo PDV que van a
@@ -106,6 +107,7 @@ async function leerPedido(env: Env, user: User, artTask: string) {
   const art = await db.prepare('SELECT * FROM produccion WHERE task_id = ? AND es_pdv = 0').bind(artTask).first<FilaDb>();
   if (!art) throw new HttpError(404, 'No está ese artículo.');
   if (!art.impresor) throw new HttpError(400, 'Ese artículo todavía no tiene impresor.');
+  if (await db.prepare('SELECT 1 FROM produccion WHERE kit_task = ?').bind(artTask).first()) throw new HttpError(400, `${art.nombre} está desglosado: el mail al impresor sale desde cada pieza.`);
   const pdv = await db.prepare('SELECT * FROM produccion WHERE task_id = ?').bind(art.pdv_task).first<FilaDb>();
   // Para quién: el «Mail para Producción» de la empresa del impresor y, si no tiene, su contacto o su mail (produccion.ts).
   const imp = await db.prepare(`SELECT o.nombre, o.company_id, CASE WHEN e.id IS NULL THEN NULL ELSE ${mailDeEmpresaSql('e')} END AS email
@@ -114,7 +116,7 @@ async function leerPedido(env: Env, user: User, artTask: string) {
   // separado»): solo él. Desde un artículo, los del PDV que van a ese impresor, sin los subartículos (cada uno tiene el suyo).
   const esSub = !!art.kit_task && !!await db.prepare('SELECT 1 FROM produccion WHERE task_id = ?').bind(art.kit_task).first();
   const todos = esSub ? [art] : (await db.prepare(`SELECT * FROM produccion WHERE pdv_task = ? AND es_pdv = 0 AND impresor = ? AND estado NOT IN ('entregados', 'anulado', 'anulada', 'cancelado')
-      AND (kit_task IS NULL OR kit_task NOT IN (SELECT task_id FROM produccion WHERE pdv_task = ?1)) ORDER BY orden`).bind(art.pdv_task, art.impresor).all<FilaDb>()).results;
+      AND (kit_task IS NULL OR kit_task NOT IN (SELECT task_id FROM produccion WHERE pdv_task = ?1)) AND ${SIN_DESGLOSAR_SQL('produccion')} ORDER BY orden`).bind(art.pdv_task, art.impresor).all<FilaDb>()).results;
   const arts = todos.filter((a) => a.task_id === artTask || !NO_VAN.includes(a.estado));
   const proveedores = (await db.prepare("SELECT nombre FROM produccion_opciones WHERE campo = 'proveedor'").all<{ nombre: string }>()).results.map((r) => r.nombre);
   return { art, pdv, imp, arts, items: juntarTalles(arts, proveedores), recordId: art.record_id ?? pdv?.record_id ?? null };

@@ -1,3 +1,6 @@
+import { BENEFICIO, esBeneficio } from '../beneficiosRegla';
+import { ChipBeneficio } from '../components';
+import { Beta } from '../beta';
 import { tieneSeccion } from '../../../src/empresa';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -379,7 +382,14 @@ function IndexFor({ type }: { type: ObjectType }) {
 
   // Filtros de la vista para el tablero: los avanzados (grupos O) más los rápidos (propietarios y fechas) en cada grupo.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const viewGroups = useMemo(() => gruposDeVista(cfg, type), [cfg.groups, cfg.owners, cfg.dates, cfg.tags, cfg.unidades, cfg.relacion, type]);
+  // Pedidos: los de Beneficios al personal van aparte, con su botón (docs/BENEFICIOS.md). Si se busca algo o se filtra por el tipo de
+  // pedido, aparecen: buscar un PDV y no encontrarlo sería peor.
+  const viewGroups = useMemo(() => {
+    const g = gruposDeVista(cfg, type);
+    if (type !== 'order' || dq || g.some((x) => x.some((f) => f.prop === 'tipo_de_pedido'))) return g;
+    return (g.length ? g : [[]]).map((x) => [...x, { prop: 'tipo_de_pedido', op: 'neq', value: BENEFICIO } as Filter]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cfg.groups, cfg.owners, cfg.dates, cfg.tags, cfg.unidades, cfg.relacion, type, dq]);
   // La tabla además filtra por el pipeline elegido.
   const groups = useMemo(() => {
     const pipe: Filter[] = type === 'deal' && pipelineSel !== 'all' ? [{ prop: 'pipeline', op: 'eq', value: pipelineSel }] : [];
@@ -566,6 +576,13 @@ function IndexFor({ type }: { type: ObjectType }) {
     const f: Filter = { prop: 'importe_por_facturar', op: 'gt', value: 0 };
     return { ...c, groups: c.groups.length ? c.groups.map((g) => [...g, f]) : [[f]] };
   });
+  const esDeBeneficio = (f: Filter) => f.prop === 'tipo_de_pedido' && f.op === 'eq' && f.value === BENEFICIO;
+  const beneficios = type === 'order' && cfg.groups.some((g) => g.some(esDeBeneficio));
+  const toggleBeneficios = () => setCfg((c) => {
+    if (beneficios) return { ...c, groups: c.groups.map((g) => g.filter((f) => !esDeBeneficio(f))).filter((g) => g.length) };
+    const f: Filter = { prop: 'tipo_de_pedido', op: 'eq', value: BENEFICIO };
+    return { ...c, groups: c.groups.length ? c.groups.map((g) => [...g, f]) : [[f]] };
+  });
   // Los filtros propios de los pedidos van después de la unidad y el propietario (QuickFilterBar, `propios`).
   // Contactos y empresas: «Propietarios anteriores», su propio filtro (aparte de «Propietario»; propietariosAnteriores.tsx).
   const propios = conAnteriores(type) ? (
@@ -579,6 +596,8 @@ function IndexFor({ type }: { type: ObjectType }) {
         title="Pedidos que en Finnegans tienen algo por facturar: sin factura o facturados en parte (los anulados y los que no tienen dato de Finnegans no entran)">Sin facturar</ChipFiltro></div>
       <div className="qf"><ChipFiltro on={faltanEntregas} onClick={toggleFaltan}
         title="Pedidos a los que les falta entregar algo según sus remitos, con diferencias, o entregados sin remito">Faltan entregas</ChipFiltro></div>
+      <div className="qf"><ChipFiltro on={beneficios} onClick={toggleBeneficios}
+        title="Los pedidos de quienes trabajan acá. Van aparte: no llevan comercial ni cuentan como ventas. En esta lista aparecen solo con este botón, o al buscarlos">Beneficios al personal<Beta de="beneficios" /></ChipFiltro></div>
     </>
   );
   // Ver lo terminado: en el tablero de negocios, cuántos días de cerrados se muestran (va en el lugar de «ver terminados»).
@@ -789,7 +808,7 @@ const FilaLista = memo(function FilaLista({ type, r, columns, seleccionada, enVi
           ? <Link to={recordUrl(type, r.id)} className="with-logo" title={r.name}><Avatar name={r.name} type={type} domain={r.props.domain} email={r.props.email} /><span className="ellipsis">{r.name}</span><MarcasRelacion props={r.props} small sinSoloCliente />
             {/* Intermediario de compra (intermediarios.ts): compra a nombre de marcas, su venta es de ellas. */}
             {type === 'company' && esIntermediario(r.props.intermediario) && <span className="tag info sm" title="Intermediario de compra: compra a nombre de marcas; su venta se suma a cada cliente final">Intermediario</span>}</Link>
-          : esPedidos ? <span className="ped-nombre"><FlechaPedido p={p} abierto={abierto} onToggle={() => alternar(r.id)} nombre={r.name} /><Link to={recordUrl(type, r.id)} title={r.name} className="ellipsis">{r.name}</Link><SinFacturar r={r} /></span>
+          : esPedidos ? <span className="ped-nombre"><FlechaPedido p={p} abierto={abierto} onToggle={() => alternar(r.id)} nombre={r.name} /><Link to={recordUrl(type, r.id)} title={r.name} className="ellipsis">{r.name}</Link>{esBeneficio(r.props.tipo_de_pedido) && <ChipBeneficio />}<SinFacturar r={r} /></span>
           : <Link to={recordUrl(type, r.id)} title={r.name}>{r.name}</Link>}
           <button className="btn sm peek" onClick={() => setPreview(r.id)}>Vista previa</button>
           {esPedidos && <LlevaProducto r={r} aLaVista={abierto ? p?.articulos.map((a) => a.nombre) : undefined} />}</td>

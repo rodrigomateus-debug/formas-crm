@@ -24,7 +24,9 @@ export async function itemsDePedidos(db: D1Database, recordIds: Iterable<number 
   ]);
   type Fila = { record_id: number; task_id: string; articulo: string; cantidad: number | null; estado: string; talle: string | null; grupo_talle: string | null; kit_task: string | null; fecha: string | null };
   const servicios = await tareasServicio(db, ids);
-  const filas = (arts.results as unknown as Fila[]).filter((f) => !servicios.has(f.task_id));
+  // Las piezas de un artículo desglosado se entregan con él (kits.ts): cuenta el producto armado.
+  const hay = new Set((arts.results as unknown as Fila[]).map((f) => f.task_id));
+  const filas = (arts.results as unknown as Fila[]).filter((f) => !servicios.has(f.task_id) && !(f.kit_task && hay.has(f.kit_task)));
   await nombrarGenericos(db, filas);
   const colgados = new Set((colg.results as Array<{ task_id: string; dir: number | null }>).map((c) => `${c.task_id}@${c.dir ?? 0}`));
   const varios = (lug.results as Array<{ record_id: number }>).map((l) => l.record_id);

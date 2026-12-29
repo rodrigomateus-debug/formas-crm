@@ -56,11 +56,24 @@ button.rtl-falta { text-decoration: underline; text-underline-offset: 3px; curso
 .rtl-bultos .field { width: 96px; }
 .rtl-bultos .rot-fragil { align-self: flex-end; min-height: var(--control-h); }
 .rtl-productos { margin-top: 16px; }
-.rtl-prod, .rtl-prod-cab { display: grid; grid-template-columns: 96px minmax(0, 1fr) var(--control-h); gap: 8px 16px; }
-.rtl-prod { margin-bottom: 6px; column-gap: 8px; grid-template-columns: 96px minmax(0, 1fr) var(--control-h); }
-/* El nombre se lee entero: baja de renglón en vez de cortarse. */
-.rtl-prod textarea.input { height: auto; min-height: var(--control-h); padding: calc((var(--control-h) - 1.35em) / 2 - 1px) 10px; line-height: 1.35; resize: none; overflow: hidden; field-sizing: content; }
-.rtl-prod-cab { column-gap: 8px; margin-bottom: 6px; font-size: 12px; font-weight: 500; color: var(--ui-ink-2); }
+/* Un bloque por producto: el nombre arriba y todo lo suyo en una fila, con las mismas columnas en todos. */
+.rtl-prod { display: grid; grid-template-columns: 112px 128px minmax(0, 1fr); gap: 8px 12px; align-items: start; padding: 12px 0 16px; border-top: 1px solid var(--ui-line); }
+.rtl-prod.con-codigo { grid-template-columns: 112px 128px 150px minmax(0, 1fr); }
+.rtl-prod-nombre { grid-column: 1 / -1; display: flex; align-items: flex-start; gap: 8px; }
+/* El nombre se lee entero y como título; se puede cambiar tocándolo. */
+.rtl-prod textarea.input { flex: 1; height: auto; min-height: var(--control-h); margin-left: -11px; padding: calc((var(--control-h) - 1.35em) / 2 - 1px) 10px; border-color: transparent; background: none; font-size: 15px; font-weight: 600; line-height: 1.35; resize: none; overflow: hidden; field-sizing: content; }
+.rtl-prod textarea.input:hover, .rtl-prod textarea.input:placeholder-shown { border-color: var(--ui-line-strong); }
+.rtl-prod textarea.input:focus { border-color: var(--accent-ink); }
+.rtl-total { align-self: center; white-space: nowrap; font-size: 13px; color: var(--ui-ink-2); font-variant-numeric: tabular-nums; }
+.rtl-entran { display: flex; flex-direction: column; }
+.rtl-ayuda { margin: 8px 0 0; font-size: 13px; color: var(--ui-ink-2); }
+/* Cuántos entraron otras veces: un toque lo pone. Al usarlo queda su lugar, así no se corre nada. */
+.rtl-usar { align-self: flex-start; white-space: nowrap; min-height: 28px; padding: 0; border: 0; background: none; color: var(--ui-ink-2); font: 500 13px/1.3 var(--font); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.rtl-usar.usado { visibility: hidden; }
+.rtl-prod-pie { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rtl-prod-pie .rot-nuevo { flex-basis: 100%; }
+.rtl-productos .rtl-bultos { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--ui-line); }
+.rtl-productos .rot-reparto { margin-top: 16px; }
 .rtl-dividir { max-width: 640px; }
 .rtl-dividir p { margin: 0 0 8px; }
 .rtl-dividir ul { list-style: none; margin: 0 0 8px; padding: 0; }
@@ -110,7 +123,20 @@ button.rtl-falta { text-decoration: underline; text-underline-offset: 3px; curso
   .rtl .input { font-size: 16px; }
   .rtl-dividir .input { width: 80px; }
   .rtl-lado { display: flex; }
-  .rtl-prod, .rtl-prod-cab { grid-template-columns: 72px minmax(0, 1fr) var(--control-h); column-gap: 6px; }
+  .rtl-prod, .rtl-prod.con-codigo { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rtl-prod .rot-codigo, .rtl-prod .rot-nombre-cliente { grid-column: 1 / -1; }
+  .rtl-prod-nombre { flex-wrap: wrap; }
+  .rtl-prod-nombre .input { flex-basis: calc(100% - 64px); }
+  .rtl-prod-nombre .rtl-total { order: 1; flex-basis: 100%; }
+  .rtl-usar { min-height: 44px; font-size: 14px; }
   .rtl-vista { width: 80mm; max-width: 100%; margin: 0 auto; }
   .rtl-vista iframe { zoom: .8; }
 }
+
+/* La orden de compra es de todo el PDV: va una sola vez, arriba (web/src/rotuloCliente.tsx). */
+.rtl-cliente-pide { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 24px; padding: 16px 0; border-top: 1px solid var(--ui-line); }
+.rtl-cliente-pide > .field { width: 300px; max-width: 100%; }
+.rtl-cliente-pide > .rot-fragil { margin-top: 20px; }
+.rtl-cliente-pide > .rot-pregunta { flex: 1 0 100%; }
+.rtl-entregas > .rot-pide { margin-top: 20px; }
+.rtl-imprimir .rot-igual .btn { height: var(--control-h); font-size: 14px; }

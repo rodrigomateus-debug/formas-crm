@@ -228,10 +228,12 @@ export async function timeline(db: D1Database, registro: number | Pick<RecordRow
     : '(l.record_id = ?1 AND ?3 IS NOT NULL)';
   // Los mails, solo los de quienes ve quien mira (alcance.ts, `mailVisibleSql`).
   const mails = opts.user ? `AND ${mailVisibleSql('a', opts.user)}` : '';
-  const types = (opts.types ?? []).filter((t) => ACTIVITY_TYPES.includes(t as ActivityType));
+  // «linkedin»: los resúmenes del día (linkedinResumen.ts), que son notas con su marca y van en su propia pestaña.
+  const tipo = "CASE WHEN a.type = 'note' AND json_extract(a.meta, '$.linkedin') THEN 'linkedin' ELSE a.type END";
+  const types = (opts.types ?? []).filter((t) => t === 'linkedin' || ACTIVITY_TYPES.includes(t as ActivityType));
   // «campana»: los mails de campaña, que no son actividades (campanasActividad.ts). Pedir solo eso no trae actividades.
   const pideCampanas = !opts.types?.length || opts.types.includes('campana');
-  const typeSql = types.length ? `AND a.type IN (${types.map((t) => `'${t}'`).join(', ')})` : opts.types?.includes('campana') ? 'AND 0' : '';
+  const typeSql = types.length ? `AND ${types.some((t) => t === 'note' || t === 'linkedin') ? tipo : 'a.type'} IN (${types.map((t) => `'${t}'`).join(', ')})` : opts.types?.includes('campana') ? 'AND 0' : '';
   const before = opts.before ?? '9999';
   const limit = Math.min(opts.limit ?? 50, 200);
   const { results } = await db.prepare(
@@ -248,7 +250,7 @@ export async function timeline(db: D1Database, registro: number | Pick<RecordRow
      ORDER BY c.changed_at DESC LIMIT 100`,
   ).bind(recordId).all();
   const counts = await db.prepare(
-    `SELECT a.type, COUNT(*) AS n FROM activities a WHERE a.archived = 0 ${mails} AND a.id IN (SELECT l.activity_id FROM activity_links l WHERE ${scope}) GROUP BY a.type`,
+    `SELECT ${tipo} AS type, COUNT(*) AS n FROM activities a WHERE a.archived = 0 ${mails} AND a.id IN (SELECT l.activity_id FROM activity_links l WHERE ${scope}) GROUP BY 1`,
   ).bind(recordId, '', JSON.stringify(opts.hiddenPipelines ?? [])).all<{ type: string; n: number }>();
   const acts = results.map(shape);
   // Se cuentan siempre (la pestaña «Campañas»), y se listan si no se filtró por otro tipo ni por responsable (no tienen).

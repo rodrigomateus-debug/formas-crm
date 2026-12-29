@@ -40,7 +40,7 @@ import { cronogramaVentas, diasVentas, direccionesVentas } from './cronogramaVen
 import { resolverCantidad, resolverQuitado } from './cambiosFinnegans';
 import { avisarBocetoMal, avisarFaltaBoceto, marcarBoceto } from './bocetoProduccion';
 import { vincularOc } from './ocManual';
-import { agregarOpcion, combinarOpciones, guardarMailProduccion, buscarEmpresasParaOpcion, listaOpciones, agregarPieza, borrarPieza, fotoDeProducto, fotoPieza, renombrarPieza, servirFotoPieza, editarProduccion, editarProduccionGrupo, editarProduccionLote, guardarProduccionConfig, produccionConfig, produccionDeEmpresa, produccionDePedido, puedeEditarProduccion, recalcularPorServicios, replicaClickup, sumarPersonasProduccion, vistaProduccion } from './produccion';
+import { agregarOpcion, combinarOpciones, guardarMailProduccion, buscarEmpresasParaOpcion, listaOpciones, agregarPiezas, borrarPieza, fotoDeProducto, fotoPieza, renombrarPieza, servirFotoPieza, confirmarPiezas, editarProduccion, editarProduccionGrupo, editarProduccionLote, guardarProduccionConfig, produccionConfig, produccionDeEmpresa, produccionDePedido, puedeEditarProduccion, recalcularPorServicios, replicaClickup, sumarPersonasProduccion, vistaProduccion } from './produccion';
 import { adjuntosSql, armarAdjuntos, armarFotos, extrasDePedidos, fotosSql, orderProducts, type Adjuntos } from './productos';
 import { cambiarTipo } from './servicios';
 import { numeroPdv, vincularNegocio } from './vinculos';
@@ -115,8 +115,12 @@ import { assertActividadVisible, assertVisible, atiende, profileDeLista, esDeSuE
 import { origenDePedido } from './sobrecargaCuenta';
 import { anotarLectura, type OrigenLectura } from './lecturaFichas';
 import { datosRotulos, hojaRotulos } from './rotulos';
+import { agregarAEmpresa, agregarDesdeRotulo, filaPide, guardarDeRotulo, olvidarCodigo, pideDeEmpresa, puedeQuitarPide, quitarPide } from './clientePide';
+import { aprendeDeEmpresa, contestarDeEmpresa, contestarDeRotulo, filaRespuesta, quitarRespuesta, sabeDePedido } from './clienteAprende';
+import { leerCodigos } from './clienteLee';
+import { cambiarDato, empezar as empezarInvestigacion, exigirInformacion, guardar as guardarInformacion, informacionDe } from './investigacion';
 import { buscarParaRotular, direccionesRotulador, direccionRotulador, expresosRotulador, hojaRotulador, nuevoExpreso, pdvParaRotular } from './rotulador';
-import { adjuntoDeposito, bocetoDeLaMesa, bultosDeposito, buscarPdv, chatDeposito, controlar, diaDeposito, fotoReal, escribirDeposito, leidoDeposito, MOTIVOS, paraVerificar, verAdjuntoDeposito, verificar } from './deposito';
+import { adjuntoDeposito, bocetoDeLaMesa, bultosDeposito, buscarPdv, chatDeposito, controlar, diaDeposito, fotoReal, escribirDeposito, leidoDeposito, MOTIVOS, paraVerificar, veDeposito, verAdjuntoDeposito, verificar } from './deposito';
 import { numeroWhatsapp } from './documentos';
 import { agenda, buscarDestinos, crearEncargo, diasDelDestino, editarEncargo, encargoPorId, guardarDestino, guardarRecorridosConfig, importarHistorial, listarEncargos,
   numerarRemito, recorridosConfig, remitoEgreso, remitoEgresoHtml, remitoHtml, sugerencias as sugerenciasRecorrido } from './recorridos';
@@ -138,11 +142,15 @@ import { chequeosApi } from './chequeos';
 import { betaApi, enBeta } from './beta';
 import { avisarMensaje, presenciaApi, presenciaPara } from './presencia';
 import { saludBaseApi } from './saludBase';
+import { inboundApi } from './inbound';
+import { linkedinApi } from './linkedin';
+import { linkedinChatsApi } from './linkedinResumen';
 import { cambioUnico } from './cambiosUnicos';
 import { limpiarApodo } from './apodo';
 import { configMensajes, contactoDeTarea, guardarConfigMensajes } from './tareaCliente';
 import { escribirA, sumarContactoPrincipal, vincularTarea, vinculosDeTarea } from './tareaVinculos';
 import { guardarSoloHub, soloHubConNombres } from './soloHub';
+import { beneficioDe, cambiarBeneficio, cambiarBeneficios, guardarPersonas, quitarPersona, verBeneficios } from './beneficios';
 
 type FichaVisible = { user: User; row: RecordRow; meta: Meta };
 type App = { Bindings: Env; Variables: { ctx: Ctx; fichaVisible?: FichaVisible } };
@@ -176,6 +184,10 @@ const DEPOSITO_PUEDE: Array<[string, RegExp]> = [
   ['GET', /^(?:\/api)?\/deposito\/(?:dia|buscar)$/],
   // Los rótulos de las cajas de una entrega (rotulos.ts): los datos y la hoja para imprimir.
   ['GET', /^(?:\/api)?\/deposito\/rotulos(?:\/hoja)?$/],
+  // Lo que pide el cliente en el rótulo (clientePide.ts): su orden de compra, sus códigos y anotar que lo pide siempre.
+  ['GET', /^(?:\/api)?\/deposito\/rotulos\/cliente\/\d+$/],
+  ['POST', /^(?:\/api)?\/deposito\/rotulos\/(?:cliente|pide|pregunta|leer)$/],
+  ['DELETE', /^(?:\/api)?\/deposito\/rotulos\/(?:pide|respuesta)\/\d+$/],
   // El Rotulador (web/rotulador): buscar un PDV, sus entregas ya cargadas y la hoja de varias.
   ['GET', /^(?:\/api)?\/deposito\/rotulador(?:\/pdv|\/hoja|\/direcciones|\/direccion|\/expresos)?$/],
   ['POST', /^(?:\/api)?\/deposito\/rotulador\/expresos$/],
@@ -272,6 +284,9 @@ api.route('/', betaApi);   // lo que está en prueba (beta.ts)
 api.route('/', presenciaApi);   // quién está usando el Hub ahora (presencia.ts)
 api.route('/', chequeosApi);   // chequeos de datos (chequeos.ts)
 api.route('/', saludBaseApi);   // solidez de la base (saludBase.ts)
+api.route('/', inboundApi);   // LinkedIn: Inbound Tools y el permiso de cada persona (inbound.ts)
+api.route('/', linkedinChatsApi);   // las conversaciones de LinkedIn en la ficha y las sugeridas (linkedinResumen.ts)
+api.route('/', linkedinApi);   // la actividad de LinkedIn por comercial (linkedin.ts); después de inboundApi, que controla el perfil
 api.route('/', cotizacionesApi);   // cotizaciones de formas.shop (cotizaciones.ts)
 api.route('/', stpConfigApi);   // la conexión con STP: claves y mails (stp.ts)
 api.route('/', bandejaApi);   // Prioridades: la bandeja de cada uno (bandeja.ts)
@@ -1353,16 +1368,17 @@ async function cardInfo(db: D1Database, ids: number[]) {
   const info = new Map<number, CardInfo>(ids.map((id) => [id, {}]));
   if (!ids.length) return info;
   const list = JSON.stringify(ids);
+  // CROSS JOIN en la próxima actividad: sin él arranca por todas las tareas del Hub (148 mil filas por tablero, guardia 29/12).
   const [contacts, companies, next] = await db.batch([
     db.prepare(`SELECT a.from_id, r.id, r.name, COALESCE(NULLIF(json_extract(r.props, '$.mobilephone'), ''), r.phone) AS phone
       FROM associations a JOIN records r ON r.id = a.to_id AND r.archived = 0
       WHERE a.from_id IN (SELECT value FROM json_each(?)) AND a.to_type = 'contact' ORDER BY a.is_primary DESC, a.created_at`).bind(list),
     db.prepare(`SELECT a.from_id, r.id, r.name, NULLIF(json_extract(r.props, '$.domain'), '') AS domain FROM associations a JOIN records r ON r.id = a.to_id AND r.archived = 0
       WHERE a.from_id IN (SELECT value FROM json_each(?)) AND a.to_type = 'company' ORDER BY a.is_primary DESC, a.created_at`).bind(list),
-    db.prepare(`SELECT l.record_id, a.type, a.subject, COALESCE(a.due_at, a.occurred_at) AS at FROM activity_links l JOIN activities a ON a.id = l.activity_id
+    db.prepare(`SELECT l.record_id, a.type, a.subject, COALESCE(a.due_at, a.occurred_at) AS at FROM activity_links l CROSS JOIN activities a ON a.id = l.activity_id
       WHERE l.record_id IN (SELECT value FROM json_each(?)) AND a.archived = 0
         AND ((a.type = 'task' AND COALESCE(a.status, '') != 'COMPLETED') OR (a.type = 'meeting' AND a.occurred_at > ?))
-      ORDER BY at`).bind(list, now()),
+      ORDER BY at, a.id`).bind(list, now()),
   ]);
   for (const r of contacts.results as Array<{ from_id: number; id: number; name: string; phone: string | null }>) { const i = info.get(r.from_id); if (i && !i.contact) i.contact = { id: r.id, name: r.name, phone: r.phone }; }
   for (const r of companies.results as Array<{ from_id: number; id: number; name: string; domain: string | null }>) { const i = info.get(r.from_id); if (i && !i.company) i.company = { id: r.id, name: r.name, domain: r.domain }; }
@@ -2650,6 +2666,17 @@ api.post('/records/:type/:id/logos', async (c) => {
   }
   return c.json(logo, 201);
 });
+// Beneficios al personal (beneficios.ts, docs/BENEFICIOS.md): los pedidos de la gente de la casa y la lista con la que se los reconoce.
+api.get('/beneficios', async (c) => c.json(await verBeneficios(c.env.DB, c.get('ctx'))));
+api.post('/beneficios/pedidos', async (c) => { canWrite(c.get('ctx')); return c.json(await cambiarBeneficios(c.env.DB, c.get('ctx'), await c.req.json())); });
+api.post('/beneficios/personas', async (c) => { canWrite(c.get('ctx')); return c.json(await guardarPersonas(c.env.DB, c.get('ctx'), await c.req.json())); });
+api.delete('/beneficios/personas/:id', async (c) => { canWrite(c.get('ctx')); return c.json(await quitarPersona(c.env.DB, c.get('ctx'), Number(c.req.param('id')))); });
+api.get('/records/order/:id/beneficio', async (c) => { const rec = await registroVisible(c, Number(c.req.param('id')), 'order'); return c.json(await beneficioDe(c.env.DB, c.get('ctx').user, rec.id)); });
+api.put('/records/order/:id/beneficio', async (c) => {
+  canWrite(c.get('ctx'));
+  const rec = await registroVisible(c, Number(c.req.param('id')), 'order');
+  return c.json(await cambiarBeneficio(c.env.DB, c.get('ctx'), rec.id, await c.req.json()));
+});
 // «Va sin logo»: el producto se entrega liso ({ producto, producto_nombre, sin_logo: true | false }; sinLogo.ts). Quien puede
 // elegirle el logo.
 api.put('/records/:type/:id/sin-logo', async (c) => {
@@ -2799,10 +2826,10 @@ api.post('/produccion/opciones', async (c) => {
 });
 // Empresas para elegir al agregar un proveedor o impresor (todas, también clientes; solo nombre, CUIT y relación): ?q=.
 api.get('/produccion/opciones/empresas', async (c) => c.json(await buscarEmpresasParaOpcion(c.env.DB, c.get('ctx'), c.req.query('q'))));
-// Una pieza de un kit desglosado, dentro del artículo del kit: { nombre }.
+// Las piezas de un artículo desglosado: { nombres: [] } (la primera vez, dos o más) o { nombre } para sumar una.
 api.post('/produccion/:task/piezas', async (c) => {
-  const b = await c.req.json<{ nombre?: unknown }>();
-  return c.json(await agregarPieza(c.env, c.get('ctx'), c.req.param('task'), b.nombre));
+  const b = await c.req.json<{ nombre?: unknown; nombres?: unknown }>();
+  return c.json(await agregarPiezas(c.env, c.get('ctx'), c.req.param('task'), b.nombres ?? b.nombre));
 });
 // Una foto que llega de la pantalla (multipart «foto») o de Claude (JSON { base64, tipo } o { url }).
 async function fotoSubida(c: Context<App>) {
@@ -2859,7 +2886,8 @@ api.post('/produccion/:task/mail-impresor/archivo', async (c) => {
 // Mandarlo desde la casilla de quien lo pide: { para, asunto, cuerpo, adjuntos: { tarea: { boceto, logo } }, sin_lo_que_falta, clave }.
 api.post('/produccion/:task/mail-impresor', async (c) => c.json(await mandarMailImpresor(c.env, c.get('ctx'), c.req.param('task'), await c.req.json())));
 api.patch('/produccion/:task', async (c) => {
-  const b = await c.req.json<{ campo?: string; valor?: unknown; boceto?: unknown }>();
+  const b = await c.req.json<{ campo?: string; valor?: unknown; boceto?: unknown; pisar_piezas?: boolean }>();
+  if (b.pisar_piezas !== true && c.req.header('x-confirmar') !== 'piezas') await confirmarPiezas(c.env, c.get('ctx'), c.req.param('task'), String(b.campo ?? ''), b.valor);
   const previos = await itemsAntes(c.env, b.campo, [c.req.param('task')]);
   const pdv = await editarProduccion(c.env, c.get('ctx'), c.req.param('task'), String(b.campo ?? ''), b.valor, { boceto: b.boceto });
   return c.json({ pdv, ...(await entregaRealDesdeProduccion(c.env, c.get('ctx'), b.campo, [c.req.param('task')], previos)) });
@@ -3081,6 +3109,94 @@ api.get('/deposito/buscar', async (c) => c.json(await buscarPdv(c.env.DB, c.get(
 // Los rótulos de las cajas de una entrega, uno por bulto (rotulos.ts, docs/ROTULOS.md).
 api.get('/deposito/rotulos', async (c) => c.json(await datosRotulos(c.env, c.get('ctx').user, c.req.query('tarjeta'))));
 api.get('/deposito/rotulos/hoja', async (c) => c.html(await hojaRotulos(c.env, c.get('ctx').user, c.req.query()), 200, { 'cache-control': 'private, no-store' }));
+// Lo que pide el cliente (clientePide.ts, docs/CLIENTE-PIDE.md): lo que se completó al imprimir, y anotar o quitar lo que pide siempre.
+const deRotulos = (c: { get: (k: 'ctx') => Ctx }) => { const ctx = c.get('ctx'); canWrite(ctx); if (!veDeposito(ctx.user)) throw new HttpError(403, 'Los rótulos son de los perfiles Depósito, Logística y Producción.'); return ctx; };
+api.get('/deposito/rotulos/cliente/:id', async (c) => {
+  if (!veDeposito(c.get('ctx').user)) throw new HttpError(403, 'Los rótulos son de los perfiles Depósito, Logística y Producción.');
+  return c.json(await sabeDePedido(c.env.DB, c.get('ctx').user, Number(c.req.param('id')), c.req.query('calle') ?? ''));
+});
+api.post('/deposito/rotulos/cliente', async (c) => { const ctx = deRotulos(c); return c.json(await guardarDeRotulo(c.env.DB, ctx, await c.req.json())); });
+api.post('/deposito/rotulos/pide', async (c) => { const ctx = deRotulos(c); return c.json({ pide: await agregarDesdeRotulo(c.env.DB, ctx, await c.req.json()) }, 201); });
+api.delete('/deposito/rotulos/pide/:id', async (c) => {
+  const ctx = deRotulos(c), f = await filaPide(c.env.DB, Number(c.req.param('id')));
+  if (!puedeQuitarPide(ctx.user, f)) throw new HttpError(403, 'Lo puede quitar quien lo anotó, Logística, Producción o un administrador.');
+  await quitarPide(c.env.DB, f.id);
+  return c.json({ ok: true });
+});
+// Lo que el Hub pregunta para aprender (clienteAprende.ts) y lo que lee en la orden de compra y los mails (clienteLee.ts).
+api.post('/deposito/rotulos/pregunta', async (c) => { const ctx = deRotulos(c); return c.json(await contestarDeRotulo(c.env.DB, ctx, await c.req.json())); });
+api.post('/deposito/rotulos/leer', async (c) => { const ctx = deRotulos(c); return c.json(await leerCodigos(c.env, ctx, await c.req.json())); });
+api.delete('/deposito/rotulos/respuesta/:id', async (c) => {
+  const ctx = deRotulos(c), f = await filaRespuesta(c.env.DB, Number(c.req.param('id')));
+  if (!puedeQuitarPide(ctx.user, f)) throw new HttpError(403, 'La puede corregir quien la contestó, Logística, Producción o un administrador.');
+  await quitarRespuesta(c.env.DB, f.id);
+  return c.json({ ok: true });
+});
+// Lo mismo en la ficha de la empresa, «Cómo trabaja este cliente»: lo ve quien ve la empresa; lo cambia quien la puede cambiar, y Logística y Producción.
+const cambiaPide = async (c: Parameters<typeof puedeOc>[0], rec: Parameters<typeof puedeOc>[1]) => { if (veDeposito(c.get('ctx').user)) canWrite(c.get('ctx')); else await puedeOc(c, rec); };
+api.get('/records/company/:id/pide', async (c) => {
+  const rec = await registroVisible(c, Number(c.req.param('id')), 'company');
+  const puede = await cambiaPide(c, rec).then(() => true, (e: Error) => { if (e instanceof HttpError) return false; throw e; });
+  const [d, sabe] = await Promise.all([pideDeEmpresa(c.env.DB, rec.id), aprendeDeEmpresa(c.env.DB, c.get('ctx').user, rec.id)]);
+  return c.json({ ...d, no_pide: sabe.no_pide, preguntas: puede ? sabe.preguntas : [], puede });
+});
+api.post('/records/company/:id/pregunta', async (c) => {
+  const rec = await registroVisible(c, Number(c.req.param('id')), 'company');
+  await cambiaPide(c, rec);
+  await contestarDeEmpresa(c.env.DB, c.get('ctx'), rec.id, await c.req.json());
+  return c.json({ ok: true });
+});
+api.delete('/records/company/:id/respuestas/:respuesta', async (c) => {
+  const rec = await registroVisible(c, Number(c.req.param('id')), 'company');
+  await cambiaPide(c, rec);
+  const f = await filaRespuesta(c.env.DB, Number(c.req.param('respuesta')));
+  if (f.company_id !== rec.id) throw new HttpError(404, 'Esa respuesta no es de esta empresa.');
+  await quitarRespuesta(c.env.DB, f.id);
+  return c.json({ ok: true });
+});
+api.post('/records/company/:id/pide', async (c) => {
+  const rec = await registroVisible(c, Number(c.req.param('id')), 'company');
+  await cambiaPide(c, rec);
+  await agregarAEmpresa(c.env.DB, c.get('ctx'), rec.id, await c.req.json());
+  return c.json(await pideDeEmpresa(c.env.DB, rec.id), 201);
+});
+api.delete('/records/company/:id/pide/:pide', async (c) => {
+  const rec = await registroVisible(c, Number(c.req.param('id')), 'company');
+  await cambiaPide(c, rec);
+  const f = await filaPide(c.env.DB, Number(c.req.param('pide')));
+  if (f.company_id !== rec.id) throw new HttpError(400, 'Eso está anotado en otra empresa del grupo: quitalo desde su ficha.');
+  await quitarPide(c.env.DB, f.id);
+  return c.json({ ok: true });
+});
+api.delete('/records/company/:id/codigos/:codigo', async (c) => {
+  const rec = await registroVisible(c, Number(c.req.param('id')), 'company');
+  await cambiaPide(c, rec);
+  await olvidarCodigo(c.env.DB, rec.id, Number(c.req.param('codigo')));
+  return c.json({ ok: true });
+});
+// «Información» de la empresa (investigacion.ts, docs/INFORMACION-EMPRESAS.md): lo que encontró el Claude de cada ejecutiva. Lo ve quien ve la
+// empresa (menos Producción, Logística y Depósito); investiga, descarta y acepta quien la puede cambiar.
+const empresaInfo = async (c: Context<App>, cambia = true) => {
+  exigirInformacion(c.get('ctx').user);
+  const rec = await registroVisible(c, Number(c.req.param('id')), 'company');
+  if (cambia) await puedeOc(c, rec);
+  return rec;
+};
+const verInformacion = async (c: Context<App>, rec: RecordRow) => {
+  const puede = await dejaCargarOc(c, rec);
+  return { ...await informacionDe(c.env.DB, c.get('ctx').user, rec, await hiddenPipelines(c.env.DB, c.get('ctx'))), puede };
+};
+api.get('/records/company/:id/informacion', async (c) => c.json(await verInformacion(c, await empresaInfo(c, false))));
+api.post('/records/company/:id/informacion', async (c) => c.json(await guardarInformacion(c.env.DB, c.get('ctx'), await empresaInfo(c), await c.req.json()), 201));
+api.post('/records/company/:id/informacion/empezar', async (c) => {
+  const rec = await empresaInfo(c);
+  return c.json(await empezarInvestigacion(c.env.DB, c.get('ctx'), rec, await hiddenPipelines(c.env.DB, c.get('ctx')), await c.req.json()));
+});
+api.post('/records/company/:id/informacion/:dato', async (c) => {
+  const rec = await empresaInfo(c);
+  await cambiarDato(c.env.DB, c.get('ctx'), rec.id, Number(c.req.param('dato')), await c.req.json());
+  return c.json(await verInformacion(c, await getRow(c.env.DB, rec.id, 'company')));
+});
 // Parte 2: el control de la mesa por producto y los bultos de la tarjeta. Parte 3: la verificación de Logística (deposito.ts).
 // El Rotulador (web/rotulador, rotulador.ts): los PDV para elegir, las entregas de uno con todo cargado y la hoja para imprimir.
 api.get('/deposito/rotulador', async (c) => c.json(await buscarParaRotular(c.env.DB, c.get('ctx').user, c.req.query('q'))));

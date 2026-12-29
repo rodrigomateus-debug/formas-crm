@@ -32,6 +32,12 @@ Una sola pantalla, **Hoy en el depósito** (`web/src/deposito/`), en la compu, l
 - **Atrasado · Hoy · Mañana** (mañana es el próximo día hábil; atrasado, lo que quedó sin hacer en la última semana).
 - **Sale / Entra**: lo que sale (entregas, lo que retira el cliente en Formas, lo que va al impresor) y lo que entra (lo
   que trae el proveedor o el impresor, lo que se va a buscar). Agrupado por chofer o expreso, por hora.
+- **En bloques que no se mezclan** (Rodrigo 29/12/2026: una entrega se confundía con un envío al impresor). En Sale,
+  «Entregas al cliente» y después «Van al impresor»; en Entra, «Lo traen al depósito» y «Lo va a buscar nuestro chofer».
+  Adentro, por chofer. El título queda fijo al bajar, con el color de ese movimiento en el Cronograma, su ícono y cuántas hay.
+  Donde no hay bloques (Terminadas, «Para verificar», buscar un PDV) y en la tarjeta abierta, una etiqueta lo dice. Las palabras,
+  los íconos y los colores salen de `web/src/movimientos.ts`, que también usa la app del chofer. Prueba:
+  `test/pantalla-tipos-movimiento.test.mjs`.
 - Cada tarjeta es la misma del Cronograma (PDV, movimiento, día y lugar): cliente o proveedor, PDV, hora fijada, chofer,
   unidad (con su logo, `UnidadBadge`), ★ evento, parte de una entrega dividida, anotaciones de Logística, bultos anotados y los productos con foto,
   cantidad, talles y si Producción ya los terminó. Estado con color, ícono y palabra (Para preparar, En producción, Por
@@ -88,9 +94,8 @@ Lo que antes era la planilla con colores. En cada producto de la tarjeta, dos bo
   pasa al estado de «ingreso» como si Logística tocara «Hecho». Un problema no lo marca. Deshacer el control lo vuelve a
   «por llegar». Si falla (por ejemplo, ClickUp), el control queda y Logística lo marca a mano.
 - **En lo que entra, el título es el cliente** y abajo de dónde viene («Lo trae nuestro chofer del impresor · Win»).
-- **Grupos sin repetir:** el servidor ordena por el mismo grupo que muestra la pantalla. En lo que sale, por chofer
-  («Sin chofer asignado» y «Lo retira el cliente en Formas» al final); en lo que entra, «Lo traen al depósito» y «Lo va a
-  buscar nuestro chofer».
+- **Grupos sin repetir:** el servidor ordena por grupo y la pantalla los pone adentro de su bloque. En lo que sale, por chofer
+  («Sin chofer asignado» y «Lo retira el cliente en Formas» al final).
 - **Por qué falta cada producto** en lo que sale: «Falta que llegue de Textil Oeste» o «En producción» (del estado de
   despacho del Cronograma, sin lo de la plata). Arriba, «Llegó todo: se puede armar» o «Faltan 1 de 2 productos».
 - **Comercial y responsable de Producción** de cada pedido (Rodrigo 16/12: «el depo también debería ver de qué comercial es

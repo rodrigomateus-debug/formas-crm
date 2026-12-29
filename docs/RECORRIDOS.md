@@ -123,6 +123,8 @@ la foto no carga (sin señal), quedan las iniciales.
   cualquier parada; «Marcar hecho» marca también sus encargos. Dos sucursales de la misma empresa (o la misma calle y
   altura en dos localidades) son dos paradas. Si no los juntó y es el mismo lugar (o los juntó y no lo es), Logística lo
   arregla a mano: ver [Juntar paradas](#juntar-paradas).
+- **Qué se hace en cada parada** (app del chofer, 29/12/2026): en la lista y en la parada abierta, «Entrega al cliente», «Entrega por
+  expreso», «Va al impresor» o «Retiro del …», con el ícono y el color de Depósito y el Cronograma (`web/src/movimientos.ts`).
 - **App del chofer**: en la parada, «Dejar …» y «Retirar …» de cada encargo, dónde buscar lo que lleva si no está en el
   depósito, a quién preguntar, el horario y si es urgente. «Listo» lo deja hecho y «No se pudo» lo deja así con el motivo
   (se le avisa a quien lo pidió); «Deshacer» o «Para después» lo vuelven a como estaba, salvo que Logística lo haya

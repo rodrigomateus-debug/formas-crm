@@ -44,7 +44,7 @@
 .dep-chat-col .dep-chat-lista { flex: 1; max-height: none; }
 
 /* Sale / Entra. */
-.dep-sentidos { display: grid; grid-template-columns: 1fr 1fr; flex: none; border-bottom: 1px solid var(--ui-line); }
+.dep-sentidos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); flex: none; border-bottom: 1px solid var(--ui-line); }
 .dep-sentido { height: var(--dep-toque); display: flex; align-items: center; justify-content: center; gap: 8px; border: 0; border-bottom: 3px solid transparent; background: transparent;
   font-size: 18px; font-weight: 700; color: var(--ui-ink-2); cursor: pointer; letter-spacing: .02em; text-transform: uppercase; }
 .dep-sentido.on { color: var(--accent-ink); border-bottom-color: var(--accent-ink); }
@@ -62,6 +62,17 @@
 .dep-plegado { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 48px; margin-top: 12px; padding: 0 12px; border: 0; border-radius: var(--r-panel);
   background: var(--ui-surface-sunken); color: var(--ui-ink-2); font-weight: 500; cursor: pointer; }
 
+/* Los bloques: lo del cliente y lo del impresor, separados (29/12/2026). El título queda fijo al bajar, con el color de su
+   movimiento en el Cronograma (.cr-k-*, styles.css), su ícono y cuántas hay. */
+.dep-bloque + .dep-bloque { margin-top: 22px; }
+.dep-bloque-t { position: sticky; top: -4px; z-index: 1; display: flex; align-items: center; gap: 8px; margin: 8px 0; padding: 10px 12px; border-radius: var(--r-control);
+  background: var(--kb); color: var(--k); font-size: 17px; font-weight: 700; line-height: 1.3; }
+.dep-bloque-t span { margin-left: auto; font-variant-numeric: tabular-nums; }
+.dep-bloque .dep-grupo h3 { margin-top: 10px; }
+.dep-mov { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; margin-bottom: 2px; padding: 3px 10px 3px 8px; border-radius: var(--r-control);
+  background: var(--k); color: var(--ui-surface); font-size: 14px; font-weight: 700; line-height: 1.3; }
+.dep-mov.grande { margin-bottom: 6px; padding: 5px 12px 5px 10px; font-size: 16px; }
+
 /* Una tarjeta de la lista: el estado a la izquierda (color, ícono y palabra) y lo que hay que saber. */
 .dep-fila { display: flex; align-items: stretch; width: 100%; min-height: 92px; margin: 6px 0; padding: 0; text-align: left; border: 1px solid var(--ui-line); border-radius: var(--r-panel);
   background: var(--ui-surface); overflow: hidden; cursor: pointer; transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
@@ -75,7 +86,7 @@
 .dep-fila-pdv-num { display: inline-flex; align-items: baseline; gap: 5px; }
 .dep-fila-pdv-n { font-size: 24px; font-weight: 800; line-height: 1.1; letter-spacing: .01em; color: var(--ui-ink); font-variant-numeric: tabular-nums; }
 .dep-fila-pdv-l { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--ui-ink-2); }
-.dep-fila-lugar { display: inline-flex; align-items: center; gap: 5px; font-size: 14.5px; font-weight: 500; color: var(--ui-ink); }
+.dep-fila-lugar { display: inline-flex; align-items: center; gap: 5px; font-size: 14.5px; font-weight: 700; color: var(--k); }
 .dep-fila-cant { font-size: 14.5px; font-weight: 600; color: var(--ui-ink-2); font-variant-numeric: tabular-nums; }
 .dep-fila-sub { font-size: 14px; color: var(--ui-ink-2); line-height: 1.35; }
 .dep-fila-pie { display: flex; align-items: center; gap: 10px; font-size: 14px; }
@@ -287,7 +298,8 @@
   .dep-dia-nombre { font-size: 15px; }
   .dep-dia-n { font-size: 24px; }
   .dep-dia-fecha { display: none; }
-  .dep-cuerpo { grid-template-columns: 1fr; }
+  .dep-cuerpo { grid-template-columns: minmax(0, 1fr); }
+  .dep-sentido { padding: 0 4px; }
   .dep-lista { border-right: 0; }
   .dep-detalle { display: none; }
   .dep-abierta .dep-lista, .dep-abierta .dep-dias { display: none; }

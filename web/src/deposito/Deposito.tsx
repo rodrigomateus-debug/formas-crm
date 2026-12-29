@@ -7,6 +7,7 @@ import { ChipSinLogo } from '../bocetoProduccion';
 import { useTema } from '../theme';
 import { useInstalar } from '../instalar';
 import { cajaPlana, conBultos, conEntran, resumenBultos, textoAntes, type EntranAntes } from '../porBulto';
+import { crearCola } from './guardarBultos';
 import { MEDIDAS, textoBultos, textoTotalPdv, totalBultos, type Bultos, type TotalBultosPdv } from '../bultos';
 import { BotonCerrar } from '../botones';
 import { VistaPdf } from '../pages/Bocetos';
@@ -43,6 +44,7 @@ interface Boceto { id: number; nombre: string; tipo: string; estado: string; ver
   origen?: 'conversacion'; enviado?: { quien: string | null; at: string } | null }   // conversacion: mandado por el chat, sin cargar en un producto
 interface FotoReal { adjunto_id: number; quien: string | null; at: string }
 interface Tarjeta {
+  pedida?: number;   // cuándo se le pidió al servidor (hora de esta pantalla): lo escrito después no se pisa
   clave: string; sentido: Sentido; tipo: string; que: string; fecha: string; hora: string | null; chofer: string | null; retira_en_formas: boolean;
   cliente: string | null; pdv: string | null; lugar: string | null; sitio: string | null; parte: string | null; unidad: string | null; evento: boolean; hecho: boolean;
   bultos: Bultos | null; renglones: Renglon[] | null; notas: string[]; avisos: string[]; comercial: string | null; responsables: string[]; productos: Producto[];
@@ -110,9 +112,11 @@ function useDia() {
   const [error, setError] = useState('');
   const [cuando, setCuando] = useState<Date | null>(null);
   const [cargando, setCargando] = useState(false);
+  const vista = useRef(0);   // de cuándo es lo que se ve: una respuesta más vieja que llega tarde no lo pisa
   const pedir = useCallback(async () => {
     setCargando(true);
-    try { setDatos(await http<DiaDeposito>('GET', '/deposito/dia')); setError(''); setCuando(new Date()); } catch (e) { setError((e as Error).message || 'No se pudo cargar.'); } finally { setCargando(false); }
+    const pedida = Date.now();
+    try { const d = await http<DiaDeposito>('GET', '/deposito/dia'); if (pedida >= vista.current) { vista.current = pedida; setDatos({ ...d, tarjetas: d.tarjetas.map((t) => ({ ...t, pedida })) }); } setError(''); setCuando(new Date()); } catch (e) { setError((e as Error).message || 'No se pudo cargar.'); } finally { setCargando(false); }
   }, []);
   useEffect(() => {
     pedir();
@@ -333,7 +337,8 @@ function usePdv(q: string): PdvBuscado {
     let vivo = true;
     setSt((x) => ({ ...x, cargando: !x.res || x.res.pdv !== pdv, error: '' }));
     const h = window.setTimeout(() => {
-      http<BusquedaPdv>('GET', `/deposito/buscar?pdv=${pdv}`).then((res) => { if (vivo) setSt({ res, cargando: false, error: '' }); },
+      const pedida = Date.now();
+      http<BusquedaPdv>('GET', `/deposito/buscar?pdv=${pdv}`).then((res) => { if (vivo) setSt({ res: { ...res, tarjetas: res.tarjetas.map((t) => ({ ...t, pedida })) }, cargando: false, error: '' }); },
         (e: Error) => { if (vivo) setSt({ res: null, cargando: false, error: e.message }); });
     }, 350);
     return () => { vivo = false; window.clearTimeout(h); };
@@ -888,32 +893,36 @@ const esManual = (r: Renglon) => r.productos.length !== 1;
 const textoRenglones = (rs: Renglon[]) => rs.filter((r) => r.cantidad).map((r) => `${num.format(r.cantidad!)} de ${medidaTexto(r)}`).join(' · ');
 
 // El estado de los bultos de la tarjeta abierta, con guardado solo (un segundo después del último cambio, y al cambiar de tarjeta).
+// Lo que se escribe manda: una respuesta del servidor nunca lo pisa si es de antes de guardarlo (guardarBultos.ts).
+const colaBultos = crearCola<Renglon[]>((clave, rs) => http('POST', '/deposito/bultos', { tarjeta: clave, renglones: paraGuardar(rs) }));
+const iguales = (a: Renglon[], b: Renglon[]) => JSON.stringify(paraGuardar(a)) === JSON.stringify(paraGuardar(b));
 function useBultos(t: Tarjeta, onCambio: () => void) {
   const toast = useToast();
-  const [rs, setRs] = useState<Renglon[]>(() => renglonesDe(t));
+  const clave = t.clave, pedida = t.pedida ?? 0;
+  const delServidor = () => colaBultos.propio(clave, pedida) ?? renglonesDe(t);
+  const [rs, setRs] = useState<Renglon[]>(delServidor);
   const [estado, setEstado] = useState<'' | 'guardando' | 'guardado'>('');
-  const pendiente = useRef<{ clave: string; rs: Renglon[] } | null>(null);
   const timer = useRef<number>();
-  const enviar = useCallback(() => {
-    const x = pendiente.current; pendiente.current = null; window.clearTimeout(timer.current);
-    if (!x) return;
-    setEstado('guardando');
-    http('POST', '/deposito/bultos', { tarjeta: x.clave, renglones: paraGuardar(x.rs) }).then(() => { setEstado('guardado'); onCambio(); },
-      (e: Error) => { setEstado(''); toast(`No se guardaron los bultos: ${e.message}`, true); });
-  }, [onCambio, toast]);
-  const firma = JSON.stringify([t.bultos, t.renglones]);
-  // Lo que está a medio cargar (la caja elegida, sin los bultos) no se guarda: al volver la respuesta, sigue ahí.
-  useEffect(() => { if (!pendiente.current) setRs((antes) => [...renglonesDe(t), ...antes.filter((r) => !r.cantidad)]); }, [firma]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setEstado(''); setRs(renglonesDe(t)); return () => enviar(); }, [t.clave]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cambio = useRef(onCambio); cambio.current = onCambio;
+  useEffect(() => colaBultos.escuchar({ estado: (k, e) => { if (k === clave) setEstado(e); }, listo: () => cambio.current(),
+    error: (m) => toast(`No se guardaron los bultos: ${m}`, true) }), [clave, toast]);
+  useEffect(() => { setEstado(''); setRs(delServidor()); return () => { window.clearTimeout(timer.current); colaBultos.enviar(); }; }, [clave]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Llegó algo nuevo del servidor. Si es lo mismo que hay, no se toca nada; lo que está a medio cargar (la caja elegida, sin los
+  // bultos) tampoco se pierde, salvo que ese producto ya venga con sus bultos.
+  useEffect(() => {
+    if (colaBultos.propio(clave, pedida)) return;
+    const nuevos = renglonesDe(t);
+    setRs((antes) => (iguales(nuevos, antes) ? antes : [...nuevos, ...antes.filter((r) => !r.cantidad && !nuevos.some((n) => n.productos.join() === r.productos.join()))]));
+  }, [clave, pedida, JSON.stringify([t.bultos, t.renglones])]); // eslint-disable-line react-hooks/exhaustive-deps
   const cambiar = (n: Renglon[], ya = false) => {
     setRs(n);
-    if (!pendiente.current && JSON.stringify(paraGuardar(n)) === JSON.stringify(paraGuardar(rs))) return;   // nada nuevo para guardar
+    if (!colaBultos.pendiente(clave) && iguales(n, rs)) return;   // nada nuevo para guardar
     setEstado('');
-    pendiente.current = { clave: t.clave, rs: n };
+    colaBultos.poner(clave, n);
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(enviar, ya ? 0 : 1000);
+    timer.current = window.setTimeout(colaBultos.enviar, ya ? 0 : 1000);
   };
-  return { rs, cambiar, estado, sinGuardar: !!pendiente.current };
+  return { rs, cambiar, estado, sinGuardar: colaBultos.pendiente(clave) };
 }
 type BultosEstado = ReturnType<typeof useBultos>;
 

@@ -22,7 +22,7 @@ export async function clienteDePedido(db: D1Database, recordId: number | null, n
   const n = d?.company_id ? d.nombre ?? null : nombre || d?.nombre || null;
   return { company_id: d?.company_id ?? null, nombre: n, clave: claveDe(n) };
 }
-async function empresa(db: D1Database, id: number): Promise<Cliente> {
+export async function empresa(db: D1Database, id: number): Promise<Cliente> {
   const r = await db.prepare("SELECT name FROM records WHERE id = ? AND object_type = 'company' AND archived = 0").bind(id).first<{ name: string }>();
   if (!r) throw new HttpError(404, 'Esa empresa no está.');
   return { company_id: id, nombre: r.name, clave: claveDe(r.name) };
@@ -58,16 +58,16 @@ export async function agregarPide(db: D1Database, ctx: Ctx, c: Cliente, b: Recor
     .bind(tipo, de?.company_id ?? null, de && !de.company_id ? de.clave : null, de?.nombre ?? null, grupo, lugar, lugar ? direccion : null, texto(b.detalle, 300) || null, ctx.user.id, now()).run();
 }
 
-const elPedido = async (db: D1Database, id: number) => {
+export const elPedido = async (db: D1Database, id: number) => {
   if (!id || !(await db.prepare("SELECT 1 FROM records WHERE id = ? AND object_type = 'order' AND archived = 0").bind(id).first())) throw new HttpError(404, 'Ese pedido no está en el Hub.');
   return clienteDePedido(db, id, (await db.prepare('SELECT cliente FROM produccion WHERE record_id = ? AND es_pdv = 1 LIMIT 1').bind(id).first<{ cliente: string | null }>())?.cliente);
 };
-export const pideDePedido = async (db: D1Database, id: number) => pideDe(db, await elPedido(db, id));
 export async function agregarDesdeRotulo(db: D1Database, ctx: Ctx, b: Record<string, unknown>) {
   const c = await elPedido(db, Number(b.record_id));
   await agregarPide(db, ctx, c, b);
   return pideDe(db, c);
 }
+// También vale para una respuesta (clienteAprende.ts).
 export const puedeQuitarPide = (u: User, f: { user_id: number | null }) => f.user_id === u.id || u.role === 'admin' || tienePerfil(u, 'logistica') || tienePerfil(u, 'produccion');
 export async function filaPide(db: D1Database, id: number) {
   const f = await db.prepare('SELECT *, NULL AS quien FROM cliente_pide WHERE id = ? AND borrada_at IS NULL').bind(id).first<FilaPide>();
@@ -124,15 +124,6 @@ export async function ocDeRotulo(env: Env, recordId: number | null, conFinnegans
   let reloj: ReturnType<typeof setTimeout> | undefined;
   try { return await Promise.race([leer(), new Promise<OcRotulo>((r) => { reloj = setTimeout(() => r(vieja), 4000); })]); } catch { return vieja; } finally { clearTimeout(reloj); }
 }
-// ---------- Todo junto, para los rótulos ----------
-export async function clienteParaRotular(env: Env, recordId: number | null, nombre: string | null, productos: ConCodigo[], conFinnegans: boolean) {
-  const c = await clienteDePedido(env.DB, recordId, nombre);
-  const [pide, codigos] = await Promise.all([pideDe(env.DB, c), codigosDe(env.DB, c)]);
-  const oc = await ocDeRotulo(env, recordId, conFinnegans || pide.some((p) => p.tipo === 'rotulo_oc'));
-  ponerCodigos(productos, codigos, recordId);
-  return { record_id: recordId, oc, pide };
-}
-
 // La hoja que abre Claude no sale si falta algo que el cliente pide, salvo que hoy se haya dicho por qué se imprime igual (guardarDeRotulo).
 export async function exigirPide(db: D1Database, c: { record_id: number | null; oc: OcRotulo; pide: Pide[] }, entregas: Array<{ calle: string; productos: ConCodigo[] }>, etiqueta: boolean) {
   const falta = [...new Set(entregas.flatMap((e) => faltantesPide(vigentes(c.pide, e.calle), { oc: c.oc.numero ?? '', productos: e.productos, etiqueta })))];
@@ -147,11 +138,15 @@ export async function guardarDeRotulo(db: D1Database, ctx: Ctx, b: Record<string
   const recordId = Number(b.record_id) || null;
   const c = await elPedido(db, recordId ?? 0);
   const at = now(), user = ctx.user.id, stmts: D1PreparedStatement[] = [];
+  // Lo que pasó en este pedido, para notar lo que se repite (clienteAprende.ts). Una vez por pedido.
+  const senal = (cual: string, motivo: string | null = null) => stmts.push(db.prepare(`INSERT INTO cliente_senales (record_id, senal, company_id, clave, motivo, at) VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(record_id, senal) DO UPDATE SET motivo = excluded.motivo, at = excluded.at`).bind(recordId, cual, c.company_id, c.company_id ? null : c.clave, motivo, at));
   if (b.oc !== undefined) {
     const numero = texto(b.oc, 60);
     stmts.push(numero ? db.prepare(`INSERT INTO rotulo_oc (record_id, numero, origen, user_id, at) VALUES (?, ?, 'mano', ?, ?)
       ON CONFLICT(record_id) DO UPDATE SET numero = excluded.numero, origen = excluded.origen, user_id = excluded.user_id, at = excluded.at`).bind(recordId, numero, user, at)
       : db.prepare('DELETE FROM rotulo_oc WHERE record_id = ?').bind(recordId));
+    if (numero) senal('rotulo_oc');
   }
   if (Array.isArray(b.codigos) && b.codigos.length) {
     if (!c.company_id && !c.clave) throw new HttpError(400, 'No se sabe de qué cliente es este pedido.');
@@ -161,6 +156,7 @@ export async function guardarDeRotulo(db: D1Database, ctx: Ctx, b: Record<string
       if (!k) throw new HttpError(400, 'Falta de qué producto es el código.');
       porProducto.set(k, [...(porProducto.get(k) ?? []), { nuestro, nombre: texto(x?.nombre, 120), codigo: texto(x?.codigo, 40) }]);
     }
+    if ([...porProducto.values()].flat().some((x) => x.codigo)) senal('rotulo_codigo');
     for (const [k, xs] of porProducto) {
       // Dos productos con el mismo nombre y códigos distintos (dos genéricos sin describir): no se sabe cuál es cuál y no se recuerda ninguno.
       const distintos = new Set(xs.map((x) => x.codigo).filter(Boolean)).size > 1;
@@ -170,11 +166,14 @@ export async function guardarDeRotulo(db: D1Database, ctx: Ctx, b: Record<string
         .bind(c.company_id, c.company_id ? null : c.clave, k, nuestro, nombre || null, codigo || null, recordId, user, at));
     }
   }
-  const igual = b.igual as { falta?: unknown; motivo?: unknown } | undefined;
+  const igual = b.igual as { falta?: unknown; motivo?: unknown; reglas?: unknown } | undefined;
   if (igual) {
     const motivo = texto(igual.motivo, 300);
     if (motivo.length < 3) throw new HttpError(400, 'Decí por qué se imprime igual.');
     stmts.push(db.prepare('INSERT INTO rotulo_igual (record_id, falta, motivo, user_id, at) VALUES (?, ?, ?, ?, ?)').bind(recordId, texto(igual.falta, 300) || 'algo que pide el cliente', motivo, user, at));
+    // Qué reglas no se cumplieron, de las que valen para este cliente.
+    const reglas = Array.isArray(igual.reglas) ? igual.reglas.map(Number) : [];
+    if (reglas.length) for (const p of await pideDe(db, c)) if (reglas.includes(p.id)) senal(`sin:${p.id}`, motivo);
   }
   if (stmts.length) await db.batch(stmts);
   return { ok: true };

@@ -7,7 +7,8 @@ import type { Ctx, Env, User } from './env';
 import { HttpError } from './env';
 import { SIN_PIEZAS_SQL } from './kits';
 import { nombreParaImpresor } from './articuloCorto';
-import { clienteDePedido, clienteParaRotular, codigosDe, exigirPide, ponerCodigos } from './clientePide';
+import { clienteParaRotular } from './clienteAprende';
+import { clienteDePedido, codigosDe, exigirPide, ponerCodigos } from './clientePide';
 import { entregasDePdv, expresosDeLibreta, hoyBsAs, rutaDelDia, SIN_FECHA, sumarDias } from './cronograma';
 import { conRenglones, tarjetasDeposito, veDeposito } from './deposito';
 import { lugar, mapsConfigurado, sugerencias } from './direcciones';
@@ -85,7 +86,7 @@ export async function pdvParaRotular(env: Env, user: User, q: unknown) {
     for (const { d, hecha } of destinos) entregas.push({ ...d, fecha: t.fecha === SIN_FECHA ? null : t.fecha, hecha, renglones, bultos: uno ? totalBultos(t.bultos) || totalRenglones(renglones) || null : null });
   }
   const unidad = unidadRotulo(cab.unidad);
-  const del_cliente = await clienteParaRotular(env, cab.record_id, limpio(cab.cliente), entregas.flatMap((e) => e.productos), unidad === 'Corporate');
+  const del_cliente = await clienteParaRotular(env, user, cab.record_id, limpio(cab.cliente), entregas, unidad === 'Corporate');
   return { pdv: pdvRotulo(cab.npdv), cliente: limpio(cab.cliente), unidad, del_cliente, hoy: hoyBsAs(), entregas,
     expresos: [] as string[] };   // la página de antes del 28/12/2026 a la tarde lo lee; ahora la lista se pide aparte (expresosRotulador)
 }

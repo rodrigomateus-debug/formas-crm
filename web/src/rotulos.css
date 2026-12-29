@@ -63,3 +63,15 @@
 .rot-igual form { display: flex; gap: 8px; width: 100%; }
 .rot-igual .input { flex: 1; min-width: 0; }
 .rot-vista .rot-igual { width: 100%; max-width: 100mm; }
+/* Lo que el Hub pregunta para aprender, y lo que encontró en la orden de compra y los mails. */
+.rot-pregunta { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; min-height: 68px; padding: 10px 14px; border-radius: var(--r-panel); background: var(--ui-surface-sunken); font-size: 14px; }
+.rot-pregunta p { flex: 1 1 220px; margin: 0; overflow-wrap: anywhere; }
+.rot-pregunta b { font-weight: 600; }
+.rot-pregunta small, .rot-leido small { display: block; font-size: 12px; font-weight: 400; color: var(--ui-ink-2); }
+.rot-pregunta div { display: flex; gap: 8px; }
+.rot-leido { font-size: 14px; }
+.rot-leido p { margin: 0; }
+.rot-leido label { display: flex; align-items: flex-start; gap: 10px; }
+.rot-leido label > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rot-acciones-cod { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rot-acciones-cod .rot-nota { flex-basis: 100%; }

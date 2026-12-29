@@ -145,7 +145,9 @@ export const BETA: FuncionBeta[] = [
     clave: 'cliente-pide', nombre: 'Cómo trabaja este cliente', desde: '2026-12-29',
     criterios: [
       { texto: 'Un cliente que pide sus códigos, impreso con ellos en una entrega de verdad', hecho: false },
-      { texto: 'La orden de compra de Finnegans llega sola a un rótulo', hecho: false },
+      { texto: 'La orden de compra de Finnegans llega sola a un rótulo', hecho: true },
+      { texto: 'Una pregunta del Hub contestada en el Depósito, en una entrega de verdad', hecho: false },
+      { texto: 'Códigos encontrados en un mail o una orden de compra de verdad, bien emparejados', hecho: false },
       dias('2026-12-29', 14),
       sinErrores('cliente-pide'),
     ],

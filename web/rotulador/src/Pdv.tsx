@@ -4,7 +4,7 @@ import { BotonAgregar, BotonIcono } from '../../src/botones';
 import { Select } from '../../src/Select';
 import { avisosVigentes, faltaRotulo, htmlEntregas, MAX_ROTULOS, MEDIDAS_ROTULO, medidaRotulo, type DatosRotulo, type MedidaRotulo } from '../../src/rotulo';
 import { CampoDireccion, CampoExpreso } from '../../src/rotuloCampos';
-import { AccionesCodigos, CampoOc, CodigoCliente, conCodigos, DestinoRotulo, EtiquetaCliente, ImprimirIgual, PideCliente, useCliente, type Cliente } from '../../src/rotuloCliente';
+import { AccionesCodigos, CampoOc, CodigoCliente, conCodigos, DestinoRotulo, EtiquetaCliente, ImprimirIgual, PideCliente, PreguntaCliente, useCliente, type Cliente } from '../../src/rotuloCliente';
 import { RepartoBultos } from '../../src/rotuloReparto';
 import { AyudaImpresora } from '../../src/rotuloAyuda';
 import { guardarPapel, imprimir, papelGuardado } from '../../src/rotuloImprimir';
@@ -115,7 +115,8 @@ export function Pdv({ datos, inicial, onVolver }: { datos: DatosPdv; inicial?: E
       {!aMano && !datos.entregas.length && <p className="rtl-nota">El PDV no tiene productos en Producción: completá el rótulo a mano.</p>}
       <div className="rtl-dos">
         <div className="rtl-entregas" ref={lista}>
-          <div className="rtl-cliente-pide"><CampoOc c={cliente} calles={calles} /><EtiquetaCliente c={cliente} calles={calles} /></div>
+          <div className="rtl-cliente-pide"><CampoOc c={cliente} calles={calles} /><EtiquetaCliente c={cliente} calles={calles} />
+            <PreguntaCliente c={cliente} calles={calles} /></div>
           {entregas.map((e, i) => <Tarjeta key={e.id} cliente={cliente} ven={codigosALaVista} abierto={estaAbierta(e)} onAbrir={(si) => abrir(e.id, si)} e={e} n={i + 1} totales={totales} antes={antes} sola={entregas.length === 1} viendo={vista?.id === e.id} poner={(c) => { setVer((v) => (v.id === e.id ? v : { id: e.id, n: 1 })); poner(e.id, c); }}
             onVer={() => { if (ver.id !== e.id) setVer({ id: e.id, n: 1 }); }} onQuitar={() => quitar(e)}
             onDividir={(pasa) => { const [a, b] = dividir(e, pasa); cambiar(entregas.flatMap((x) => (x.id === e.id ? [a, b] : [x]))); setVer({ id: b.id, n: 1 }); setIrA({ id: b.id, campo: 'bultos' }); }} />)}
@@ -200,7 +201,7 @@ function Tarjeta({ e, cliente, ven, abierto, onAbrir, n, totales, antes, sola, v
                 onClick={() => poner({ entran: { ...e.entran, [p.id]: aTexto(antes.get(p.id)!.por_caja) } })}>{antes.get(p.id)!.veces > 1 ? 'Otras veces' : 'Última vez'}: {antes.get(p.id)!.por_caja.toLocaleString('es-AR')}</button>}</div>
             {ven && p.nombre.trim() && <CodigoCliente c={cliente} p={p} calle={e.calle} />}
           </div>)}
-          <div className="rtl-prod-pie"><BotonAgregar onClick={() => poner({ productos: [...e.productos, { id: nuevoId(), nombre: '', cantidad: '' }] })}>Agregar producto</BotonAgregar><AccionesCodigos c={cliente} productos={productosDe(e, totales)} ven={ven} /></div>
+          <div className="rtl-prod-pie"><BotonAgregar onClick={() => poner({ productos: [...e.productos, { id: nuevoId(), nombre: '', cantidad: '' }] })}>Agregar producto</BotonAgregar><AccionesCodigos c={cliente} productos={productosDe(e, totales)} calle={e.calle} ven={ven} /></div>
           <div className="rtl-bultos"><label className="field" data-campo="bultos">Bultos<input className="input" inputMode="numeric" value={e.bultos} onChange={(x) => poner({ bultos: x.target.value.replace(/\D/g, '').slice(0, 4) })} /></label>
             <label className="rot-fragil"><input type="checkbox" checked={e.fragil} onChange={(x) => poner({ fragil: x.target.checked })} />Frágil</label></div>
           {ayudaEntran && <p className="rtl-ayuda" role="status">{ayudaEntran}</p>}

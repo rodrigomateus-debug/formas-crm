@@ -16,11 +16,17 @@ if (!navegador && process.env.CI) throw new Error(`Las pruebas de pantalla tiene
 
 // Finnegans simulado (puerto 8797, .dev.vars.example): cada pedido, con el campo de la orden de compra que se le ponga.
 const enFinnegans = {};
-let consultas = 0;
+let consultas = 0, lee = {};
+const pedidosIa = [];
 const fin = http.createServer((req, res) => {
   const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   if (p === '/fin/oauth/token') return res.end('"token-de-prueba"');
   res.setHeader('content-type', 'application/json');
+  // Claude simulado (mismo puerto): contesta lo que la prueba deje en `lee` y guarda lo que le mandaron.
+  if (p.endsWith('/v1/messages')) {
+    let cuerpo = ''; req.on('data', (x) => { cuerpo += x; });
+    return void req.on('end', () => { pedidosIa.push(JSON.parse(cuerpo)); res.end(JSON.stringify({ id: 'm', type: 'message', role: 'assistant', model: 'claude-de-prueba', stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: 'text', text: JSON.stringify(lee) }] })); });
+  }
   const n = p.match(/^\/fin\/pedidoVenta\/PEDVTAFP - 0*(\d+)$/)?.[1];
   if (n) consultas++;
   if (n && enFinnegans[n]) return res.end(JSON.stringify({ Cliente: 'C-PIDE', ...enFinnegans[n] }));
@@ -212,7 +218,7 @@ test('la pantalla: se lee, se completa lo que falta en su lugar y frena con sali
     await q.getByRole('button', { name: donde === 'compu' ? 'Faltan 2 códigos del cliente.' : 'Falta el código del cliente de Bolsa de friselina.' }).click();
     assert.equal(await una.getByLabel(`Código del cliente de ${donde === 'compu' ? 'Taza cerámica blanca' : 'Bolsa de friselina'}`).evaluate((e) => e === document.activeElement), true);
     if (donde === 'compu') {
-      await una.getByRole('button', { name: 'Pegar códigos del mail o la planilla' }).click();
+      await una.getByRole('button', { name: 'Pegar códigos' }).click();
       await q.getByLabel(/Pegá la tabla/).fill('Código\tNombre\tCantidad\n10000124\tTAZA BLANCA VERANO 27\t1200\n10000125\tBOLSA PLAYA VERANO 27\t800');
       await foto('2-pegar');
       await q.getByRole('button', { name: 'Usar en 2 productos' }).click();
@@ -244,5 +250,144 @@ test('la pantalla: se lee, se completa lo que falta en su lugar y frena con sali
   await card.getByRole('button', { name: /Códigos de sus productos \(3\)/ }).click();
   await card.getByText('MAZO NAIPES VERANO 27').waitFor();
   if (FOTOS) await card.screenshot({ path: `${FOTOS}/pide-ficha.png` });
+  await ctx.close();
+});
+
+const mail = (registro, asunto, cuerpo) => { const x = `mail-${RUN}-${Math.random()}`; enLaBase(`INSERT INTO activities (type, occurred_at, subject, body, direction, external_id) VALUES ('email', '${new Date().toISOString()}', '${asunto}', '${cuerpo}', 'in', '${x}'); INSERT INTO activity_links (activity_id, record_id, object_type) SELECT id, ${registro}, 'company' FROM activities WHERE external_id = '${x}';`); };
+const contestar = (p, calle, clave, respuesta, h = D) => llamar('POST', '/deposito/rotulos/pregunta', { record_id: p.id, calle, clave, respuesta }, h);
+
+test('reglas: quién recibe en un lugar y de qué habla una no conformidad', () => {
+  assert.equal(R.operadorDe('MARCA UNO (Depósito Norte SA)'), 'depositonortesa');
+  assert.ok(R.mismoOperador('operadorsur', 'operadorsurplanta2'));
+  assert.ok(!R.mismoOperador('deposito', 'depositonorte'), 'una palabra genérica no dice quién es');
+  assert.ok(!R.mismoOperador('sur', 'surtidores'));
+});
+
+test('aprende por lugar: pregunta una vez, guarda quién contestó y se puede corregir', async () => {
+  const cliente = `Aprende Lugar ${RUN} SA`, emp = (await api('POST', '/records/company', { props: { name: cliente } })).id;
+  const A = `Norte Inventada ${base % 9000}`, B = `Sur Inventada ${base % 8000}`;
+  await api('POST', `/records/company/${emp}/pide`, { tipo: 'rotulo_etiqueta', lugar: A });
+  const p = await pdv(60, [['Taza inventada', 10]], cliente, { empresa: emp, dir: `${B}, B1000 Localidad Inventada, Provincia de Buenos Aires, Argentina` });
+  const [q] = (await pedir(p.n)).del_cliente.preguntas;
+  assert.equal(q.texto, '¿Acá también piden pegar su propia etiqueta?'); assert.match(q.por, new RegExp(A));
+  assert.equal((await hoja(p.n)).status, 200, 'preguntar no frena la impresión');
+  // «No sé»: a esa persona no se le repite, a otra sí.
+  assert.equal((await contestar(p, B, q.clave, 'no_se')).status, 200);
+  assert.deepEqual((await pedir(p.n)).del_cliente.preguntas, []);
+  const otra = await api('POST', '/users', { name: `Mesa dos ${RUN}`, role: 'member', perfiles: ['deposito'] }), O = { 'x-dev-user': otra.email };
+  assert.equal((await api('GET', `/deposito/rotulador/pdv?pdv=${p.n}`, undefined, O)).del_cliente.preguntas.length, 1);
+  assert.equal((await contestar(p, B, q.clave, 'no', V)).status, 403);
+  assert.equal((await contestar(p, B, q.clave, 'no', O)).status, 200);
+  assert.equal((await contestar(p, B, q.clave, 'si')).status, 409, 'ya está contestada');
+  const [no] = (await pedir(p.n)).del_cliente.no_pide;
+  assert.deepEqual([no.tipo, no.quien], ['rotulo_etiqueta', `Mesa dos ${RUN}`]);
+  assert.equal((await llamar('DELETE', `/deposito/rotulos/respuesta/${no.id}`, undefined, D)).status, 403, 'el Depósito corrige solo lo suyo');
+  // En la ficha se corrige, y se vuelve a preguntar.
+  assert.equal((await api('GET', `/records/company/${emp}/pide`)).no_pide.length, 1);
+  await api('DELETE', `/records/company/${emp}/respuestas/${no.id}`);
+  assert.equal((await contestar(p, B, q.clave, 'si', O)).status, 200);
+  assert.match((await hoja(p.n)).data.error, /etiqueta del cliente/, 'con el sí, se controla');
+});
+
+test('aprende por lugar: el mismo depósito que recibe para varias marcas', async () => {
+  const op = `Operador${RUN}`, A = `Deposito Uno ${base % 7000}`, B = `Deposito Dos ${base % 6000}`, C = `Deposito Tres ${base % 5000}`;
+  enLaBase([[`MARCA A (${op})`, A], [`MARCA B (${op} Planta)`, B], ['Otro sitio inventado', C]].map(([n, d]) => `INSERT INTO lugares (nombre, direccion) VALUES ('${n}', '${d}');`).join(''));
+  const dir = (x) => ({ dir: `${x}, B1000 Localidad Inventada, Provincia de Buenos Aires, Argentina` });
+  const a = await pdv(65, [['Taza inventada', 10]], `Marca A ${RUN}`, dir(A)), b = await pdv(66, [['Taza inventada', 10]], `Marca B ${RUN}`, dir(B)), c = await pdv(67, [['Taza inventada', 10]], `Marca C ${RUN}`, dir(C));
+  await api('POST', '/deposito/rotulos/pide', { record_id: a.id, tipo: 'rotulo_codigo', alcance: 'lugar', lugar: A }, D);
+  const [q] = (await pedir(b.n)).del_cliente.preguntas;
+  assert.equal(q?.tipo, 'rotulo_codigo');
+  assert.deepEqual((await pedir(c.n)).del_cliente.preguntas, [], 'donde recibe otro, no');
+  await contestar(b, B, q.clave, 'si');
+  const regla = (await pedir(b.n)).del_cliente.pide.find((p) => p.lugar_texto?.startsWith(B));
+  assert.deepEqual([regla.cliente, regla.detalle], [null, 'Se lo preguntó el Hub'], 'vale para todo lo que va ahí');
+});
+
+test('aprende por repetición: a los tres pedidos lo sugiere, y si se saltea pregunta si lo siguen pidiendo', async () => {
+  const cliente = `Aprende Repite ${RUN} SA`, emp = (await api('POST', '/records/company', { props: { name: cliente } })).id, ps = [];
+  for (let i = 0; i < 3; i++) {
+    const p = await pdv(70 + i, [['Taza inventada', 10]], cliente, { empresa: emp }); ps.push(p);
+    assert.deepEqual((await pedir(p.n)).del_cliente.preguntas, [], `con ${i} no pregunta`);
+    for (const oc of [`4400${i}`, `4500${i}`]) await api('POST', '/deposito/rotulos/cliente', { record_id: p.id, oc }, D);
+  }
+  const f = await api('GET', `/records/company/${emp}/pide`);
+  assert.deepEqual(f.preguntas.map((q) => [q.clave, q.por]), [['repite:rotulo_oc', 'Ya se cargó a mano en 3 pedidos suyos.']]);
+  await api('POST', `/records/company/${emp}/pregunta`, { clave: 'repite:rotulo_oc', respuesta: 'si' });
+  const { pide, preguntas } = await api('GET', `/records/company/${emp}/pide`);
+  assert.deepEqual([pide.length, preguntas.length], [1, 0]);
+  for (const p of ps) await api('POST', '/deposito/rotulos/cliente', { record_id: p.id, igual: { falta: 'x', motivo: 'No la usan más', reglas: [pide[0].id] } }, D);
+  // La puede sacar un administrador, no la mesa: se le pregunta a quien puede.
+  assert.deepEqual((await pedir(ps[0].n)).del_cliente.preguntas, []);
+  const [q] = (await api('GET', `/deposito/rotulador/pdv?pdv=${ps[0].n}`)).del_cliente.preguntas;
+  assert.match(`${q.texto} ${q.por}`, /¿Todavía piden la orden de compra.*3 pedidos.*«No la usan más»/);
+  await contestar(ps[0], '', q.clave, 'si', {});
+  assert.deepEqual((await api('GET', `/deposito/rotulador/pdv?pdv=${ps[0].n}`)).del_cliente.preguntas, [], 'con el sí, arranca de nuevo la cuenta');
+  // Una no conformidad por el rótulo alcanza, y no se cuenta qué dice.
+  enLaBase(`INSERT INTO no_conformidades (numero, company_id, fecha_reclamo, destino, descripcion) VALUES (${base}, ${emp}, '2026-12-03', 'Producción', 'Rechazaron: el rotulo iba sin el codigo de ellos');`);
+  assert.deepEqual((await api('GET', `/records/company/${emp}/pide`)).preguntas.map((x) => x.por), ['Hubo una no conformidad por el rótulo el 3/12.']);
+});
+
+test('leer la orden de compra y los mails: propone, no guarda, y descarta lo que no está escrito', async (t) => {
+  const cliente = `Lee Inventada ${RUN} SA`, emp = (await api('POST', '/records/company', { props: { name: cliente } })).id;
+  const p = await pdv(80, [['Mazo inventado', 500], ['Bolsa inventada', 80]], cliente, { empresa: emp });
+  const cuerpo = { record_id: p.id, calles: [], productos: [{ nombre: 'Mazo inventado', cantidad: 500 }, { nombre: 'Bolsa inventada', cantidad: 80 }] };
+  const sin = await llamar('POST', '/deposito/rotulos/leer', cuerpo, D);
+  if (sin.status === 503) return t.skip('sin ANTHROPIC_API_KEY de prueba');
+  assert.deepEqual(sin.data, { filas: [], oc: null, fuentes: 0 });
+  assert.equal(pedidosIa.length, 0, 'sin nada para leer no se gasta');
+  mail(emp, 'Turno y códigos', '<table><tr><td>10000123</td><td>MAZO VERANO</td><td>500</td></tr></table><p>Dato privado del mail</p>');
+  mail(emp, 'Saludos', 'Felices fiestas');
+  lee = { productos: [{ producto: 0, codigo: '10000123', nombre: 'MAZO VERANO', fuente: 0 }, { producto: 1, codigo: '99999999', nombre: 'BOLSA', fuente: 0 }], orden_compra: '', orden_compra_fuente: -1 };
+  const r = await api('POST', '/deposito/rotulos/leer', cuerpo, D);
+  assert.deepEqual(r.filas.map((f) => [f.producto, f.codigo, f.nombre]), [[0, '10000123', 'MAZO VERANO']], 'el código inventado no pasa');
+  assert.match(r.filas[0].fuente, /^mail del \d+\/\d+$/); assert.ok(!JSON.stringify(r).includes('privado'));
+  assert.equal(r.fuentes, 1, 'el que no habla de códigos no se manda');
+  await api('POST', '/deposito/rotulos/leer', cuerpo, D);
+  assert.equal(pedidosIa.length, 1, 'lo mismo no se lee dos veces');
+  assert.equal((await pedir(p.n)).entregas[0].productos[0].codigo, undefined, 'no guarda nada');
+  assert.equal((await llamar('POST', '/deposito/rotulos/leer', cuerpo, V)).status, 403);
+});
+
+test('la pantalla pregunta sin frenar ni correr nada, y usa lo que encontró', { skip: navegador ? false : motivo }, async () => {
+  const cliente = FOTOS ? 'Golosinas Inventadas SA' : `Pregunta Inventada ${RUN} SA`, emp = (await api('POST', '/records/company', { props: { name: cliente } })).id;
+  await api('POST', `/records/company/${emp}/pide`, { tipo: 'rotulo_etiqueta', lugar: 'Ruta Inventada 1500' });
+  await api('POST', `/records/company/${emp}/pide`, { tipo: 'rotulo_codigo' });
+  mail(emp, 'Códigos', '10000123 MAZO NAIPES VERANO 27 / 10000124 TAZA BLANCA VERANO 27 / OC 4500012345');
+  lee = { productos: [{ producto: 0, codigo: '10000123', nombre: 'MAZO NAIPES VERANO 27', fuente: 0 }, { producto: 1, codigo: '10000124', nombre: 'TAZA BLANCA VERANO 27', fuente: 0 }], orden_compra: '4500012345', orden_compra_fuente: 0 };
+  for (const [i, [donde, viewport]] of [['compu', { width: 1366, height: 768 }], ['celular', { width: 390, height: 844 }]].entries()) {
+    const p = await pdv(90 + i, [['Mazo de cartas full color', 5000], ['Taza cerámica blanca', 1200], ['Bolsa de friselina', 800]], cliente, { empresa: emp, dir: `Calle Inventada ${980 + i}, B1000 Localidad Inventada, Provincia de Buenos Aires, Argentina` });
+    const ctx = await navegador.newContext({ viewport, deviceScaleFactor: FOTOS ? 2 : 1, extraHTTPHeaders: D });
+    const q = await ctx.newPage(); q.setDefaultTimeout(10000);
+    const fallas = []; q.on('pageerror', (e) => fallas.push(e.message));
+    const foto = async (n) => { if (FOTOS) { await q.waitForTimeout(500); await q.screenshot({ path: `${FOTOS}/aprende-${donde}-${n}.png`, fullPage: false }); } };
+    await q.goto(`${CRM}/rotulador/?pdv=${p.n}`);
+    const caja = q.getByRole('region', { name: 'Pregunta del Hub' });
+    await caja.getByText('¿Acá también piden pegar su propia etiqueta?').waitFor();
+    await q.getByRole('textbox', { name: 'Bultos', exact: true }).fill('4');
+    await q.evaluate(() => scrollTo(0, 0));
+    await foto('1-pregunta');
+    const alto = () => q.getByRole('region', { name: 'Entrega 1' }).evaluate((e) => e.getBoundingClientRect().top + scrollY);
+    const antes = await alto();
+    await caja.getByRole('button', { name: 'No', exact: true }).click();
+    await caja.getByText('no se vuelve a preguntar').waitFor();
+    const ahora = await alto(); assert.ok(Math.abs(ahora - antes) < 1, `${donde}: contestar no corre nada (${antes} a ${ahora})`);
+    await q.getByRole('button', { name: 'Buscar códigos en la orden y los mails' }).click();
+    await q.getByText('Encontré esto').waitFor();
+    await q.getByRole('button', { name: 'Usar lo marcado' }).evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    await foto('2-encontrado');
+    await q.getByRole('button', { name: 'Usar lo marcado' }).click();
+    assert.equal(await q.getByLabel('Código del cliente de Taza cerámica blanca').inputValue(), '10000124');
+    assert.equal(await q.getByLabel('Orden de compra del cliente').inputValue(), '4500012345');
+    await foto('3-usado');
+    assert.ok(await q.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${donde}: no se sale a lo ancho`);
+    assert.deepEqual(fallas, []);
+    await ctx.close();
+  }
+  if (FOTOS) for (let i = 0; i < 3; i++) await api('POST', '/deposito/rotulos/cliente', { record_id: (await pdv(95 + i, [['Taza', 1]], cliente, { empresa: emp })).id, oc: `4500${i}` }, D);
+  const ctx = await navegador.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: FOTOS ? 2 : 1 }), q = await ctx.newPage(); q.setDefaultTimeout(15000);
+  await q.goto(`${CRM}/companies/${emp}`);
+  const card = q.locator('.panel', { has: q.getByRole('heading', { name: /Cómo trabaja este cliente/ }) }).last();
+  await card.getByText('No pide: pegar también su propia etiqueta').first().waitFor();
+  if (FOTOS) { await card.getByText('¿Este cliente pide siempre').waitFor(); await card.screenshot({ path: `${FOTOS}/aprende-ficha.png` }); }
   await ctx.close();
 });

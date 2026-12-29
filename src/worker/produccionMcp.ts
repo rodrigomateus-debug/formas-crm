@@ -1,6 +1,6 @@
 import type { Ctx, Env } from './env';
 import { HttpError } from './env';
-import { iconoBoceto, iconoBocetoPdv, sinBoceto, type Boceto, type BocetosSueltos } from './bocetoRegla';
+import { iconoBoceto, iconoBocetoPdv, sinBoceto, type Boceto, type BocetosSueltos, type IconoPdv } from './bocetoRegla';
 import { llamarApi, type Exec } from './mcpPuente';
 
 // Producción desde Claude (produccion.ts). Pasa por las mismas rutas que la pantalla (mcpPuente.ts), así que valen los
@@ -37,8 +37,8 @@ export const PRODUCCION_TOOLS: Tool[] = [
       + '`sin_logo: true` en un artículo: se entrega liso al cliente («Va sin logo»), no le falta logo ni boceto. Que falte el logo no quiere decir que vaya sin logo. '
       + 'Cada artículo trae `boceto`, aparte del estado: falta, para_aprobar (el último cargado en el pedido está mal y hay que corregirlo), esperando_cliente (se le mandó al cliente y todavía no lo aprobó), aprobado (así arranca todo boceto que se carga), no_lleva, sin_dato (ya está en el impresor y nadie dijo nada) '
       + 'o null (todavía no importa); con `boceto_por` si lo marcó alguien en Producción. Un producto puede avanzar sin boceto; `sin_boceto: true` deja solo los que no lo tienen aprobado. Se marca con produccion_boceto. '
-      + '`boceto_id` es el último boceto cargado de ese producto (el iconito verde de la pantalla). `bocetos_sin_asignar` del PDV (null si no hay) son los que nadie asignó a un producto: `bocetos` (ids, los del pedido) y '
-      + '`conversacion` (adjuntos mandados por la conversación con «boceto» en el nombre); un producto sin `boceto_id` en un PDV que los tiene lleva el iconito naranja. `bocetos_pdv` es el iconito de la fila del PDV: `icono` asignado (verde: todos sus productos tienen boceto) o sin_asignar (naranja: a alguno le falta, o ninguno tiene y hay sin asignar), `con` de `de` productos con boceto, sin contar anulados ni los que no llevan; null si no hay ninguno. Se ven con boceto_archivo («boceto:<id>» o «adjunto:<id>») y se asignan con '
+      + '`boceto_id` es el último boceto cargado de ese producto (con él, el iconito del producto va verde). `bocetos_sin_asignar` del PDV (null si no hay) son los que nadie asignó a un producto: `bocetos` (ids, los del pedido) y '
+      + '`conversacion` (adjuntos mandados por la conversación con «boceto» en el nombre); un producto sin `boceto_id` en un PDV que los tiene lleva el iconito naranja. `bocetos_pdv` es el iconito de la fila del PDV: `icono` asignado (verde: a ningún producto le falta, porque tiene boceto, va sin logo, no lleva o está aprobado a mano), sin_asignar (naranja: a alguno le falta, o a todos y hay sin asignar) o falta (rojo: no hay ningún boceto, ni asignado ni cargado); `con` de `de` productos resueltos, sin contar anulados ni los que ya se produjeron sin boceto; null si no queda ninguno por contar. Los rojos se filtran con `sin_ningun_boceto`; se resuelven cargando el boceto o con produccion_boceto (`sin_logo`). Se ven con boceto_archivo («boceto:<id>» o «adjunto:<id>») y se asignan con '
       + 'boceto_cambiar (`producto`, la clave de productos_logo_boceto); los de la conversación, con cargar_usado_antes. '
       + '`oc` son las órdenes de compra de cada artículo (con `manual` si la vinculó una persona) y, en el PDV, `ocs_libres` las del pedido que no tiene ningún producto: se vinculan con produccion_oc. '
       + 'Con `agrupar: "estado_producto"` devuelve en cambio `grupos`: los productos por su estado (como el tablero «Agrupar por: Estado del producto»), '
@@ -53,6 +53,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
         con_mensajes: { type: 'boolean', description: 'Solo los PDV cuyo pedido tiene mensajes (conversación o, para el equipo, chat interno), los de más mensajes primero.' },
         fechas_estado: { type: 'boolean', description: 'Suma desde cuándo está cada artículo en su estado (estado_desde; null si no cambió desde noviembre de 2026) y el «Entregado el» del pedido (entregado_el).' },
         sin_boceto: { type: 'boolean', description: 'Solo los productos sin un boceto aprobado, en el estado que estén (falta, para_aprobar, esperando_cliente o sin_dato): el botón «Sin boceto».' },
+        sin_ningun_boceto: { type: 'boolean', description: 'Solo los PDV sin ningún boceto, ni asignado ni cargado, y que no van sin logo (el iconito rojo de la fila del PDV).' },
         bocetos_sin_asignar: { type: 'boolean', description: 'Solo los productos sin boceto cuyo PDV tiene bocetos cargados sin asignar (el iconito naranja).' },
         para_avanzar: { type: 'boolean', description: 'Solo los PDV listos para avanzar, que Producción todavía no arrancó (pedido en «Listo para producción» y ningún producto movido de «pdv»).' },
         entrega_desde: { type: 'string', description: 'AAAA-MM-DD: PDV con entrega (real o, si no tiene, pactada) desde ese día.' }, entrega_hasta: { type: 'string', description: 'AAAA-MM-DD: PDV con entrega hasta ese día.' },
@@ -71,6 +72,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
       if (a.eventos) pdvs = pdvs.filter((p) => p.evento === true);
       if (a.para_avanzar) pdvs = pdvs.filter((p) => p.para_avanzar === true);
       if (a.sin_boceto) pdvs = pdvs.map((p) => ({ ...p, articulos: ((p.articulos ?? []) as Array<{ boceto?: Boceto | null }>).filter((x) => sinBoceto(x.boceto)) })).filter((p) => p.articulos.length);
+      if (a.sin_ningun_boceto) pdvs = pdvs.filter((p) => (p.bocetos_pdv as IconoPdv | null)?.icono === 'falta');
       if (a.bocetos_sin_asignar) pdvs = pdvs.map((p) => ({ ...p, articulos: ((p.articulos ?? []) as ArtMcp[]).filter((x) => iconoBoceto(x, p.bocetos_sin_asignar as BocetosSueltos | null) === 'sin_asignar') })).filter((p) => p.articulos.length);
       const charla = (p: Record<string, unknown>) => Number((p.mensajes as { total?: number } | null)?.total ?? 0);
       if (a.con_mensajes) pdvs = pdvs.filter((p) => charla(p) > 0);

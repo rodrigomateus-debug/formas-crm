@@ -1,15 +1,15 @@
-import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { http, useToast } from './lib';
 import { BotonAgregar, BotonIcono, MostrarOcultar } from './botones';
 import { Select } from './Select';
 import type { ProductoRotulo } from './rotulo';
-import { emparejar, faltantesPide, leerPegado, nombrePide, TIPOS_PIDE, vigentes, type Pide } from './rotuloPide';
+import { claveLugar, emparejar, faltantesPide, faltaPide, leerPegado, nombrePide, preguntaPara, TIPOS_PIDE, vigentes, type Pide, type Pregunta, type Respuesta } from './rotuloPide';
 
 // Lo que pide el cliente en el rótulo (pedido de Rodrigo del 29/12/2026; docs/CLIENTE-PIDE.md): su orden de compra, el código y el
 // nombre que usa para cada producto, y si hay que pegar además su propia etiqueta. Lo usan la ventana «Rótulos» y el Rotulador. Si falta
 // algo que pide sí o sí, no se imprime hasta completarlo o decir por qué se imprime igual. Lo que se completa queda para la próxima.
 
-export interface DatosCliente { record_id: number | null; oc: { numero: string | null; origen: 'mano' | 'archivo' | 'finnegans' | null }; pide: Pide[] }
+export interface DatosCliente { record_id: number | null; oc: { numero: string | null; origen: 'mano' | 'archivo' | 'finnegans' | null }; pide: Pide[]; preguntas?: Pregunta[]; no_pide?: Respuesta[] }
 export interface CodigoEscrito { codigo: string; nombre: string }
 export type Codigos = Record<string, CodigoEscrito>;
 interface EntregaPide { calle: string; productos: ProductoRotulo[] }
@@ -25,10 +25,12 @@ export function useCliente(datos: DatosCliente | null | undefined, productos: Pr
   const [oc, setOc] = useState(d.oc.numero ?? '');
   const [codigos, setCodigos] = useState<Codigos>(iniciales);
   const [pide, setPide] = useState(d.pide);
+  const [preguntas, setPreguntas] = useState(d.preguntas ?? []);
+  const [noPide, setNoPide] = useState(d.no_pide ?? []);
   const [etiqueta, setEtiqueta] = useState(false);
   const [aceptado, setAceptado] = useState('');   // lo que faltaba cuando se dijo por qué se imprime igual
   const [abrio, setAbrio] = useState(false);
-  useEffect(() => { setOc(d.oc.numero ?? ''); setCodigos(iniciales); setPide(d.pide); }, [datos]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setOc(d.oc.numero ?? ''); setCodigos(iniciales); setPide(d.pide); setPreguntas(d.preguntas ?? []); setNoPide(d.no_pide ?? []); }, [datos]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const conCodigo = <T extends ProductoRotulo>(ps: T[]): T[] => ps.map((p) => ({ ...p, codigo: codigos[p.id]?.codigo ?? '', en_cliente: codigos[p.id]?.nombre ?? '' }));
   const faltan = (es: EntregaPide[]) => [...new Set(es.flatMap((e) => faltantesPide(vigentes(pide, e.calle), { oc, etiqueta, productos: conCodigo(e.productos) })))];
@@ -45,6 +47,8 @@ export function useCliente(datos: DatosCliente | null | undefined, productos: Pr
   const guardar = async (es: EntregaPide[], motivo?: string) => {
     if (!d.record_id) return;
     const falta = faltan(es).join(' ');
+    // Qué reglas no se cumplen: si se repite, el Hub pregunta si lo siguen pidiendo.
+    const reglas = [...new Set(es.flatMap((e) => vigentes(pide, e.calle).filter((p) => faltaPide(p, { oc, etiqueta, productos: conCodigo(e.productos) })).map((p) => p.id)))];
     const van = new Map(es.flatMap((e) => e.productos).map((p) => [p.id, p]));
     const todos = [...van.values()].map((p) => {
       const c = codigos[p.id], hub = productos.find((x) => x.id === p.id), antes = iniciales[p.id];
@@ -56,10 +60,10 @@ export function useCliente(datos: DatosCliente | null | undefined, productos: Pr
     const cambioOc = oc.trim() !== (d.oc.numero ?? '');
     if (!cambioOc && !cambian.length && !motivo) return;
     // Si no se puede guardar, el rótulo sale igual: la caja no espera.
-    try { await http('POST', '/deposito/rotulos/cliente', { record_id: d.record_id, ...(cambioOc ? { oc: oc.trim() } : {}), ...(cambian.length ? { codigos: cambian } : {}), ...(motivo ? { igual: { falta, motivo } } : {}) }); }
+    try { await http('POST', '/deposito/rotulos/cliente', { record_id: d.record_id, ...(cambioOc ? { oc: oc.trim() } : {}), ...(cambian.length ? { codigos: cambian } : {}), ...(motivo ? { igual: { falta, motivo, reglas } } : {}) }); }
     catch (e) { toast(`Se imprime, pero no quedó guardado para la próxima: ${(e as Error).message}`, true); }
   };
-  return { record_id: d.record_id, corporate, oc, setOc, origen: oc === (d.oc.numero ?? '') ? d.oc.origen : null, codigos, setCodigos, pide, setPide, etiqueta, setEtiqueta, aceptado, setAceptado,
+  return { record_id: d.record_id, corporate, oc, setOc, origen: oc === (d.oc.numero ?? '') ? d.oc.origen : null, codigos, setCodigos, pide, setPide, preguntas, setPreguntas, noPide, setNoPide, etiqueta, setEtiqueta, aceptado, setAceptado,
     recordado: (id: string) => { const p = productos.find((x) => x.id === id), c = codigos[id]; return p?.recordado && c && c.codigo === (p.codigo ?? '') && c.nombre === (p.en_cliente ?? '') ? p.recordado : null; },
     abrio, setAbrio, conCodigo, faltan, campoQueFalta, guardar };
 }
@@ -104,11 +108,84 @@ export function DestinoRotulo({ d, abierto, onAbrir, children }: { d: { destinat
 }
 
 // Lo que se puede hacer con los códigos de los productos: mostrar los campos o pegar varios de una vez.
-export function AccionesCodigos({ c, productos, ven }: { c: Cliente; productos: ProductoRotulo[]; ven: boolean }) {
+export function AccionesCodigos({ c, productos, calle, ven }: { c: Cliente; productos: ProductoRotulo[]; calle: string; ven: boolean }) {
+  const toast = useToast();
   const [pegar, setPegar] = useState(false);
-  if (pegar) return <Pegar productos={productos} onCerrar={() => setPegar(false)} onListo={(x) => { c.setCodigos({ ...c.codigos, ...x }); c.setAbrio(true); setPegar(false); }} />;
-  return <div className="rot-acciones-cod">{ven ? <button type="button" className="btn sm" onClick={() => setPegar(true)}>Pegar códigos del mail o la planilla</button>
-    : <BotonAgregar onClick={() => c.setAbrio(true)}>Código y nombre del cliente</BotonAgregar>}</div>;
+  const [leido, setLeido] = useState<Leido | null>(null);
+  const [leyendo, setLeyendo] = useState(false);
+  const [nada, setNada] = useState('');
+  const vivo = useRef(true);
+  useEffect(() => { vivo.current = true; return () => { vivo.current = false; }; }, []);
+  // Claude busca en la orden de compra adjunta y en los mails del cliente. Propone; la persona elige y confirma.
+  const buscar = async () => {
+    setLeyendo(true); setNada('');
+    try {
+      const r = await http<Leido>('POST', '/deposito/rotulos/leer', { record_id: c.record_id, calles: [calle], productos: productos.map((p) => ({ nombre: p.nombre, cantidad: p.total ?? p.cantidad })) });
+      if (!vivo.current) return;
+      if (r.filas.length || (r.oc && !c.oc.trim())) setLeido(r);
+      else setNada(r.fuentes ? 'Los leí y no encontré códigos de estos productos.' : 'No hay orden de compra adjunta ni mails recientes que hablen de códigos.');
+    } catch (e) { if (vivo.current) toast((e as Error).message, true); }
+    if (vivo.current) setLeyendo(false);
+  };
+  const usar = (x: Codigos, oc?: string) => { c.setCodigos({ ...c.codigos, ...x }); if (oc) c.setOc(oc); c.setAbrio(true); setPegar(false); setLeido(null); };
+  if (leido) return <Encontrado leido={leido} productos={productos} c={c} onCerrar={() => setLeido(null)} onListo={usar} />;
+  if (pegar) return <Pegar productos={productos} onCerrar={() => setPegar(false)} onListo={usar} />;
+  if (!ven) return <div className="rot-acciones-cod"><BotonAgregar onClick={() => c.setAbrio(true)}>Código y nombre del cliente</BotonAgregar></div>;
+  return <div className="rot-acciones-cod">
+    {c.record_id && <button type="button" className="btn sm" disabled={leyendo} aria-busy={leyendo} onClick={() => void buscar()}>{leyendo ? 'Buscando los códigos…' : 'Buscar códigos en la orden y los mails'}</button>}
+    <button type="button" className="btn sm" disabled={leyendo} onClick={() => setPegar(true)}>Pegar códigos</button>
+    {nada && <p className="rot-nota" role="status">{nada}</p>}</div>;
+}
+
+// Lo que encontró Claude, producto por producto y con su fuente. Se usa lo que queda marcado.
+interface Leido { filas: Array<{ producto: number; codigo: string; nombre: string; fuente: string }>; oc: { numero: string; fuente: string } | null; fuentes: number }
+function Encontrado({ leido, productos, c, onCerrar, onListo }: { leido: Leido; productos: ProductoRotulo[]; c: Cliente; onCerrar: () => void; onListo: (x: Codigos, oc?: string) => void }) {
+  const filas = leido.filas.filter((f) => productos[f.producto]);
+  const conOc = !!leido.oc && !c.oc.trim();
+  const [no, setNo] = useState<string[]>([]);
+  const marca = (k: string) => ({ checked: !no.includes(k), onChange: () => setNo(no.includes(k) ? no.filter((x) => x !== k) : [...no, k]) });
+  const van = filas.filter((f) => !no.includes(String(f.producto))), oc = conOc && !no.includes('oc') ? leido.oc!.numero : undefined;
+  const faltan = productos.length - filas.length;
+  return (
+    <div className="rot-nuevo rot-leido" role="group" aria-label="Códigos encontrados">
+      <p><b>Encontré esto. Miralo antes de usarlo.</b></p>
+      {conOc && <label><input type="checkbox" {...marca('oc')} /><span><b>{leido.oc!.numero}</b><small>Orden de compra · {leido.oc!.fuente}</small></span></label>}
+      {filas.map((f) => <label key={f.producto}><input type="checkbox" {...marca(String(f.producto))} />
+        <span><b>{[f.codigo, f.nombre].filter(Boolean).join(' · ')}</b><small>Para {productos[f.producto].nombre} · {f.fuente}</small></span></label>)}
+      {faltan > 0 && <p className="rot-nota">{faltan === 1 ? 'De un producto no encontré nada.' : `De ${faltan} productos no encontré nada.`}</p>}
+      <div className="rot-nuevo-botones"><button type="button" className="btn" onClick={onCerrar}>Cancelar</button>
+        <button type="button" className="btn primary" disabled={!van.length && !oc} onClick={() => onListo(Object.fromEntries(van.map((f) => { const id = productos[f.producto].id, ya = c.codigos[id]; return [id, { codigo: f.codigo || ya?.codigo || '', nombre: f.nombre || ya?.nombre || '' }]; })), oc)}>Usar lo marcado</button></div>
+    </div>
+  );
+}
+
+// Lo que el Hub no sabe de este cliente o este lugar, preguntado a quien está por imprimir (Rodrigo 29/12/2026: «que eso se aprenda en
+// el Hub»). Una sola por vez, no frena la impresión y, al contestar, el recuadro queda en su lugar: nada se corre.
+export function PreguntaCliente({ c, calles }: { c: Cliente; calles: string[] }) {
+  const toast = useToast();
+  const [hecha, setHecha] = useState('');
+  const caja = useRef<HTMLElement>(null), alto = useRef(0);   // contestada, ocupa lo mismo
+  const [mandando, setMandando] = useState(false);
+  const calle = calles.find((k) => c.preguntas.some((x) => x.lugar && x.lugar === claveLugar(k))) ?? calles[0] ?? '';
+  const p = c.record_id ? preguntaPara(c.preguntas, calle) : null;
+  if (hecha) return <section className="rot-pregunta" style={{ minHeight: alto.current }} aria-label="Pregunta del Hub"><p role="status">{hecha}</p></section>;
+  if (!p) return null;
+  const contestar = async (respuesta: 'si' | 'no' | 'no_se') => {
+    setMandando(true);
+    try {
+      const r = await http<{ pide: Pide[]; no_pide: Respuesta[] }>('POST', '/deposito/rotulos/pregunta', { record_id: c.record_id, calle, clave: p.clave, respuesta });
+      alto.current = caja.current?.offsetHeight ?? 0;
+      c.setPide(r.pide); c.setNoPide(r.no_pide); c.setPreguntas(c.preguntas.filter((x) => x.clave !== p.clave));
+      setHecha(respuesta === 'si' ? 'Anotado: el Hub lo controla antes de imprimir.' : respuesta === 'no' ? 'Anotado: no se vuelve a preguntar.' : 'Bien. Se lo pregunta a otra persona.');
+    } catch (e) { toast((e as Error).message, true); }
+    setMandando(false);
+  };
+  return (
+    <section ref={caja} className="rot-pregunta" aria-label="Pregunta del Hub">
+      <p><b>{p.texto}</b><small>{p.por}</small></p>
+      <div>{([['si', 'Sí'], ['no', 'No'], ['no_se', 'No sé']] as const).map(([k, t]) => <button key={k} type="button" className="btn sm" disabled={mandando} onClick={() => void contestar(k)}>{t}</button>)}</div>
+    </section>
+  );
 }
 
 // Lo que quedó anotado que pide este cliente o este lugar, plegado: es para mirar de dónde salió o cambiarlo, no para cada impresión.
@@ -122,6 +199,10 @@ export function PideCliente({ c, calles }: { c: Cliente; calles: string[] }) {
     if (!confirm(`¿Dejar de pedir «${nombrePide(p.tipo)}»${p.lugar_texto ? ` en ${p.lugar_texto}` : ''}? Vale para todos.`)) return;
     try { await http('DELETE', `/deposito/rotulos/pide/${p.id}`); c.setPide(c.pide.filter((x) => x.id !== p.id)); } catch (e) { toast((e as Error).message, true); }
   };
+  const no = c.noPide.filter((r) => !r.lugar || calles.some((k) => claveLugar(k) === r.lugar));
+  const olvidar = async (r: Respuesta) => {
+    try { await http('DELETE', `/deposito/rotulos/respuesta/${r.id}`); c.setNoPide(c.noPide.filter((x) => x.id !== r.id)); toast('Listo: el Hub lo vuelve a preguntar.'); } catch (e) { toast((e as Error).message, true); }
+  };
   return (
     <section className="rot-pide" aria-label="Lo que pide el cliente">
       <MostrarOcultar abierto={abierto} onClick={() => setAbierto(!abierto)}>{pide.length ? `Lo que pide siempre este cliente (${pide.length})` : 'Anotar algo que pide siempre este cliente'}</MostrarOcultar>
@@ -129,6 +210,9 @@ export function PideCliente({ c, calles }: { c: Cliente; calles: string[] }) {
         {pide.length > 0 && <ul>{pide.map((p) => <li key={p.id}>
           <span>{nombrePide(p.tipo)}<small>{[p.lugar_texto ? `${p.cliente ? 'Solo' : 'Todo lo que va'} a ${p.lugar_texto}` : '', `Lo anotó ${p.quien ?? 'el Hub'} el ${fecha(p.at)}`, p.detalle].filter(Boolean).join(' · ')}</small></span>
           <BotonIcono icono="x" titulo={`Dejar de pedir: ${nombrePide(p.tipo)}`} chico onClick={() => void quitar(p)} /></li>)}</ul>}
+        {no.length > 0 && <ul>{no.map((r) => <li key={r.id}>
+          <span>No pide: {nombrePide(r.tipo).toLowerCase()}<small>{[r.lugar_texto ? `En ${r.lugar_texto}` : '', `Lo contestó ${r.quien ?? 'alguien'} el ${fecha(r.at)}`].filter(Boolean).join(' · ')}</small></span>
+          <BotonIcono icono="x" titulo={`Volver a preguntar: ${nombrePide(r.tipo)}`} chico onClick={() => void olvidar(r)} /></li>)}</ul>}
         {anotando || !pide.length ? <Anotar c={c} calles={calles} onCerrar={() => { setAnotando(false); if (!pide.length) setAbierto(false); }} /> : <BotonAgregar onClick={() => setAnotando(true)}>Anotar otra cosa</BotonAgregar>}
       </>}
     </section>

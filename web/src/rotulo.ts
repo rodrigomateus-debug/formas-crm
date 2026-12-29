@@ -139,16 +139,27 @@ function ajustar() {
   document.querySelectorAll('.rotulo').forEach(function (r) {
     r.querySelectorAll('[data-ajuste]').forEach(function (e) { var k = 1; while (e.scrollWidth > e.clientWidth && k > .4) { k -= .04; e.style.fontSize = k + 'em'; } });
     var ul = r.querySelector('[data-lista]'), lis = [].slice.call(ul.children), quedan = lis.length, mas = null;
-    while (quedan > 1 && ul.scrollHeight > ul.clientHeight + 1) {
+    function sacar() {
       quedan--; ul.removeChild(lis[quedan]);
       if (!mas) { mas = document.createElement('li'); ul.appendChild(mas); }
       var n = lis.length - quedan; mas.textContent = 'y ' + n + (n === 1 ? ' producto más' : ' productos más') + ' (ver remito)';
     }
+    while (quedan > 1 && ul.scrollHeight > ul.clientHeight + 1) sacar();
     var l = 1; while (ul.scrollHeight > ul.clientHeight + 1 && l > .7) { l -= .03; ul.style.setProperty('--l', l); }
     if (ul.scrollHeight > ul.clientHeight + 1) ul.querySelectorAll('.nota').forEach(function (e) { e.remove(); });
+    // A quién va se tiene que leer: antes de achicarlo demasiado, le dejan lugar los productos.
     var d = r.querySelector('[data-bloque]'), t = 1;
-    d.style.setProperty('--t', t);
-    while ((d.scrollHeight > d.clientHeight + 1 || d.scrollWidth > d.clientWidth + 1) && t > .42) { t -= .02; d.style.setProperty('--t', t); }
+    function entra(piso) {
+      t = 1; d.style.setProperty('--t', t);
+      while ((d.scrollHeight > d.clientHeight + 1 || d.scrollWidth > d.clientWidth + 1) && t > piso) { t -= .02; d.style.setProperty('--t', t); }
+      return d.scrollHeight <= d.clientHeight + 1 && d.scrollWidth <= d.clientWidth + 1;
+    }
+    while (!entra(.62) && quedan > 1) sacar();
+    // Con un solo producto no hay qué sacar: se va nuestro nombre, que es para nosotros, y se achica el suyo.
+    if (!entra(.62)) ul.querySelectorAll('em').forEach(function (e) { e.remove(); });
+    while (!entra(.62) && l > .7) { l -= .06; ul.style.setProperty('--l', l); }
+    if (!entra(.62)) ul.querySelectorAll('.nota').forEach(function (e) { e.remove(); });
+    if (!entra(.62)) entra(.42);
     if (d.scrollHeight > d.clientHeight + 1 || ul.scrollHeight > ul.clientHeight + 1) mal++;
   });
   document.documentElement.dataset.listo = mal ? 'no-entra' : 'si';
@@ -177,7 +188,7 @@ export function htmlEntregas(entregas: Array<{ d: DatosRotulo; bultos: BultoRotu
   header p { font-size: 2.5mm; line-height: 1.3; }
   .expreso { display: flex; align-items: baseline; gap: 2mm; background: #000; color: #fff; margin-top: 2mm; padding: .8mm 2.5mm; font-size: 4.6mm; white-space: nowrap; }
   .expreso span { font-size: 3mm; } .expreso b { flex: 1; min-width: 0; overflow: hidden; }
-  .destino { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: center; padding: 2mm 0; text-wrap: balance; --t: 1; --g: ${alto ? 1.35 : 1}; overflow-wrap: anywhere; }
+  .destino { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: center; padding: calc(2mm * var(--t)) 0; text-wrap: balance; --t: 1; --g: ${alto ? 1.35 : 1}; overflow-wrap: anywhere; }
   .destino > * { flex: none; }
   .nombre { font-size: calc(7.4mm * var(--t) * var(--g)); line-height: 1.08; font-weight: 700; }
   .calle { font-size: calc(5.2mm * var(--t) * var(--g)); line-height: 1.15; margin-top: calc(1.8mm * var(--t)); }
@@ -188,7 +199,7 @@ export function htmlEntregas(entregas: Array<{ d: DatosRotulo; bultos: BultoRotu
   .contenido .fragil { background: #000; color: #fff; font-size: 3.6mm; line-height: 1.45; padding: .3mm 2mm; text-transform: uppercase; }
   .contenido ul { list-style: none; max-height: ${alto ? 34 : 17.5}mm; overflow: hidden; }
   .contenido li { font-size: calc(${alto ? 4.2 : 3.6}mm * var(--l, 1)); line-height: 1.25; overflow-wrap: anywhere; }
-  .contenido strong { display: block; font-size: 5.4mm; line-height: 1.15; }
+  .contenido strong { display: block; font-size: calc(5.4mm * var(--l, 1)); line-height: 1.15; }
   .contenido em { display: block; font-style: normal; font-size: 2.6mm; line-height: 1.25; }
   .contenido .varios { font-size: calc(${alto ? 4.2 : 3.1}mm * var(--l, 1)); } .contenido .varios strong { display: inline; font-size: 1.15em; }
   footer { display: flex; justify-content: space-between; align-items: stretch; border-top: .5mm solid #000; padding-top: 2mm; }

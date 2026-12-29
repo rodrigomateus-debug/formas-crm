@@ -132,6 +132,15 @@ test('lo que pide el cliente frena la hoja, con salida, y sus códigos quedan pa
   const c = await pdv(12, [['Mazo inventado', 90]], `Otra Inventada ${RUN}`);
   assert.equal((await pedir(c.n)).entregas[0].productos[0].codigo, undefined);
 
+  // Dos con el mismo nombre y códigos distintos: no se recuerda ninguno, antes que poner el de otro. Con el mismo, sí.
+  const g = await pdv(13, [['Genérico repetido', 10], ['Genérico repetido', 20]], cliente, { empresa: emp });
+  const codigosDe = async () => (await pedir(g.n)).entregas[0].productos.map((x) => x.codigo ?? '');
+  await api('POST', '/deposito/rotulos/cliente', { record_id: g.id, codigos: [{ producto: 'Genérico repetido', codigo: 'A-0001' }, { producto: 'Genérico repetido', codigo: 'B-0002' }] }, D);
+  assert.ok((await codigosDe()).every((x) => x === ''));
+  await api('POST', '/deposito/rotulos/cliente', { record_id: g.id, codigos: [{ producto: 'Genérico repetido', codigo: 'A-0001' }, { producto: 'Genérico repetido', codigo: '' }] }, D);
+  assert.ok((await codigosDe()).every((x) => x === 'A-0001'));
+  await api('POST', '/deposito/rotulos/cliente', { record_id: g.id, codigos: [{ producto: 'Genérico repetido', codigo: '' }] }, D);
+
   // La ficha de la empresa.
   const f = await api('GET', `/records/company/${emp}/pide`);
   assert.deepEqual([f.pide.length, f.codigos.length, f.puede], [1, 1, true]);

@@ -63,6 +63,9 @@ compra, en su lugar va la unidad. El PDV va siempre: es como el Depósito recono
 
 Los datos de entrega se muestran en texto, como salen en el rótulo; los campos aparecen con **Cambiar**, o solos si falta algo.
 
+Con textos muy largos, primero ceden los productos («y 13 productos más (ver remito)») y nuestro nombre del producto; el destinatario es lo
+último que se achica.
+
 ## Cuánto va en cada bulto
 
 Pedido de Rodrigo del 29/12/2026. En la ventana de los rótulos y en el Rotulador, la cantidad **se reparte sola entre los bultos**: 1.200 en 4

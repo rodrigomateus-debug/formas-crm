@@ -38,6 +38,8 @@ En este orden: la que se escribió a mano en el rótulo, la del archivo que carg
   cantidad, y lo que no está claro lo deja sin elegir.
 - Quedan **para ese cliente** y vienen solos en el próximo pedido, con la fecha de donde salieron, porque algunos dan un código nuevo en
   cada compra. Los talles de un producto comparten código.
+- Si un pedido trae dos productos con el mismo nombre y códigos distintos, salen impresos como se escribieron pero no se recuerda
+  ninguno: mejor pedirlos de nuevo que poner el de otro.
 
 ## Dónde se ve y quién puede
 

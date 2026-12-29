@@ -37,7 +37,7 @@ export function useCliente(datos: DatosCliente | null | undefined, productos: Pr
     for (const [i, e] of es.entries()) for (const p of vigentes(pide, e.calle)) {
       if (p.tipo === 'rotulo_oc' && !oc.trim()) return { i, campo: 'oc' };
       if (p.tipo === 'rotulo_etiqueta' && !etiqueta) return { i, campo: 'etiqueta' };
-      const sin = p.tipo === 'rotulo_codigo' && e.productos.find((x) => !codigos[x.id]?.codigo.trim());
+      const sin = p.tipo === 'rotulo_codigo' && e.productos.find((x) => x.nombre.trim() && !codigos[x.id]?.codigo.trim());
       if (sin) return { i, campo: `codigo-${sin.id}` };
     }
     return null;
@@ -46,11 +46,13 @@ export function useCliente(datos: DatosCliente | null | undefined, productos: Pr
     if (!d.record_id) return;
     const falta = faltan(es).join(' ');
     const van = new Map(es.flatMap((e) => e.productos).map((p) => [p.id, p]));
-    const cambian = [...van.values()].flatMap((p) => {
+    const todos = [...van.values()].map((p) => {
       const c = codigos[p.id], hub = productos.find((x) => x.id === p.id), antes = iniciales[p.id];
-      if ((c?.codigo ?? '') === (antes?.codigo ?? '') && (c?.nombre ?? '') === (antes?.nombre ?? '') && !hub?.recordado) return [];
-      return [{ producto: hub ? hub.base ?? hub.nombre : p.nombre, codigo: c?.codigo ?? '', nombre: c?.nombre ?? '' }];
+      return { producto: hub ? hub.base ?? hub.nombre : p.nombre, codigo: c?.codigo ?? '', nombre: c?.nombre ?? '',
+        cambio: (c?.codigo ?? '') !== (antes?.codigo ?? '') || (c?.nombre ?? '') !== (antes?.nombre ?? '') || !!hub?.recordado };
     });
+    // Con dos productos del mismo nombre van los dos: si llevan códigos distintos, el servidor no recuerda ninguno.
+    const cambian = todos.filter((x) => todos.some((y) => y.cambio && y.producto === x.producto)).map(({ cambio: _, ...x }) => x);
     const cambioOc = oc.trim() !== (d.oc.numero ?? '');
     if (!cambioOc && !cambian.length && !motivo) return;
     // Si no se puede guardar, el rótulo sale igual: la caja no espera.

@@ -118,7 +118,7 @@ export async function ocDeRotulo(env: Env, recordId: number | null, conFinnegans
     if (!token) return vieja;
     const numero = ocDeFinnegans(await finnegansPedidoVenta(env, token, pedido.pedido!));
     await db.prepare(`INSERT INTO rotulo_oc (record_id, numero, origen, at) VALUES (?, ?, 'finnegans', ?)
-      ON CONFLICT(record_id) DO UPDATE SET numero = excluded.numero, origen = excluded.origen, user_id = NULL, at = excluded.at`).bind(recordId, numero, now()).run();
+      ON CONFLICT(record_id) DO UPDATE SET numero = excluded.numero, origen = excluded.origen, user_id = NULL, at = excluded.at WHERE rotulo_oc.origen <> 'mano'`).bind(recordId, numero, now()).run();
     return { numero, origen: numero ? 'finnegans' : null };
   };
   let reloj: ReturnType<typeof setTimeout> | undefined;
@@ -155,10 +155,16 @@ export async function guardarDeRotulo(db: D1Database, ctx: Ctx, b: Record<string
   }
   if (Array.isArray(b.codigos) && b.codigos.length) {
     if (!c.company_id && !c.clave) throw new HttpError(400, 'No se sabe de qué cliente es este pedido.');
+    const porProducto = new Map<string, Array<{ nuestro: string; nombre: string; codigo: string }>>();
     for (const x of b.codigos.slice(0, 200) as Array<Record<string, unknown> | null>) {
       const nuestro = texto(x?.producto, 200), k = nuestro ? claveCodigo(nuestro, recordId) : null;
       if (!k) throw new HttpError(400, 'Falta de qué producto es el código.');
-      const nombre = texto(x?.nombre, 120), codigo = texto(x?.codigo, 40);
+      porProducto.set(k, [...(porProducto.get(k) ?? []), { nuestro, nombre: texto(x?.nombre, 120), codigo: texto(x?.codigo, 40) }]);
+    }
+    for (const [k, xs] of porProducto) {
+      // Dos productos con el mismo nombre y códigos distintos (dos genéricos sin describir): no se sabe cuál es cuál y no se recuerda ninguno.
+      const distintos = new Set(xs.map((x) => x.codigo).filter(Boolean)).size > 1;
+      const { nuestro, nombre, codigo } = distintos ? { ...xs[0], nombre: '', codigo: '' } : xs.find((x) => x.codigo && x.nombre) ?? xs.find((x) => x.codigo) ?? xs.find((x) => x.nombre) ?? xs[0];
       stmts.push(db.prepare(`DELETE FROM cliente_codigos WHERE ${DEL_CLIENTE} AND producto = ?`).bind(c.company_id, c.clave, k));
       if (nombre || codigo) stmts.push(db.prepare('INSERT INTO cliente_codigos (company_id, clave, producto, nuestro, nombre, codigo, record_id, user_id, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
         .bind(c.company_id, c.company_id ? null : c.clave, k, nuestro, nombre || null, codigo || null, recordId, user, at));

@@ -133,15 +133,15 @@ test('rótulos: entran enteros en el papel, a un solo color, con textos largos',
   const items = Array.from({ length: 14 }, (_, i) => ({ id: String(i), nombre: `Producto inventado número ${i + 1} con un nombre bastante largo`, cantidad: 1000 + i }));
   // Con el código y el nombre del cliente en cada producto y su orden de compra, también largos.
   const delCliente = items.map((x, i) => ({ ...x, codigo: `MAT-AR-000012345${i}`, en_cliente: `NOMBRE DEL CLIENTE PARA EL PRODUCTO INVENTADO ${i} TEMPORADA 27` }));
-  const casos = [[largo, items], [{ ...largo, oc: '4500012345 / 4500012399 / 4500012400' }, delCliente]];
+  const casos = [[largo, items], [{ ...largo, oc: '4500012345 / 4500012399 / 4500012400' }, delCliente], [{ ...largo, oc: '4500012345' }, delCliente.slice(0, 1)]];
   for (const m of R.MEDIDAS_ROTULO) for (const [datos, items] of casos) {
     await p.setContent(R.htmlRotulos(datos, R.armarBultos(items, [], 120), m.id).replaceAll('url(/', `url(${CRM}/`));
     await p.waitForFunction(() => document.documentElement.dataset.listo);
-    assert.equal(await p.evaluate(() => document.documentElement.dataset.listo), 'si', m.id);
+    assert.equal(await p.evaluate(() => document.documentElement.dataset.listo), 'si', `${m.id}, ${datos.oc ? 'con orden de compra' : 'sin orden'}`);
     const r = await p.evaluate(() => { const h = document.querySelectorAll('.rotulo'); return { hojas: h.length, mas: h[0].querySelector('li:last-child').textContent, fuera: h[0].scrollHeight > h[0].clientHeight + 1 || h[0].scrollWidth > h[0].clientWidth + 1,
       colores: [...new Set([...h[0].querySelectorAll('*')].map((e) => getComputedStyle(e).color))] }; });
     assert.equal(r.hojas, 120);
-    assert.match(r.mas, /^y \d+ productos más \(ver remito\)$/, `${m.id}, ${datos.oc ?? 'sin orden'}`);
+    if (items.length > 1) assert.match(r.mas, /^y \d+ productos más \(ver remito\)$/, `${m.id}, ${datos.oc ?? 'sin orden'}`);
     assert.equal(r.fuera, false, `${m.id}: nada se sale del papel`);
     assert.ok(r.colores.every((c) => c === 'rgb(0, 0, 0)' || c === 'rgb(255, 255, 255)'), r.colores.join());
   }

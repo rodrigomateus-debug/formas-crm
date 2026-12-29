@@ -144,9 +144,13 @@ carga») por una carga masiva del conector. Eligió hacerlo en tres PRs:
 3. **Integraciones y lo que se ve desde afuera** (PR B): el Hub prueba una vez por día cada conexión con la llamada más
    barata que confirma la clave, sin cambiar nada (`saludIntegraciones.ts`): Finnegans (y si la última lectura falló),
    Google (cuenta de servicio y si Gmail se lee), Darwin (que la suscripción siga apuntando al Hub), Amazon SES (estado
-   de la cuenta y cuota del día), Claude, ElevenLabs (caracteres del mes), ClickUp y los tokens de GitHub (y cuándo
+   de la cuenta y cuota del día), Claude (la clave y que sus modelos sigan vigentes), la IA del Boceteador, ElevenLabs (caracteres del mes), ClickUp y los tokens de GitHub (y cuándo
    vencen). El workflow mira desde afuera que `hub.formas.ar/health` conteste, el certificado, el vencimiento del token
    de Cloudflare y las últimas corridas de «Probar y publicar», «Respaldo de la base» y «Prueba de humo».
+   - **Modelos de IA** (29/12/2026, `modelosIa.ts`): se mira que los modelos del Hub (Claude) y del Boceteador (OpenAI)
+     existan y si el proveedor ya publicó la fecha de baja, que suele avisar con meses. También avisa cuando el Boceteador
+     pasó solo a un modelo más nuevo. Si la IA del Boceteador falla en uso, el aviso entra por `POST /hooks/boceteador-ia`
+     al registro de errores (tipo de falla y modelo, sin texto libre ni datos del pedido).
 4. **Riesgo de falla en 7 días y resumen único** (PR C): ver «El riesgo» más abajo.
 5. **Freno del conector y prueba de índices** (pendiente, PR E del plan unificado).
 

@@ -45,6 +45,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 | Guardar solo mientras se escribe | Una respuesta vieja no pise lo escrito y los guardados vayan de a uno | [25](#25-los-bultos-parpadeaban-al-escribir-y-borrar) |
 | Sumar o listar artículos de Producción | Un artículo desglosado y sus piezas no se cuenten los dos (`src/worker/kits.ts`) | [26](#26-el-artículo-desglosado-se-contaba-dos-veces) |
 | Armar una redirección con algo que mandó el usuario | Sea una ruta interna: no alcanza con que empiece con barra, validá el destino | [22](#22-la-vuelta-del-login-tiene-que-ser-una-ruta-interna) |
+| Usar un modelo de IA | Sea `MODELO` o `MODELO_RESUMEN`, que se controlan todos los días | [27](#27-un-modelo-de-ia-que-el-proveedor-dio-de-baja) |
 
 ## Base de datos (D1)
 
@@ -457,6 +458,16 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Qué cuidar.** Una consulta nueva sobre `produccion` que sume o liste artículos usa `SIN_PIEZAS_SQL` (el producto) o
   `SIN_DESGLOSAR_SQL` (lo que se trabaja), nunca los dos juntos.
 - **Pruebas.** `test/kits-resumen.test.mjs`.
+
+### 27. Un modelo de IA que el proveedor dio de baja
+
+- **Qué pasó.** La IA del Boceteador contestaba «The model `gpt-5-mini` has been deprecated» y nadie podía modificar logos ni fotos (29/12/2026).
+- **Por qué.** El modelo estaba escrito fijo en el código. OpenAI había avisado la baja seis meses antes y nada la miraba.
+- **Cómo se arregló.** El Boceteador usa el modelo más nuevo vigente y, si uno cae, prueba el siguiente. Salud del Hub controla todos los días que
+  los modelos del Hub y del Boceteador existan y si ya tienen fecha de baja (`src/worker/modelosIa.ts`).
+- **Qué cuidar.** Un modelo nuevo en el Hub usa `MODELO` (remitos.ts) o `MODELO_RESUMEN` (darwin.ts), que son los que se controlan. Reintentar con
+  otro modelo solo si el error es del modelo: por saldo, límite o contenido se gasta dos veces. El error del proveedor nunca va a la pantalla.
+- **Pruebas.** `test/modelos-ia.test.mjs`.
 
 ## Para sumar una entrada
 

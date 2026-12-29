@@ -1,3 +1,5 @@
+import { anotarError } from './errores';
+import { fallaBoceteador } from './modelosIa';
 import { aplicarObjetivos } from './objetivos';
 import { aplicarVentas } from './ventasComparar';
 import { aplicarRazones, type RazonFin } from './cambiosFinnegans';
@@ -229,6 +231,16 @@ hooks.post('/darwin/evento', async (c) => {
     if (e instanceof Sobrecarga) return c.json({ ok: false, error: e.message, reintentar: true }, 429, cabecerasReintento());
     return c.json({ ok: false, error: (e as Error).message }, status as 400);
   }
+});
+
+// La IA del Boceteador falló: queda en Salud del Hub. Va sin clave (el Boceteador no guarda ninguna del Hub), y por eso no
+// acepta texto libre (fallaBoceteador) y anotarError junta las repetidas en un solo renglón, sin escribir cada una.
+hooks.post('/boceteador-ia', async (c) => {
+  if (!(await formPermitido(c.env.FRENO_FORM, `boceteador:${c.req.header('cf-connecting-ip') ?? 'sin-ip'}`))) return c.json({ ok: false, error: 'Muchos avisos seguidos.' }, 429);
+  const mensaje = fallaBoceteador(await c.req.json().catch(() => null));
+  if (!mensaje) return c.json({ ok: false, error: 'Aviso no reconocido.' }, 400);
+  await anotarError(c.env.DB, { origen: 'servidor', mensaje, ruta: '/boceteador/ia' });
+  return c.json({ ok: true });
 });
 
 // Prospección por LinkedIn (reemplaza al Zap): HeyReach u otra herramienta manda el lead directo.

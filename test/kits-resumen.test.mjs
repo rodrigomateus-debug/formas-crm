@@ -65,15 +65,25 @@ test('lo que cambia en una pieza se ve en el original; lo del original va a toda
   assert.equal(p.entrega_real, '2092-03-20');
   p = (await ok('PATCH', `/produccion/${ids[0]}`, { campo: 'entrega_real', valor: '2092-03-01' })).pdv;
   assert.equal(de(p, kit).entrega_real, f.entrega);
+  // Con datos distintos no se pisan sin confirmar: dice cuál tiene cada una y no cambia nada (29/12/2026).
+  for (const [campo, valor] of [['impresor', `ik2-${RUN}`], ['impresor', ''], ['entrega_real', '2092-03-12']]) {
+    const r = await call('PATCH', `/produccion/${kit}`, { campo, valor });
+    assert.equal(r.status, 409, campo);
+    assert.equal(r.data.confirmar, 'piezas');
+    assert.match(r.data.error, /datos distintos en .+\(.+: .+; .+: .+\)/);
+  }
+  assert.deepEqual((await ok('PATCH', `/produccion/${ids[0]}`, { campo: 'impresor', valor: `ik2-${RUN}` })).pdv.articulos.filter((a) => a.varios?.length).map((a) => a.varios), [['impresor']]);
   // Desde el original.
   for (const [campo, valor] of [['impresor', `ik2-${RUN}`], ['egreso_impresor', '2092-03-04'], ['entrega_real', '2092-03-12'], ['estado', 'en el impresor']]) {
-    p = (await ok('PATCH', `/produccion/${kit}`, { campo, valor })).pdv;
+    p = (await ok('PATCH', `/produccion/${kit}`, { campo, valor, pisar_piezas: true })).pdv;
     for (const id of [kit, ...ids]) assert.equal(de(p, id)[campo], valor, `${campo} en ${id}`);
   }
   assert.deepEqual(de(p, kit).varios ?? [], []);
-  // Vaciar también va a todas, y no vuelve lo que tenía el original.
+  // Si todas tienen el mismo, o solo falta en una, no hay nada que confirmar. Vaciar también va a todas, y no vuelve lo que tenía el original.
   p = (await ok('PATCH', `/produccion/${kit}`, { campo: 'egreso_impresor', valor: null })).pdv;
   for (const id of [kit, ...ids]) assert.equal(de(p, id).egreso_impresor, null);
+  await ok('PATCH', `/produccion/${ids[0]}`, { campo: 'egreso_impresor', valor: '2092-03-05' });
+  await ok('PATCH', `/produccion/${kit}`, { campo: 'egreso_impresor', valor: '2092-03-05' });
   // En lote, el original se reemplaza por sus piezas.
   const l = await ok('POST', '/produccion/lote', { tareas: [kit], campo: 'retiro_impresor', valor: '2092-03-11' });
   assert.equal(l.fallas.length, 0, JSON.stringify(l.fallas));

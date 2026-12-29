@@ -74,7 +74,7 @@ export function useFloating(anchor: RefObject<HTMLElement | null>, pop: RefObjec
   return { style, place };
 }
 
-export function Select({ value, onChange, children, className = 'input', style, disabled, autoFocus, title, id, placeholder, onCerrar, onCrear, crearLabel = 'Agregar', sugerir, sugerirTitulo, onSugerencia, ...aria }: {
+export function Select({ value, onChange, children, className = 'input', style, disabled, autoFocus, title, id, placeholder, onCerrar, onCrear, crearLabel = 'Agregar', sugerir, sugerirTitulo, onSugerencia, aviso, ...aria }: {
   value?: string | number | null; onChange?: (e: ChangeEvent) => void; children?: ReactNode; className?: string; style?: CSSProperties;
   disabled?: boolean; autoFocus?: boolean; title?: string; id?: string; placeholder?: string; 'aria-label'?: string;
   /** Al cerrarse la lista, se haya elegido algo o no (la edición en el lugar se cierra si no cambió nada). */
@@ -84,6 +84,8 @@ export function Select({ value, onChange, children, className = 'input', style, 
   /** Cuando lo escrito no encuentra ninguna opción: otras cosas para elegir (se piden con una pausa al tipear). */
   sugerir?: (texto: string) => Promise<Sugerencia[]>; sugerirTitulo?: string;
   onSugerencia?: (s: Sugerencia, texto: string) => void;
+  /** Un renglón fijo arriba de la lista: a qué más le cambia lo que se elija. */
+  aviso?: string;
 }) {
   const opts = useMemo(() => { const o: Opt[] = []; collect(children, o); return o; }, [children]);
   const v = value == null ? '' : String(value);
@@ -216,6 +218,7 @@ export function Select({ value, onChange, children, className = 'input', style, 
       </button>
       {open && (
         <div ref={pop} className="select-pop" style={popStyle} onMouseDown={(e) => { if (e.target !== search.current) e.preventDefault(); }}>
+          {aviso && <div className="select-aviso">{aviso}</div>}
           {withSearch && (
             <div className="select-search">
               <input ref={search} className="input sm" placeholder="Buscar…" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey}

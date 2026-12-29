@@ -67,7 +67,41 @@ test('Producción: desglosar en piezas y cargar desde el original', navegador ? 
   await p.reload();
   await p.getByLabel('Buscar', { exact: true }).fill(k);
   await kit.getByText(/Varios/).first().waitFor();
-  assert.equal((await call('PATCH', `/produccion/${k}-k`, { campo: 'impresor', valor: `b-${k}` })).status, 200);
+  // Al abrirlo dice a cuántas cambia; al elegir, muestra qué tiene cada una. Cancelar no toca nada.
+  const impresores = async () => (await call('GET', '/produccion?unidades=CORPORATE')).data.pdvs.find((x) => x.task_id === k).articulos.filter((a) => a.de).map((a) => a.impresor);
+  const elegir = async () => {
+    await kit.getByRole('combobox', { name: `Impresor de Boligrafo ${RUN}` }).click();
+    await p.locator('.select-aviso', { hasText: 'Cambia las 2 piezas' }).waitFor();
+    await p.getByRole('option', { name: `Sur ${RUN}` }).click();
+    const w = p.getByRole('dialog', { name: '¿Cambiar las 2 piezas?' });
+    await w.locator('dd', { hasText: `Norte ${RUN}` }).waitFor();
+    return w;
+  };
+  const w = await elegir();
+  await w.getByRole('button', { name: 'Cancelar' }).click();
+  await w.waitFor({ state: 'detached' });
+  assert.deepEqual((await impresores()).sort(), [`a-${k}`, `b-${k}`]);
+  await (await elegir()).getByRole('button', { name: 'Cambiar las 2 piezas' }).click();
+  await p.waitForFunction(() => !document.querySelector('tr.prod-art-resumen')?.textContent.includes('Varios'));
+  for (let i = 0; i < 40 && new Set(await impresores()).size > 1; i++) await new Promise((r) => setTimeout(r, 100));
+  assert.deepEqual(await impresores(), [`b-${k}`, `b-${k}`]);
+  // En el celular, lo mismo.
+  assert.equal((await call('PATCH', `/produccion/${piezas[0].task_id}`, { campo: 'impresor', valor: `a-${k}` })).status, 200);
+  const persona = `pm-${RUN}@formas.ar`;
+  assert.ok((await call('POST', '/users', { email: persona, name: `Produce ${RUN}`, role: 'member', perfiles: ['produccion'] })).status < 300);
+  const cel = await navegador.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, extraHTTPHeaders: { 'x-dev-user': persona } });
+  t.after(() => cel.close());
+  const m = await cel.newPage();
+  m.setDefaultTimeout(15000);
+  m.on('pageerror', (e) => errores.push(e.message));
+  await m.goto(`${CRM}/produccion/${k}`);
+  await m.getByText(`Boligrafo ${RUN}`).first().click();
+  await m.getByRole('button', { name: /^Impresor/ }).click();
+  await m.getByText('Cambia las 2 piezas').waitFor();
+  await m.getByRole('radio', { name: `Sur ${RUN}` }).click();
+  await m.getByRole('dialog', { name: '¿Cambiar las 2 piezas?' }).getByRole('button', { name: 'Cambiar las 2 piezas' }).click();
+  for (let i = 0; i < 40 && new Set(await impresores()).size > 1; i++) await new Promise((r) => setTimeout(r, 100));
+  assert.deepEqual(await impresores(), [`b-${k}`, `b-${k}`]);
   await p.reload();
   await p.getByLabel('Buscar', { exact: true }).fill(k);
   await p.locator('tr.prod-art-sub').nth(1).waitFor();

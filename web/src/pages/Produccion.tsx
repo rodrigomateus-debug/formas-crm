@@ -26,6 +26,8 @@ import { FAMILIAS, SUBFAMILIAS, subcategoriaDe } from '../iconosProducto';
 import { BotonColapsar, ElegirColumnas, hayAbiertos, verboColapsar } from '../vistaControles';
 import { ChipInterno } from './Conversacion';
 import { BotonBoceto, ChipBoceto, conArchivo, IconoBoceto, IconoBocetoPdv, quePreguntar, VentanaBoceto, type PreguntaDeBoceto } from '../bocetoProduccion';
+import { preguntaDePiezas, VentanaPiezas, type PreguntaDePiezas } from '../piezasDistintas';
+import { cuantasPiezas } from '../../../src/worker/kitsRegla';
 import { EVENTO_ARCHIVOS } from './CargarAdjunto';
 import { sinBoceto, type Boceto, type BocetosSueltos, type EligeBoceto, type MarcaBoceto } from '../../../src/worker/bocetoRegla';
 import { BotonMailImpresor, ChipMail, EVENTO_MAIL_IMPRESOR } from '../mailImpresor';
@@ -443,8 +445,16 @@ export default function ProduccionPage() {
       ponerPdv(r, ultimo, consulta);
     } catch (e) { toast((e as Error).message, true); recargar.current(); }
   };
-  const editar = async (pdv: Pdv, taskId: string, campo: Campo, valor: unknown, boceto?: MarcaBoceto): Promise<void> => {
+  // En un artículo desglosado, si las piezas tienen datos distintos, primero se muestra cuál tiene cada una (piezasDistintas.tsx).
+  const [pisar, setPisar] = useState<PreguntaDePiezas | null>(null);
+  const editar = async (pdv: Pdv, taskId: string, campo: Campo, valor: unknown, boceto?: MarcaBoceto, piezasOk?: boolean): Promise<void> => {
     if (campo === 'oc') return vincularOc(pdv, [taskId], valor as CambioOc);
+    const kit = !piezasOk && v && pdv.articulos.find((a) => a.task_id === taskId && a.piezas);
+    if (kit) {
+      const texto = (x: string | null) => (campo === 'proveedor' || campo === 'impresor' ? etiquetaOpcion(v, campo, x)?.label : dia(x)) ?? '';
+      const q = preguntaDePiezas(kit, piezasDe(pdv, taskId), campo, valor, texto, () => { editar(pdv, taskId, campo, valor, boceto, true); });
+      if (q) { setPisar(q); return; }
+    }
     if (!boceto && preguntar(pdv, [taskId], campo, valor, (b) => { editar(pdv, taskId, campo, valor, b); })) return;
     const consulta = numeroCarga.current;
     if (campo === 'pieza') {
@@ -483,7 +493,7 @@ export default function ProduccionPage() {
     }
     setV((cur) => cur && { ...cur, pdvs: cur.pdvs.map((p) => (p.task_id !== pdv.task_id ? p : aplicar(p, taskId, campo, valor))) });
     try {
-      const { resultado: r, ultimo } = await guardarPdv(pdv.task_id, () => http<{ pdv: Pdv | null }>('PATCH', `/produccion/${encodeURIComponent(taskId)}`, { campo, valor, boceto }));
+      const { resultado: r, ultimo } = await guardarPdv(pdv.task_id, () => http<{ pdv: Pdv | null }>('PATCH', `/produccion/${encodeURIComponent(taskId)}`, { campo, valor, boceto, pisar_piezas: piezasOk }));
       revisarFestejos();   // si el pedido pasó a listo para entregar o entregado, Chispín lo festeja (Chispin.tsx)
       ponerPdv(r, ultimo, consulta);
     } catch (e) {
@@ -790,6 +800,7 @@ export default function ProduccionPage() {
         : <Tablero pdvs={filtrados} v={v} editar={editar} editarGrupo={editarGrupo} onAbrir={abrir} sel={preview} vacias={vacias} agrupar={agrupar} />)}
       {v && conLote && lote.arts.length > 0 && <BarraLote v={v} arts={lote.arts} pdvs={lote.pdvs} nPdv={lote.conAlgo} nProductos={lote.productos} onLimpiar={() => setElegidos(new Set())} onCambio={aplicarLote} />}
       {pregunta && <VentanaBoceto p={pregunta} onCerrar={() => setPregunta(null)} />}
+      {pisar && <VentanaPiezas p={pisar} onCerrar={() => setPisar(null)} />}
       {preview && <RecordPreview key={preview} type="order" id={preview} onClose={() => setPreview(null)} onChange={cargar} />}
     </div>
     </CrearOpcion.Provider>
@@ -915,7 +926,7 @@ function EstadoPec({ estado, estados }: { estado: string; estados: Estado[] }) {
   return <EstadoClickup estado={estado} color={estados.find((x) => x.status === estado)?.color} />;
 }
 
-function EstadoCelda({ a, v, editable, onChange }: { a: Articulo; v: Vista; editable: boolean; onChange: (s: string) => void }) {
+function EstadoCelda({ a, v, editable, onChange, aviso }: { aviso?: string; a: Articulo; v: Vista; editable: boolean; onChange: (s: string) => void }) {
   const actual = v.estados.find((x) => x.status === a.estado);
   const lista = opcionesEstado(v.estados, !!actual?.de_ventas);
   if (!editable) return <EstadoPec estado={a.estado} estados={v.estados} />;
@@ -925,7 +936,7 @@ function EstadoCelda({ a, v, editable, onChange }: { a: Articulo; v: Vista; edit
     : <><option value={a.estado} disabled={!!actual}><EstadoClickup estado={a.estado} color={actual?.color} /></option>{lista}</>;
   // El desplegable también va pintado del color del estado, como en ClickUp.
   return <Select value={a.estado} onChange={(e) => onChange(e.target.value)} className="input sm st-select" style={estiloEstado(actual?.color)}
-    aria-label={`Estado de ${a.nombre}`}>{opciones}</Select>;
+    aria-label={`Estado de ${a.nombre}`} aviso={aviso}>{opciones}</Select>;
 }
 // Los estados que elige Producción: sin los de ventas (los cambia ventas, en el pedido). Al producto que todavía espera a
 // ventas tampoco se le ofrece «Listo para producción».
@@ -951,13 +962,13 @@ export function Corrida({ pactada, real }: { pactada: string | null; real: strin
 
 // `varias`: en un producto con talles, los talles tienen fechas distintas («Varias»); elegir una la pone en todos.
 // `calculada`: la entrega real de un PDV con varios artículos (entregaPdv.ts): sale de ellos y no se cambia acá.
-function FechaCelda({ valor, editable, onChange, label, alerta, varias, calculada, nota }: { valor: string | null; editable: boolean; onChange: (v: string) => void; label: string; alerta?: boolean; varias?: boolean; calculada?: boolean; nota?: string }) {
+function FechaCelda({ valor, editable, onChange, label, alerta, varias, calculada, nota, aviso }: { valor: string | null; editable: boolean; onChange: (v: string) => void; label: string; alerta?: boolean; varias?: boolean; calculada?: boolean; nota?: string; aviso?: string }) {
   const texto = varias ? 'Varias' : dia(valor);
   if (calculada) return <span className={`fecha-calculada${alerta ? ' fecha-alerta' : ''}`} title="Se calcula sola: es la más alta de sus artículos. Cambiá la de cada artículo.">{texto || <span className="muted">—</span>}</span>;
   if (!editable) return <span className={alerta ? 'fecha-alerta' : undefined}>{texto || <span className="muted">—</span>}</span>;
   return (
     <SelectorFecha valor={valor} onElegir={onChange} className={`fecha-btn${alerta ? ' fecha-alerta' : ''}${texto ? '' : ' vacia'}`}
-      label={`${label}: ${texto || 'sin fecha'}. Cambiar`} title={alerta ? 'Ya pasó y no está listo' : nota ?? 'Cambiar la fecha'}>
+      label={`${label}: ${texto || 'sin fecha'}. Cambiar`} title={alerta ? 'Ya pasó y no está listo' : nota ?? 'Cambiar la fecha'} aviso={aviso}>
       <span>{texto || '—'}</span><Icon name="meeting" size={13} />
     </SelectorFecha>
   );
@@ -987,8 +998,8 @@ const etiquetaOpcion = (v: Vista, campo: 'proveedor' | 'impresor', id: string | 
 // Agregar un proveedor o impresor a la lista desde el desplegable: devuelve el id de la opción (o null si no se pudo).
 const CrearOpcion = createContext<((campo: 'proveedor' | 'impresor', nombre: string, companyId?: number) => Promise<string | null>) | null>(null);
 
-function OpcionCelda({ v, campo, valor, editable, onChange, opciones, label, varios }: {
-  v: Vista; campo: 'proveedor' | 'impresor'; valor: string | null; editable: boolean; onChange: (x: string) => void; opciones: ReactNode; label: string;
+function OpcionCelda({ v, campo, valor, editable, onChange, opciones, label, varios, aviso }: {
+  v: Vista; aviso?: string; campo: 'proveedor' | 'impresor'; valor: string | null; editable: boolean; onChange: (x: string) => void; opciones: ReactNode; label: string;
   varios?: boolean;   // un producto con talles con valores distintos: «Varios»; elegir uno lo pone en todos los talles
 }) {
   const crear = useContext(CrearOpcion);
@@ -997,7 +1008,7 @@ function OpcionCelda({ v, campo, valor, editable, onChange, opciones, label, var
   const sug = crear ? { sugerir: sugerirEmpresas(campo), sugerirTitulo: 'Empresas del Hub', crearLabel: 'Agregar',
     onSugerencia: (x: Sugerencia, texto: string) => { crear(campo, texto, Number(x.id)).then((id) => { if (id) onChange(id); }); } } : {};
   if (varios) return editable
-    ? <Select value={VARIOS} placeholder="Varios" onChange={(e) => onChange(e.target.value)} className="input sm" aria-label={label} onCrear={onCrear} {...sug}><option value="">—</option>{opciones}</Select>
+    ? <Select value={VARIOS} placeholder="Varios" onChange={(e) => onChange(e.target.value)} className="input sm" aria-label={label} aviso={aviso} onCrear={onCrear} {...sug}><option value="">—</option>{opciones}</Select>
     : <span className="prod-varios">Varios</span>;
   const et = etiquetaOpcion(v, campo, valor);
   if (!editable) {
@@ -1009,7 +1020,7 @@ function OpcionCelda({ v, campo, valor, editable, onChange, opciones, label, var
   const o = valor ? v.opciones.find((x) => x.campo === campo && x.option_id === valor) : null;
   const visible = o?.company_id ? v.opciones.find((x) => x.campo === campo && x.company_id === o.company_id && opcionesDe(v, campo).some((y) => y.value === x.option_id))?.option_id ?? valor : valor;
   return (
-    <Select value={visible ?? ''} onChange={(e) => onChange(e.target.value)} className="input sm" aria-label={label} placeholder="—" onCrear={onCrear} {...sug}>
+    <Select value={visible ?? ''} onChange={(e) => onChange(e.target.value)} className="input sm" aria-label={label} placeholder="—" aviso={aviso} onCrear={onCrear} {...sug}>
       <option value="">—</option>
       {opciones}
     </Select>
@@ -1465,6 +1476,7 @@ function FilaArticulo({ casilla, marcada, a, p, v, ed, editar, provs, imps, list
   const atras = (f: string | null) => !!f && f < hoyIso() && !artListo && !listo;
   // Desglosado: en gris, el resumen de sus piezas.
   const nota = a.piezas ? NOTA_PIEZAS : undefined;
+  const aviso = a.piezas ? `Cambia ${cuantasPiezas(piezasDe(p, a.task_id).length)}` : undefined;
   const varios = (c: string) => !!a.varios?.includes(c);
   return (
     <tr className={`prod-art${a.piezas ? ' prod-art-resumen' : ''}${enGrupo ? ' prod-art-talle' : ''}${a.de ? ' prod-art-sub' : a.kit ? ' prod-art-pieza' : ''}${plegado !== undefined ? ' prod-art-con-sub' : ''}${ultimoSub ? ' ultimo-sub' : ''}${CERRADOS.includes(a.estado) ? ' cerrado' : ''}${marcada ? ' lote' : ''}${cls}`} onClick={clic}>
@@ -1481,20 +1493,20 @@ function FilaArticulo({ casilla, marcada, a, p, v, ed, editar, provs, imps, list
             {/* Abajo, solo lo que informa. Lo que se acciona va a la derecha del nombre y aparece al pasar el mouse. */}
             <div className="prod-art-linea2"><AccionesArticulo a={a} p={p} v={v} ed={ed} editar={editar} /><QuitadoFin a={a} puede={ed} resolver={(x) => editar(p, a.task_id, 'quitado', x)} /><CantidadFin a={a} puede={ed} resolver={(x) => editar(p, a.task_id, 'cantidad_fin', x)} /><ChipsArticulo a={a} p={p} v={v} onBoceto={ed ? () => editar(p, a.task_id, 'boceto', null) : undefined} /></div></div></div>}</td>
       {ver('creado') && <td />}
-      {ver('estado') && <td title={nota && `El de la pieza más atrasada. ${NOTA_PIEZAS}`}><EstadoCelda a={a} v={v} editable={ed} onChange={set('estado')} /></td>}
+      {ver('estado') && <td title={nota && `El de la pieza más atrasada. ${NOTA_PIEZAS}`}><EstadoCelda a={a} v={v} editable={ed} onChange={set('estado')} aviso={aviso} /></td>}
       {ver('asignado') && <td><Asignados ids={a.asignados} personas={v.personas} editable={v.puede_editar} onChange={set('asignados')} label={a.nombre} nota={a.piezas ? 'Pasa a todas sus piezas.' : undefined} /></td>}
       {ver('cantidad') && <td className="numcell">{a.cantidad != null ? a.cantidad.toLocaleString('es-AR') : <span className="muted">—</span>}</td>}
       {ver('pactada') && <td />}
-      {ver('real') && <td><span className="prod-real"><FechaCelda valor={a.entrega_real} editable={ed} onChange={set('entrega_real')} label={`Entrega real de ${a.nombre}`} alerta={atras(a.entrega_real)} nota={nota && `La más alta de sus piezas. ${NOTA_PIEZAS}`} /><Corrida pactada={p.entrega_prometida ? p.entrega_prometida.slice(0, 10) : null} real={a.entrega_real} /></span></td>}
+      {ver('real') && <td><span className="prod-real"><FechaCelda valor={a.entrega_real} editable={ed} onChange={set('entrega_real')} label={`Entrega real de ${a.nombre}`} alerta={atras(a.entrega_real)} nota={nota && `La más alta de sus piezas. ${NOTA_PIEZAS}`} aviso={aviso} /><Corrida pactada={p.entrega_prometida ? p.entrega_prometida.slice(0, 10) : null} real={a.entrega_real} /></span></td>}
       {/* A un talle la OC se le elige en el renglón de su producto, y a la pieza de un kit, en el del kit. */}
       {ver('oc') && <td><OcCelda ocs={a.oc} libres={p.ocs_libres} editable={ed && !enGrupo && !a.kit && !ANULADOS.includes(a.estado)} onChange={(x) => editar(p, a.task_id, 'oc', x)} nombre={a.nombre} /></td>}
-      {ver('proveedor') && <td className="opcion-cell" title={nota ?? (a.proveedor_sku ? `Por el SKU ${a.proveedor_sku}` : undefined)}><OpcionCelda v={v} campo="proveedor" valor={a.proveedor} varios={varios('proveedor')} editable={ed} onChange={set('proveedor')} opciones={provs} label={`Proveedor de ${a.nombre}`} /></td>}
-      {ver('impresor') && <td className="opcion-cell" title={nota}><OpcionCelda v={v} campo="impresor" valor={a.impresor} varios={varios('impresor')} editable={ed} onChange={set('impresor')} opciones={imps} label={`Impresor de ${a.nombre}`} /></td>}
-      {ver('ingreso_proveedor') && <td><FechaCelda valor={a.ingreso_proveedor} varias={varios('ingreso_proveedor')} nota={nota} editable={ed} onChange={set('ingreso_proveedor')} label={`Ingreso del proveedor de ${a.nombre}`} /></td>}
-      {ver('retiro_proveedor') && <td><FechaCelda valor={a.retiro_proveedor} varias={varios('retiro_proveedor')} nota={nota} editable={ed} onChange={set('retiro_proveedor')} label={`Retiro del proveedor de ${a.nombre}`} /></td>}
-      {ver('egreso_impresor') && <td><FechaCelda valor={a.egreso_impresor} varias={varios('egreso_impresor')} nota={nota} editable={ed} onChange={set('egreso_impresor')} label={`Egreso al impresor de ${a.nombre}`} /></td>}
-      {ver('retiro_impresor') && <td><FechaCelda valor={a.retiro_impresor} varias={varios('retiro_impresor')} nota={nota} editable={ed} onChange={set('retiro_impresor')} label={`Retiro del impresor de ${a.nombre}`} /></td>}
-      {ver('ingreso_impresor') && <td><FechaCelda valor={a.ingreso_impresor} varias={varios('ingreso_impresor')} nota={nota} editable={ed} onChange={set('ingreso_impresor')} label={`Ingreso del impresor de ${a.nombre}`} /></td>}
+      {ver('proveedor') && <td className="opcion-cell" title={nota ?? (a.proveedor_sku ? `Por el SKU ${a.proveedor_sku}` : undefined)}><OpcionCelda v={v} campo="proveedor" valor={a.proveedor} varios={varios('proveedor')} editable={ed} onChange={set('proveedor')} opciones={provs} label={`Proveedor de ${a.nombre}`} aviso={aviso} /></td>}
+      {ver('impresor') && <td className="opcion-cell" title={nota}><OpcionCelda v={v} campo="impresor" valor={a.impresor} varios={varios('impresor')} editable={ed} onChange={set('impresor')} opciones={imps} label={`Impresor de ${a.nombre}`} aviso={aviso} /></td>}
+      {ver('ingreso_proveedor') && <td><FechaCelda valor={a.ingreso_proveedor} varias={varios('ingreso_proveedor')} nota={nota} aviso={aviso} editable={ed} onChange={set('ingreso_proveedor')} label={`Ingreso del proveedor de ${a.nombre}`} /></td>}
+      {ver('retiro_proveedor') && <td><FechaCelda valor={a.retiro_proveedor} varias={varios('retiro_proveedor')} nota={nota} aviso={aviso} editable={ed} onChange={set('retiro_proveedor')} label={`Retiro del proveedor de ${a.nombre}`} /></td>}
+      {ver('egreso_impresor') && <td><FechaCelda valor={a.egreso_impresor} varias={varios('egreso_impresor')} nota={nota} aviso={aviso} editable={ed} onChange={set('egreso_impresor')} label={`Egreso al impresor de ${a.nombre}`} /></td>}
+      {ver('retiro_impresor') && <td><FechaCelda valor={a.retiro_impresor} varias={varios('retiro_impresor')} nota={nota} aviso={aviso} editable={ed} onChange={set('retiro_impresor')} label={`Retiro del impresor de ${a.nombre}`} /></td>}
+      {ver('ingreso_impresor') && <td><FechaCelda valor={a.ingreso_impresor} varias={varios('ingreso_impresor')} nota={nota} aviso={aviso} editable={ed} onChange={set('ingreso_impresor')} label={`Ingreso del impresor de ${a.nombre}`} /></td>}
       <td />
     </tr>
   );

@@ -40,6 +40,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 | Agregar un aviso de Salud del Hub | Compares contra la hora en que se midió y sepas cada cuánto tiene que pasar | [20](#20-un-aviso-que-suena-todos-los-días) |
 | Dibujar una marca, un ícono o un color | Salga de la empresa (`src/empresa.ts`, `web/temas/`, `LogoCarga.tsx`), no fijo en la pantalla | [21](#21-un-hub-con-la-marca-del-otro) |
 | Escribir una prueba | Los números de PDV salgan de un rango que no use otra; las fechas «hace N horas» valgan a cualquier hora; el SQL vaya por `test/enLaBase.mjs` | [16](#16-pruebas-que-fallan-al-azar) |
+| Imprimir algo en un papel que no es A4 | Haya una prueba para medir: el papel lo decide el driver, no la página | [23](#23-el-rótulo-salía-achicado-o-cortado) |
 | Armar una redirección con algo que mandó el usuario | Sea una ruta interna: no alcanza con que empiece con barra, validá el destino | [22](#22-la-vuelta-del-login-tiene-que-ser-una-ruta-interna) |
 
 ## Base de datos (D1)
@@ -409,6 +410,16 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   que empiece con barra, validá el destino. Las vueltas de OAuth (`src/worker/conectar.ts`) van contra la lista que registró
   Claude.
 - **Prueba.** `test/login.test.mjs` (el bucle «No se vuelve a otro sitio»).
+
+### 23. El rótulo salía achicado o cortado
+
+- **Qué pasó.** En la primera prueba en la Zebra (29/12/2026) el rótulo salió a la mitad del tamaño, o entero pero cortado a la derecha.
+- **Por qué.** El driver tenía cargado un papel de unos 50 mm de ancho en un rollo de 100. La hoja pide su tamaño (`@page`), pero el
+  navegador la acomoda al papel del driver. Con un papel de 2 × 4 pulgadas se repite el mismo dibujo achicado.
+- **Cómo se arregló.** Se configura en cada computadora. La pantalla suma los pasos y una etiqueta de prueba para medir con regla.
+  De paso, «Depósito , Calle» dejaba la coma colgada al empezar el renglón: se acomoda al dibujar.
+- **Qué cuidar.** Un PDF correcto no prueba que la impresora esté bien: medir la etiqueta impresa.
+- **Prueba.** `test/rotulos.test.mjs` («una hoja por etiqueta», «una coma suelta»).
 
 ## Para sumar una entrada
 

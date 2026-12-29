@@ -4,6 +4,7 @@ import { BotonAgregar, BotonIcono } from '../../src/botones';
 import { Select } from '../../src/Select';
 import { avisosVigentes, faltaRotulo, htmlEntregas, MAX_ROTULOS, MEDIDAS_ROTULO, medidaRotulo, type DatosRotulo, type MedidaRotulo } from '../../src/rotulo';
 import { CampoDireccion, CampoExpreso } from '../../src/rotuloCampos';
+import { AyudaImpresora } from '../../src/rotuloAyuda';
 import { guardarPapel, imprimir, papelGuardado } from '../../src/rotuloImprimir';
 import { dia } from './App';
 import { aNumero, bultosDe, delHub, dividir, enBlanco, firma, guardarBorrador, leerBorrador, nuevoId, type Campos, type DatosPdv, type Entrega } from './entregas';
@@ -116,7 +117,7 @@ export function Pdv({ datos, inicial, onVolver }: { datos: DatosPdv; inicial?: E
               {MEDIDAS_ROTULO.map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}
             </Select></label>
           {vista && cajas.length > 1 && !faltaRotulo(datosDe(vista), cajas.length) && <button type="button" className="btn" disabled={imprimiendo} onClick={() => void mandar(true)}>Imprimir solo el bulto {n}</button>}
-          <p className="rtl-nota">En la impresora: escala 100 % y sin márgenes.</p>
+          <AyudaImpresora medida={medida} />
         </aside>
       </div>
     </div>

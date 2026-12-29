@@ -84,6 +84,7 @@ export const PASA: Regla[] = [
   { tabla: 'muestras', col: 'deal_id', tipos: NEGOCIO, que: 'Muestras (por negocio)' },
   { tabla: 'muestras', col: 'company_id', tipos: EMPRESA, que: 'Muestras (por empresa)' },
   { tabla: 'cotizaciones', col: 'deal_id', tipos: NEGOCIO, que: 'Cotizaciones de formas.shop' },
+  { tabla: 'cotizado_resultados', col: 'deal_id', tipos: NEGOCIO, que: 'Productos cotizados que se vendieron o no', unica: ['clave'], borrarResto: true },
   { tabla: 'consultas', col: 'deal_id', tipos: NEGOCIO, que: 'Consultas (por negocio)' },
   { tabla: 'consultas', col: 'company_id', tipos: EMPRESA, que: 'Consultas (por empresa)' },
   { tabla: 'consultas', col: 'contact_id', tipos: CONTACTO, que: 'Consultas (por contacto)' },

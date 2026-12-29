@@ -5079,6 +5079,23 @@ button.chip-sin-logo { cursor: pointer; }
 .como-trabaja-grupo { display: flex; align-items: center; gap: 8px; }
 .como-trabaja-botones { display: flex; justify-content: flex-end; gap: 8px; }
 
+/* Productos cotizados en el negocio (Cotizados.tsx). */
+.cotizado { display: grid; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--ui-line); font-size: 13px; }
+.cotizado:last-child { border-bottom: 0; }
+.cotizado-fila { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.cotizado-fila > .grow { min-width: 0; }
+.cotizado-fila > :first-child { flex: none; }
+.cotizado-linea { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; min-height: 22px; }
+.cotizado-linea > .tag, .cotizado-linea > .btn { flex: none; }
+.cotizado-linea > .btn { margin: -4px -8px -4px 0; }
+.cotizado-nombre { font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; }
+.cotizado-duda { display: grid; gap: 8px; padding-left: 50px; overflow-wrap: anywhere; }
+.cotizado-pie { padding: 10px 16px; overflow-wrap: anywhere; }
+.cotizado-pie + .cotizado-pie { padding-top: 0; }
+.ped-hijos .cotizado-fila { align-items: flex-start; gap: 8px; }
+.ped-hijos .cotizado-fila .tag { margin-top: 4px; }
+.cot-movil .cotizado { padding-inline: 14px; font-size: 14px; }
+
 /* «Información» de la empresa (InformacionEmpresa.tsx) */
 .inv-cab { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .inv-cab .input { flex: 1 1 220px; min-width: 0; }

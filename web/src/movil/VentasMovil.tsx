@@ -9,6 +9,7 @@ import { EtapaPedido } from '../components';
 import { LlevaProducto } from '../productoBuscado';
 import { useNoLeidosDe } from '../pages/Conversacion';
 import { CotizacionesCard } from '../pages/Cotizaciones';
+import { CotizadosCard } from '../pages/Cotizados';
 import { LogosCard } from '../pages/Logos';
 import type { DestinoOpcion } from '../pages/Recorridos';
 import { Hoja, TareaRapida } from './Movil';
@@ -212,6 +213,7 @@ export function FichaNegocio() {
           {a.order.map((o) => <TarjetaPedido key={o.id} r={o} />)}
         </section>
       )}
+      <CotizadosCard record={r} max={5} movil />
       <CotizacionesCard record={r} onChange={cambio} movil />
       <Datos tipo="deal" record={r} claves={claves} todos={todos} onTodos={() => setTodos(!todos)} onEditar={(p) => setHoja({ editar: p })} onCambio={cambio} obligatorios={obligatorios} />
       <Actividad tipo="deal" id={r.id} version={version} />

@@ -180,6 +180,14 @@ curl -X POST -H "Authorization: Bearer $CLAVE" -H "Content-Type: application/pdf
 
 - En el negocio queda la tarjeta «Cotizaciones de formas.shop» con el link, el PDF, los productos y las versiones, una nota en la
   actividad y «Cotización adjuntada al negocio» en Sí.
+- **Productos cotizados** (29/12/2026, `cotizados.ts` y `cotizadosCalc.ts`): la tarjeta, la ficha, la vista previa y el celular muestran
+  qué se cotizó, sin repetir. Se calcula al leer, de la última versión de cada cotización vigente: una versión nueva reemplaza sus
+  productos sola y varias cotizaciones se suman. Cada producto se reconoce por su SKU; sin SKU o con uno genérico, por el nombre;
+  una prenda en varios talles es un producto. La foto sale por SKU (`stp_imagenes` y la ficha), la tienda no la manda.
+- Con pedido: **vendido** si está en alguno de los pedidos del negocio que no estén anulados (mismo SKU, otro talle de la misma prenda
+  o, si a uno le falta el SKU, el mismo nombre). **Confirmar** si queda en el pedido algo parecido: lo contesta la comercial
+  (`cotizado_resultados`). **No vendido** lo demás, y todo si el negocio se perdió. Si falta que lleguen los productos de un pedido, no se da
+  nada por perdido. Un servicio no cuenta. Lo que está en el pedido y no se cotizó se lista abajo.
 - El monto no se carga solo: las opciones no se suman. La comercial marca una cantidad de cada producto que va y esa suma es
   el monto; con varias cotizaciones, vale la última que marcó. Con pedidos, el monto sale de los pedidos.
 - Si la misma cantidad viene con dos precios (uno y dos logos), son dos opciones distintas. Si cambian los productos, la moneda o

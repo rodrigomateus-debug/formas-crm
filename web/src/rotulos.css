@@ -40,3 +40,26 @@
 .rot-reparto-cajas { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 8px 12px; max-height: 260px; overflow-y: auto; padding: 3px; }
 .rot-reparto-cajas label { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--ui-ink-2); font-variant-numeric: tabular-nums; }
 .rot-reparto-cajas .input { min-width: 0; }
+/* Lo que pide el cliente en el rótulo (rotuloCliente.tsx, docs/CLIENTE-PIDE.md). Lo que falta se marca en su campo. */
+.rot-falta .input { border-color: var(--ui-negative-ink); }
+.field.rot-falta .rot-nota, .rot-fragil.rot-falta { color: var(--ui-negative-ink); font-weight: 500; }
+.rot-destino { display: flex; align-items: flex-start; gap: 16px; font-size: 14px; line-height: 1.45; }
+.rot-destino > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rot-destino b, .rot-destino span { display: block; }
+.rot-destino b { font-size: 15px; font-weight: 600; }
+.rot-destino.abierto { flex-direction: column; align-items: stretch; gap: 12px; }
+.rot-destino.abierto > .btn { align-self: flex-start; }
+.rot-pide { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; font-size: 14px; }
+.rot-pide > .rot-nuevo { align-self: stretch; }
+.rot-pide ul { list-style: none; margin: 0; padding: 0; width: 100%; max-width: 640px; }
+.rot-pide li { display: flex; align-items: flex-start; gap: 10px; padding: 6px 0; }
+.rot-pide li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rot-pide small { display: block; font-size: 12px; color: var(--ui-ink-2); }
+.rot-nuevo textarea.input { height: auto; padding: 8px 10px; }
+.rot-prod-cliente { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 6px 12px; align-items: start; padding-top: 12px; border-top: 1px solid var(--ui-line); }
+.rot-prod-cliente > b { grid-column: 1 / -1; font-size: 14px; font-weight: 600; }
+.rot-igual { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; font-size: 13px; }
+.rot-ir { padding: 0; border: 0; background: none; font: 500 13px/1.4 var(--font); text-align: left; color: var(--ui-negative-ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.rot-igual form { display: flex; gap: 8px; width: 100%; }
+.rot-igual .input { flex: 1; min-width: 0; }
+.rot-vista .rot-igual { width: 100%; max-width: 100mm; }

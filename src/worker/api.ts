@@ -114,8 +114,9 @@ import { assertActividadVisible, assertVisible, atiende, profileDeLista, esDeSuE
 import { origenDePedido } from './sobrecargaCuenta';
 import { anotarLectura, type OrigenLectura } from './lecturaFichas';
 import { datosRotulos, hojaRotulos } from './rotulos';
+import { agregarAEmpresa, agregarDesdeRotulo, filaPide, guardarDeRotulo, olvidarCodigo, pideDeEmpresa, pideDePedido, puedeQuitarPide, quitarPide } from './clientePide';
 import { buscarParaRotular, direccionesRotulador, direccionRotulador, expresosRotulador, hojaRotulador, nuevoExpreso, pdvParaRotular } from './rotulador';
-import { adjuntoDeposito, bocetoDeLaMesa, bultosDeposito, buscarPdv, chatDeposito, controlar, diaDeposito, fotoReal, escribirDeposito, leidoDeposito, MOTIVOS, paraVerificar, verAdjuntoDeposito, verificar } from './deposito';
+import { adjuntoDeposito, bocetoDeLaMesa, bultosDeposito, buscarPdv, chatDeposito, controlar, diaDeposito, fotoReal, escribirDeposito, leidoDeposito, MOTIVOS, paraVerificar, veDeposito, verAdjuntoDeposito, verificar } from './deposito';
 import { numeroWhatsapp } from './documentos';
 import { agenda, buscarDestinos, crearEncargo, diasDelDestino, editarEncargo, encargoPorId, guardarDestino, guardarRecorridosConfig, importarHistorial, listarEncargos,
   numerarRemito, recorridosConfig, remitoEgreso, remitoEgresoHtml, remitoHtml, sugerencias as sugerenciasRecorrido } from './recorridos';
@@ -178,6 +179,10 @@ const DEPOSITO_PUEDE: Array<[string, RegExp]> = [
   ['GET', /^(?:\/api)?\/deposito\/(?:dia|buscar)$/],
   // Los rótulos de las cajas de una entrega (rotulos.ts): los datos y la hoja para imprimir.
   ['GET', /^(?:\/api)?\/deposito\/rotulos(?:\/hoja)?$/],
+  // Lo que pide el cliente en el rótulo (clientePide.ts): su orden de compra, sus códigos y anotar que lo pide siempre.
+  ['GET', /^(?:\/api)?\/deposito\/rotulos\/cliente\/\d+$/],
+  ['POST', /^(?:\/api)?\/deposito\/rotulos\/(?:cliente|pide)$/],
+  ['DELETE', /^(?:\/api)?\/deposito\/rotulos\/pide\/\d+$/],
   // El Rotulador (web/rotulador): buscar un PDV, sus entregas ya cargadas y la hoja de varias.
   ['GET', /^(?:\/api)?\/deposito\/rotulador(?:\/pdv|\/hoja|\/direcciones|\/direccion|\/expresos)?$/],
   ['POST', /^(?:\/api)?\/deposito\/rotulador\/expresos$/],
@@ -3025,6 +3030,47 @@ api.get('/deposito/buscar', async (c) => c.json(await buscarPdv(c.env.DB, c.get(
 // Los rótulos de las cajas de una entrega, uno por bulto (rotulos.ts, docs/ROTULOS.md).
 api.get('/deposito/rotulos', async (c) => c.json(await datosRotulos(c.env, c.get('ctx').user, c.req.query('tarjeta'))));
 api.get('/deposito/rotulos/hoja', async (c) => c.html(await hojaRotulos(c.env, c.get('ctx').user, c.req.query()), 200, { 'cache-control': 'private, no-store' }));
+// Lo que pide el cliente (clientePide.ts, docs/CLIENTE-PIDE.md): lo que se completó al imprimir, y anotar o quitar lo que pide siempre.
+const deRotulos = (c: { get: (k: 'ctx') => Ctx }) => { const ctx = c.get('ctx'); canWrite(ctx); if (!veDeposito(ctx.user)) throw new HttpError(403, 'Los rótulos son de los perfiles Depósito, Logística y Producción.'); return ctx; };
+api.get('/deposito/rotulos/cliente/:id', async (c) => {
+  if (!veDeposito(c.get('ctx').user)) throw new HttpError(403, 'Los rótulos son de los perfiles Depósito, Logística y Producción.');
+  return c.json({ pide: await pideDePedido(c.env.DB, Number(c.req.param('id'))) });
+});
+api.post('/deposito/rotulos/cliente', async (c) => { const ctx = deRotulos(c); return c.json(await guardarDeRotulo(c.env.DB, ctx, await c.req.json())); });
+api.post('/deposito/rotulos/pide', async (c) => { const ctx = deRotulos(c); return c.json({ pide: await agregarDesdeRotulo(c.env.DB, ctx, await c.req.json()) }, 201); });
+api.delete('/deposito/rotulos/pide/:id', async (c) => {
+  const ctx = deRotulos(c), f = await filaPide(c.env.DB, Number(c.req.param('id')));
+  if (!puedeQuitarPide(ctx.user, f)) throw new HttpError(403, 'Lo puede quitar quien lo anotó, Logística, Producción o un administrador.');
+  await quitarPide(c.env.DB, f.id);
+  return c.json({ ok: true });
+});
+// Lo mismo en la ficha de la empresa, «Cómo trabaja este cliente»: lo ve quien ve la empresa; lo cambia quien la puede cambiar, y Logística y Producción.
+const cambiaPide = async (c: Parameters<typeof puedeOc>[0], rec: Parameters<typeof puedeOc>[1]) => { if (veDeposito(c.get('ctx').user)) canWrite(c.get('ctx')); else await puedeOc(c, rec); };
+api.get('/records/company/:id/pide', async (c) => {
+  const rec = await registroVisible(c, Number(c.req.param('id')), 'company');
+  const puede = await cambiaPide(c, rec).then(() => true, (e: Error) => { if (e instanceof HttpError) return false; throw e; });
+  return c.json({ ...await pideDeEmpresa(c.env.DB, rec.id), puede });
+});
+api.post('/records/company/:id/pide', async (c) => {
+  const rec = await registroVisible(c, Number(c.req.param('id')), 'company');
+  await cambiaPide(c, rec);
+  await agregarAEmpresa(c.env.DB, c.get('ctx'), rec.id, await c.req.json());
+  return c.json(await pideDeEmpresa(c.env.DB, rec.id), 201);
+});
+api.delete('/records/company/:id/pide/:pide', async (c) => {
+  const rec = await registroVisible(c, Number(c.req.param('id')), 'company');
+  await cambiaPide(c, rec);
+  const f = await filaPide(c.env.DB, Number(c.req.param('pide')));
+  if (f.company_id !== rec.id) throw new HttpError(400, 'Eso está anotado en otra empresa del grupo: quitalo desde su ficha.');
+  await quitarPide(c.env.DB, f.id);
+  return c.json({ ok: true });
+});
+api.delete('/records/company/:id/codigos/:codigo', async (c) => {
+  const rec = await registroVisible(c, Number(c.req.param('id')), 'company');
+  await cambiaPide(c, rec);
+  await olvidarCodigo(c.env.DB, rec.id, Number(c.req.param('codigo')));
+  return c.json({ ok: true });
+});
 // Parte 2: el control de la mesa por producto y los bultos de la tarjeta. Parte 3: la verificación de Logística (deposito.ts).
 // El Rotulador (web/rotulador, rotulador.ts): los PDV para elegir, las entregas de uno con todo cargado y la hoja para imprimir.
 api.get('/deposito/rotulador', async (c) => c.json(await buscarParaRotular(c.env.DB, c.get('ctx').user, c.req.query('q'))));

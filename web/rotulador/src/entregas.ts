@@ -1,13 +1,14 @@
 import { aReparto, type RepartoTexto } from '../../src/rotuloReparto';
 import { nombreParaImpresor } from '../../../src/worker/articuloCorto';
 import { bultosPara, type EntranAntes } from '../../src/porBulto';
+import type { DatosCliente } from '../../src/rotuloCliente';
 import { armarBultos, faltaReparto, totalRenglones, type DatosRotulo, type ProductoRotulo, type RenglonRotulo } from '../../src/rotulo';
 
 // Las entregas del Rotulador: lo que llega del Hub (src/worker/rotulador.ts) y lo que la persona cambia encima. Los cambios se
 // recuerdan solo en este navegador, por PDV; no tocan el pedido ni el Cronograma.
 export type Campos = Pick<DatosRotulo, 'destinatario' | 'contacto' | 'calle' | 'localidad' | 'expreso'>;
 export interface EntregaHub extends Campos { nombre: string; fecha: string | null; hecha: boolean; bultos: number | null; renglones: RenglonRotulo[]; productos: ProductoRotulo[]; avisos: string[]; propuesto?: string }
-export interface DatosPdv { pdv: string; cliente: string; unidad: string; hoy: string; entregas: EntregaHub[] }
+export interface DatosPdv { pdv: string; cliente: string; unidad: string; hoy: string; entregas: EntregaHub[]; del_cliente?: DatosCliente }
 export interface Producto { id: string; nombre: string; cantidad: string }
 export interface Entrega extends Campos {
   grupo?: string;      // de qué entrega salió: las que se dividieron de la misma lo comparten, y al borrar una lo suyo vuelve a otra
@@ -50,7 +51,8 @@ export const totalesDe = (d: DatosPdv): Totales => new Map(d.entregas.flatMap((e
 export type Antes = Map<string, EntranAntes>;
 export const antesDe = (d: DatosPdv): Antes => new Map(d.entregas.flatMap((e) => e.productos.flatMap((p) => (p.entran_antes?.[0] ? [[p.id, p.entran_antes[0]] as const] : []))));
 export const productosDe = (e: Entrega, totales: Totales): ProductoRotulo[] => e.productos.filter((p) => p.nombre.trim()).map((p) => ({ id: p.id, nombre: p.nombre.trim(), cantidad: aNumero(p.cantidad), total: totales.get(p.id) ?? null }));
-export const bultosDe = (e: Entrega, totales: Totales) => armarBultos(productosDe(e, totales), e.renglones, Number(e.bultos) || 0, { repartir: e.repartir !== false, manual: e.reparto && aReparto(e.reparto) });
+// `vestir`: les pone el código y el nombre del cliente (rotuloCliente.tsx).
+export const bultosDe = (e: Entrega, totales: Totales, vestir: (ps: ProductoRotulo[]) => ProductoRotulo[] = (ps) => ps) => armarBultos(vestir(productosDe(e, totales)), e.renglones, Number(e.bultos) || 0, { repartir: e.repartir !== false, manual: e.reparto && aReparto(e.reparto) });
 export const faltaEnBultos = (e: Entrega) => (e.reparto ? faltaReparto(productosDe(e, new Map()), Number(e.bultos) || 0, aReparto(e.reparto)) : '');
 
 // Con cuántos entran por bulto de todos los productos, los bultos salen solos; si se escriben otros bultos, valen esos.
@@ -113,7 +115,7 @@ const conGrupo = (es: Entrega[], base: EntregaHub[]) => es.map((e) => {
   return { ...e, grupo: i < 0 ? e.id : `h${i}` };
 });
 // La firma de antes no tenía el total de cada producto: se compara sin él, para no avisar que el pedido cambió.
-const sinTotal = (es: EntregaHub[]) => es.map((e) => ({ ...e, productos: e.productos.map((p) => ({ ...p, total: undefined, entran_antes: undefined })) }));
+const sinTotal = (es: EntregaHub[]) => es.map((e) => ({ ...e, productos: e.productos.map((p) => ({ ...p, total: undefined, entran_antes: undefined, base: undefined, codigo: undefined, en_cliente: undefined, recordado: undefined })) }));
 export function leerBorrador(pdv: string): Borrador | null {
   try {
     const b = JSON.parse(localStorage.getItem(CLAVE + pdv) ?? 'null') as Borrador | null;

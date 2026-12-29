@@ -15,6 +15,7 @@ import { AvisoEliminado, type PedidoEliminado } from '../EliminadoFinnegans';
 import { Avatar, EditarEnLinea, alEsc, useCierreAlta, ChatDarwin, ChatWhatsApp, telDeDarwin, CreateRecord, Drawer, EstadoCliente, EtapaPedido, Modal, PropertyInput, QuienProduce, MultiPick, RecordPicker, StageSelect, toLocalInput, UserChip, userOption, ValorEditable, NombreEditable, WhatsAppLink, type PersonaProduccion } from '../components';
 import { StageProps } from './Board';
 import { LogosCard } from './Logos';
+import { ComoTrabajaCard } from './ComoTrabaja';
 import { MarketingCard } from './EmailMarketing';
 import { BocetosNegocioCard, claveEmpresas } from './Bocetos';
 import { Select, useFloating } from '../Select';
@@ -91,6 +92,7 @@ export default function RecordPage() {
           {type === 'contact' && !operaciones && !esMarketing(yo) && <LinkedinCard id={record.id} />}
           {type === 'contact' && !operaciones && <MarketingCard contactId={record.id} />}
           {type === 'company' && <LogosCard companyId={record.id} />}
+          {type === 'company' && !esMarketing(yo) && <ComoTrabajaCard key={`pide${record.id}`} companyId={record.id} />}
           {!ventas && type === 'company' && esProveedor(record.props) && <ProduccionProveedorCard companyId={record.id} />}
           {type === 'deal' && <CotizacionesCard record={record} onChange={refresh} />}
           {type === 'deal' && <FacturarCard record={record} />}

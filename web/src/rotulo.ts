@@ -8,10 +8,12 @@ import { LOGO, LOGO_VISTA, QR, QR_LADO } from './rotuloMarca';
 import { llenar, partes, topesDe as topesRenglon, type EntranAntes } from './porBulto';
 
 // `nota`: lo que lleva la entrega entera y el PDV, para que se entienda la cantidad de la caja.
-export interface ItemRotulo { cantidad: number | null; nombre: string; nota?: string }
+// `codigo`: el del cliente; `nuestro`: cómo lo llamamos nosotros, si el rótulo lleva el nombre que usa el cliente (docs/CLIENTE-PIDE.md).
+export interface ItemRotulo { cantidad: number | null; nombre: string; nota?: string; codigo?: string; nuestro?: string }
 export interface DatosRotulo {
   destinatario: string; contacto: string; calle: string; localidad: string;
   expreso: string; pdv: string; unidad: string; fragil: boolean;
+  oc?: string;   // la orden de compra del cliente
 }
 // Lo que dice cada caja: qué bulto es y qué lleva. `propio`: el contenido es de esa caja (o de las de ese producto); si no,
 // es el de toda la entrega (cajas combinadas: no se sabe qué va en cada una).
@@ -27,8 +29,10 @@ export const medidaRotulo = (id: unknown) => MEDIDAS_ROTULO.find((m) => m.id ===
 // Las cajas de una entrega. `renglones`: los bultos que anotó la mesa (deposito.ts), cada uno con sus productos; los de un solo
 // producto llevan ese producto, y si hay alguno combinado (sin producto o con varios) cuenta solo lo combinado, como en
 // «Bultos totales». Con un solo producto, está en todas. Si no se sabe qué va en cada caja, todas dicen el contenido entero.
-// `total`: lo que lleva todo el PDV de ese producto, si se sabe.
-export interface ProductoRotulo { id: string; nombre: string; cantidad: number | null; total?: number | null; entran_antes?: EntranAntes[] }
+// `total`: lo que lleva todo el PDV de ese producto, si se sabe. `codigo` y `en_cliente`: cómo lo llama el cliente; `recordado`: cuándo
+// se usó eso, si viene de otro pedido; `base`: el nombre sin los talles, para recordarlo.
+export interface ProductoRotulo { id: string; nombre: string; cantidad: number | null; total?: number | null; entran_antes?: EntranAntes[];
+  base?: string; codigo?: string; en_cliente?: string; recordado?: string }
 // `por_caja`: cuántos entran en cada una de esas cajas, si se dijo (porBulto.ts): la última lleva lo que sobra.
 export interface RenglonRotulo { cantidad: number; productos: string[]; por_caja?: number; por_bulto?: number[] }
 export const MAX_ROTULOS = 200;
@@ -63,7 +67,7 @@ export function armarBultos(productos: ProductoRotulo[], renglones: RenglonRotul
     const cajas = ps ? suyos.flatMap((x, j) => (x?.includes(p) ? [j] : [])) : [i];
     const k = cajas.length, q = p.cantidad;
     const cantidad = manual?.[p.id] ? manual[p.id][i] : q == null || (k === 1 && topes[cajas[0]] == null) ? q : divide ? llenar(q, cajas.map((j) => topes[j]))?.[cajas.indexOf(i)] ?? null : k === 1 ? q : null;
-    return { cantidad, nombre: p.nombre, nota: nota(p, k) };
+    return { cantidad, nombre: p.en_cliente?.trim() || p.nombre, nota: nota(p, k), ...(p.codigo?.trim() ? { codigo: p.codigo.trim() } : {}), ...(p.en_cliente?.trim() ? { nuestro: p.nombre } : {}) };
   }) }));
 }
 
@@ -101,7 +105,9 @@ const comas = (s: string) => s.replace(/\s+/g, ' ').replace(/ ?,(?: ?,)+/g, ',')
 const juntos = (s: string) => s.replace(/(\d) (?=\d)/g, '$1\u00a0');
 
 function hoja(d: DatosRotulo, b: BultoRotulo) {
-  const items = b.items.map((i) => `<li>${i.cantidad != null ? `<b>${esc(num.format(i.cantidad))}</b> ` : ''}${esc(i.nombre)}${i.nota ? ` <span class="nota">(${esc(i.nota)})</span>` : ''}</li>`).join('');
+  // Con un solo producto, el código va grande y el nombre nuestro abajo, en chico; con varios, todo en un renglón.
+  const varios = b.items.length > 1;
+  const items = b.items.map((i) => `<li${varios ? ' class="varios"' : ''}>${i.codigo ? `<strong>${varios ? '' : 'Cód. '}${esc(i.codigo)}</strong> ` : ''}${i.cantidad != null ? `<b>${esc(num.format(i.cantidad))}</b> ` : ''}${esc(i.nombre)}${i.nota ? ` <span class="nota">(${esc(i.nota)})</span>` : ''}${i.nuestro && !varios ? `<em>Formas: ${esc(i.nuestro)}</em>` : ''}</li>`).join('');
   return `<section class="rotulo">
   <header><svg class="logo" viewBox="${LOGO_VISTA}" role="img" aria-label="Formas"><path d="${LOGO}"/></svg>
     <p>Remitente: Formas Publicitarias SA<br>Matienzo 1308 (B1604AVB) Florida Oeste<br>Buenos Aires · Tel. 11 4760-9007</p></header>
@@ -112,12 +118,12 @@ function hoja(d: DatosRotulo, b: BultoRotulo) {
     ${d.localidad ? `<p class="localidad">${esc(comas(d.localidad))}</p>` : ''}
     ${d.contacto ? `<p class="contacto">Recibe: ${esc(juntos(comas(d.contacto)))}</p>` : ''}
   </div>
-  <div class="contenido"><p>${b.propio || b.de === 1 ? 'Contenido' : `Contenido de los ${num.format(b.de)} bultos`}</p><ul data-lista>${items}</ul></div>
+  <div class="contenido"><p>${b.propio || b.de === 1 ? 'Contenido de este bulto' : `Contenido de los ${num.format(b.de)} bultos`}${d.fragil ? '<b class="fragil">Frágil</b>' : ''}</p><ul data-lista>${items}</ul></div>
   <footer>
     <div class="numeros${b.de > 99 ? ' muchos' : ''}">
       <div class="bulto"><span>Bulto</span><b>${num.format(b.n)}<i>de</i>${num.format(b.de)}</b></div>
       <div class="pdv"><span>PDV</span><b>${esc(d.pdv || '–')}</b></div>
-      <div class="unidad">${d.fragil ? '<b class="fragil">Frágil</b>' : ''}${esc(d.unidad)}</div>
+      ${d.oc?.trim() ? `<div class="oc"><span>Orden de compra</span><b data-ajuste="1">${esc(d.oc.trim())}</b></div>` : `<div class="unidad">${esc(d.unidad)}</div>`}
     </div>
     <div class="tienda"><svg viewBox="0 0 ${QR_LADO} ${QR_LADO}" shape-rendering="crispEdges" role="img" aria-label="QR de formas.shop"><path d="${QR}"/></svg><p>formas.shop</p></div>
   </footer>
@@ -178,18 +184,22 @@ export function htmlEntregas(entregas: Array<{ d: DatosRotulo; bultos: BultoRotu
   .localidad { font-size: calc(5.2mm * var(--t) * var(--g)); line-height: 1.15; font-weight: 700; }
   .contacto { font-size: calc(3.9mm * var(--t) * var(--g)); line-height: 1.2; margin-top: calc(1.6mm * var(--t)); }
   .contenido { border-top: .25mm solid #000; padding: 1.6mm 0; }
-  .contenido > p { font-size: 2.6mm; }
-  .contenido ul { list-style: none; max-height: ${alto ? 26.4 : 9.4}mm; overflow: hidden; }
+  .contenido > p { font-size: 2.6mm; display: flex; justify-content: space-between; align-items: center; }
+  .contenido .fragil { background: #000; color: #fff; font-size: 3.6mm; line-height: 1.45; padding: .3mm 2mm; text-transform: uppercase; }
+  .contenido ul { list-style: none; max-height: ${alto ? 34 : 17.5}mm; overflow: hidden; }
   .contenido li { font-size: calc(${alto ? 4.2 : 3.6}mm * var(--l, 1)); line-height: 1.25; overflow-wrap: anywhere; }
-  footer { display: flex; justify-content: space-between; align-items: stretch; border-top: .5mm solid #000; padding-top: 3mm; }
+  .contenido strong { display: block; font-size: 5.4mm; line-height: 1.15; }
+  .contenido em { display: block; font-style: normal; font-size: 2.6mm; line-height: 1.25; }
+  .contenido .varios { font-size: calc(${alto ? 4.2 : 3.1}mm * var(--l, 1)); } .contenido .varios strong { display: inline; font-size: 1.15em; }
+  footer { display: flex; justify-content: space-between; align-items: stretch; border-top: .5mm solid #000; padding-top: 2mm; }
   .numeros { display: grid; grid-template-columns: auto auto; column-gap: 6mm; align-content: space-between; }
   .numeros span { display: block; font-size: 3mm; line-height: 1.1; }
   .numeros b { font-size: 11mm; line-height: 1.05; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .bulto i { font: 500 4.6mm/1 Poppins, Arial, sans-serif; margin: 0 1.4mm; }
   .muchos .bulto b { font-size: 8.6mm; line-height: 1.34; } .muchos .bulto i { font-size: 3.6mm; margin: 0 1mm; }
-  .numeros .pdv b { font-size: 7.6mm; line-height: 1.52; }
+  .numeros .pdv { align-self: end; padding-bottom: 1mm; } .numeros .pdv b { font-size: 5mm; line-height: 1.3; }
+  .oc { grid-column: 1 / -1; width: 67mm; } .numeros .oc b { display: block; font-size: 6.4mm; line-height: 1.1; overflow: hidden; }
   .unidad { grid-column: 1 / -1; display: flex; align-items: center; gap: 3mm; font-size: 3.4mm; line-height: 1.2; min-height: 6mm; }
-  .numeros .fragil { background: #000; color: #fff; font-size: 4.6mm; line-height: 1.2; padding: .3mm 2.5mm; text-transform: uppercase; }
   .tienda { flex: none; width: 18.75mm; }
   .tienda svg { display: block; width: 18.75mm; height: 18.75mm; }
   .tienda p { font-size: 2.85mm; font-weight: 700; line-height: 1.1; margin-top: 2.4mm; text-align: center; white-space: nowrap; }

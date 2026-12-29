@@ -14,6 +14,8 @@ interface Tool {
   run: (args: Record<string, any>, ctx: Ctx, env: Env, base: string, exec?: Exec) => Promise<unknown>;
 }
 
+const ETIQUETA = { type: 'boolean', description: 'si el cliente pide pegar también su propia etiqueta: true cuando la persona dice que ya está' };
+
 export const DEPOSITO_TOOLS: Tool[] = [
   {
     name: 'deposito_dia',
@@ -46,12 +48,12 @@ export const DEPOSITO_TOOLS: Tool[] = [
       + '(deposito_dia o deposito_buscar_pdv; solo las de tipo entrega). Devuelve el destinatario, la dirección, quién recibe, el expreso, los productos, '
       + 'los bultos anotados y en `avisos` lo que falta o no está confirmado; y en `imprimir`, el enlace a la hoja lista para imprimir (se abre con '
       + 'la sesión del Hub). Si no hay bultos anotados, hay que pasar `bultos`. La cantidad se reparte sola en partes iguales entre los bultos (1.200 en 4: 300 en cada uno, y dice el total entre paréntesis); `repartir: false` deja solo el total. Con varios productos y sin saber en qué bultos van, el rótulo dice el contenido de toda la entrega: con `reparto` se dice a mano. Lo que se corrige acá (destinatario, dirección…) vale solo para esa '
-      + 'impresión: no cambia el pedido.',
+      + 'impresión: no cambia el pedido. En `cliente`: su orden de compra (`oc`), lo que pide sí o sí en el rótulo (`pide`) y, en cada producto, su `codigo` y su nombre (`en_cliente`; `recordado`: viene de otro pedido, conviene revisarlo). Si falta algo que pide, la hoja no sale: completalo con deposito_rotulo_cliente.',
     readOnly: true,
     ver: veDeposito,
     inputSchema: { type: 'object', properties: {
       tarjeta: { type: 'string' }, destino: { type: 'number', description: 'si la tarjeta va a varios lugares, cuál (desde 0)' }, bultos: { type: 'number', description: 'cuántos bultos; por defecto, los anotados' },
-      medida: { type: 'string', enum: ['100x100', '100x150'] }, fragil: { type: 'boolean' }, repartir: { type: 'boolean', description: 'por defecto, sí' },
+      medida: { type: 'string', enum: ['100x100', '100x150'] }, fragil: { type: 'boolean' }, etiqueta: ETIQUETA, repartir: { type: 'boolean', description: 'por defecto, sí' },
       reparto: { type: 'object', description: 'cuánto de cada producto va en cada bulto: { id del producto: [bulto 1, bulto 2…] }, con todos los productos; tiene que sumar la cantidad', additionalProperties: { type: 'array', items: { type: 'number' } } },
       destinatario: { type: 'string' }, calle: { type: 'string' }, localidad: { type: 'string', description: 'localidad, CP y provincia' }, contacto: { type: 'string', description: 'quién recibe y su teléfono' }, expreso: { type: 'string' },
     }, required: ['tarjeta'] },
@@ -60,6 +62,7 @@ export const DEPOSITO_TOOLS: Tool[] = [
       const q = new URLSearchParams();
       for (const k of ['tarjeta', 'destino', 'bultos', 'medida', 'destinatario', 'calle', 'localidad', 'contacto', 'expreso']) if (a[k] != null) q.set(k, String(a[k]));
       if (a.fragil) q.set('fragil', '1');
+      if (a.etiqueta === true) q.set('etiqueta', '1');
       if (a.repartir === false) q.set('repartir', '0');
       if (a.reparto != null) q.set('reparto', JSON.stringify(a.reparto));
       return { ...r, imprimir: `${base}/api/deposito/rotulos/hoja?${q}` };
@@ -71,11 +74,11 @@ export const DEPOSITO_TOOLS: Tool[] = [
       + 'con la dirección, quién recibe, el expreso, los productos, los bultos y en `avisos` lo que falta. Con `entregas` se elige cuáles van y qué cambia en '
       + 'cada una (`de`: cuál de las del Hub, desde 0); para dividir una entrega, ponerla dos veces con los productos y los bultos de cada parte. La cantidad se reparte sola en partes iguales entre los bultos (1.200 en 4: 300 en cada uno, y dice el total entre paréntesis); `repartir: false` deja solo el total. En '
       + '`imprimir`, el enlace a la hoja (se abre con la sesión del Hub). Con `buscar` en vez de `pdv`, busca PDV por número o cliente; sin nada, los que salen '
-      + 'en estos días. Lo que se cambia vale solo para esos rótulos: no toca el pedido ni el Cronograma.',
+      + 'en estos días. Lo que se cambia vale solo para esos rótulos: no toca el pedido ni el Cronograma. En `del_cliente` van la orden de compra y lo que pide el cliente, como en deposito_rotulos.',
     readOnly: true,
     ver: veDeposito,
     inputSchema: { type: 'object', properties: {
-      pdv: { type: 'string' }, buscar: { type: 'string', description: 'número de PDV o cliente' }, medida: { type: 'string', enum: ['100x100', '100x150'] },
+      pdv: { type: 'string' }, buscar: { type: 'string', description: 'número de PDV o cliente' }, medida: { type: 'string', enum: ['100x100', '100x150'] }, etiqueta: ETIQUETA,
       entregas: { type: 'array', items: { type: 'object', properties: {
         de: { type: 'number', description: 'de cuál de las entregas del Hub sale (desde 0); sin esto, es una armada a mano' }, bultos: { type: 'number' }, fragil: { type: 'boolean' }, repartir: { type: 'boolean', description: 'por defecto, sí' },
         destinatario: { type: 'string' }, calle: { type: 'string' }, localidad: { type: 'string', description: 'localidad, CP y provincia' }, contacto: { type: 'string', description: 'quién recibe y su teléfono' },
@@ -91,7 +94,28 @@ export const DEPOSITO_TOOLS: Tool[] = [
       const q = new URLSearchParams({ pdv: String(a.pdv) });
       if (Array.isArray(a.entregas)) q.set('entregas', JSON.stringify(a.entregas));
       if (a.medida) q.set('medida', String(a.medida));
+      if (a.etiqueta === true) q.set('etiqueta', '1');
       return { ...r, expresos: undefined, imprimir: `${base}/api/deposito/rotulador/hoja?${q}` };
+    },
+  },
+  {
+    name: 'deposito_rotulo_cliente',
+    description: 'Lo que pide el cliente en los rótulos de un pedido (`pedido_id`: `record_id` de deposito_rotulos o deposito_rotulador). Sin nada más, muestra lo que pide. '
+      + '`oc`: el número de su orden de compra (vacío: olvida el escrito a mano). `codigos`: cómo llama a cada producto; queda para sus próximos pedidos. '
+      + '`igual`: por qué se imprime sin algo que pide; vale 12 horas. `anotar`: algo que pide SIEMPRE (rotulo_oc, rotulo_codigo o rotulo_etiqueta: pegar también la suya), para todas sus entregas (cliente), '
+      + 'las suyas a una dirección (cliente_lugar) o todo lo que va a esa dirección, de quien sea (lugar). `quitar`: el id de uno. Anotá o quitá solo lo que la persona confirmó.',
+    ver: veDeposito,
+    inputSchema: { type: 'object', properties: {
+      pedido_id: { type: 'number' }, oc: { type: 'string' }, igual: { type: 'string' }, quitar: { type: 'number' },
+      codigos: { type: 'array', items: { type: 'object', properties: { producto: { type: 'string', description: 'el nombre nuestro, como lo da deposito_rotulos (`base` si lo tiene; si no, `nombre`)' }, codigo: { type: 'string' }, nombre: { type: 'string', description: 'cómo lo llama el cliente' } }, required: ['producto'] } },
+      anotar: { type: 'object', properties: { tipo: { type: 'string', enum: ['rotulo_oc', 'rotulo_codigo', 'rotulo_etiqueta'] }, alcance: { type: 'string', enum: ['cliente', 'cliente_lugar', 'lugar'] }, lugar: { type: 'string', description: 'calle y altura' }, detalle: { type: 'string', description: 'de dónde salió' } }, required: ['tipo'] },
+    }, required: ['pedido_id'] },
+    run: async (a, ctx, env, _base, exec) => {
+      const record_id = Number(a.pedido_id);
+      if (a.oc != null || a.codigos != null || a.igual != null) await llamarApi(env, ctx, exec, 'POST', '/deposito/rotulos/cliente', { body: { record_id, ...(a.oc != null ? { oc: a.oc } : {}), ...(a.codigos != null ? { codigos: a.codigos } : {}), ...(a.igual != null ? { igual: { motivo: a.igual } } : {}) } });
+      if (a.anotar) await llamarApi(env, ctx, exec, 'POST', '/deposito/rotulos/pide', { body: { ...(a.anotar as Record<string, unknown>), record_id } });
+      if (a.quitar != null) await llamarApi(env, ctx, exec, 'DELETE', `/deposito/rotulos/pide/${Number(a.quitar)}`);
+      return llamarApi(env, ctx, exec, 'GET', `/deposito/rotulos/cliente/${record_id}`);
     },
   },
   {

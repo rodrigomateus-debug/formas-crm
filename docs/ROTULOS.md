@@ -55,6 +55,14 @@ depósito» hay un enlace arriba. Los perfiles son los mismos que ven los rótul
 Sin destinatario, dirección o cantidad de bultos **no se imprime**. Si la entrega va a varios lugares desde la misma tarjeta,
 se elige uno y se dice cuántos bultos van ahí.
 
+## La orden de compra y los códigos del cliente
+
+Desde el 29/12/2026 el rótulo lleva la orden de compra del cliente y, si los usa, su código y su nombre para cada producto, con el
+nuestro en chico. Si el cliente lo pide sí o sí y falta, no se imprime sin decir por qué: [CLIENTE-PIDE.md](CLIENTE-PIDE.md). Sin orden de
+compra, en su lugar va la unidad. El PDV va siempre: es como el Depósito reconoce el pedido.
+
+Los datos de entrega se muestran en texto, como salen en el rótulo; los campos aparecen con **Cambiar**, o solos si falta algo.
+
 ## Cuánto va en cada bulto
 
 Pedido de Rodrigo del 29/12/2026. En la ventana de los rótulos y en el Rotulador, la cantidad **se reparte sola entre los bultos**: 1.200 en 4

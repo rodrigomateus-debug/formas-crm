@@ -162,7 +162,11 @@ test('rotulador: la pantalla, en la compu y en el celular', { skip: navegador ? 
     await ancho(); await foto('1-elegir');
     await q.getByRole('button', { name: new RegExp(p.n) }).click();
     const una = q.getByRole('region', { name: 'Entrega 1' }), dos = q.getByRole('region', { name: 'Entrega 2' });
+    await una.getByText('Calle Inventada 742').waitFor();
+    assert.equal(await una.getByLabel('Dirección, piso o depto').count(), 0, 'los datos de entrega se leen; se abren con Cambiar');
+    await una.getByRole('button', { name: 'Cambiar los datos de entrega' }).click();
     assert.equal(await una.getByLabel('Dirección, piso o depto').inputValue(), 'Calle Inventada 742');
+    await una.getByRole('button', { name: 'Listo', exact: true }).click();
     assert.equal(new URL(q.url()).search, `?pdv=${p.n}`);
     // Lo que entró otras veces en Depósito se ofrece, y no se carga solo.
     const deTaza = una.getByLabel('Cuántos entran por bulto de Taza inventada');

@@ -53,11 +53,14 @@ cuándo, qué faltaba y el motivo, y vale 12 horas para ese pedido. Al cliente q
 
 Lo mismo controla la hoja que arma el servidor (`exigirPide`), así desde el conector tampoco se saltea.
 
+Lo anotado para un lugar viaja en todos los pedidos, porque la dirección se puede cambiar en la pantalla, y rige solo si la entrega va a esa
+calle y altura (`vigentes`). En el conector, `vale_aca` dice cuáles rigen. Quien use `pide` en el servidor tiene que filtrar igual.
+
 ## La orden de compra
 
 En este orden: la que se escribió a mano en el rótulo, la del archivo que cargó el comercial en el pedido y la de Finnegans.
 
-- A Finnegans se le pregunta solo por pedidos Corporate o de clientes que la piden, una vez cada 12 horas por pedido, y nunca demora la
+- A Finnegans se le pregunta solo por pedidos Corporate o cuando la piden en esa entrega (el cliente o el lugar), una vez cada 12 horas por pedido, y nunca demora la
   pantalla más de 4 segundos. «Adjunta» o «En proceso» no son un número: queda vacía.
 - Si el campo no viene en la respuesta de Finnegans, no se adivina: se escribe a mano y queda para ese pedido.
 

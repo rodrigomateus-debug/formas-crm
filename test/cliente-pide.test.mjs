@@ -43,6 +43,13 @@ const llamar = async (method, path, body, headers = {}) => {
   return { status: res.status, data };
 };
 const api = async (...a) => { const r = await llamar(...a); assert.ok(r.status < 300, `${a[0]} ${a[1]}: ${r.status} ${JSON.stringify(r.data)}`); return r.data; };
+// Una herramienta del conector, con la sesión de desarrollo; null si no la hay.
+const conector = async (name, args) => {
+  const r = await fetch(`${CRM}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(process.env.MCP_HEADERS ? JSON.parse(process.env.MCP_HEADERS) : {}) }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
+  if (r.status === 401) return null;
+  const t = await r.text(), j = JSON.parse(t.startsWith('{') ? t : t.split('\n').find((x) => x.startsWith('data:')).slice(5));
+  return JSON.parse(j.result.content[0].text);
+};
 const base = 6000000 + (Date.now() % 900000);
 const dep = await api('POST', '/users', { name: `Mesa pide ${RUN}`, role: 'member', perfiles: ['deposito'] });
 const vende = await api('POST', '/users', { email: `vende.pide.${RUN}@formas.ar`, name: `Vende ${RUN}`, role: 'member', profile: 'comercial' });
@@ -112,6 +119,21 @@ test('la orden de compra: la de Finnegans se pregunta una vez, y lo escrito a ma
   const s = await pdv(3, [['Taza inventada', 100]], `Cliente OC ${RUN}`, { unidad: 'FORMAS SHOP' }), van = consultas;
   await pedir(s.n);
   assert.equal(consultas, van);
+  // Lo que se pide en un lugar no hace preguntar por los pedidos que van a otro, y desde el conector se ve que ahí no rige.
+  const calle = `Calle Lugar ${base % 9000 + 100}`, alla = { dir: `${calle}, B1000 Localidad Inventada, Provincia de Buenos Aires, Argentina` };
+  await api('POST', '/deposito/rotulos/pide', { record_id: s.id, tipo: 'rotulo_oc', alcance: 'lugar', lugar: calle });
+  const otro = await pdv(4, [['Taza inventada', 100]], `Cliente Shop ${RUN}`, { unidad: 'FORMAS SHOP' }), aca = await pdv(5, [['Taza inventada', 100]], `Cliente Shop ${RUN}`, { unidad: 'FORMAS SHOP', ...alla });
+  const regla = (await pedir(otro.n)).del_cliente.pide.find((x) => x.lugar_texto === calle);
+  assert.equal(consultas, van, 'va a otro lado: no se pregunta');
+  enFinnegans[aca.n] = { USR_NUMOC: '4500054321' };
+  assert.equal((await pedir(aca.n)).del_cliente.oc.numero, '4500054321', 'va ahí: se pregunta');
+  for (const [x, vale] of [[otro, false], [aca, true]]) {
+    const r = await conector('deposito_rotulador', { pdv: String(x.n) });
+    if (r) assert.equal(r.del_cliente.pide.find((y) => y.id === regla.id).vale_aca, vale);
+  }
+  const m = await conector('deposito_rotulo_cliente', { pedido_id: otro.id, calle });
+  if (m) assert.equal(m.pide.find((y) => y.id === regla.id).vale_aca, true);
+  await api('DELETE', `/deposito/rotulos/pide/${regla.id}`);
 });
 
 test('lo que pide el cliente frena la hoja, con salida, y sus códigos quedan para el próximo pedido', async () => {

@@ -7,6 +7,7 @@ import { Budget } from './budget';
 import { diaBsAs } from './darwin';
 import { sinTildes } from './records';
 import { abrirLectura } from './inbound';
+import { leerConversaciones } from './linkedinResumen';
 
 // La actividad de LinkedIn por comercial (pedido del 28/12/2026; docs/LINKEDIN.md), leída de Inbound Tools por inbound.ts.
 //
@@ -68,14 +69,14 @@ async function pendientes(db: D1Database, hoy: string) {
   return out;
 }
 
-export async function leerActividad(env: Env, opts: { budget?: Budget; max?: number; hoy?: string } = {}) {
+export async function leerActividad(env: Env, opts: { budget?: Budget; max?: number; hoy?: string; a_mano?: boolean } = {}) {
   const db = env.DB;
   const hoy = opts.hoy ?? diaBsAs(Date.now());
   // Una sola consulta liviana si no está conectado o nadie lo permitió.
   const hay = await db.prepare(`SELECT (SELECT COUNT(*) FROM users u WHERE u.linkedin_permiso = 1 AND u.active = 1 AND u.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM inbound_personas p WHERE p.user_id = u.id)) AS sin,
       (SELECT MAX(visto_at) FROM inbound_personas) AS visto FROM inbound_conexion WHERE id = 1 AND error IS NULL`).first<{ sin: number; visto: string | null }>();
   if (!hay) return { leidos: 0, quedan: 0, conectada: false };
-  const buscar = hay.sin > 0 && (opts.budget == null || !hay.visto || diaBsAs(hay.visto) < hoy);   // sola, una vez por día; a mano, siempre
+  const buscar = hay.sin > 0 && (opts.a_mano || !hay.visto || diaBsAs(hay.visto) < hoy);   // sola, una vez por día; a mano, siempre
   let faltan = await pendientes(db, hoy);
   if (!buscar && !faltan.length) return { leidos: 0, quedan: 0, conectada: true };
   const b = opts.budget ?? Budget.of(env);
@@ -116,14 +117,14 @@ linkedinApi.get('/linkedin/actividad', async (c) => {
   if (!FECHA.test(desde) || !FECHA.test(hasta) || desde > hasta) throw new HttpError(400, 'Las fechas van AAAA-MM-DD, con `desde` antes que `hasta`.');
   const admin = me.role === 'admin';
   const { results } = await c.env.DB.prepare(`SELECT u.id, u.name AS nombre, t.name AS equipo, u.linkedin_permiso AS permiso, u.linkedin_permiso_at AS contesto,
-      EXISTS (SELECT 1 FROM inbound_personas p WHERE p.user_id = u.id) AS vinculada, COUNT(d.dia) AS dias, SUM(d.invitaciones) AS invitaciones, SUM(d.aceptadas) AS aceptadas,
+      EXISTS (SELECT 1 FROM inbound_personas p WHERE p.user_id = u.id) AS vinculada, (SELECT b.acceso FROM linkedin_bandejas b WHERE b.user_id = u.id) AS acceso, COUNT(d.dia) AS dias, SUM(d.invitaciones) AS invitaciones, SUM(d.aceptadas) AS aceptadas,
       SUM(d.contactadas) AS contactadas, SUM(d.respuestas) AS respuestas, SUM(d.comentarios) AS comentarios, SUM(d.reacciones) AS reacciones, SUM(d.visitas) AS visitas, MAX(d.leido_at) AS leido_at
     FROM users u LEFT JOIN teams t ON t.id = u.team_id LEFT JOIN linkedin_dias d ON d.user_id = u.id AND d.dia BETWEEN ?1 AND ?2 AND u.linkedin_permiso = 1
     WHERE ${admin ? `u.active = 1 AND u.deleted_at IS NULL AND (${conPerfilSql('comercial', 'u')} OR ${conPerfilSql('backoffice', 'u')} OR (u.role = 'admin' AND u.linkedin_permiso IS NOT NULL)) AND ?3 > 0` : 'u.id = ?3'}
     GROUP BY u.id ORDER BY u.name`).bind(desde, hasta, me.id)
-    .all<{ id: number; nombre: string; equipo: string | null; permiso: number | null; contesto: string | null; vinculada: number; dias: number; leido_at: string | null } & Record<string, number>>();
+    .all<{ id: number; nombre: string; equipo: string | null; permiso: number | null; contesto: string | null; vinculada: number; acceso: number | null; dias: number; leido_at: string | null } & Record<string, number>>();
   const filas = results.map((r) => ({
-    id: r.id, nombre: r.nombre, equipo: r.equipo, permite: r.permiso == null ? null : r.permiso === 1, contesto: r.contesto, vinculada: !!r.vinculada,
+    id: r.id, nombre: r.nombre, equipo: r.equipo, permite: r.permiso == null ? null : r.permiso === 1, contesto: r.contesto, vinculada: !!r.vinculada, conversaciones: r.acceso == null ? null : r.acceso === 1,
     numeros: r.dias ? { invitaciones: r.invitaciones, aceptadas: r.aceptadas, contactadas: r.contactadas, respuestas: r.respuestas, comentarios: r.comentarios, reacciones: r.reacciones, visitas: r.visitas } : null,
   }));
   return c.json({ desde, hasta, actualizado: results.map((r) => r.leido_at).filter(Boolean).sort().at(-1) ?? null, filas });
@@ -156,7 +157,9 @@ linkedinApi.put('/linkedin/personas/:id', async (c) => {
 
 linkedinApi.post('/linkedin/actualizar', async (c) => {
   requireRole(c.get('ctx'), 'admin');
-  const r = await leerActividad(c.env);
+  const budget = Budget.of(c.env);
+  const r = await leerActividad(c.env, { budget, a_mano: true });
   if (!r.conectada) throw new HttpError(409, 'Inbound Tools no está conectado (Configuración → Integraciones).');
-  return c.json(r);
+  const t = await leerConversaciones(c.env, { budget, max: 5 });
+  return c.json({ ...r, resumidas: t.resumidas, resumenes_quedan: t.quedan });
 });

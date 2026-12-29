@@ -4,7 +4,7 @@ Pedido del 28/12/2026: ver en el Hub la actividad de LinkedIn de cada comercial,
 
 1. **La conexión y el permiso de cada persona.**
 2. **La actividad por comercial**, en Analíticas → LinkedIn.
-3. El resumen del día en la actividad del contacto y de la empresa, con el logo de LinkedIn, como el de [Darwin](DARWIN.md). Pendiente.
+3. **El resumen del día** en la actividad del contacto y de la empresa, con el logo de LinkedIn, como el de [Darwin](DARWIN.md).
 
 ## La conexión
 
@@ -27,7 +27,7 @@ por otra persona; ve quién contestó qué.
 Además, para que se puedan leer sus conversaciones, cada una tiene que activar en Inbound Tools, en Inbox → engranaje, «Permitir que
 los admins accedan a mis conversaciones».
 
-Si deja de permitirlo, sus números se borran.
+Si deja de permitirlo, sus números y la lista de sus conversaciones se borran. Los resúmenes ya escritos quedan en cada contacto.
 
 ## La actividad por comercial
 
@@ -43,6 +43,20 @@ renglón por comercial y día (`linkedin_dias`). Los administradores ven a todos
   escribió dos días cuenta dos veces.
 - El scoring no viene en lo que se lee.
 
-Desde Claude: `linkedin_permiso`, `linkedin_estado`, `linkedin_actividad`, `linkedin_vincular` y `linkedin_actualizar`. Perfiles: [PERFILES.md](PERFILES.md#linkedin-28122026-linkedinmd).
+## El resumen del día
+
+`src/worker/linkedinResumen.ts`, de 0 a 6 de la mañana, después de los números.
+
+- Por cada persona que lo permite (acá y en Inbound Tools: tiene que estar en `accessibleUsers`), se listan las conversaciones que se
+  movieron desde ayer. En la tabla, «sin conversaciones» marca a quien le falta activarlo allá.
+- Si la persona es un contacto del Hub, por su perfil de LinkedIn (`linkedin_url`), se leen los mensajes, Claude arma el resumen y queda como
+  nota con `meta.linkedin` en el contacto y su empresa. Sin nada relevante, no se escribe. De quien no es contacto **no se leen los mensajes**.
+- Si hay un contacto con el mismo nombre, se sugiere en Analíticas → LinkedIn y una persona confirma. Al confirmar, el perfil queda en el contacto.
+- El texto de los mensajes no se guarda. En `linkedin_chats` quedan nombre, titular, perfil, de quién fue el último mensaje y qué día.
+- Se reintenta hasta 3 veces. Si pasa un día entero sin poder leer, ese día no se recupera.
+- El formato de los mensajes se comprobó con la cuenta real el 28/12/2026 (`isSender` viene 0 o 1; `dateFrom` va en UTC con «Z»). No está
+  documentado: si cambia, el error (`linkedin_resumenes.detalle`) dice qué campos vinieron, nunca el contenido.
+
+Desde Claude: `linkedin_contacto`, `linkedin_sugeridas`, `linkedin_permiso`, `linkedin_estado`, `linkedin_actividad`, `linkedin_vincular` y `linkedin_actualizar`. Perfiles: [PERFILES.md](PERFILES.md#linkedin-28122026-linkedinmd).
 
 Prueba: `test/linkedin.test.mjs`.

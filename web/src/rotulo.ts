@@ -5,7 +5,7 @@
 // Reglas de la térmica: negro puro (sin grises ni tramas), letra de 7 pt para arriba y trazos de 0,25 mm o más (2 puntos a
 // 203 dpi). Cada módulo del QR mide 0,75 mm: 6 puntos justos a 203 dpi, para que no salgan desparejos.
 import { LOGO, LOGO_VISTA, QR, QR_LADO } from './rotuloMarca';
-import { llenar, partes } from './porBulto';
+import { llenar, partes, topesDe as topesRenglon, type EntranAntes } from './porBulto';
 
 // `nota`: lo que lleva la entrega entera y el PDV, para que se entienda la cantidad de la caja.
 export interface ItemRotulo { cantidad: number | null; nombre: string; nota?: string }
@@ -28,9 +28,9 @@ export const medidaRotulo = (id: unknown) => MEDIDAS_ROTULO.find((m) => m.id ===
 // producto llevan ese producto, y si hay alguno combinado (sin producto o con varios) cuenta solo lo combinado, como en
 // «Bultos totales». Con un solo producto, está en todas. Si no se sabe qué va en cada caja, todas dicen el contenido entero.
 // `total`: lo que lleva todo el PDV de ese producto, si se sabe.
-export interface ProductoRotulo { id: string; nombre: string; cantidad: number | null; total?: number | null }
+export interface ProductoRotulo { id: string; nombre: string; cantidad: number | null; total?: number | null; entran_antes?: EntranAntes[] }
 // `por_caja`: cuántos entran en cada una de esas cajas, si se dijo (porBulto.ts): la última lleva lo que sobra.
-export interface RenglonRotulo { cantidad: number; productos: string[]; por_caja?: number }
+export interface RenglonRotulo { cantidad: number; productos: string[]; por_caja?: number; por_bulto?: number[] }
 export const MAX_ROTULOS = 200;
 // Cuánto va en cada caja (pedido de Rodrigo del 29/12/2026). `repartir`: la cantidad se divide en partes iguales entre las cajas
 // del producto (1.000 en 3: 334, 333 y 333). `manual`: lo que dijo la persona, por producto y en el orden de las cajas.
@@ -50,7 +50,7 @@ function enCadaCaja(productos: ProductoRotulo[], renglones: RenglonRotulo[], de:
 }
 // Cuántos entran en cada caja, si se dijo; vale solo si las cajas son las anotadas.
 const topesDe = (renglones: RenglonRotulo[], de: number): Array<number | null> => (totalRenglones(renglones) !== de ? Array.from({ length: de }, () => null)
-  : cuentan(renglones).flatMap((r) => Array.from({ length: r.cantidad }, () => (r.productos.length === 1 && r.por_caja) || null)));
+  : cuentan(renglones).flatMap((r) => (r.productos.length === 1 ? topesRenglon(r) : Array.from({ length: r.cantidad }, () => null))));
 export const seSabeQueVa = (productos: ProductoRotulo[], renglones: RenglonRotulo[], total: number) => enCadaCaja(productos, renglones, cuantas(total)).every(Boolean);
 
 export function armarBultos(productos: ProductoRotulo[], renglones: RenglonRotulo[], total: number, { repartir = true, manual }: OpcionesReparto = {}): BultoRotulo[] {

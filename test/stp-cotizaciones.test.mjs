@@ -60,7 +60,9 @@ test('lectura del cuerpo: rango y monto elegido, links de la tienda y datos malo
   assert.deepEqual(c.productos[0].opciones.map((o) => o.cantidad), [30, 100]);
   const campo = (extra) => { try { leerCotizacion(cot(extra)); } catch (e) { assert.ok(e instanceof DatoMalo); return e.campo; } return null; };
   for (const link of ['http://formas.shop/x', 'https://formas.shop.malo.com/x', 'javascript:alert(1)', 'https://a@formas.shop/x', 'https://otraformas.shop/x', '']) assert.equal(campo({ link }), 'link', link);
-  assert.equal(campo({ link: 'https://www.stpo.com.ar/x' }), null);
+  for (const h of ['www.stpo.com.ar', 'soutexshop.stpo.com.ar', 'noestres.com.ar', 'www.noestres.com.ar', 'NoEstres.com.ar']) assert.equal(campo({ link: `https://${h}/app/order-cotization/detail/9` }), null, h);
+  for (const h of ['otronoestres.com.ar', 'noestres.com.ar.malo.com', 'noestres.com', 'soutexshop-stpo.com.ar', 'malo.com/noestres.com.ar', 'noestres.com.ar@malo.com', 'noestres.com.ar:8443']) assert.equal(campo({ link: `https://${h}/x` }), 'link', h);
+  assert.equal(campo({ link: 'http://noestres.com.ar/x' }), 'link', 'sin https, no');
   // El DEV de STP, solo con la clave de prueba; lo demás sigue igual de estricto.
   const dev = 'http://dev.braintive.com/app/order-cotization/detail/9';
   assert.equal(campo({ link: dev }), 'link');

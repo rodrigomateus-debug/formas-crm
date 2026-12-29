@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Modal } from './components';
 import { fmtDate, Icon } from './lib';
 import { importarConRecarga } from './recargaVersion';
-import { ESPERA_BOCETO, iconoBoceto, iconoBocetoPdv, leFaltaBoceto, NOMBRE_BOCETO, preguntaBoceto, VA_SIN_LOGO, type Boceto, type BocetosSueltos, type EligeBoceto, type MarcaBoceto } from '../../src/worker/bocetoRegla';
+import { ESPERA_BOCETO, iconoBoceto, iconoBocetoPdv, leFaltaBoceto, NOMBRE_BOCETO, preguntaBoceto, tieneBoceto, VA_SIN_LOGO, type Boceto, type BocetosSueltos, type EligeBoceto, type IconoBoceto as Icono, type MarcaBoceto } from '../../src/worker/bocetoRegla';
 
 // El boceto de cada producto en Producción, aparte del estado (docs/PRODUCCION.md, «El boceto va aparte del estado»): la marca
 // debajo del nombre y la ventana que pregunta cómo está, al tocar la marca o al cambiar un estado que lo necesita.
@@ -44,44 +44,69 @@ export function ChipBoceto({ a, onClick }: { a: ConBoceto; onClick?: () => void 
     : <span className={cls} title={title}>{NOMBRE_BOCETO[b]}</span>;
 }
 
-// El iconito de bocetos (28/12/2026; la regla está en bocetoRegla.ts): verde, el producto tiene un boceto asignado; naranja, no
-// tiene y el PDV tiene alguno sin asignar; si no, nada. Dice si hay archivo; si está aprobado lo dice la marca de al lado. El color
-// no va solo: el texto está al pasar el mouse y para el lector de pantalla. Tocarlo abre el boceto o los que faltan asignar.
-// `arts`: el producto (con talles, todos). El de la fila del PDV es IconoBocetoPdv.
+// El iconito de bocetos (28 y 29/12/2026; la regla está en bocetoRegla.ts): verde, no le falta (tiene boceto, va sin logo o no lleva);
+// naranja, no tiene y el PDV tiene alguno sin asignar; rojo, no hay ninguno. Si está aprobado lo dice la marca de al lado. El color
+// no va solo: el texto está al pasar el mouse y para el lector de pantalla. Al tocarlo se ve, se asigna o se resuelve ahí.
+// `arts`: el producto (con talles, todos). `puede`: si esta persona puede editar los artículos de ese PDV en Producción.
 const Ventana = lazy(importarConRecarga(() => import('./pages/BocetosSinAsignar')));
-interface PdvConBocetos { record_id: number | null; bocetos_sin_asignar?: BocetosSueltos | null }
+type ArtConIcono = ConBoceto & { task_id: string; nombre: string; grupo?: string | null; kit?: { task_id: string } | null };
+interface PdvConBocetos { record_id: number | null; bocetos_sin_asignar?: BocetosSueltos | null; articulos: ArtConIcono[]; articulos_pdv?: ArtConIcono[]; grupos?: Record<string, { nombre: string }> }
+interface Comun { p: PdvConBocetos; puede?: boolean; fijo?: boolean }
+// Lo que muestra la ventana: a qué productos les falta, los asignados y los que no llevan archivo, con el porqué.
+export interface DetalleBocetos { faltan: Array<{ nombre: string; tareas: string[] }>; asignados: Array<{ id: number; producto: string }>; resueltos: Array<{ producto: string; motivo: string }> }
 const sinAsignar = (n: number) => (n === 1 ? 'un boceto sin asignar' : `${n} bocetos sin asignar`);
+const porque = (a: ConBoceto) => (a.sin_logo ? VA_SIN_LOGO : a.boceto === 'no_lleva' ? NOMBRE_BOCETO.no_lleva : 'Aprobado, sin el archivo cargado');
 
-export function IconoBoceto({ arts, p, fijo }: { arts: ConBoceto[]; p: PdvConBocetos; fijo?: boolean }) {
+function detalleDe(arts: ArtConIcono[], p: PdvConBocetos): DetalleBocetos {
+  const d: DetalleBocetos = { faltan: [], asignados: [], resueltos: [] };
+  const vistos = new Set<string>();
+  for (const a of arts) {
+    if (a.piezas || (a.grupo && vistos.has(a.grupo))) continue;
+    if (a.grupo) vistos.add(a.grupo);
+    // Por producto: los talles de una prenda, una sola vez.
+    const suyos = a.grupo ? arts.filter((x) => x.grupo === a.grupo) : [a];
+    const nombre = (a.grupo && p.grupos?.[a.grupo]?.nombre) || a.nombre;
+    const con = suyos.find((x) => x.boceto_id), resuelto = suyos.find(tieneBoceto);
+    if (con) d.asignados.push({ id: con.boceto_id!, producto: nombre });
+    else if (resuelto) d.resueltos.push({ producto: nombre, motivo: porque(resuelto) });
+    else if (suyos.some(leFaltaBoceto)) d.faltan.push({ nombre, tareas: suyos.map((x) => x.task_id) });
+  }
+  return d;
+}
+
+export function IconoBoceto({ arts, p, puede, fijo }: Comun & { arts: ArtConIcono[] }) {
+  // Un artículo desglosado resume a sus piezas.
+  if (arts.length === 1 && arts[0].piezas) return <Conjunto arts={(p.articulos_pdv ?? p.articulos).filter((x) => x.kit?.task_id === arts[0].task_id)} p={p} puede={puede} fijo={fijo} que="pieza" />;
   const sueltos = p.bocetos_sin_asignar, cuales = arts.map((a) => iconoBoceto(a, sueltos));
-  const cual = cuales.includes('asignado') ? 'asignado' : cuales.includes('sin_asignar') ? 'sin_asignar' : null;
+  const cual = (['asignado', 'sin_asignar', 'falta'] as const).find((c) => cuales.includes(c));
   if (!cual || !p.record_id) return null;
-  const texto = cual === 'asignado' ? 'Tiene un boceto asignado' : `No tiene un boceto asignado. El PDV tiene ${sinAsignar(sueltos?.total ?? 0)}`;
-  return <Redondel cual={cual} texto={texto} fijo={fijo} clic={cual === 'asignado' ? 'verlo' : 'verlos'}
-    ventana={(cerrar) => <Ventana recordId={p.record_id!} ver={cual === 'asignado' ? arts.find((a) => a.boceto_id)?.boceto_id : null} sueltos={sueltos} onCerrar={cerrar} />} />;
+  const con = arts.find((a) => a.boceto_id), resuelto = arts.find(tieneBoceto);
+  const texto = con ? 'Tiene un boceto asignado' : resuelto ? `${porque(resuelto)}: no falta nada`
+    : cual === 'falta' ? 'Falta el boceto: no hay ninguno cargado' : `No tiene un boceto asignado. El PDV tiene ${sinAsignar(sueltos?.total ?? 0)}`;
+  // Verde sin archivo: no hay nada que abrir; se cambia desde la marca de al lado.
+  return <Redondel cual={cual} texto={texto} fijo={fijo || (!con && !!resuelto)} clic={con ? 'verlo' : cual === 'falta' ? 'resolverlo' : 'verlos'}
+    ventana={(cerrar) => <Ventana recordId={p.record_id!} ver={con?.boceto_id ?? null} sueltos={sueltos} detalle={con ? undefined : detalleDe(arts, p)} puede={!!puede} titulo={cual === 'falta' ? 'Falta el boceto' : 'Bocetos sin asignar'} onCerrar={cerrar} />} />;
 }
 
-// En la fila del PDV (iconoBocetoPdv): verde, todos sus productos tienen boceto; naranja con la cuenta, a alguno le falta; naranja
-// solo, ninguno tiene y hay sin asignar. Si la lista muestra solo algunos productos (un filtro, un grupo), cuenta los de todo el PDV.
-type ArtDePdv = ConBoceto & { nombre: string; grupo?: string | null };
-export function IconoBocetoPdv({ p, fijo }: { p: PdvConBocetos & { articulos: ArtDePdv[]; articulos_pdv?: ArtDePdv[]; grupos?: Record<string, { nombre: string }> }; fijo?: boolean }) {
-  const arts = p.articulos_pdv ?? p.articulos, sueltos = p.bocetos_sin_asignar;
-  const x = iconoBocetoPdv(arts, sueltos);
+// En la fila del PDV. Si la lista muestra solo algunos productos (un filtro, un grupo), cuenta los de todo el PDV.
+export const IconoBocetoPdv = ({ p, puede, fijo }: Comun) => <Conjunto arts={p.articulos_pdv ?? p.articulos} p={p} puede={puede} fijo={fijo} que="producto" />;
+
+function Conjunto({ arts, p, puede, fijo, que }: Comun & { arts: ArtConIcono[]; que: 'producto' | 'pieza' }) {
+  const sueltos = p.bocetos_sin_asignar, x = iconoBocetoPdv(arts, sueltos);
   if (!x || !p.record_id) return null;
-  const hay = sueltos?.total ? sinAsignar(sueltos.total) : null, parcial = x.con > 0 && x.con < x.de;
-  const texto = parcial ? `${x.con} de ${x.de} productos ${x.con === 1 ? 'tiene' : 'tienen'} boceto${hay ? `. Además hay ${hay}` : ''}`
-    : x.icono === 'sin_asignar' ? `Este PDV tiene ${hay}` : x.de === 1 ? 'Su producto tiene boceto' : 'Todos los productos tienen boceto';
-  // Por producto: los talles de una prenda, una sola vez.
-  const nombre = (a: ArtDePdv) => (a.grupo && p.grupos?.[a.grupo]?.nombre) || a.nombre;
-  const conBoceto = new Set(arts.filter((a) => a.boceto_id && a.grupo).map((a) => a.grupo));
-  const unicos = (xs: ArtDePdv[]) => xs.filter((a, i) => !a.grupo || xs.findIndex((y) => y.grupo === a.grupo) === i);
-  const asignados = unicos(arts.filter((a) => a.boceto_id)).map((a) => ({ id: a.boceto_id!, producto: nombre(a) }));
-  const faltan = unicos(arts.filter((a) => leFaltaBoceto(a) && !(a.grupo && conBoceto.has(a.grupo)))).map(nombre);
-  return <Redondel cual={x.icono} texto={texto} fijo={fijo} cuenta={parcial ? `${x.con}/${x.de}` : undefined} clic={asignados.length + (sueltos?.total ?? 0) === 1 ? 'verlo' : 'verlos'}
-    ventana={(cerrar) => <Ventana recordId={p.record_id!} ver={x.icono === 'asignado' && asignados.length === 1 ? asignados[0].id : null} sueltos={sueltos} delPdv={{ asignados, faltan }} onCerrar={cerrar} />} />;
+  const d = detalleDe(arts, p), hay = sueltos?.total ? sinAsignar(sueltos.total) : null, parcial = x.con > 0 && x.con < x.de;
+  const todos = que === 'pieza' ? 'todas las piezas' : 'todos los productos';
+  const texto = parcial ? `${x.con} de ${x.de} ${que}s ${x.con === 1 ? 'tiene' : 'tienen'} resuelto el boceto${hay ? `. Además hay ${hay}` : ''}`
+    : x.icono === 'falta' ? `Falta el boceto${x.de === 1 ? '' : ` de ${todos}`}: no hay ninguno cargado`
+    : x.icono === 'sin_asignar' ? `Este PDV tiene ${hay}`
+    : !d.asignados.length && d.resueltos.every((r) => r.motivo === VA_SIN_LOGO) ? 'Va todo sin logo: no falta ningún boceto'
+    : d.resueltos.length ? 'No falta ningún boceto' : x.de === 1 ? 'Su producto tiene boceto' : `${todos[0].toUpperCase()}${todos.slice(1)} tienen boceto`;
+  const uno = x.icono === 'asignado' && d.asignados.length === 1 && !d.resueltos.length;
+  return <Redondel cual={x.icono} texto={texto} fijo={fijo} cuenta={parcial ? `${x.con}/${x.de}` : undefined} clic={x.icono === 'falta' ? 'resolverlo' : uno ? 'verlo' : 'ver el detalle'}
+    ventana={(cerrar) => <Ventana recordId={p.record_id!} ver={uno ? d.asignados[0].id : null} sueltos={sueltos} detalle={d} puede={!!puede} titulo={que === 'pieza' ? 'Bocetos de las piezas' : 'Bocetos del PDV'} onCerrar={cerrar} />} />;
 }
 
-function Redondel({ cual, texto, cuenta, clic, fijo, ventana }: { cual: 'asignado' | 'sin_asignar'; texto: string; cuenta?: string; clic: string; fijo?: boolean; ventana: (cerrar: () => void) => ReactNode }) {
+function Redondel({ cual, texto, cuenta, clic, fijo, ventana }: { cual: Icono; texto: string; cuenta?: string; clic: string; fijo?: boolean; ventana: (cerrar: () => void) => ReactNode }) {
   const [abierto, setAbierto] = useState(false);
   const clase = `icono-boceto ${cual}${cuenta ? ' con-cuenta' : ''}`, dibujo = <><i><Icon name="boceto" size={10} /></i>{cuenta}</>;
   if (fijo) return <span className={clase} role="img" title={texto} aria-label={texto}>{dibujo}</span>;

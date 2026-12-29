@@ -37,7 +37,7 @@ type Totales = Map<string, number | null>;
 
 export function productosDe(t: TarjetaDeposito, proveedores: string[], totales: Totales, ids?: Set<string>): ProductoRotulo[] {
   return t.productos.filter((p) => !ids || p.ids.some((id) => ids.has(id)))
-    .map((p) => ({ id: p.id, cantidad: p.cantidad, total: totalDe(p.ids, totales), nombre: nombreParaImpresor(limpio(p.nombre), proveedores) + (p.talles && p.talles.length > 1 ? ` (${p.talles.map((x) => `${x.talle} ${x.cantidad ?? '–'}`).join(' · ')})` : '') }));
+    .map((p) => ({ id: p.id, cantidad: p.cantidad, total: totalDe(p.ids, totales), ...(p.entran_antes ? { entran_antes: p.entran_antes } : {}), nombre: nombreParaImpresor(limpio(p.nombre), proveedores) + (p.talles && p.talles.length > 1 ? ` (${p.talles.map((x) => `${x.talle} ${x.cantidad ?? '–'}`).join(' · ')})` : '') }));
 }
 
 export function destinoDe(t: TarjetaDeposito, p: Parada, proveedores: string[], totales: Totales): DestinoRotulo {
@@ -61,7 +61,7 @@ export const sinParada = (t: TarjetaDeposito, retira: boolean, proveedores: stri
   calle: retira ? 'Lo retira el cliente en Formas' : '', localidad: '', expreso: '', productos: productosDe(t, proveedores, totales), avisos: retira ? [] : ['Falta la dirección de entrega.'] });
 
 // Los bultos que anotó la mesa. `por_caja` va solo si se dijo: el Rotulador compara lo que llega con lo guardado.
-export const renglonesRotulo = (t: TarjetaDeposito) => (t.renglones ?? []).map((r) => ({ cantidad: r.cantidad, productos: r.productos, ...(r.por_caja ? { por_caja: r.por_caja } : {}) }));
+export const renglonesRotulo = (t: TarjetaDeposito) => (t.renglones ?? []).map((r) => ({ cantidad: r.cantidad, productos: r.productos, ...(r.por_caja ? { por_caja: r.por_caja } : {}), ...(r.por_bulto ? { por_bulto: r.por_bulto } : {}) }));
 
 export async function datosRotulos(env: Env, user: User, clave: unknown) {
   const t = await tarjetaConBultos(env.DB, user, clave);

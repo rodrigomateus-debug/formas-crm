@@ -66,6 +66,8 @@ bultos dice «**300** Taza (1.200 en los 4 bultos)». Se puede apagar, y entonce
   300 y 1 de 200). En el Rotulador, al lado de cada producto: hay que decirlo de todos, porque cada producto va en sus propias cajas. Si se
   escriben otros bultos, valen esos. En Depósito se guarda con los bultos y llega a los rótulos ya dicho. La cuenta es una sola
   (`web/src/porBulto.ts`). Si no cierra porque cambió la cantidad del pedido, el rótulo dice el total y no cuánto va en cada uno.
+- **Lo que entró otras veces** (29/12/2026): si Depósito ya cargó ese producto, el Rotulador ofrece «Otras veces: 300» debajo de «entran por bulto», y con un toque lo pone. Lo que
+  se escribe en el Rotulador no se recuerda: no toca nada del Hub.
 - **Varios productos**: si la mesa anotó en qué bultos va cada uno, se reparte entre los suyos. Si no se sabe, el rótulo dice el contenido de
   toda la entrega y «Decir qué va en cada bulto» deja cargarlo. No se inventa: una caja con el contenido equivocado es peor que una que
   dice el total.

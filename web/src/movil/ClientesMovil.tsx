@@ -1,3 +1,4 @@
+import { InformacionEmpresa } from '../pages/InformacionEmpresa';
 import { useEffect, useState } from 'react';
 import { Link, NavLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
@@ -229,6 +230,11 @@ export function FichaCliente({ tipo }: { tipo: Tipo }) {
       </section>}
 
       <Datos tipo={tipo} record={r} claves={keyPropsFor(meta, tipo)} todos={todos} onTodos={() => setTodos(!todos)} onEditar={(p) => setHoja({ editar: p })} onCambio={cambio} />
+
+      {tipo === 'company' && !esOperaciones(meta.me) && <section className="m-sec" aria-label="Información">
+        <div className="m-sec-cab"><h2>Información</h2></div>
+        <InformacionEmpresa key={r.id} empresa={r} onChange={cambio} />
+      </section>}
 
       <Actividad tipo={tipo} id={r.id} version={version} />
 

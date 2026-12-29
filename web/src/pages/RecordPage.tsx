@@ -19,6 +19,7 @@ import { Avatar, EditarEnLinea, alEsc, useCierreAlta, ChatDarwin, ChatWhatsApp, 
 import { StageProps } from './Board';
 import { LogosCard } from './Logos';
 import { ComoTrabajaCard } from './ComoTrabaja';
+import { InformacionEmpresa } from './InformacionEmpresa';
 import { MarketingCard } from './EmailMarketing';
 import { BocetosNegocioCard, claveEmpresas } from './Bocetos';
 import { Select, useFloating } from '../Select';
@@ -84,7 +85,11 @@ export default function RecordPage() {
             ? <CentroConConversacion type={type} record={record}>
               <Timeline key={tlKey} type={type} record={record} associations={associations} onChange={refresh} />
             </CentroConConversacion>
-            : <Timeline key={tlKey} type={type} record={record} associations={associations} onChange={refresh} />}
+            : type === 'company' && !operaciones
+              ? <CentroConInformacion record={record} onChange={refresh}>
+                <Timeline key={tlKey} type={type} record={record} associations={associations} onChange={refresh} />
+              </CentroConInformacion>
+              : <Timeline key={tlKey} type={type} record={record} associations={associations} onChange={refresh} />}
         </section>
         <aside className="right">
           {/* Facturación va primero hasta que el pedido tenga la factura adjunta; después, en su lugar de siempre. */}
@@ -153,6 +158,24 @@ function CentroConConversacion({ type, record, children }: { type: ObjectType; r
         <button className={`tab ${tab === 'actividad' ? 'on' : ''}`} onClick={() => setTab('actividad')}><Icon name="history" size={14} />Actividad</button>
       </div>
       {tab === 'conversacion' ? <ConversacionPanel type={type} recordId={record.id} className="en-ficha" mensaje={mensaje} /> : children}
+    </>
+  );
+}
+
+// En las empresas: la actividad de siempre y lo que investigó el Claude de cada ejecutiva (InformacionEmpresa.tsx).
+function CentroConInformacion({ record, onChange, children }: { record: CrmRecord; onChange: () => void; children: ReactNode }) {
+  const [tab, setTabState] = useState<'actividad' | 'informacion'>(() => {
+    try { if (localStorage.getItem('crm:centro-company') === 'informacion') return 'informacion'; } catch { /* sin memoria */ }
+    return 'actividad';
+  });
+  const setTab = (t: 'actividad' | 'informacion') => { setTabState(t); try { localStorage.setItem('crm:centro-company', t); } catch { /* sin memoria */ } };
+  return (
+    <>
+      <div className="tabs centro-tabs">
+        <button className={`tab ${tab === 'actividad' ? 'on' : ''}`} onClick={() => setTab('actividad')}><Icon name="history" size={14} />Actividad</button>
+        <button className={`tab ${tab === 'informacion' ? 'on' : ''}`} onClick={() => setTab('informacion')}><Icon name="search" size={14} />Información</button>
+      </div>
+      {tab === 'informacion' ? <div className="panel"><InformacionEmpresa key={record.id} empresa={record} onChange={onChange} /></div> : children}
     </>
   );
 }

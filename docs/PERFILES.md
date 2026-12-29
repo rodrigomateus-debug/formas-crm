@@ -10,7 +10,7 @@ ve). Se eligen en Configuración → Usuarios.
 | Back office | Lo mismo, y lo de las personas que atiende lo ve **y lo edita**: les asigna, carga a su nombre y pide encargos por ellas. |
 | Producción | Lo suyo: pedidos, Producción, Entregas y Cronograma (ver abajo). Edita Producción. |
 | Logística | Producción, Entregas, Recorridos y Cronograma (ver abajo; sin la pantalla Pedidos desde el 10/12/2026). Revisa remitos y cierra entregas. |
-| Depósito | Solo «Hoy en el depósito» (lo que sale y entra, sin montos) y el chat interno de esos pedidos con Producción y Logística. Al imprimir completa la orden de compra y los códigos del cliente, y anota lo que pide siempre ([CLIENTE-PIDE.md](CLIENTE-PIDE.md)). Imprime los rótulos de las cajas de las entregas, que llevan la dirección, también desde el Rotulador (`/rotulador/`), donde elige cualquier PDV y puede sumar un expreso a la libreta ([ROTULOS.md](ROTULOS.md)). Entra con código de 8 números ([DEPOSITO.md](DEPOSITO.md)). Va solo. |
+| Depósito | Solo «Hoy en el depósito» (lo que sale y entra, sin montos) y el chat interno de esos pedidos con Producción y Logística. Al imprimir completa la orden de compra y los códigos del cliente, anota lo que pide siempre, contesta lo que pregunta el Hub y busca los códigos en la orden adjunta y los mails, sin ver los mails ([CLIENTE-PIDE.md](CLIENTE-PIDE.md)). Imprime los rótulos de las cajas de las entregas, que llevan la dirección, también desde el Rotulador (`/rotulador/`), donde elige cualquier PDV y puede sumar un expreso a la libreta ([ROTULOS.md](ROTULOS.md)). Entra con código de 8 números ([DEPOSITO.md](DEPOSITO.md)). Va solo. |
 | Marketing | Contactos, empresas y negocios de todos, Documentos y Consultas por WhatsApp; sin pedidos ni operaciones ([ver abajo](#perfil-marketing-pedido-de-rodrigo-del-01122026)). Va solo. |
 
 Permisos (para los que no son Admin): **Edita** crea y edita, y borra los negocios y pedidos que creó él mismo
@@ -701,3 +701,9 @@ Los pendientes de cada uno, para la app /prioridades y para Claude ([PRIORIDADES
   en sus unidades, sin objetivo (es de la unidad) ni vendedoras ni total. Solo lectura: nadie crea, edita ni borra.
 - **Claude**: `bandeja`, `bandeja_cargar`, `bandeja_descartar`, `bandeja_borrador`, `bandeja_mandar`, `bandeja_posponer`,
   `bandeja_resolver`, `bandeja_negocio`, `bandeja_whatsapp_borrador`, `bandeja_whatsapp_mandar` y `bandeja_plata`, por las mismas rutas.
+
+## Información de las empresas (pedido de Rodrigo del 29/12/2026)
+
+La pestaña «Información» de la empresa ([INFORMACION-EMPRESAS.md](INFORMACION-EMPRESAS.md)): la ve quien ve la empresa, menos Producción,
+Logística y Depósito. Investigar, descartar, crear la tarea y aceptar una marca son de quien puede cambiar esa empresa (la propietaria, su back
+office, su gerenta y los administradores; si no tiene propietario, cualquiera del lado comercial). «Solo mira» no cambia nada. Desde Claude, lo mismo.

@@ -104,7 +104,7 @@ async function sha256Bytes(bytes: ArrayBuffer) {
   const buf = await crypto.subtle.digest('SHA-256', bytes);
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
-function aBase64(bytes: ArrayBuffer) {
+export function aBase64(bytes: ArrayBuffer) {
   const u = new Uint8Array(bytes);
   let bin = '';
   for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode(...u.subarray(i, i + 0x8000));
@@ -252,7 +252,7 @@ Campos:
 - guia_expreso: cuando la entrega va por un expreso o transporte (Vía Cargo, Andreani, OCA, Cruz del Sur, Correo Argentino, Expreso Jet, etc.), el chofer saca la foto de la guía o el comprobante que le dio el expreso, muchas veces apoyado encima del remito de Formas. Si en la foto hay una guía así, completá: empresa (el nombre del expreso, como lo dice el comprobante), numero (el número de guía o de seguimiento, tal cual, sin espacios; en Vía Cargo es el «GUIA No.», no el código de barras ni el remito), remito (el número de remito del expreso, si tiene), destinatario (el «Destinatario» o «Señor/es») y localidad (la del destinatario). Si no hay guía de expreso, los cinco "". Cuando hay guía: que tape parte del remito de Formas no es un problema de la foto (no pidas repetirla por eso ni por la firma); del remito de Formas leé lo que se vea (el número, el cliente, el PDV) y lo que no se ve va vacío. Si en la foto solo está la guía, sin remito de Formas, es_remito es false.`;
 
 // 55 segundos por intento y un reintento: entra en los 120 s que espera la app del chofer.
-function cliente(env: Env) {
+export function clienteClaude(env: Env) {
   return new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, baseURL: env.ANTHROPIC_BASE_URL || undefined, maxRetries: 1, timeout: 55_000 });
 }
 
@@ -263,7 +263,7 @@ export async function leerConClaude(env: Env, bytes: ArrayBuffer, mime: string):
   const archivo: Anthropic.Beta.BetaContentBlockParam = mime === 'application/pdf'
     ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data } }
     : { type: 'image', source: { type: 'base64', media_type: mime as 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif', data } };
-  const res = await cliente(env).beta.messages.create({
+  const res = await clienteClaude(env).beta.messages.create({
     model: MODELO,
     max_tokens: 16000,
     // Si un control de seguridad rechaza la lectura (no debería pasar con un remito), la repite otro modelo.

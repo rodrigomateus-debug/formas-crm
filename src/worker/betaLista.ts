@@ -145,7 +145,9 @@ export const BETA: FuncionBeta[] = [
     clave: 'cliente-pide', nombre: 'Cómo trabaja este cliente', desde: '2026-12-29',
     criterios: [
       { texto: 'Un cliente que pide sus códigos, impreso con ellos en una entrega de verdad', hecho: false },
-      { texto: 'La orden de compra de Finnegans llega sola a un rótulo', hecho: false },
+      { texto: 'La orden de compra de Finnegans llega sola a un rótulo', hecho: true },
+      { texto: 'Una pregunta del Hub contestada en el Depósito, en una entrega de verdad', hecho: false },
+      { texto: 'Códigos encontrados en un mail o una orden de compra de verdad, bien emparejados', hecho: false },
       dias('2026-12-29', 14),
       sinErrores('cliente-pide'),
     ],
@@ -180,6 +182,22 @@ export const BETA: FuncionBeta[] = [
       { texto: 'Resúmenes del día escritos en contactos', sql: "SELECT COUNT(*) AS n FROM linkedin_resumenes WHERE estado = 'hecho'", meta: 10 },
       dias('2026-12-28', 14),
       sinErrores('linkedin'),
+    ],
+  },
+  {
+    // La pestaña «Información» de la empresa (docs/INFORMACION-EMPRESAS.md): lo que investiga el Claude de cada ejecutiva.
+    clave: 'informacion-empresas', nombre: 'Información de las empresas', desde: '2026-12-29',
+    criterios: [
+      { texto: 'Personas que investigaron 3 empresas o más',
+        sql: `SELECT COUNT(*) AS n FROM (SELECT v.user_id FROM empresa_investigaciones v JOIN users u ON u.id = v.user_id
+          WHERE v.terminada_at IS NOT NULL AND u.role <> 'admin' GROUP BY v.user_id HAVING COUNT(DISTINCT v.company_id) >= 3)`, meta: 2 },
+      { texto: 'Posibles pedidos que terminaron en una tarea', sql: 'SELECT COUNT(*) AS n FROM empresa_info WHERE tarea_id IS NOT NULL', meta: 5 },
+      // Si descartan mucho, la lista de lo que hay que buscar está mal. Con menos de 20 datos no dice nada.
+      { texto: 'Posibles pedidos y novedades descartados', pct: true, maximo: true, meta: 30,
+        sql: "SELECT CASE WHEN COUNT(*) >= 20 THEN CAST(100.0 * SUM(estado = 'descartado') / COUNT(*) AS INTEGER) END AS n FROM empresa_info WHERE tipo IN ('disparador', 'novedad')" },
+      dias('2026-12-29', 14),
+      sinErrores('/informacion'),
+      { ...sinErrores('investigacion_'), texto: 'Errores desde Claude en los últimos días' },
     ],
   },
 ];

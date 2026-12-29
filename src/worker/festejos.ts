@@ -1,3 +1,4 @@
+import { sinBeneficiosSql } from '../../web/src/beneficiosRegla';
 import { STAGE } from './clickup';
 import { produccionDePedidos } from './pedidosprod';
 
@@ -24,7 +25,7 @@ export async function festejosDePedidos(db: D1Database, userId: number, desde?: 
   const { results } = await db.prepare(`SELECT r.id, r.name, r.props, r.owner_id, c.new_value AS etapa, MAX(c.changed_at) AS at
       FROM changes c JOIN records r ON r.id = c.record_id
       WHERE c.prop = 'hs_pipeline_stage' AND c.new_value IN (?1, ?2) AND c.changed_at > ?3
-        AND r.object_type = 'order' AND r.archived = 0 AND (r.owner_id = ?4 OR c.user_id = ?4) AND json_extract(r.props, '$.hs_pipeline_stage') = c.new_value
+        AND r.object_type = 'order' AND r.archived = 0 AND ${sinBeneficiosSql()} AND (r.owner_id = ?4 OR c.user_id = ?4) AND json_extract(r.props, '$.hs_pipeline_stage') = c.new_value
       GROUP BY r.id ORDER BY at DESC LIMIT 5`)
     .bind(STAGE.listo_entregar, STAGE.entregado, d, userId).all<{ id: number; name: string; props: string; owner_id: number | null; etapa: string; at: string }>();
   if (!results.length) return [];

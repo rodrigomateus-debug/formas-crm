@@ -1,3 +1,4 @@
+import { sinBeneficiosSql } from '../../web/src/beneficiosRegla';
 import { historico, parecidosA, mediana } from './forecast';
 import { UNIDADES } from './records';
 import { topeAtipicos } from './eosCalc';
@@ -60,7 +61,7 @@ export async function kpisEos(db: D1Database, owners: number | number[] | null, 
         AND r.pipeline_id IN (SELECT id FROM pipelines WHERE team_id = ?)${ow}`).bind(team, ...ob),
     db.prepare('SELECT id FROM pipelines WHERE team_id = ?').bind(team),
     db.prepare(`SELECT CASE WHEN ${fechaPedido} >= ? THEN 'ahora' ELSE 'antes' END AS cual, COUNT(*) AS n, COALESCE(SUM(r.amount), 0) AS monto
-      FROM records r WHERE r.object_type = 'order' AND r.archived = 0 AND COALESCE(json_extract(r.props, '$.hs_pipeline_stage'), '') != ?
+      FROM records r WHERE r.object_type = 'order' AND r.archived = 0 AND ${sinBeneficiosSql()} AND COALESCE(json_extract(r.props, '$.hs_pipeline_stage'), '') != ?
         AND UPPER(COALESCE(json_extract(r.props, '$.unidad_de_negocio'), '')) IN (${pedido.map(() => '?').join(', ')})${ow}
         AND ${fechaPedido} BETWEEN ? AND ? GROUP BY cual`).bind(desde, ANULADO, ...pedido, ...ob, antesDesde, hoy),
     // Lo ganado en el último año en la unidad (todas las vendedoras): de acá salen el tope de atípicos y el ticket típico.

@@ -917,6 +917,10 @@ function habilesDesde(t: number) {
   return n;
 }
 
+// Beneficios al personal (docs/BENEFICIOS.md): el pedido lo compró alguien de la casa. La misma marca en todo el Hub.
+export function ChipBeneficio() {
+  return <span className="chip-beneficio" title="Beneficios al personal: lo compró alguien que trabaja acá. No lleva comercial ni cuenta como venta.">Beneficio</span>;
+}
 export function ChipEvento() {
   return <span className="cr-evento" title="El pedido es un evento"><svg viewBox="0 0 24 24" width="10" height="10" aria-hidden="true"><path fill="currentColor" d="M12 2l3 7 7 .6-5.3 4.7 1.7 7.2L12 17.8 5.6 21.5l1.7-7.2L2 9.6 9 9z" /></svg>Evento</span>;
 }

@@ -102,6 +102,7 @@ export interface TarjetaDeposito {
   parte: string | null;      // una entrega dividida: «2 de 3»
   unidad: string | null;     // la unidad de negocio (Formas Shop, Corporate, NoEstrés)
   evento: boolean;
+  beneficio: boolean;   // Beneficios al personal
   hecho: boolean;            // Logística (o el chofer) ya lo marcó hecho
   bultos: Bultos | null;     // los que se anotaron en la tarjeta (cronograma_bultos), por medida
   renglones: RenglonBultos[] | null;   // el detalle de la mesa: cantidad + medida + qué productos (deposito_bultos)
@@ -158,7 +159,7 @@ export function tarjetasDeposito(movs: Movimiento[]): TarjetaDeposito[] {
         clave, pedido_id: m.record_id ?? null, chat: null, sentido: sentido(m.tipo), tipo: m.tipo, que: m.retira_en ? 'Lo retira el cliente' : QUE[m.tipo], fecha: m.fecha, hora: m.hora ?? null,
         chofer: m.expreso?.nombre ?? m.chofer ?? null, retira_en_formas: !!m.retira_en, cliente: m.cliente ?? null, pdv: m.npdv ?? null,
         lugar: m.tipo === 'entrega' ? null : m.lugar ?? null, sitio: m.sitio ?? null, parte: m.parte && m.partes ? `${m.parte} de ${m.partes}` : null,
-        unidad: m.unidad ?? null, evento: false, hecho: true, bultos: null, renglones: null, notas: [], avisos: [], comercial: null, comercial_foto: null, responsables: [], produccion: [], pdv_task: m.pdv_task, productos: [],
+        unidad: m.unidad ?? null, evento: false, beneficio: !!m.beneficio, hecho: true, bultos: null, renglones: null, notas: [], avisos: [], comercial: null, comercial_foto: null, responsables: [], produccion: [], pdv_task: m.pdv_task, productos: [],
       };
       out.set(clave, t);
     }

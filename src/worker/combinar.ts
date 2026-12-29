@@ -54,6 +54,7 @@ export const PASA: Regla[] = [
   { tabla: 'producto_sin_logo', col: 'record_id', tipos: PEDIDO, que: 'Productos que van sin logo', unica: ['producto', 'producto_nombre'] },
   { tabla: 'pedido_np', col: 'record_id', tipos: TODOS, que: 'NP de proveedor', unica: ['producto'] },
   { tabla: 'oc_cliente', col: 'record_id', tipos: TODOS, que: 'Órdenes de compra del cliente' },
+  { tabla: 'beneficio_pedido', col: 'record_id', tipos: PEDIDO, que: 'Beneficios al personal', unica: [], borrarResto: true },
   { tabla: 'rotulo_oc', col: 'record_id', tipos: PEDIDO, que: 'Orden de compra para el rótulo', unica: [], borrarResto: true },
   { tabla: 'rotulo_igual', col: 'record_id', tipos: PEDIDO, que: 'Rótulos impresos sin algo que pide el cliente' },
   { tabla: 'cliente_codigos', col: 'record_id', tipos: PEDIDO, que: 'Códigos del cliente (el pedido donde se usaron)' },

@@ -1,3 +1,4 @@
+import { ChipBeneficio } from '../components';
 import { ChipGenerico, type TipoGenerico } from '../genericos';
 import { createContext, Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Cargando } from '../lib';
@@ -88,6 +89,7 @@ bultos?: TotalBultosPdv | null;   // el total de bultos del PDV, de todas sus ta
   articulos_pdv?: Articulo[];                    // todos, cuando `articulos` trae solo los de un filtro o un grupo: los cuenta IconoBocetoPdv
   // Cuántos mensajes tiene el pedido (produccion.ts, mensajesDePedidos): conversación y, para el equipo, el chat interno.
   mensajes?: { total: number; conversacion: number; interno: number; ultimo: string } | null;
+    beneficio?: boolean;   // Beneficios al personal: «Beneficio» en la fila y la tarjeta, y su filtro
     evento?: boolean;   // el pedido es un evento (tipo_de_pedido EVENTO): «★ Evento» en la fila, la tarjeta y el filtro «Solo eventos»
     // Listo para avanzar (produccion.ts, esParaAvanzar): pedido en «Listo para producción» sin ningún producto movido de «pdv».
     // «Para avanzar · hace 2 días» en la fila y la tarjeta, primero en la lista y el filtro «Listos para avanzar».
@@ -146,7 +148,7 @@ const CERRADOS = ['entregados', 'anulado'];
 // Lo que guarda una vista de Producción (pestañas, como en Pedidos): búsqueda, unidades, a quién está asignado, vendedor,
 // cliente, si se ven los entregados y lista o tablero.
 // También los filtros por columna (ProduccionFiltros.tsx: familia, subfamilia, estado, cantidad, fechas, proveedor, impresor).
-interface ConfigProd { q: string; unidades: string[]; persona: string; vendedor?: string; cliente?: string; cerrados: boolean; eventos?: boolean; avanzar?: boolean;
+interface ConfigProd { q: string; unidades: string[]; persona: string; vendedor?: string; cliente?: string; cerrados: boolean; eventos?: boolean; beneficios?: 'solo' | 'sin'; avanzar?: boolean;
   sin_boceto?: boolean;   // solo los productos sin un boceto aprobado (falta, para aprobar o no se sabe)
   modo: 'lista' | 'tablero'; columnas?: FiltrosCol;
   mensajes?: boolean;   // solo los PDV con mensajes, los de más discusión primero
@@ -174,7 +176,7 @@ const COLUMNAS_PROD: Array<[string, string]> = [['creado', 'Creado'], ['estado',
 const DEL_ARTICULO = ['proveedor', 'impresor', 'ingreso_proveedor', 'retiro_proveedor', 'egreso_impresor', 'retiro_impresor', 'ingreso_impresor'];
 const verCol = (ocultas: string) => { const o = ocultas.split(','); return (k: string) => !o.includes(k); };
 const normCols = (f?: FiltrosCol) => JSON.stringify(Object.entries(limpiar(f ?? {})).map(([k, x]) => [k, Array.isArray(x) ? [...x].sort() : x]));
-const normConfig = (c: Partial<ConfigProd>) => JSON.stringify([(c.q ?? '').trim(), [...(c.unidades ?? [])].sort(), c.persona ?? '', c.vendedor ?? '', c.cliente ?? '', !!c.cerrados, c.modo ?? 'lista', normCols(c.columnas), !!c.vacias, c.orden ?? ORDEN_BASE, c.agrupar ?? '', !!c.eventos, !!c.avanzar, !!c.mensajes, [...(c.ocultas ?? [])].sort(), !!c.sin_boceto]);
+const normConfig = (c: Partial<ConfigProd>) => JSON.stringify([(c.q ?? '').trim(), [...(c.unidades ?? [])].sort(), c.persona ?? '', c.vendedor ?? '', c.cliente ?? '', !!c.cerrados, c.modo ?? 'lista', normCols(c.columnas), !!c.vacias, c.orden ?? ORDEN_BASE, c.agrupar ?? '', !!c.eventos, c.beneficios ?? '', !!c.avanzar, !!c.mensajes, [...(c.ocultas ?? [])].sort(), !!c.sin_boceto]);
 
 // Cómo se ordenan los PDV (pedido de Rodrigo del 19/11/2026): por defecto, por fecha de creación, los más nuevos primero
 // (los que no tienen fecha, al final). Un clic en el encabezado «Creado» lo da vuelta; en «Real», por fecha de entrega
@@ -348,6 +350,8 @@ export default function ProduccionPage() {
   const [pasadas, setPasadas] = useState(false);
   // Solo los PDV de pedidos que son evento (pedido de Producción del 10/12/2026).
   const [eventos, setEventos] = useState(false);
+  // Beneficios al personal (Ro, 29/12/2026): con los demás, solos o afuera.
+  const [beneficios, setBeneficios] = useState<'' | 'solo' | 'sin'>('');
   // Solo los listos para avanzar: los que Producción todavía no arrancó (pedido de Rodrigo del 16/12/2026).
   const [avanzar, setAvanzar] = useState(false);
   // Solo los que tienen mensajes, los de más discusión primero (Rodrigo 17/12/2026).
@@ -596,13 +600,14 @@ export default function ProduccionPage() {
       if (vendedor && claveVendedor(meta, p) !== claveElegida(meta, vendedor)) return false;
       if (cliente && (p.cliente ?? '') !== cliente) return false;
       if (eventos && !p.evento) return false;
+      if (beneficios && !!p.beneficio !== (beneficios === 'solo')) return false;
       if (avanzar && !p.para_avanzar) return false;
       if (conMensajes && !mensajesDe(p)) return false;
       if (pasadas) { const pac = p.entrega_prometida?.slice(0, 10); if (!pasada(pac, p.entrega_real) && !p.articulos.some((a) => !CERRADOS.includes(a.estado) && pasada(pac, a.entrega_real))) return false; }
       if (!t) return true;
       return [p.npdv, p.cliente, p.vendedor, p.pedido, ...p.articulos.map((a) => a.nombre), ...(p.nps ?? [])].some((x) => String(x ?? '').toLowerCase().includes(t));
     }).sort((a, b) => (conMensajes ? mensajesDe(b) - mensajesDe(a) : 0) || primeroParaAvanzar(a, b) || ORDENES[orden](a, b));
-  }, [v, q, persona, vendedor, cliente, pasadas, eventos, avanzar, conMensajes, soloSinBoceto, columnas, ctxFiltros, yo?.clickup_id, meta, orden]);
+  }, [v, q, persona, vendedor, cliente, pasadas, eventos, beneficios, avanzar, conMensajes, soloSinBoceto, columnas, ctxFiltros, yo?.clickup_id, meta, orden]);
   const abiertoPdv = (id: string) => colapsado === excepciones.has(id);
   const algunoAbierto = hayAbiertos(filtrados, (p) => abiertoPdv(p.task_id), !colapsado);
   // Cuántos listos para avanzar hay entre los PDV que se cargaron (para el botón «Listos para avanzar»).
@@ -644,7 +649,7 @@ export default function ProduccionPage() {
     const c = vista?.config ?? (esFija(k) ? defectos.leer(k) : undefined);
     if (c) {
       setUnidades(c.unidades?.length ? c.unidades : base); setPersona(c.persona ?? ''); setVendedor(c.vendedor ?? ''); setCliente(c.cliente ?? '');
-      setCerrados(!!c.cerrados); setEventos(!!c.eventos); setAvanzar(!!c.avanzar); setConMensajes(!!c.mensajes); setSoloSinBoceto(!!c.sin_boceto); setBuscar(c.q ?? ''); setColumnas(alDia(c.columnas ?? {})); setOrden(c.orden ?? ORDEN_BASE); setAgrupar(c.agrupar ?? '');
+      setCerrados(!!c.cerrados); setEventos(!!c.eventos); setBeneficios(c.beneficios ?? ''); setAvanzar(!!c.avanzar); setConMensajes(!!c.mensajes); setSoloSinBoceto(!!c.sin_boceto); setBuscar(c.q ?? ''); setColumnas(alDia(c.columnas ?? {})); setOrden(c.orden ?? ORDEN_BASE); setAgrupar(c.agrupar ?? '');
       setOcultas(c.ocultas ?? ocultasNavegador);
       if (c.modo) setModo(c.modo);
       setVacias(!!c.vacias);
@@ -668,7 +673,7 @@ export default function ProduccionPage() {
     if (base && esFija(activa) && defectos.leer(activa)) elegir(activa);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [base]);
-  const actual: ConfigProd = { q: buscar, unidades: unidades ?? base ?? [], persona, vendedor, cliente, cerrados, ...(eventos ? { eventos: true } : {}), ...(avanzar ? { avanzar: true } : {}), ...(conMensajes ? { mensajes: true } : {}), ...(soloSinBoceto ? { sin_boceto: true } : {}), modo, ...(Object.keys(limpiar(columnas)).length ? { columnas: limpiar(columnas) } : {}), ...(vacias ? { vacias: true } : {}), ...(orden !== ORDEN_BASE ? { orden } : {}), ...(agrupar ? { agrupar } : {}), ocultas };
+  const actual: ConfigProd = { q: buscar, unidades: unidades ?? base ?? [], persona, vendedor, cliente, cerrados, ...(eventos ? { eventos: true } : {}), ...(beneficios ? { beneficios } : {}), ...(avanzar ? { avanzar: true } : {}), ...(conMensajes ? { mensajes: true } : {}), ...(soloSinBoceto ? { sin_boceto: true } : {}), modo, ...(Object.keys(limpiar(columnas)).length ? { columnas: limpiar(columnas) } : {}), ...(vacias ? { vacias: true } : {}), ...(orden !== ORDEN_BASE ? { orden } : {}), ...(agrupar ? { agrupar } : {}), ocultas };
   // «Todos» y «Míos» sin nada guardado: limpias; lista o tablero y colapsar las vacías son de este navegador; «Míos» según el perfil (mios) (no cuentan como cambio).
   const limpiaFija = (k: string): ConfigProd => ({ q: '', unidades: base ?? [], ...(k === 'mine' ? mios : { persona: '', vendedor: '' }), cerrados: false, modo, ...(vacias ? { vacias: true } : {}), ocultas: ocultasNavegador });
   // Los PDV en curso (algún producto sin entregar) que no se ven solo por la fecha de creación: se avisa, para que nada
@@ -715,7 +720,7 @@ export default function ProduccionPage() {
       </div>
       <PestanasVistas tipo="produccion" vistas={vistas.data} pestanas={pestanas} guardarOrden={guardarOrden} activa={activa} onElegir={elegir}
         recargar={vistas.reload} actual={actual} igual={(a, b) => !base || normConfig(a) === normConfig({ ...b, unidades: b.unidades?.length ? b.unidades : base, ocultas: b.ocultas ?? ocultasNavegador })}
-        limpiaFija={limpiaFija} defectos={defectos} total={v ? `${filtrados.length} PDV · ${articulos} artículos` : undefined} onActualizar={cargar} ayudaGuardar="Guarda la búsqueda, las unidades, a quién está asignado, el comercial, el cliente, si son solo eventos, los listos para avanzar o los que tienen mensajes, la fecha de creación y la de entrega, los filtros por columna, las columnas que se ven, el orden, si se ven los entregados y si se ve en lista o tablero." />
+        limpiaFija={limpiaFija} defectos={defectos} total={v ? `${filtrados.length} PDV · ${articulos} artículos` : undefined} onActualizar={cargar} ayudaGuardar="Guarda la búsqueda, las unidades, a quién está asignado, el comercial, el cliente, si son solo eventos, los de Beneficios al personal, los listos para avanzar o los que tienen mensajes, la fecha de creación y la de entrega, los filtros por columna, las columnas que se ven, el orden, si se ven los entregados y si se ve en lista o tablero." />
       {/* La barra de filtros: unidad, la persona (vendedor), lo propio (asignado, cliente, pasadas de lo pactado), ver lo
           terminado y los filtros por columna. El buscador va a la derecha de la fila de abajo. */}
       <div className="toolbar">
@@ -742,6 +747,13 @@ export default function ProduccionPage() {
             <option value="">Cliente: todos</option>
             {cliente && !clientes.includes(cliente) && <option value={cliente}>{cliente}</option>}
             {clientes.map((c) => <option key={c} value={c}>{c}</option>)}
+          </Select>
+        </div>
+        <div className="bar-select">
+          <Select value={beneficios} onChange={(e) => setBeneficios(e.target.value as '' | 'solo' | 'sin')} aria-label="Beneficios al personal" title="Los pedidos de quienes trabajan acá" className={`input${beneficios ? ' on' : ''}`}>
+            <option value="">Beneficios: con los demás</option>
+            <option value="solo">Solo beneficios</option>
+            <option value="sin">Sin beneficios</option>
           </Select>
         </div>
         <ChipFiltro on={pasadas} onClick={() => setPasadas(!pasadas)}
@@ -1417,7 +1429,7 @@ const GrupoPdv = memo(function GrupoPdv({ marcados, marcar, p, v, editar, editar
                   {p.unidad && !unidadDeTexto(p.unidad) && `${p.owner_id || p.vendedor ? ' · ' : ''}${UNIDADES.find((u) => u.value === p.unidad)?.label ?? p.unidad}`}
                   {p.etiquetas.map((t) => <span key={t} className="tag" style={{ marginLeft: 6, height: 18 }}>{t}</span>)}
                 </span>
-                {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><IconoBocetoPdv p={p} puede={ed} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
+                {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}{p.beneficio && <ChipBeneficio />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><IconoBocetoPdv p={p} puede={ed} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
               </div>
             </div>
           </div>
@@ -2093,7 +2105,7 @@ function ResumenPdvFijo({ p, v, onAbrir, onCerrar }: { p: Pdv; v: Vista; onAbrir
     <div className="prod-fijo" role="status">
       {unidadDeTexto(p.unidad) && <UnidadBadge k={unidadDeTexto(p.unidad)!} compact />}
       <b className="prod-npdv" title={`PDV ${p.npdv ?? ''}`}>{p.npdv ?? '—'}</b>
-      {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><IconoBocetoPdv p={p} puede={v.puede_editar && p.editable} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
+      {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}{p.beneficio && <ChipBeneficio />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><IconoBocetoPdv p={p} puede={v.puede_editar && p.editable} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
       <span className="ellipsis prod-fijo-cliente">{p.cliente ?? 'Sin cliente'}</span>
       <span className="muted small">{productos.length === 1 ? '1 producto' : `${productos.length} productos`}{estados.length > 1 ? ` en ${estados.length} estados` : ''}:</span>
       {/* Clic en un estado: lleva a la tarjeta (la columna puede estar lejos o más abajo). */}
@@ -2126,7 +2138,7 @@ const TarjetaProducto = memo(function TarjetaProducto({ x, p, v, editar, editarG
           onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onAbrir(p); } }}>{p.npdv}</Link>
           : <span className="prod-npdv" title={`PDV ${p.npdv ?? ''}`}>{p.npdv ?? '—'}</span>}
         <span className="prod-cliente ellipsis" title={p.cliente ?? undefined}>{p.cliente ?? 'Sin cliente'}</span>
-        {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><IconoBocetoPdv p={p} puede={ed} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
+        {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}{p.beneficio && <ChipBeneficio />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><IconoBocetoPdv p={p} puede={ed} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
         {total > 1 && <span className="small muted prod-de" title={`Producto ${pos} de ${total} del PDV ${p.npdv ?? ''}`}>{pos} de {total}</span>}
       </div>
       <div className="prod-hijos">
@@ -2162,7 +2174,7 @@ const TarjetaPdv = memo(function TarjetaPdv({ p, v, editar, editarGrupo, onAbrir
           <Vendedor p={p} />{[p.creado && `Creado ${fechaCreado(p.creado)}`, p.entrega_prometida && `Pactada ${dia(p.entrega_prometida.slice(0, 10))}`].filter(Boolean).map((x, i) => `${i > 0 || p.owner_id || p.vendedor ? ' · ' : ''}${x}`).join('')}
         </div>
         {/* Las marcas en su renglón, como etiquetas de tarjeta: solo si hay alguna (si no, el renglón no existe) (17/12/2026). */}
-        <div className="prod-card-marcas">{p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><IconoBocetoPdv p={p} puede={ed} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} /></div>
+        <div className="prod-card-marcas">{p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}{p.beneficio && <ChipBeneficio />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><IconoBocetoPdv p={p} puede={ed} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} /></div>
         <div className="row" style={{ gap: 8, justifyContent: 'space-between', minWidth: 0 }}>
           {/* En la tarjeta, todos los que tienen algo del PDV; elegir reasigna el PDV y sus artículos abiertos. */}
           <Asignados ids={p.asignados_todos} personas={v.personas} editable={v.puede_editar} label={`PDV ${p.npdv}`} nota={NOTA_PDV}

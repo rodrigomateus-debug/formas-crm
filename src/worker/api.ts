@@ -146,6 +146,7 @@ import { limpiarApodo } from './apodo';
 import { configMensajes, contactoDeTarea, guardarConfigMensajes } from './tareaCliente';
 import { escribirA, sumarContactoPrincipal, vincularTarea, vinculosDeTarea } from './tareaVinculos';
 import { guardarSoloHub, soloHubConNombres } from './soloHub';
+import { beneficioDe, cambiarBeneficio, cambiarBeneficios, guardarPersonas, quitarPersona, verBeneficios } from './beneficios';
 
 type FichaVisible = { user: User; row: RecordRow; meta: Meta };
 type App = { Bindings: Env; Variables: { ctx: Ctx; fichaVisible?: FichaVisible } };
@@ -2597,6 +2598,17 @@ api.post('/records/:type/:id/logos', async (c) => {
     if (rec.object_type === 'order') c.executionCtx.waitUntil(procesarSalidaClickup(c.env).catch(() => undefined));
   }
   return c.json(logo, 201);
+});
+// Beneficios al personal (beneficios.ts, docs/BENEFICIOS.md): los pedidos de la gente de la casa y la lista con la que se los reconoce.
+api.get('/beneficios', async (c) => c.json(await verBeneficios(c.env.DB, c.get('ctx'))));
+api.post('/beneficios/pedidos', async (c) => { canWrite(c.get('ctx')); return c.json(await cambiarBeneficios(c.env.DB, c.get('ctx'), await c.req.json())); });
+api.post('/beneficios/personas', async (c) => { canWrite(c.get('ctx')); return c.json(await guardarPersonas(c.env.DB, c.get('ctx'), await c.req.json())); });
+api.delete('/beneficios/personas/:id', async (c) => { canWrite(c.get('ctx')); return c.json(await quitarPersona(c.env.DB, c.get('ctx'), Number(c.req.param('id')))); });
+api.get('/records/order/:id/beneficio', async (c) => { const rec = await registroVisible(c, Number(c.req.param('id')), 'order'); return c.json(await beneficioDe(c.env.DB, c.get('ctx').user, rec.id)); });
+api.put('/records/order/:id/beneficio', async (c) => {
+  canWrite(c.get('ctx'));
+  const rec = await registroVisible(c, Number(c.req.param('id')), 'order');
+  return c.json(await cambiarBeneficio(c.env.DB, c.get('ctx'), rec.id, await c.req.json()));
 });
 // «Va sin logo»: el producto se entrega liso ({ producto, producto_nombre, sin_logo: true | false }; sinLogo.ts). Quien puede
 // elegirle el logo.

@@ -1,3 +1,4 @@
+import { dniDe } from '../../web/src/beneficiosRegla';
 import type { Ctx, Env, User } from './env';
 import { HttpError } from './env';
 import { updateRecord } from './records';
@@ -19,7 +20,10 @@ export async function empresasParaCruce(db: D1Database) {
       (SELECT json_group_array(z.cuit) FROM razones_sociales z WHERE z.company_id = r.id) AS cuits,
       (SELECT g.grupo_id FROM grupo_empresas g WHERE g.company_id = r.id) AS grupo
     FROM records r WHERE r.object_type = 'company' AND r.archived = 0`).all<Record<string, unknown> & { cuits: string | null }>();
-  return results.map((r) => ({ ...r, cuits: r.cuits ? (JSON.parse(r.cuits) as string[]) : [] }));
+  // Quien trabaja acá no es un cliente: su ficha no lleva compras (beneficios.ts). Al no cruzar, se le limpian las que tenga.
+  const deLaCasa = new Set((await db.prepare('SELECT doc FROM personal WHERE doc IS NOT NULL AND borrada_at IS NULL').all<{ doc: string }>()).results.map((p) => p.doc));
+  const cliente = (r: Record<string, unknown>) => { const d = dniDe(r.cuit); return !d || !deLaCasa.has(d); };
+  return results.filter(cliente).map((r) => ({ ...r, cuits: r.cuits ? (JSON.parse(r.cuits) as string[]) : [] }));
 }
 
 export async function historico(db: D1Database) {

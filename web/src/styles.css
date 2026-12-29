@@ -605,6 +605,9 @@ th.numcol > .th-orden { justify-content: flex-end; }
 .saldo-barra { height: 6px; border-radius: 999px; background: color-mix(in srgb, var(--s) 22%, var(--ui-surface)); overflow: hidden; }
 .saldo-barra i { display: block; height: 100%; border-radius: 999px; background: var(--s); }
 .saldo-caja-det { font-size: 12.5px; color: var(--ui-ink); }
+.chip-beneficio { flex: none; font-size: 11px; font-weight: 600; line-height: 18px; padding: 0 7px; border-radius: var(--r-pill); background: var(--ui-info-soft); color: var(--ui-info-ink); white-space: nowrap; }
+.beneficio-aviso { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 8px; }
+.beneficio-aviso p { margin: 0; flex: 1 1 100%; }
 .chip-evento.con-icono { display: inline-flex; align-items: center; gap: 3px; }
 /* «Chat en Darwin» (components.tsx): el ícono en el verde de WhatsApp, para que se entienda adónde lleva. */
 /* Botones de chat con los colores de cada marca (ChatDarwin y ChatWhatsApp en components.tsx): Darwin en su azul

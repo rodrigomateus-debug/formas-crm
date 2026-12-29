@@ -1,3 +1,4 @@
+import { esBeneficio } from '../../web/src/beneficiosRegla';
 import type { Ctx } from './env';
 import { createActivity, getActivity, linkActivity, updateActivity } from './activities';
 import { fotosResenaConfig, tareaFotosResena, vaFotosResena } from './fotosResena';
@@ -29,7 +30,8 @@ export async function empresaDelPedido(db: D1Database, orderId: number) {
 // unidades configuradas (Formas Shop), «Pedir fotos y reseña» para posventa (fotosResena.ts). Donde va esa, la post-entrega
 // ya no pide la reseña.
 export async function tareasAlEntregar(db: D1Database, ctx: Ctx, orderId: number, e: Entrega, today = new Date()) {
-  const rec = await db.prepare("SELECT json_extract(props, '$.unidad_de_negocio') AS unidad FROM records WHERE id = ?").bind(orderId).first<{ unidad: string | null }>();
+  const rec = await db.prepare("SELECT json_extract(props, '$.unidad_de_negocio') AS unidad, json_extract(props, '$.tipo_de_pedido') AS tipo FROM records WHERE id = ?").bind(orderId).first<{ unidad: string | null; tipo: string | null }>();
+  if (esBeneficio(rec?.tipo)) return;   // a la gente de la casa no se le piden reseñas, fotos ni referidos
   const cfg = await fotosResenaConfig(db);
   const fotos = vaFotosResena(cfg, rec?.unidad);
   await tareaPostEntrega(db, ctx, orderId, e, today, { sinResena: fotos }).catch((err) => console.error('post-entrega', e.npdv, (err as Error).message));

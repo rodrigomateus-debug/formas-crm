@@ -138,3 +138,31 @@ test('el monto del negocio desde sus pedidos arranca por los negocios de la list
   for (const ids of [[201], [212], [211, 202], [203], [999]]) assert.deepEqual(filas(sql, ids), filas(antes, ids), String(ids));
   assert.deepEqual(filas(sql, [212]), ['201-211-1', '201-212-2', '202-212-2']);
 });
+
+// Guardia del 29/12/2026: el tablero de Negocios leía todas las tareas del Hub cada vez que se abría.
+test('la próxima actividad de las tarjetas del tablero arranca por las tarjetas y trae lo mismo', () => {
+  const sql = sacar('api.ts', /async function cardInfo[\s\S]*?prepare\(`(SELECT l\.record_id[\s\S]*?)`\)/);
+  empieza(plan(sql), /^SEARCH l USING .*\(record_id=\?\)/);
+  assert.ok(plan(sql).some((d) => /SEARCH a USING INTEGER PRIMARY KEY/.test(d)), plan(sql).join('\n'));
+  const antes = sql.replace('CROSS JOIN', 'JOIN');
+  assert.notEqual(antes, sql);
+  for (const id of [301, 302, 303]) cargar.run(id, 'deal', null, 0, '2026-01-01');
+  const act = db.prepare('INSERT INTO activities (id, type, subject, status, archived, occurred_at, due_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  const une = db.prepare("INSERT INTO activity_links (activity_id, object_type, record_id) VALUES (?, 'deal', ?)");
+  const casos = [
+    [9001, 'task', 'abierta', 'NOT_STARTED', 0, '2026-01-01', '2026-02-10', [301, 302]],
+    [9002, 'task', 'hecha', 'COMPLETED', 0, '2026-01-01', '2026-02-01', [301]],
+    [9003, 'task', 'sin estado', null, 0, '2026-01-01', '2026-02-05', [301]],
+    [9004, 'task', 'archivada', 'NOT_STARTED', 1, '2026-01-01', '2026-02-02', [301]],
+    [9005, 'meeting', 'por venir', null, 0, '2026-02-07', null, [302]],
+    [9006, 'meeting', 'pasada', null, 0, '2026-01-02', null, [302]],
+    [9007, 'email', 'mail', null, 0, '2026-03-01', null, [303]],
+  ];
+  for (const [id, tipo, asunto, estado, arch, cuando, vence, fichas] of casos) {
+    act.run(id, tipo, asunto, estado, arch, cuando, vence);
+    for (const f of fichas) une.run(id, f);
+  }
+  const filas = (s, ids) => db.prepare(s).all(JSON.stringify(ids), '2026-02-01').map((r) => [r.record_id, r.subject].join(' '));
+  assert.deepEqual(filas(sql, [301, 302, 303]), ['301 sin estado', '302 por venir', '301 abierta', '302 abierta']);
+  for (const ids of [[301, 302, 303], [302], [303], []]) assert.deepEqual(filas(sql, ids).sort(), filas(antes, ids).sort(), String(ids));
+});

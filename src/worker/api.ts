@@ -1295,16 +1295,17 @@ async function cardInfo(db: D1Database, ids: number[]) {
   const info = new Map<number, CardInfo>(ids.map((id) => [id, {}]));
   if (!ids.length) return info;
   const list = JSON.stringify(ids);
+  // CROSS JOIN en la próxima actividad: sin él arranca por todas las tareas del Hub (148 mil filas por tablero, guardia 29/12).
   const [contacts, companies, next] = await db.batch([
     db.prepare(`SELECT a.from_id, r.id, r.name, COALESCE(NULLIF(json_extract(r.props, '$.mobilephone'), ''), r.phone) AS phone
       FROM associations a JOIN records r ON r.id = a.to_id AND r.archived = 0
       WHERE a.from_id IN (SELECT value FROM json_each(?)) AND a.to_type = 'contact' ORDER BY a.is_primary DESC, a.created_at`).bind(list),
     db.prepare(`SELECT a.from_id, r.id, r.name, NULLIF(json_extract(r.props, '$.domain'), '') AS domain FROM associations a JOIN records r ON r.id = a.to_id AND r.archived = 0
       WHERE a.from_id IN (SELECT value FROM json_each(?)) AND a.to_type = 'company' ORDER BY a.is_primary DESC, a.created_at`).bind(list),
-    db.prepare(`SELECT l.record_id, a.type, a.subject, COALESCE(a.due_at, a.occurred_at) AS at FROM activity_links l JOIN activities a ON a.id = l.activity_id
+    db.prepare(`SELECT l.record_id, a.type, a.subject, COALESCE(a.due_at, a.occurred_at) AS at FROM activity_links l CROSS JOIN activities a ON a.id = l.activity_id
       WHERE l.record_id IN (SELECT value FROM json_each(?)) AND a.archived = 0
         AND ((a.type = 'task' AND COALESCE(a.status, '') != 'COMPLETED') OR (a.type = 'meeting' AND a.occurred_at > ?))
-      ORDER BY at`).bind(list, now()),
+      ORDER BY at, a.id`).bind(list, now()),
   ]);
   for (const r of contacts.results as Array<{ from_id: number; id: number; name: string; phone: string | null }>) { const i = info.get(r.from_id); if (i && !i.contact) i.contact = { id: r.id, name: r.name, phone: r.phone }; }
   for (const r of companies.results as Array<{ from_id: number; id: number; name: string; domain: string | null }>) { const i = info.get(r.from_id); if (i && !i.company) i.company = { id: r.id, name: r.name, domain: r.domain }; }

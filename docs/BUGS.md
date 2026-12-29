@@ -46,6 +46,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 | Sumar o listar artículos de Producción | Un artículo desglosado y sus piezas no se cuenten los dos (`src/worker/kits.ts`) | [26](#26-el-artículo-desglosado-se-contaba-dos-veces) |
 | Armar una redirección con algo que mandó el usuario | Sea una ruta interna: no alcanza con que empiece con barra, validá el destino | [22](#22-la-vuelta-del-login-tiene-que-ser-una-ruta-interna) |
 | Usar un modelo de IA | Sea `MODELO` o `MODELO_RESUMEN`, que se controlan todos los días | [27](#27-un-modelo-de-ia-que-el-proveedor-dio-de-baja) |
+| Usar lo que pide un cliente en el rótulo | Pase por `vigentes`, que mira la dirección de la entrega | [28](#28-lo-que-pide-un-lugar-se-tomaba-en-todos-los-pedidos) |
 
 ## Base de datos (D1)
 
@@ -468,6 +469,15 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Qué cuidar.** Un modelo nuevo en el Hub usa `MODELO` (remitos.ts) o `MODELO_RESUMEN` (darwin.ts), que son los que se controlan. Reintentar con
   otro modelo solo si el error es del modelo: por saldo, límite o contenido se gasta dos veces. El error del proveedor nunca va a la pantalla.
 - **Pruebas.** `test/modelos-ia.test.mjs`.
+
+### 28. Lo que pide un lugar se tomaba en todos los pedidos
+
+- **Qué pasó.** Con un lugar de entrega que pide la orden de compra, el Hub le preguntaba a Finnegans por el rótulo de cualquier pedido, fuera
+  donde fuera (29/12/2026). No frenaba ninguna impresión, pero sumaba consultas y hasta 4 segundos de espera.
+- **Por qué.** Las reglas de los lugares vienen en todos los pedidos y ese paso miraba si había alguna, sin mirar la dirección.
+- **Cómo se arregló.** Se filtra con `vigentes` por la calle de cada entrega, y el conector dice en `vale_aca` cuáles rigen.
+- **Qué cuidar.** Nada usa `pide` sin pasar por `vigentes` (`web/src/rotuloPide.ts`).
+- **Pruebas.** `test/cliente-pide.test.mjs`.
 
 ## Para sumar una entrada
 

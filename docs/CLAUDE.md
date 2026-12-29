@@ -135,7 +135,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   Logística, Producción y admin; Ventas mira la semana, anota en la entrega de sus pedidos y ve sus remitos de entrega;
   Marketing no lo tiene.
 - **Información de las empresas** ([INFORMACION-EMPRESAS.md](INFORMACION-EMPRESAS.md), beta): `investigacion_empezar` (qué buscar y qué ya se sabe), `investigacion_guardar`, `investigacion_ver` e
-  `investigacion_cambiar` (descartar, restaurar, aceptar una marca, anotar la tarea). Los perfiles comerciales y los administradores; cambia quien puede cambiar la empresa.
+  `investigacion_cambiar` (descartar, me sirvió, restaurar, aceptar una marca, anotar la tarea). La búsqueda diaria: `investigacion_hoy` (la llama la tarea
+  programada de cada uno), `investigacion_diaria` (cómo viene) e `investigacion_diaria_cambiar` (prender, apagar, cuántas por día); Marketing no. Los perfiles comerciales y los administradores; cambia quien puede cambiar la empresa.
 - **Hoy en el depósito** (`depositoMcp.ts`, perfil Depósito, 15/12/2026): `deposito_dia`, `deposito_chat`,
   `deposito_chat_escribir` (solo el chat interno), `deposito_controlar` y `deposito_bultos` (16/12). Depósito, Logística,
   Producción y admin. `deposito_rotulos`: los rótulos de las cajas de una entrega ([ROTULOS.md](ROTULOS.md)). `deposito_rotulador`: los de un PDV entero, con o sin fecha, y con la entrega dividida. `deposito_rotulo_cliente`: la orden de compra, los códigos y lo que pide el cliente en el rótulo, y contestar lo que pregunta el Hub ([CLIENTE-PIDE.md](CLIENTE-PIDE.md)). `deposito_rotulo_leer`: busca esos códigos en la orden adjunta y los mails, y los propone. `deposito_direccion`: completar una dirección con Google. `deposito_expresos`: los expresos de la libreta, y cargar uno nuevo. `deposito_para_verificar` y `deposito_verificar`: Logística y admin. Al Claude de alguien de
@@ -168,7 +169,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   su propia casilla; Marketing solo mira.
 - **Cotizaciones de formas.shop** (`cotizacionesMcp.ts`, 23/12/2026, [STP-API.md](STP-API.md)): `cotizaciones_shop` (las de un
   negocio, o las que esperan uno), `cotizacion_shop_vincular` (ponerla en un negocio, sacarla o descartarla),
-  `cotizacion_shop_monto` (qué opciones son el monto del negocio) y, para
+  `cotizacion_shop_monto` (qué opciones son el monto del negocio), `negocio_productos_cotizados` (qué se cotizó y qué se vendió),
+  `negocio_producto_vendido` (contestarlo cuando el pedido no alcanza) y, para
   administradores, `stp_config`, `stp_pruebas` (lo que mandó la tienda con la clave de prueba), `stp_clave_activa` y `stp_mail_persona`. Crear una clave se hace solo en la pantalla, porque
   se muestra una única vez.
 - **Charla semanal con la IA** (`charlasMcp.ts`, [CHARLAS.md](CHARLAS.md)): `charlas`, `charla` (agenda, transcripción,

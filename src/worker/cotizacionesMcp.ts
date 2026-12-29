@@ -41,6 +41,22 @@ export const COTIZACIONES_TOOLS: Tool[] = [
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'PATCH', `/cotizaciones/${Number(a.id)}`, { body: { elegido: a.elegido } }),
   },
   {
+    name: 'negocio_productos_cotizados',
+    description: 'Los productos que se cotizaron en un negocio (de la última versión de cada cotización de formas.shop, sin repetir), con sus cantidades y su estado: cotizado (sin pedido todavía), ganado (está en el pedido), '
+      + 'perdido (no está, o el negocio se perdió), dudoso (en el pedido hay algo parecido: «parecidos») o esperando (faltan llegar los productos del pedido). «sin_cotizar»: lo que está en el pedido y no se había cotizado.',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: { negocio_id: { type: 'integer' } }, required: ['negocio_id'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/cotizaciones/productos', { query: { negocio: a.negocio_id } }),
+  },
+  {
+    name: 'negocio_producto_vendido',
+    description: 'Dice si un producto cotizado se vendió o no, cuando el pedido no alcanza para saberlo (estado dudoso o perdido). Solo la comercial del negocio o un administrador, y si ya hay pedido. '
+      + 'resultado null borra la respuesta y vuelve a lo que dice el pedido. Preguntáselo a la persona: no lo deduzcas.',
+    ver: comercial,
+    inputSchema: { type: 'object', properties: { negocio_id: { type: 'integer' }, clave: { type: 'string', description: 'La «clave» del producto en negocio_productos_cotizados.' }, resultado: { enum: ['ganado', 'perdido', null] } }, required: ['negocio_id', 'clave', 'resultado'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'PUT', '/cotizaciones/productos', { body: { negocio: a.negocio_id, clave: a.clave, resultado: a.resultado } }),
+  },
+  {
     name: 'stp_config',
     description: 'Administradores: la conexión con formas.shop (STP): claves con su uso de los últimos 30 días, mails de la tienda ya asignados y los que todavía no se sabe de quién son. Las claves se crean solo en '
       + 'Configuración → Integraciones.',

@@ -1065,7 +1065,7 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
           + 'Secuencias (un mail con catálogo a muchos contactos propios, desde la casilla de cada comercial): herramientas secuencia*; antes de programar, mostrá siempre el mail y a cuántos sale. Los interesados que no contestaron: secuencia_seguimientos. '
           + 'Bocetos: bocetos_buscar encuentra uno por cliente, PDV o producto; boceto_archivo lo muestra y da el link para bajarlo; boceto_mandar lo manda por mail con el archivo adjunto (primero el borrador, y sale solo si la persona lo confirma); usar_de_antes lo pone en la conversación. '
           + 'Salud del Hub (administradores): errores anotados del servidor, la pantalla, las tareas y el conector con salud_errores y salud_error_marcar; chequeos de datos con salud_chequeos (arreglar con salud_chequeo_arreglar, solo si el usuario lo pide); la prueba de humo con salud_humo; la solidez de la base (consultas pesadas, índices que faltan, tablas que crecen, tamaño, tareas que se pisan) con salud_base; todo junto y el riesgo de falla en 7 días con salud_resumen (empezar por ahí). '
-          + 'Información de una empresa (novedades, posibles pedidos, marcas): investigacion_ver; para investigarla, investigacion_empezar. '
+          + 'Información de una empresa (novedades, posibles pedidos, marcas): investigacion_ver; para investigarla, investigacion_empezar. La búsqueda diaria de sus empresas: investigacion_diaria. '
           + 'Valen los mismos permisos de perfil que en la pantalla: si una herramienta contesta que algo no está en tu perfil, es así también en el Hub.',
       });
     case 'ping':

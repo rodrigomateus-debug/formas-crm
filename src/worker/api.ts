@@ -118,12 +118,14 @@ import { agregarAEmpresa, agregarDesdeRotulo, filaPide, guardarDeRotulo, olvidar
 import { aprendeDeEmpresa, contestarDeEmpresa, contestarDeRotulo, filaRespuesta, quitarRespuesta, sabeDePedido } from './clienteAprende';
 import { leerCodigos } from './clienteLee';
 import { cambiarDato, empezar as empezarInvestigacion, exigirInformacion, guardar as guardarInformacion, informacionDe } from './investigacion';
+import { cambiarDiaria, diariaDe, exigirDiaria, queTocaHoy } from './investigacionDiaria';
 import { buscarParaRotular, direccionesRotulador, direccionRotulador, expresosRotulador, hojaRotulador, nuevoExpreso, pdvParaRotular } from './rotulador';
 import { adjuntoDeposito, bocetoDeLaMesa, bultosDeposito, buscarPdv, chatDeposito, controlar, diaDeposito, fotoReal, escribirDeposito, leidoDeposito, MOTIVOS, paraVerificar, veDeposito, verAdjuntoDeposito, verificar } from './deposito';
 import { numeroWhatsapp } from './documentos';
 import { agenda, buscarDestinos, crearEncargo, diasDelDestino, editarEncargo, encargoPorId, guardarDestino, guardarRecorridosConfig, importarHistorial, listarEncargos,
   numerarRemito, recorridosConfig, remitoEgreso, remitoEgresoHtml, remitoHtml, sugerencias as sugerenciasRecorrido } from './recorridos';
 import { cotizacionesApi } from './cotizaciones';
+import { cotizadosApi, cotizadosDe } from './cotizados';
 import { stpConfigApi } from './stp';
 import { guardarNp, npDelPedido, puedeCargarNp } from './npproveedor';
 import { cargarOc, filaOc, numerarOc, ocsDelPedido, quitarOc, servirOc } from './ocCliente';
@@ -286,6 +288,7 @@ api.route('/', saludBaseApi);   // solidez de la base (saludBase.ts)
 api.route('/', inboundApi);   // LinkedIn: Inbound Tools y el permiso de cada persona (inbound.ts)
 api.route('/', linkedinChatsApi);   // las conversaciones de LinkedIn en la ficha y las sugeridas (linkedinResumen.ts)
 api.route('/', linkedinApi);   // la actividad de LinkedIn por comercial (linkedin.ts); después de inboundApi, que controla el perfil
+api.route('/', cotizadosApi);      // productos cotizados del negocio (cotizados.ts)
 api.route('/', cotizacionesApi);   // cotizaciones de formas.shop (cotizaciones.ts)
 api.route('/', stpConfigApi);   // la conexión con STP: claves y mails (stp.ts)
 api.route('/', bandejaApi);   // Prioridades: la bandeja de cada uno (bandeja.ts)
@@ -1371,8 +1374,9 @@ api.get('/board', async (c) => {
     return c.json({ ids: results.map((r) => r.id) });
   }
   const withInfo = async (rows: RecordRow[]) => {
-    const [info, tags] = await Promise.all([cardInfo(db, rows.map((r) => r.id)), tagsFor(db, ctx, 'deal', rows.map((r) => r.id), meta)]);
-    return rows.map((r) => ({ ...rowToRecord(r), card: info.get(r.id), tags: tags.get(r.id) ?? [] }));
+    const ids = rows.map((r) => r.id);
+    const [info, tags, cotizados] = await Promise.all([cardInfo(db, ids), tagsFor(db, ctx, 'deal', ids, meta), cotizadosDe(db, ids)]);
+    return rows.map((r) => ({ ...rowToRecord(r), card: info.get(r.id), tags: tags.get(r.id) ?? [], cotizados: cotizados.get(r.id)?.productos }));
   };
   // «Cargar más» de una columna: las siguientes tarjetas de esa etapa.
   if (q.stage) {
@@ -3133,6 +3137,15 @@ api.post('/records/company/:id/informacion/:dato', async (c) => {
   await cambiarDato(c.env.DB, c.get('ctx'), rec.id, Number(c.req.param('dato')), await c.req.json());
   return c.json(await verInformacion(c, await getRow(c.env.DB, rec.id, 'company')));
 });
+// La búsqueda diaria (investigacionDiaria.ts): cada uno la suya. «hoy» la llama la tarea programada de su Claude.
+api.get('/investigacion/diaria', async (c) => { exigirDiaria(c.get('ctx').user); return c.json(await diariaDe(c.env.DB, c.get('ctx'))); });
+api.put('/investigacion/diaria', async (c) => {
+  const ctx = c.get('ctx');
+  canWrite(ctx); exigirDiaria(ctx.user);
+  await cambiarDiaria(c.env.DB, ctx, await c.req.json());
+  return c.json(await diariaDe(c.env.DB, ctx));
+});
+api.post('/investigacion/diaria/hoy', async (c) => { const ctx = c.get('ctx'); canWrite(ctx); exigirDiaria(ctx.user); return c.json(await queTocaHoy(c.env.DB, ctx)); });
 // Parte 2: el control de la mesa por producto y los bultos de la tarjeta. Parte 3: la verificación de Logística (deposito.ts).
 // El Rotulador (web/rotulador, rotulador.ts): los PDV para elegir, las entregas de uno con todo cargado y la hoja para imprimir.
 api.get('/deposito/rotulador', async (c) => c.json(await buscarParaRotular(c.env.DB, c.get('ctx').user, c.req.query('q'))));

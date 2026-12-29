@@ -181,6 +181,9 @@ que ya tenía Claude para todos. Prueba: `test/ventas-lo-suyo.test.mjs`.
 | Marketing y «Solo mira» | Las de los negocios que ve | Mirar |
 | Producción, Logística y Depósito | No | No |
 
+Los productos cotizados se ven con el negocio (tarjeta, ficha, vista previa y celular), con los mismos permisos. Si se vendieron o
+no cuando el pedido no alcanza para saberlo, lo contestan un administrador y la comercial (o quien la atiende) en un negocio suyo.
+
 El PDF lo abre quien ve el negocio; sin negocio, su comercial y los administradores. En la tienda, cada comercial elige entre
 sus propios negocios: ni la gerencia ni el back office ven ahí los de otros (en el Hub, sí).
 
@@ -707,3 +710,6 @@ Los pendientes de cada uno, para la app /prioridades y para Claude ([PRIORIDADES
 La pestaña «Información» de la empresa ([INFORMACION-EMPRESAS.md](INFORMACION-EMPRESAS.md)): la ve quien ve la empresa, menos Producción,
 Logística y Depósito. Investigar, descartar, crear la tarea y aceptar una marca son de quien puede cambiar esa empresa (la propietaria, su back
 office, su gerenta y los administradores; si no tiene propietario, cualquiera del lado comercial). «Solo mira» no cambia nada. Desde Claude, lo mismo.
+
+«Novedades de tus empresas» en el Inicio, con la búsqueda diaria: los perfiles comerciales y los administradores, cada uno la suya. Producción,
+Logística, Depósito y Marketing no la tienen, y «Solo mira» no la puede activar. Los administradores ven, desde Claude, a quién le está corriendo.

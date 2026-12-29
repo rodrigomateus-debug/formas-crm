@@ -1,6 +1,7 @@
 import type { Ctx, Env, User } from './env';
 import { archivoParaClaude } from './bocetosClaude';
 import { llamarApi, type Exec } from './mcpPuente';
+import { claveLugar } from '../../web/src/rotuloPide';
 import { MOTIVOS, puedeControlar, puedeVerificar, veDeposito } from './deposito';
 
 // «Hoy en el depósito» desde Claude (perfil Depósito, 15/12/2026; deposito.ts, docs/DEPOSITO.md). Por la misma ruta que la
@@ -15,6 +16,12 @@ interface Tool {
 }
 
 const ETIQUETA = { type: 'boolean', description: 'si el cliente pide pegar también su propia etiqueta: true cuando la persona dice que ya está' };
+
+// Lo anotado para un lugar viene en todos los pedidos (en la pantalla la dirección se puede cambiar): `vale_aca` dice si rige en estas.
+function conVale<T extends { pide?: Array<{ lugar: string | null }> }>(c: T, calles: unknown[]): T {
+  const ks = new Set(calles.map((x) => claveLugar(String(x ?? ''))).filter(Boolean));
+  return c?.pide ? { ...c, pide: c.pide.map((p) => ({ ...p, vale_aca: !p.lugar || ks.has(p.lugar) })) } : c;
+}
 
 export const DEPOSITO_TOOLS: Tool[] = [
   {
@@ -48,7 +55,7 @@ export const DEPOSITO_TOOLS: Tool[] = [
       + '(deposito_dia o deposito_buscar_pdv; solo las de tipo entrega). Devuelve el destinatario, la dirección, quién recibe, el expreso, los productos, '
       + 'los bultos anotados y en `avisos` lo que falta o no está confirmado; y en `imprimir`, el enlace a la hoja lista para imprimir (se abre con '
       + 'la sesión del Hub). Si no hay bultos anotados, hay que pasar `bultos`. La cantidad se reparte sola en partes iguales entre los bultos (1.200 en 4: 300 en cada uno, y dice el total entre paréntesis); `repartir: false` deja solo el total. Con varios productos y sin saber en qué bultos van, el rótulo dice el contenido de toda la entrega: con `reparto` se dice a mano. Lo que se corrige acá (destinatario, dirección…) vale solo para esa '
-      + 'impresión: no cambia el pedido. En `cliente`: su orden de compra (`oc`), lo que pide sí o sí en el rótulo (`pide`) y, en cada producto, su `codigo` y su nombre (`en_cliente`; `recordado`: viene de otro pedido, conviene revisarlo). Si falta algo que pide, la hoja no sale: completalo con deposito_rotulo_cliente.',
+      + 'impresión: no cambia el pedido. En `cliente`: su orden de compra (`oc`), lo que pide sí o sí en el rótulo (`pide`; rige solo lo que dice `vale_aca: true`, lo demás es de otras direcciones) y, en cada producto, su `codigo` y su nombre (`en_cliente`; `recordado`: viene de otro pedido, conviene revisarlo). Si falta algo que pide, la hoja no sale: completalo con deposito_rotulo_cliente.',
     readOnly: true,
     ver: veDeposito,
     inputSchema: { type: 'object', properties: {
@@ -58,14 +65,15 @@ export const DEPOSITO_TOOLS: Tool[] = [
       destinatario: { type: 'string' }, calle: { type: 'string' }, localidad: { type: 'string', description: 'localidad, CP y provincia' }, contacto: { type: 'string', description: 'quién recibe y su teléfono' }, expreso: { type: 'string' },
     }, required: ['tarjeta'] },
     run: async (a, ctx, env, base, exec) => {
-      const r = await llamarApi(env, ctx, exec, 'GET', '/deposito/rotulos', { query: { tarjeta: String(a.tarjeta ?? '') } }) as object;
+      const r = await llamarApi(env, ctx, exec, 'GET', '/deposito/rotulos', { query: { tarjeta: String(a.tarjeta ?? '') } }) as { cliente: { pide: Array<{ lugar: string | null }> }; destinos: Array<{ calle: string }> };
       const q = new URLSearchParams();
       for (const k of ['tarjeta', 'destino', 'bultos', 'medida', 'destinatario', 'calle', 'localidad', 'contacto', 'expreso']) if (a[k] != null) q.set(k, String(a[k]));
       if (a.fragil) q.set('fragil', '1');
       if (a.etiqueta === true) q.set('etiqueta', '1');
       if (a.repartir === false) q.set('repartir', '0');
       if (a.reparto != null) q.set('reparto', JSON.stringify(a.reparto));
-      return { ...r, imprimir: `${base}/api/deposito/rotulos/hoja?${q}` };
+      const cuales = a.destino != null && r.destinos[Number(a.destino)] ? [r.destinos[Number(a.destino)]] : r.destinos;
+      return { ...r, cliente: conVale(r.cliente, a.calle ? [a.calle] : cuales.map((d) => d.calle)), imprimir: `${base}/api/deposito/rotulos/hoja?${q}` };
     },
   },
   {
@@ -90,17 +98,18 @@ export const DEPOSITO_TOOLS: Tool[] = [
     } },
     run: async (a, ctx, env, base, exec) => {
       if (!a.pdv) return llamarApi(env, ctx, exec, 'GET', '/deposito/rotulador', { query: { q: String(a.buscar ?? '') } });
-      const r = await llamarApi(env, ctx, exec, 'GET', '/deposito/rotulador/pdv', { query: { pdv: String(a.pdv) } }) as { entregas: unknown[] };
+      const r = await llamarApi(env, ctx, exec, 'GET', '/deposito/rotulador/pdv', { query: { pdv: String(a.pdv) } }) as { entregas: Array<{ calle: string }>; del_cliente: { pide: Array<{ lugar: string | null }> } };
       const q = new URLSearchParams({ pdv: String(a.pdv) });
       if (Array.isArray(a.entregas)) q.set('entregas', JSON.stringify(a.entregas));
       if (a.medida) q.set('medida', String(a.medida));
       if (a.etiqueta === true) q.set('etiqueta', '1');
-      return { ...r, expresos: undefined, imprimir: `${base}/api/deposito/rotulador/hoja?${q}` };
+      const calles = Array.isArray(a.entregas) ? a.entregas.map((e: { de?: number; calle?: string } | null) => e?.calle ?? r.entregas[Number(e?.de)]?.calle) : r.entregas.map((e) => e.calle);
+      return { ...r, del_cliente: conVale(r.del_cliente, calles), expresos: undefined, imprimir: `${base}/api/deposito/rotulador/hoja?${q}` };
     },
   },
   {
     name: 'deposito_rotulo_cliente',
-    description: 'Lo que pide el cliente en los rótulos de un pedido (`pedido_id`: `record_id` de deposito_rotulos o deposito_rotulador). Sin nada más, muestra lo que pide. '
+    description: 'Lo que pide el cliente en los rótulos de un pedido (`pedido_id`: `record_id` de deposito_rotulos o deposito_rotulador). Sin nada más, muestra lo que pide; con `calle`, `vale_aca` dice qué rige en esa dirección (lo que tiene `lugar` es solo de ese lugar). '
       + '`oc`: el número de su orden de compra (vacío: olvida el escrito a mano). `codigos`: cómo llama a cada producto; queda para sus próximos pedidos. '
       + '`igual`: por qué se imprime sin algo que pide; vale 12 horas. `anotar`: algo que pide SIEMPRE (rotulo_oc, rotulo_codigo o rotulo_etiqueta: pegar también la suya), para todas sus entregas (cliente), '
       + 'las suyas a una dirección (cliente_lugar) o todo lo que va a esa dirección, de quien sea (lugar). `quitar`: el id de uno. Anotá o quitá solo lo que la persona confirmó. '
@@ -120,7 +129,8 @@ export const DEPOSITO_TOOLS: Tool[] = [
       const calle = String(a.calle ?? '');
       if (a.contestar) await llamarApi(env, ctx, exec, 'POST', '/deposito/rotulos/pregunta', { body: { ...(a.contestar as Record<string, unknown>), record_id, calle } });
       if (a.olvidar_respuesta != null) await llamarApi(env, ctx, exec, 'DELETE', `/deposito/rotulos/respuesta/${Number(a.olvidar_respuesta)}`);
-      return llamarApi(env, ctx, exec, 'GET', `/deposito/rotulos/cliente/${record_id}`, { query: { calle } });
+      const r = await llamarApi(env, ctx, exec, 'GET', `/deposito/rotulos/cliente/${record_id}`, { query: { calle } }) as { pide: Array<{ lugar: string | null }> };
+      return calle ? conVale(r, [calle]) : r;
     },
   },
   {

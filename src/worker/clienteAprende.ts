@@ -105,7 +105,8 @@ export async function clienteParaRotular(env: Env, user: User, recordId: number 
   const c = await clienteDePedido(env.DB, recordId, nombre);
   const [pide, codigos] = await Promise.all([pideDe(env.DB, c), codigosDe(env.DB, c)]);
   const [oc, sabe] = await Promise.all([
-    ocDeRotulo(env, recordId, conFinnegans || pide.some((p) => p.tipo === 'rotulo_oc')),
+    // Lo anotado para un lugar viene en todos los pedidos: solo cuenta si la entrega va ahí.
+    ocDeRotulo(env, recordId, conFinnegans || entregas.some((e) => vigentes(pide, e.calle).some((p) => p.tipo === 'rotulo_oc'))),
     recordId ? aprender(env.DB, c, pide, entregas.map((e) => e.calle), user).catch((e) => { console.error('cliente-pide: preguntas', e); return null; }) : null,
   ]);
   ponerCodigos(entregas.flatMap((e) => e.productos), codigos, recordId);

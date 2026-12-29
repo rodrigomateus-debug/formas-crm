@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { BotonColapsar } from '../vistaControles';
+import { BotonColapsar, hayAbiertos } from '../vistaControles';
 import { Link } from 'react-router-dom';
 import {
   http, qs, useMeta, useToast, useAsync, olvidarMemoria, fmtMoney, fmtDate, fmtRelative, recordUrl, userName, Icon, Cargando, AvisoError, missingFor, faltaDato, formatValue, propOf, safeUrl, ACTIVITY_LABEL, TagChips,
@@ -7,11 +7,13 @@ import {
 } from '../lib';
 import { ChatDarwin, ChatWhatsApp, Modal, PropertyInput, UserAvatar, telDeDarwin } from '../components';
 import { Select } from '../Select';
+import { CotizadosTarjeta, type Cotizado } from './Cotizados';
+import { useProductosAbiertos } from './PedidosProductos';
 import { siGano } from '../Chispin';
 
 // Lo que el servidor agrega a cada tarjeta: contacto y empresa asociados y la próxima actividad.
 export interface CardInfo { contact?: { id: number; name: string; phone?: string | null }; company?: { id: number; name: string; domain?: string | null }; next?: { type: string; subject: string; at: string } }
-type Card = CrmRecord & { card?: CardInfo };
+type Card = CrmRecord & { card?: CardInfo; cotizados?: Cotizado[] };
 interface Column { stage: Stage; total: number; amount: number; weighted: number; deals: Card[] }
 
 // «Ordenar por» del tablero (como en HubSpot). Se guarda en la vista junto con el orden de la tabla.
@@ -90,6 +92,7 @@ export default function Board({ pipelineId, q, groups, sort, dir, onSort, tools,
   const [ask, setAsk] = useState<{ deal: CrmRecord; stage: Stage; missing: string[] } | null>(null);
   const [loadingMore, setLoadingMore] = useState<string | null>(null);
   const colapso = useColapso(`crm.board.collapsed.${pipelineId}`, vacias);
+  const productos = useProductosAbiertos('crm.negocios.tablero.productos');
   const params = { pipeline: pipelineId, q, closed_days: closedDays, groups: groups?.length ? groups : undefined, sort, dir };
   const url = `/board${qs(params)}`;
   const board = useAsync(() => http<{ pipeline: Pipeline; columns: Column[] }>('GET', url),
@@ -103,6 +106,8 @@ export default function Board({ pipelineId, q, groups, sort, dir, onSort, tools,
   // Cada respuesta del tablero es una versión nueva: una página de «Cargar más» que llega tarde no se suma a otra consulta.
   const version = useRef(0);
   useEffect(() => { version.current++; setLoadingMore(null); if (board.data) setCols(board.data.columns); }, [board.data]);
+  const conProds = cols.flatMap((c) => (colapso.cerrada(c.stage.id, c.total) ? [] : c.deals.filter((d) => d.cotizados?.length)));
+  const prodsAbiertos = hayAbiertos(conProds, productos.abierto, !productos.cerrados);
   const sum = cols.reduce((a, c) => ({ n: a.n + c.total, amount: a.amount + c.amount, weighted: a.weighted + c.weighted }), { n: 0, amount: 0, weighted: 0 });
   useEffect(() => { if (board.data) onTotal?.(sum.n); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [sum.n, board.data]);
   // Total y ponderado, en la barra de abajo al lado de cuántos negocios hay: un solo lugar (pedido de Rodrigo del 10/12/2026).
@@ -165,6 +170,8 @@ export default function Board({ pipelineId, q, groups, sort, dir, onSort, tools,
       </div>
       <div className="toolbar vista">
         <SortPick type="deal" sort={sort} dir={dir} onSort={onSort} />
+        {conProds.length > 0 && <BotonColapsar abierto={prodsAbiertos} onChange={(abrir) => productos.todos(abrir, conProds)} que="productos"
+          title={prodsAbiertos ? 'Tarjetas compactas, solo con las fotos' : 'Mostrar en cada tarjeta los productos cotizados'} />}
         <BotonVacias value={vacias} onChange={onVacias} />
         <div className="search a-la-derecha"><Icon name="search" /><input className="input" placeholder="Buscar negocios…" aria-label="Buscar" value={search} onChange={(e) => onSearch(e.target.value)} /></div>
       </div>
@@ -192,7 +199,8 @@ export default function Board({ pipelineId, q, groups, sort, dir, onSort, tools,
             </div>
             <div className="col-body">
               {c.deals.map((d) => <DealCard key={d.id} d={d} cardProps={cardProps} on={openId === d.id} dragging={dragId === d.id}
-                sel={!!selected?.has(d.id)} selecting={!!selected?.size} canSelect={!!onSelect} acciones={acciones} />)}
+                sel={!!selected?.has(d.id)} selecting={!!selected?.size} canSelect={!!onSelect} acciones={acciones}
+                prodsAbiertos={!!d.cotizados?.length && productos.abierto(d)} onProds={productos.alternar} />)}
               {c.total > c.deals.length && (
                 <button className="btn sm ghost more" disabled={loadingMore === c.stage.id} onClick={() => loadMore(c)}>
                   {loadingMore === c.stage.id ? 'Cargando…' : `Cargar más (quedan ${(c.total - c.deals.length).toLocaleString('es-AR')})`}
@@ -215,8 +223,8 @@ export default function Board({ pipelineId, q, groups, sort, dir, onSort, tools,
 // días en la etapa y atajos (Darwin, nota, tarea).
 export interface CardActions { onOpen?: (id: number, compose?: Activity['type']) => void; onSelect?: (id: number) => void; setDragId?: (id: number | null) => void }
 
-const DealCard = memo(function DealCard({ d, cardProps, on, dragging, sel, selecting, canSelect, acciones }: {
-  d: Card; cardProps: string[]; on: boolean; dragging: boolean; sel: boolean; selecting: boolean; canSelect: boolean; acciones: { current: CardActions };
+const DealCard = memo(function DealCard({ d, cardProps, on, dragging, sel, selecting, canSelect, acciones, prodsAbiertos, onProds }: {
+  d: Card; cardProps: string[]; on: boolean; dragging: boolean; sel: boolean; selecting: boolean; canSelect: boolean; acciones: { current: CardActions }; prodsAbiertos: boolean; onProds: (id: number) => void;
 }) {
   const { meta } = useMeta();
   const onOpen = (id: number, t?: Activity['type']) => acciones.current.onOpen?.(id, t);
@@ -273,6 +281,7 @@ const DealCard = memo(function DealCard({ d, cardProps, on, dragging, sel, selec
           {stale && <Icon name="timer" size={12} />} {ultima ? fmtRelative(ultima, true) : ''}
         </span>
       </div>
+      <CotizadosTarjeta productos={d.cotizados} nombre={d.name} abierto={prodsAbiertos} onToggle={() => onProds(d.id)} />
     </div>
   );
 });

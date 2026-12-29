@@ -191,6 +191,7 @@ export const BETA: FuncionBeta[] = [
       { texto: 'Personas que investigaron 3 empresas o más',
         sql: `SELECT COUNT(*) AS n FROM (SELECT v.user_id FROM empresa_investigaciones v JOIN users u ON u.id = v.user_id
           WHERE v.terminada_at IS NOT NULL AND u.role <> 'admin' GROUP BY v.user_id HAVING COUNT(DISTINCT v.company_id) >= 3)`, meta: 2 },
+      { texto: 'Personas a las que les corrió la búsqueda diaria esta semana', sql: "SELECT COUNT(*) AS n FROM investigacion_diaria WHERE activa = 1 AND ultima_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days')", meta: 3 },
       { texto: 'Posibles pedidos que terminaron en una tarea', sql: 'SELECT COUNT(*) AS n FROM empresa_info WHERE tarea_id IS NOT NULL', meta: 5 },
       // Si descartan mucho, la lista de lo que hay que buscar está mal. Con menos de 20 datos no dice nada.
       { texto: 'Posibles pedidos y novedades descartados', pct: true, maximo: true, meta: 30,

@@ -5082,6 +5082,23 @@ button.chip-sin-logo { cursor: pointer; }
 .como-trabaja-grupo { display: flex; align-items: center; gap: 8px; }
 .como-trabaja-botones { display: flex; justify-content: flex-end; gap: 8px; }
 
+/* Productos cotizados en el negocio (Cotizados.tsx). */
+.cotizado { display: grid; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--ui-line); font-size: 13px; }
+.cotizado:last-child { border-bottom: 0; }
+.cotizado-fila { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.cotizado-fila > .grow { min-width: 0; }
+.cotizado-fila > :first-child { flex: none; }
+.cotizado-linea { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; min-height: 22px; }
+.cotizado-linea > .tag, .cotizado-linea > .btn { flex: none; }
+.cotizado-linea > .btn { margin: -4px -8px -4px 0; }
+.cotizado-nombre { font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; }
+.cotizado-duda { display: grid; gap: 8px; padding-left: 50px; overflow-wrap: anywhere; }
+.cotizado-pie { padding: 10px 16px; overflow-wrap: anywhere; }
+.cotizado-pie + .cotizado-pie { padding-top: 0; }
+.ped-hijos .cotizado-fila { align-items: flex-start; gap: 8px; }
+.ped-hijos .cotizado-fila .tag { margin-top: 4px; }
+.cot-movil .cotizado { padding-inline: 14px; font-size: 14px; }
+
 /* «Información» de la empresa (InformacionEmpresa.tsx) */
 .inv-cab { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .inv-cab .input { flex: 1 1 220px; min-width: 0; }
@@ -5107,3 +5124,22 @@ button.chip-sin-logo { cursor: pointer; }
   .inv-acc { grid-column: 2; margin-top: 6px; }
   .inv-dat > div { grid-template-columns: 1fr; gap: 0; }
 }
+
+/* «Novedades de tus empresas» en el Inicio (NovedadesEmpresas.tsx) */
+.nov { margin-bottom: 16px; }
+.nov .panel-body > :first-child { margin-top: 0; }
+.nov p { margin: 0 0 12px; }
+.nov ul { list-style: none; margin: 0 0 4px; padding: 0; }
+.nov li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--ui-line); }
+.nov li:last-child { border-bottom: 0; }
+.nov .panel-body > :last-child { margin-bottom: 0; }
+.nov ul:first-child li:first-child { padding-top: 0; }
+.nov ul:last-child li:last-child { padding-bottom: 0; }
+.nov li b { display: block; font-weight: 600; margin-top: 2px; }
+.nov li p { margin: 2px 0 0; color: var(--ui-ink-2); overflow-wrap: anywhere; }
+.nov-acc { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.nov li .nov-acc { gap: 4px; }
+.nov-ajustes { margin-bottom: 12px; }
+.nov-cuantas { display: inline-flex; align-items: center; gap: 8px; }
+.nov-cuantas .input { width: 76px; }
+@media (max-width: 720px) { .nov li { grid-template-columns: 1fr; gap: 8px; } }

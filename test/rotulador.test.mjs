@@ -108,6 +108,12 @@ test('rotulador: desde Claude, con una entrega dividida, y sin tocar nada del Hu
   const porBulto = (xs) => mal(JSON.stringify([{ de: 0, bultos: 2, productos: [{ nombre: 'Taza inventada', cantidad: 120, por_bulto: xs }] }]));
   assert.match((await porBulto([100, 20])).data, /<b>100<\/b>[^]*<b>20<\/b>/);
   assert.match((await porBulto([100, 10])).data.error, /suman 110 y son 120/);
+  // Cuántos entran por bulto: los bultos se calculan.
+  const entran = (c) => mal(JSON.stringify([{ de: 0, ...c }])), taza = (k) => ({ nombre: 'Taza inventada', cantidad: 120, entran: k });
+  const con = (await entran({ productos: [taza(50)] })).data;
+  assert.equal(rotulos(con), 3); assert.match(con, /<b>50<\/b>[^]*<b>50<\/b>[^]*<b>20<\/b>/);
+  assert.match((await entran({ productos: [taza(50)], bultos: 5 })).data.error, /son 3 bultos/);
+  assert.match((await entran({ productos: [taza(50), { nombre: 'Gorra', cantidad: 5 }] })).data.error, /Falta decir.*Gorra/);
   for (const x of ['{', '[]', '[null]', '[{"de":9,"bultos":1}]', '[{"de":0,"bultos":150},{"de":0,"bultos":150}]']) assert.equal((await mal(x)).status, 400, x);
   assert.ok(!(await mal(JSON.stringify([{ de: 0, bultos: 1, calle: '<img src=x>' }]))).data.includes('<img'));
   assert.equal((await pedir(p.n)).data.entregas[0].productos[0].cantidad, 120);
@@ -168,6 +174,18 @@ test('rotulador: la pantalla, en la compu y en el celular', { skip: navegador ? 
       const chicos = await q.evaluate(() => [...document.querySelectorAll('main .btn, main .input')].filter((e) => e.offsetParent && e.getBoundingClientRect().height < 44).map((e) => e.getAttribute('aria-label') || e.textContent));
       assert.deepEqual(chicos, [], 'con el dedo, 44 px o más');
     }
+
+    // Cuántos entran por bulto: con todos los productos, los bultos salen solos; si se dividió, se vuelven a calcular al borrar.
+    const entran = (n) => una.getByLabel(`Cuántos entran por bulto de ${n} inventada`);
+    await entran('Taza').fill('50');
+    await una.getByText(/falta la cantidad o cuántos entran de Gorra inventada/).waitFor();
+    await entran('Gorra').fill('1000');
+    assert.equal(await una.getByRole('textbox', { name: 'Bultos', exact: true }).inputValue(), '4', '3 de tazas y 1 de gorras');
+    await una.getByText(/50 en 2 bultos y 20 en 1/).waitFor();
+    await ancho(); await foto('9-entran');
+    await una.getByRole('textbox', { name: 'Bultos', exact: true }).fill('6');
+    assert.equal(await entran('Taza').inputValue(), '', 'con otros bultos, lo que entra ya no vale');
+    await una.getByRole('textbox', { name: 'Bultos', exact: true }).fill('');
 
     // Dividir: 40 tazas a otra dirección, por expreso.
     await una.getByRole('button', { name: 'Dividir entrega' }).click();

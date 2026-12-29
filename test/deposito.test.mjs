@@ -321,6 +321,15 @@ test('perfil Depósito: control por producto, cuántos llegaron, bultos y verifi
   assert.deepEqual(cronPdv.bultos_pdv.entra, { c40: 4, c60: 2, otros: 0 });
   assert.equal((await bul([{ cantidad: 1, medida: 'gigante' }])).status, 400);
   assert.equal((await bul([{ cantidad: 1, medida: '40x30', productos: ['no-existe:entrega'] }])).status, 404);
+  // Cuántos entran por bulto (29/12/2026): los bultos se calculan, y queda guardado para los rótulos. Solo en los de un producto.
+  const lleva = entra.productos.find((p) => p.id === taza.id).cantidad;
+  r = await bul([{ medida: '40x30', productos: [taza.id], por_caja: lleva - 1 }]);
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual([r.data.renglones[0].cantidad, r.data.renglones[0].por_caja, r.data.bultos.c40], [2, lleva - 1, 2]);
+  conR = (await call('GET', `/deposito/dia?fecha=${DIA}`, undefined, D)).data.tarjetas.find((t) => t.clave === entra.clave);
+  assert.equal(conR.renglones[0].por_caja, lleva - 1);
+  assert.equal((await bul([{ medida: '40x30', productos: [taza.id], por_caja: 0 }])).status, 400);
+  assert.equal((await bul([{ cantidad: 1, medida: '40x30', por_caja: 5 }])).status, 400);
   // Si Logística cambia los bultos desde el Cronograma, el detalle deja de valer.
   assert.equal((await call('POST', '/cronograma/bultos', { claves: entra.productos.flatMap((p) => p.ids), c40: 4 }, L)).status, 200);
   conR = (await call('GET', `/deposito/dia?fecha=${DIA}`, undefined, D)).data.tarjetas.find((t) => t.clave === entra.clave);

@@ -62,13 +62,17 @@ bultos dice «**300** Taza (1.200 en los 4 bultos)». Se puede apagar, y entonce
 
 - Si no da exacta, los primeros llevan uno más: 1.000 en 3 son 334, 333 y 333. Siempre suma el total.
 - Si la entrega lleva una parte del PDV, también lo dice: «(800 en los 4 bultos, 1.200 en el PDV)».
+- **Cuántos entran por bulto** (29/12/2026): se dice cuántos entran y los bultos se calculan; el último lleva lo que sobra (5.000 de a 300: 16 de
+  300 y 1 de 200). En el Rotulador, al lado de cada producto: hay que decirlo de todos, porque cada producto va en sus propias cajas. Si se
+  escriben otros bultos, valen esos. En Depósito se guarda con los bultos y llega a los rótulos ya dicho. La cuenta es una sola
+  (`web/src/porBulto.ts`). Si no cierra porque cambió la cantidad del pedido, el rótulo dice el total y no cuánto va en cada uno.
 - **Varios productos**: si la mesa anotó en qué bultos va cada uno, se reparte entre los suyos. Si no se sabe, el rótulo dice el contenido de
   toda la entrega y «Decir qué va en cada bulto» deja cargarlo. No se inventa: una caja con el contenido equivocado es peor que una que
   dice el total.
 - Se puede cambiar bulto por bulto. Si no suma lo que lleva la entrega, o un bulto queda vacío, no imprime y dice cuál. Si cambian los
   bultos o las cantidades, se vuelve a repartir solo.
 - Con menos unidades que bultos no se reparte. Si el nombre es tan largo que no entra, se deja afuera lo que va entre paréntesis.
-- Conector: `repartir: false` lo apaga; a mano, `reparto` en `deposito_rotulos` y `por_bulto` en `deposito_rotulador`.
+- Conector: `repartir: false` lo apaga; a mano, `reparto` en `deposito_rotulos` y `por_bulto` o `entran` en `deposito_rotulador`.
 
 ## El dibujo
 

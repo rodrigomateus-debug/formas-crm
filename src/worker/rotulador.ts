@@ -11,9 +11,10 @@ import { conRenglones, tarjetasDeposito, veDeposito } from './deposito';
 import { lugar, mapsConfigurado, sugerencias } from './direcciones';
 import { likeContiene, likeEmpieza, sinTildesSql } from './like';
 import { guardarDestino } from './recorridos';
-import { destinoDe, limpio, pdvRotulo, proveedoresDe, sinParada, totalesDe, unidadRotulo, type DestinoRotulo } from './rotulos';
+import { destinoDe, limpio, pdvRotulo, proveedoresDe, renglonesRotulo, sinParada, totalesDe, unidadRotulo, type DestinoRotulo } from './rotulos';
 import { armarBultos, faltaReparto, faltaRotulo, htmlEntregas, MAX_ROTULOS, medidaRotulo, totalRenglones, type DatosRotulo, type ProductoRotulo, type RenglonRotulo, type Reparto } from '../../web/src/rotulo';
 import { totalBultos } from '../../web/src/bultos';
+import { bultosPara } from '../../web/src/porBulto';
 
 const exigir = (user: User) => { if (!veDeposito(user)) throw new HttpError(403, 'Los rótulos son de los perfiles Depósito, Logística y Producción.'); };
 const VIVO = "estado NOT IN ('anulado', 'anulada', 'cancelado')";
@@ -77,7 +78,7 @@ export async function pdvParaRotular(env: Env, user: User, q: unknown) {
     if (!destinos.length) destinos.push({ d: sinParada(t, t.productos.every((p) => p.ids.every((id) => retira.has(id))), proveedores, totales), hecha: t.hecho });
     // Con varios lugares el mismo día, los bultos anotados son de todos juntos: no se sabe cuántos van a cada uno.
     const uno = destinos.length === 1;
-    const renglones = uno ? (t.renglones ?? []).map((r) => ({ cantidad: r.cantidad, productos: r.productos })) : [];
+    const renglones = uno ? renglonesRotulo(t) : [];
     for (const { d, hecha } of destinos) entregas.push({ ...d, fecha: t.fecha === SIN_FECHA ? null : t.fecha, hecha, renglones, bultos: uno ? totalBultos(t.bultos) || totalRenglones(renglones) || null : null });
   }
   return { pdv: pdvRotulo(cab.npdv), cliente: limpio(cab.cliente), unidad: unidadRotulo(cab.unidad), hoy: hoyBsAs(), entregas,
@@ -99,20 +100,28 @@ export async function hojaRotulador(env: Env, user: User, q: Record<string, stri
     const campo = (k: typeof CAMPOS[number]) => (x?.[k] == null ? de?.[k] ?? '' : limpio(x[k]));
     const d: DatosRotulo = { destinatario: campo('destinatario'), contacto: campo('contacto'), calle: campo('calle'), localidad: campo('localidad'), expreso: campo('expreso'), pdv: r.pdv, unidad: r.unidad, fragil: x?.fragil === true };
     const propios = Array.isArray(x?.productos);
-    const n = x?.bultos == null ? de?.bultos ?? 0 : Number(x.bultos);
     // `por_bulto`: cuánto va en cada bulto, dicho a mano. Si uno lo trae, lo tienen que traer todos los que tienen cantidad.
-    const manual: Reparto = {};
+    // `entran`: cuántos entran por bulto; con eso, los bultos se calculan (porBulto.ts).
+    const manual: Reparto = {}, entran: Array<number | null> = [];
     const productos: ProductoRotulo[] = propios ? (x!.productos as Array<Record<string, unknown> | null>).slice(0, 200).map((p, j) => {
       const nombre = nombreParaImpresor(limpio(p?.nombre)), cantidad = p?.cantidad == null || !Number.isFinite(Number(p.cantidad)) ? null : Number(p.cantidad);
+      entran.push(p?.entran == null ? null : Number(p.entran));
       if (Array.isArray(p?.por_bulto)) manual[j] = p.por_bulto.map(Number);
       return { id: String(j), nombre, cantidad, total: de?.productos.find((y) => y.nombre === nombre)?.total ?? null };
     }).filter((p) => p.nombre) : de?.productos ?? [];
     const aMano = Object.keys(manual).length > 0;
+    const calculados = entran.some((k) => k != null) ? productos.map((p): RenglonRotulo => {
+      const k = entran[Number(p.id)];
+      if (k == null || !(k > 0) || !p.cantidad) throw new HttpError(400, `Falta decir la cantidad y cuántos entran por bulto de ${p.nombre}.`);
+      return { cantidad: bultosPara(p.cantidad, k), productos: [p.id], por_caja: k };
+    }) : null;
+    if (calculados && (x?.bultos != null && Number(x.bultos) !== totalRenglones(calculados))) throw new HttpError(400, `Con lo que entra por bulto son ${totalRenglones(calculados)} bultos, no ${String(x.bultos)}.`);
+    const n = calculados ? totalRenglones(calculados) : x?.bultos == null ? de?.bultos ?? 0 : Number(x.bultos);
     const sin = aMano ? productos.find((p) => p.cantidad != null && !manual[p.id]) : undefined;
     const falta = faltaRotulo(d, n) || (sin ? `Falta decir cuánto de ${sin.nombre} va en cada bulto.` : aMano ? faltaReparto(productos, n, manual) : '');
     if (falta) throw new HttpError(400, pedidas.length > 1 ? `Entrega ${i + 1}: ${falta}` : falta);
     total += n;
-    return { d, bultos: armarBultos(productos, propios ? [] : de?.renglones ?? [], n, { repartir: x?.repartir !== false, manual: aMano ? manual : null }) };
+    return { d, bultos: armarBultos(productos, calculados ?? (propios ? [] : de?.renglones ?? []), n, { repartir: x?.repartir !== false, manual: aMano ? manual : null }) };
   });
   if (total > MAX_ROTULOS) throw new HttpError(400, `Son hasta ${MAX_ROTULOS} rótulos por vez.`);
   return htmlEntregas(hojas, medidaRotulo(q.medida).id, { barra: true });

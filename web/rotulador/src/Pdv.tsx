@@ -8,7 +8,7 @@ import { RepartoBultos } from '../../src/rotuloReparto';
 import { AyudaImpresora } from '../../src/rotuloAyuda';
 import { guardarPapel, imprimir, papelGuardado } from '../../src/rotuloImprimir';
 import { dia } from './App';
-import { aNumero, borrar, bultosDe, conCambio, delHub, dividir, enBlanco, faltaEnBultos, firma, guardarBorrador, leerBorrador, nuevoId, productosDe, totalesDe, type Campos, type DatosPdv, type Entrega, type Totales } from './entregas';
+import { aNumero, borrar, bultosDe, calculados, conCambio, delHub, dividir, enBlanco, faltaEnBultos, firma, guardarBorrador, leerBorrador, nuevoId, productosDe, totalesDe, type Campos, type DatosPdv, type Entrega, type Totales } from './entregas';
 
 const CAMPOS: Array<{ k: keyof Campos; nombre: string }> = [
   { k: 'destinatario', nombre: 'Destinatario' }, { k: 'contacto', nombre: 'Quién recibe y teléfono' },
@@ -135,6 +135,9 @@ function Tarjeta({ e, n, totales, sola, viendo, poner, onVer, onQuitar, onDividi
   const deMas = productos.some((p) => { const q = cuanto(p.id), hay = aNumero(p.cantidad); return q !== true && hay != null && q > hay; });
   const pasan = productos.filter((p) => cuanto(p.id) !== 0);
   const pasaTodo = productos.length > 0 && productos.every((p) => { const q = cuanto(p.id), hay = aNumero(p.cantidad); return q === true || (hay != null && q >= hay); });
+  // Con cuántos entran de cada uno, los bultos se calculan; si falta alguno, se dice cuál.
+  const sinDecir = productos.filter((p) => !aNumero(e.entran?.[p.id] ?? '') || !aNumero(p.cantidad));
+  const ayudaEntran = !calculados(e) && sinDecir.length < productos.length ? `Para calcular los bultos falta la cantidad o cuántos entran de ${sinDecir.map((p) => p.nombre).join(', ')}.` : '';
   const ponerProducto = (id: string, c: { nombre?: string; cantidad?: string }) => poner({ productos: e.productos.map((p) => (p.id === id ? { ...p, ...c } : p)) });
   return (
     <section className={`rtl-tarjeta${viendo ? ' viendo' : ''}${e.imprime ? '' : ' no-va'}`} data-entrega={e.id} aria-label={`Entrega ${n}`} onFocus={onVer}>
@@ -162,18 +165,20 @@ function Tarjeta({ e, n, totales, sola, viendo, poner, onVer, onQuitar, onDividi
           {CAMPOS.map((c) => (c.k === 'calle' ? <CampoDireccion key={c.k} etiqueta={c.nombre} valor={e.calle} onTexto={(calle) => poner({ calle })} onElegir={(d) => poner({ calle: d.calle, localidad: d.localidad })} campo="calle" />
             : c.k === 'expreso' ? <CampoExpreso key={c.k} etiqueta={c.nombre} valor={e.expreso} onCambia={(expreso) => poner({ expreso })} />
               : <label key={c.k} className="field" data-campo={c.k}>{c.nombre}<input className="input" value={e[c.k]} maxLength={200} onChange={(x) => poner({ [c.k]: x.target.value })} /></label>))}
-          <div className="rtl-bultos"><label className="field" data-campo="bultos">Bultos<input className="input" inputMode="numeric" value={e.bultos} onChange={(x) => poner({ bultos: x.target.value.replace(/\D/g, '').slice(0, 3) })} /></label>
+          <div className="rtl-bultos"><label className="field" data-campo="bultos">Bultos<input className="input" inputMode="numeric" value={e.bultos} onChange={(x) => poner({ bultos: x.target.value.replace(/\D/g, '').slice(0, 4) })} /></label>
             <label className="rot-fragil"><input type="checkbox" checked={e.fragil} onChange={(x) => poner({ fragil: x.target.checked })} />Frágil</label></div>
         </div>
         <div className="rtl-productos" role="group" aria-label="Productos">
-          <div className="rtl-prod-cab"><span>Cantidad</span><span>Producto</span></div>
+          <div className="rtl-prod-cab"><span>Cantidad</span><span>Producto</span><span>Entran por bulto</span></div>
           {e.productos.map((p) => <div key={p.id} className="rtl-prod">
             <input className="input" inputMode="decimal" value={p.cantidad} aria-label={`Cantidad de ${p.nombre || 'producto nuevo'}`} onChange={(x) => ponerProducto(p.id, { cantidad: x.target.value.replace(/[^\d,]/g, '').slice(0, 9) })} />
             <textarea className="input" rows={1} value={p.nombre} maxLength={200} aria-label="Nombre del producto" onKeyDown={(x) => { if (x.key === 'Enter') x.preventDefault(); }} onChange={(x) => ponerProducto(p.id, { nombre: x.target.value.replace(/\s*\n\s*/g, ' ') })} />
+            <label className="rtl-entran"><span>Entran por bulto</span><input className="input" inputMode="decimal" value={e.entran?.[p.id] ?? ''} placeholder="0" aria-label={`Cuántos entran por bulto de ${p.nombre || 'producto nuevo'}`} onChange={(x) => poner({ entran: { ...e.entran, [p.id]: x.target.value.replace(/[^\d,]/g, '').slice(0, 7) } })} /></label>
             {totales.has(p.id) && <span className="rtl-total">{totales.get(p.id)!.toLocaleString('es-AR')} en todo el PDV</span>}
             <BotonIcono icono="x" titulo={`Sacar ${p.nombre || 'el producto'}`} onClick={() => poner({ productos: e.productos.filter((y) => y.id !== p.id) })} />
           </div>)}
           <BotonAgregar onClick={() => poner({ productos: [...e.productos, { id: nuevoId(), nombre: '', cantidad: '' }] })}>Agregar producto</BotonAgregar>
+          {ayudaEntran && <p className="rtl-ayuda" role="status">{ayudaEntran}</p>}
           <RepartoBultos productos={productosDe(e, totales)} renglones={e.renglones} bultos={Number(e.bultos) || 0} repartir={e.repartir !== false} manual={e.reparto ?? null} onRepartir={(repartir) => poner({ repartir })} onManual={(reparto) => poner({ reparto })} />
         </div>
       </>}

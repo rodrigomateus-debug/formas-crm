@@ -9,7 +9,7 @@ import { build } from 'esbuild';
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
 const DIA = '2026-11-18';
-const { outputFiles } = await build({ stdin: { contents: "export * from './web/src/rotulo'; export * from './web/src/rotuloMarca';", resolveDir: process.cwd(), loader: 'ts' }, bundle: true, write: false, format: 'esm' });
+const { outputFiles } = await build({ stdin: { contents: "export * from './web/src/rotulo'; export * from './web/src/porBulto'; export * from './web/src/rotuloMarca';", resolveDir: process.cwd(), loader: 'ts' }, bundle: true, write: false, format: 'esm' });
 const R = await import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString('base64')}`);
 
 let navegador = null, motivo = '';
@@ -49,6 +49,29 @@ test('rótulos: qué dice cada caja', () => {
   assert.match(R.faltaRotulo(d, 201), /200/);
   // Lo escrito nunca entra como HTML.
   assert.ok(!R.htmlRotulos({ ...d, destinatario: '<img src=x>' }, x, '100x100').includes('<img'));
+});
+
+test('rótulos: con cuántos entran por bulto, el último lleva lo que sobra', () => {
+  const p = [{ id: 'a', nombre: 'Llavero', cantidad: 5000 }], r = (cantidad, por_caja) => ({ cantidad, productos: ['a'], ...(por_caja ? { por_caja } : {}) });
+  const van = (rs, q = 5000) => R.armarBultos([{ ...p[0], cantidad: q }], rs, R.totalRenglones(rs)).map((b) => b.items[0].cantidad);
+  assert.equal(R.bultosPara(5000, 300), 17);
+  assert.deepEqual(van([r(17, 300)]), [...Array(16).fill(300), 200]);
+  assert.equal(R.textoPorBulto(van([r(17, 300)])), '16 bultos de 300 y 1 de 200');
+  // En dos medidas, y con una sin decir cuántos entran: esas llevan lo que queda.
+  assert.deepEqual(van([r(10, 300), r(4, 500)]), [...Array(10).fill(300), ...Array(4).fill(500)]);
+  assert.deepEqual(van([r(10, 300), r(3)]), [...Array(10).fill(300), 667, 667, 666]);
+  // Si no cierra (cambió la cantidad del pedido), el rótulo no inventa: dice el total.
+  assert.deepEqual(van([r(2, 300)]), [null, null]); assert.deepEqual(van([r(3, 300)], 600), [null, null, null]); assert.deepEqual(van([r(1, 300)]), [null]);
+  // A mano arranca de lo que ya se dijo.
+  assert.deepEqual(R.repartoInicial(p, [r(17, 300)], 17).a.slice(-2), [300, 200]);
+  // Mientras se carga: los bultos salen solos, menos bultos deja el resto para otra medida y más bultos anula cuántos entran.
+  assert.deepEqual(R.conEntran(5000, [{ cantidad: null }], 0, 300), { cantidad: 17, por_caja: 300 });
+  assert.deepEqual(R.conBultos(5000, [{ cantidad: 17, por_caja: 300 }], 0, 10), { cantidad: 10, por_caja: 300 });
+  assert.deepEqual(R.conBultos(5000, [{ cantidad: 17, por_caja: 300 }], 0, 20), { cantidad: 20, por_caja: null });
+  assert.deepEqual(R.conEntran(5000, [{ cantidad: 10, por_caja: 300 }, { cantidad: null }], 1, 500), { cantidad: 4, por_caja: 500 });
+  assert.match(R.resumenBultos(5000, [{ cantidad: 10, por_caja: 300 }]).texto, /Faltan 2\.000/);
+  assert.match(R.resumenBultos(100, [{ cantidad: 3, por_caja: 100 }]).texto, /Sobran/);
+  assert.deepEqual(R.resumenBultos(20000, [{ cantidad: null, por_caja: 1 }]).mal, true);
 });
 
 test('rótulos: la cantidad se reparte entre los bultos y siempre suma el total', () => {

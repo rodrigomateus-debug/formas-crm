@@ -5,6 +5,7 @@
 // Reglas de la térmica: negro puro (sin grises ni tramas), letra de 7 pt para arriba y trazos de 0,25 mm o más (2 puntos a
 // 203 dpi). Cada módulo del QR mide 0,75 mm: 6 puntos justos a 203 dpi, para que no salgan desparejos.
 import { LOGO, LOGO_VISTA, QR, QR_LADO } from './rotuloMarca';
+import { llenar, partes } from './porBulto';
 
 // `nota`: lo que lleva la entrega entera y el PDV, para que se entienda la cantidad de la caja.
 export interface ItemRotulo { cantidad: number | null; nombre: string; nota?: string }
@@ -28,7 +29,8 @@ export const medidaRotulo = (id: unknown) => MEDIDAS_ROTULO.find((m) => m.id ===
 // «Bultos totales». Con un solo producto, está en todas. Si no se sabe qué va en cada caja, todas dicen el contenido entero.
 // `total`: lo que lleva todo el PDV de ese producto, si se sabe.
 export interface ProductoRotulo { id: string; nombre: string; cantidad: number | null; total?: number | null }
-export interface RenglonRotulo { cantidad: number; productos: string[] }
+// `por_caja`: cuántos entran en cada una de esas cajas, si se dijo (porBulto.ts): la última lleva lo que sobra.
+export interface RenglonRotulo { cantidad: number; productos: string[]; por_caja?: number }
 export const MAX_ROTULOS = 200;
 // Cuánto va en cada caja (pedido de Rodrigo del 29/12/2026). `repartir`: la cantidad se divide en partes iguales entre las cajas
 // del producto (1.000 en 3: 334, 333 y 333). `manual`: lo que dijo la persona, por producto y en el orden de las cajas.
@@ -37,7 +39,6 @@ export interface OpcionesReparto { repartir?: boolean; manual?: Reparto | null }
 const cuentan = (rs: RenglonRotulo[]) => { const aMano = rs.filter((r) => r.productos.length !== 1); return aMano.length ? aMano : rs; };
 export const totalRenglones = (rs: RenglonRotulo[]) => cuentan(rs).reduce((n, r) => n + r.cantidad, 0);
 const cuantas = (total: number) => Math.min(MAX_ROTULOS, Math.max(0, Math.floor(total) || 0));
-const partes = (q: number, k: number) => Array.from({ length: k }, (_, i) => Math.floor(q / k) + (i < q % k ? 1 : 0));
 
 // Qué productos van en cada caja; null: no se sabe.
 function enCadaCaja(productos: ProductoRotulo[], renglones: RenglonRotulo[], de: number): Array<ProductoRotulo[] | null> {
@@ -47,28 +48,31 @@ function enCadaCaja(productos: ProductoRotulo[], renglones: RenglonRotulo[], de:
     return Array.from({ length: r.cantidad }, () => (suyos.length ? suyos : productos.length === 1 ? productos : null));
   });
 }
+// Cuántos entran en cada caja, si se dijo; vale solo si las cajas son las anotadas.
+const topesDe = (renglones: RenglonRotulo[], de: number): Array<number | null> => (totalRenglones(renglones) !== de ? Array.from({ length: de }, () => null)
+  : cuentan(renglones).flatMap((r) => Array.from({ length: r.cantidad }, () => (r.productos.length === 1 && r.por_caja) || null)));
 export const seSabeQueVa = (productos: ProductoRotulo[], renglones: RenglonRotulo[], total: number) => enCadaCaja(productos, renglones, cuantas(total)).every(Boolean);
 
 export function armarBultos(productos: ProductoRotulo[], renglones: RenglonRotulo[], total: number, { repartir = true, manual }: OpcionesReparto = {}): BultoRotulo[] {
   const de = cuantas(total);
   const suyos = manual ? Array.from({ length: de }, (_, i) => productos.filter((p) => !manual[p.id] || manual[p.id][i] > 0)) : enCadaCaja(productos, renglones, de);
-  const divide = repartir && suyos.every(Boolean);
+  const divide = repartir && suyos.every(Boolean), topes = topesDe(renglones, de);
   const nota = (p: ProductoRotulo, k: number) => [k > 1 && p.cantidad != null ? `${num.format(p.cantidad)} en ${k === de ? 'los ' : ''}${num.format(k)} bultos` : '',
     p.total != null && p.cantidad != null && p.total > p.cantidad ? `${num.format(p.total)} en el PDV` : ''].filter(Boolean).join(', ') || undefined;
   return suyos.map((ps, i) => ({ n: i + 1, de, propio: !!ps, items: (ps ?? productos).map((p): ItemRotulo => {
     const cajas = ps ? suyos.flatMap((x, j) => (x?.includes(p) ? [j] : [])) : [i];
     const k = cajas.length, q = p.cantidad;
-    const cantidad = manual?.[p.id] ? manual[p.id][i] : k === 1 || q == null ? q : divide && Number.isInteger(q) && q >= k ? partes(q, k)[cajas.indexOf(i)] : null;
+    const cantidad = manual?.[p.id] ? manual[p.id][i] : q == null || (k === 1 && topes[cajas[0]] == null) ? q : divide ? llenar(q, cajas.map((j) => topes[j]))?.[cajas.indexOf(i)] ?? null : k === 1 ? q : null;
     return { cantidad, nombre: p.nombre, nota: nota(p, k) };
   }) }));
 }
 
 // El punto de partida para decir a mano qué va en cada caja: lo que ya se sabe o, si no, partes iguales en todas.
 export function repartoInicial(productos: ProductoRotulo[], renglones: RenglonRotulo[], total: number): Reparto {
-  const de = cuantas(total), cajas = enCadaCaja(productos, renglones, de), saben = cajas.every(Boolean);
+  const de = cuantas(total), cajas = enCadaCaja(productos, renglones, de), saben = cajas.every(Boolean), topes = topesDe(renglones, de);
   return Object.fromEntries(productos.filter((p) => p.cantidad != null).map((p) => {
     const van = cajas.flatMap((x, i) => (!saben || x!.includes(p) ? [i] : []));
-    const ps = Number.isInteger(p.cantidad) ? partes(p.cantidad!, van.length || 1) : [p.cantidad!];
+    const ps = (saben && llenar(p.cantidad!, van.map((i) => topes[i]))) || (Number.isInteger(p.cantidad) ? partes(p.cantidad!, van.length || 1) : [p.cantidad!]);
     return [p.id, cajas.map((_, i) => ps[van.indexOf(i)] ?? 0)];
   }));
 }

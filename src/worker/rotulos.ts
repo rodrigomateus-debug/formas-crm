@@ -60,6 +60,9 @@ export function destinoDe(t: TarjetaDeposito, p: Parada, proveedores: string[], 
 export const sinParada = (t: TarjetaDeposito, retira: boolean, proveedores: string[], totales: Totales): DestinoRotulo => ({ nombre: retira ? 'Lo retira el cliente' : 'Sin dirección', destinatario: limpio(t.cliente), contacto: '',
   calle: retira ? 'Lo retira el cliente en Formas' : '', localidad: '', expreso: '', productos: productosDe(t, proveedores, totales), avisos: retira ? [] : ['Falta la dirección de entrega.'] });
 
+// Los bultos que anotó la mesa. `por_caja` va solo si se dijo: el Rotulador compara lo que llega con lo guardado.
+export const renglonesRotulo = (t: TarjetaDeposito) => (t.renglones ?? []).map((r) => ({ cantidad: r.cantidad, productos: r.productos, ...(r.por_caja ? { por_caja: r.por_caja } : {}) }));
+
 export async function datosRotulos(env: Env, user: User, clave: unknown) {
   const t = await tarjetaConBultos(env.DB, user, clave);
   if (t.tipo !== 'entrega') throw new HttpError(400, 'Los rótulos son de las entregas a clientes.');
@@ -68,7 +71,7 @@ export async function datosRotulos(env: Env, user: User, clave: unknown) {
   const paradas = ruta.paradas.filter((p) => p.movimientos.some((m) => ids.has(m.id)));
   const destinos = paradas.map((p) => destinoDe(t, p, proveedores, totales));
   if (!destinos.length) destinos.push(sinParada(t, t.retira_en_formas, proveedores, totales));
-  const renglones = (t.renglones ?? []).map((r) => ({ cantidad: r.cantidad, productos: r.productos }));
+  const renglones = renglonesRotulo(t);
   // Con varios lugares en la misma tarjeta, los bultos anotados son de todos juntos: hay que decir cuántos van a cada uno.
   const varios = destinos.length > 1;
   const anotados = varios ? null : totalBultos(t.bultos) || totalRenglones(renglones) || null;

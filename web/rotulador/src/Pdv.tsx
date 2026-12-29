@@ -8,7 +8,8 @@ import { RepartoBultos } from '../../src/rotuloReparto';
 import { AyudaImpresora } from '../../src/rotuloAyuda';
 import { guardarPapel, imprimir, papelGuardado } from '../../src/rotuloImprimir';
 import { dia } from './App';
-import { aNumero, borrar, bultosDe, calculados, conCambio, delHub, dividir, enBlanco, faltaEnBultos, firma, guardarBorrador, leerBorrador, nuevoId, productosDe, totalesDe, type Campos, type DatosPdv, type Entrega, type Totales } from './entregas';
+import { cajaTexto, textoAntes } from '../../src/porBulto';
+import { aNumero, antesDe, aTexto, borrar, bultosDe, calculados, conCambio, delHub, dividir, enBlanco, faltaEnBultos, firma, guardarBorrador, leerBorrador, nuevoId, productosDe, totalesDe, type Antes, type Campos, type DatosPdv, type Entrega, type Totales } from './entregas';
 
 const CAMPOS: Array<{ k: keyof Campos; nombre: string }> = [
   { k: 'destinatario', nombre: 'Destinatario' }, { k: 'contacto', nombre: 'Quién recibe y teléfono' },
@@ -22,7 +23,7 @@ export function Pdv({ datos, inicial, onVolver }: { datos: DatosPdv; inicial?: E
   const toast = useToast();
   const aMano = !!inicial;
   const original = useMemo(() => inicial ?? (datos.entregas.length ? delHub(datos) : [{ ...enBlanco(), destinatario: datos.cliente }]), []); // eslint-disable-line react-hooks/exhaustive-deps
-  const totales = useMemo(() => totalesDe(datos), [datos]);
+  const totales = useMemo(() => totalesDe(datos), [datos]), antes = useMemo(() => antesDe(datos), [datos]);
   const [borrador, setBorrador] = useState(() => (aMano ? null : leerBorrador(datos.pdv)));
   const [entregas, setEntregas] = useState<Entrega[]>(borrador?.entregas ?? original);
   const [pdv, setPdv] = useState(datos.pdv);
@@ -62,11 +63,11 @@ export function Pdv({ datos, inicial, onVolver }: { datos: DatosPdv; inicial?: E
     setImprimiendo(false);
   };
   const quitar = (e: Entrega) => {
-    const antes = entregas;
+    const previas = entregas;
     const { quedan, a } = borrar(entregas, e, original);
     cambiar(quedan);
     if (a || ver.id === e.id) setVer({ id: a ?? quedan[0]?.id ?? '', n: 1 });
-    toast(!a ? 'Entrega quitada de los rótulos.' : quedan.length > 1 ? `Entrega quitada: lo que llevaba volvió a la entrega ${quedan.findIndex((x) => x.id === a) + 1}.` : 'Entrega quitada: lo que llevaba volvió a la otra.', false, { label: 'Deshacer', onClick: () => cambiar(antes) });
+    toast(!a ? 'Entrega quitada de los rótulos.' : quedan.length > 1 ? `Entrega quitada: lo que llevaba volvió a la entrega ${quedan.findIndex((x) => x.id === a) + 1}.` : 'Entrega quitada: lo que llevaba volvió a la otra.', false, { label: 'Deshacer', onClick: () => cambiar(previas) });
   };
   const papel = medidaRotulo(medida);
   // Una entrega nueva (dividida o agregada) queda a la vista, con el cursor donde hay que seguir.
@@ -97,7 +98,7 @@ export function Pdv({ datos, inicial, onVolver }: { datos: DatosPdv; inicial?: E
       {!aMano && !datos.entregas.length && <p className="rtl-nota">El PDV no tiene productos en Producción: completá el rótulo a mano.</p>}
       <div className="rtl-dos">
         <div className="rtl-entregas" ref={lista}>
-          {entregas.map((e, i) => <Tarjeta key={e.id} e={e} n={i + 1} totales={totales} sola={entregas.length === 1} viendo={vista?.id === e.id} poner={(c) => { setVer((v) => (v.id === e.id ? v : { id: e.id, n: 1 })); poner(e.id, c); }}
+          {entregas.map((e, i) => <Tarjeta key={e.id} e={e} n={i + 1} totales={totales} antes={antes} sola={entregas.length === 1} viendo={vista?.id === e.id} poner={(c) => { setVer((v) => (v.id === e.id ? v : { id: e.id, n: 1 })); poner(e.id, c); }}
             onVer={() => { if (ver.id !== e.id) setVer({ id: e.id, n: 1 }); }} onQuitar={() => quitar(e)}
             onDividir={(pasa) => { const [a, b] = dividir(e, pasa); cambiar(entregas.flatMap((x) => (x.id === e.id ? [a, b] : [x]))); setVer({ id: b.id, n: 1 }); setIrA({ id: b.id, campo: 'bultos' }); }} />)}
           <button type="button" className="btn rtl-sumar" onClick={() => { const e = { ...enBlanco(), destinatario: datos.cliente }; cambiar([...entregas, e]); setVer({ id: e.id, n: 1 }); setIrA({ id: e.id, campo: 'calle' }); }}><Icon name="plus" size={16} />Agregar otra entrega</button>
@@ -127,7 +128,7 @@ export function Pdv({ datos, inicial, onVolver }: { datos: DatosPdv; inicial?: E
   );
 }
 
-function Tarjeta({ e, n, totales, sola, viendo, poner, onVer, onQuitar, onDividir }: { e: Entrega; n: number; totales: Totales; sola: boolean; viendo: boolean; poner: (c: Partial<Entrega>) => void; onVer: () => void; onQuitar: () => void; onDividir: (pasa: Record<string, number | true>) => void }) {
+function Tarjeta({ e, n, totales, antes, sola, viendo, poner, onVer, onQuitar, onDividir }: { e: Entrega; n: number; totales: Totales; antes: Antes; sola: boolean; viendo: boolean; poner: (c: Partial<Entrega>) => void; onVer: () => void; onQuitar: () => void; onDividir: (pasa: Record<string, number | true>) => void }) {
   const [pasa, setPasa] = useState<Record<string, string | true> | null>(null);
   const avisos = avisosVigentes(e.avisos, e).filter((a) => !(a.startsWith('La dirección no está confirmada') && e.calle !== e.calleHub));
   const productos = e.productos.filter((p) => p.nombre.trim());
@@ -175,6 +176,8 @@ function Tarjeta({ e, n, totales, sola, viendo, poner, onVer, onQuitar, onDividi
             <textarea className="input" rows={1} value={p.nombre} maxLength={200} aria-label="Nombre del producto" onKeyDown={(x) => { if (x.key === 'Enter') x.preventDefault(); }} onChange={(x) => ponerProducto(p.id, { nombre: x.target.value.replace(/\s*\n\s*/g, ' ') })} />
             <label className="rtl-entran"><span>Entran por bulto</span><input className="input" inputMode="decimal" value={e.entran?.[p.id] ?? ''} placeholder="0" aria-label={`Cuántos entran por bulto de ${p.nombre || 'producto nuevo'}`} onChange={(x) => poner({ entran: { ...e.entran, [p.id]: x.target.value.replace(/[^\d,]/g, '').slice(0, 7) } })} /></label>
             {totales.has(p.id) && <span className="rtl-total">{totales.get(p.id)!.toLocaleString('es-AR')} en todo el PDV</span>}
+            {antes.has(p.id) && <button type="button" className={`rtl-usar${e.entran?.[p.id] ? ' usado' : ''}`} title={`${textoAntes(antes.get(p.id)!)} en ${cajaTexto(antes.get(p.id)!)}`} aria-label={`Usar ${aTexto(antes.get(p.id)!.por_caja)} por bulto de ${p.nombre}, como otras veces`}
+              onClick={() => poner({ entran: { ...e.entran, [p.id]: aTexto(antes.get(p.id)!.por_caja) } })}>{antes.get(p.id)!.veces > 1 ? 'Otras veces' : 'Última vez'}: {antes.get(p.id)!.por_caja.toLocaleString('es-AR')}</button>}
             <BotonIcono icono="x" titulo={`Sacar ${p.nombre || 'el producto'}`} onClick={() => poner({ productos: e.productos.filter((y) => y.id !== p.id) })} />
           </div>)}
           <BotonAgregar onClick={() => poner({ productos: [...e.productos, { id: nuevoId(), nombre: '', cantidad: '' }] })}>Agregar producto</BotonAgregar>

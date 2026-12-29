@@ -1,0 +1,147 @@
+// Prueba de PANTALLA de la carga de bultos de Depósito con conexión lenta (Rodrigo 29/12/2026: «escribí y lo quise borrar y se
+// empezó a flickear»; docs/BUGS.md #25). Los campos solo pueden mostrar lo que se escribió. Datos inventados (repositorio público).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { enLaBase } from './enLaBase.mjs';
+
+const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
+const RUN = Date.now().toString(36), DIA = '2026-11-25';
+let navegador = null, motivo = '';
+try { navegador = await (await import('playwright')).chromium.launch(); } catch (e) { motivo = `sin Chromium (${e.message.split('\n')[0]})`; }
+if (!navegador && process.env.CI) throw new Error(`Las pruebas de pantalla tienen que correr en CI: ${motivo}`);
+test.after(() => navegador?.close());
+const api = async (method, path, body, headers = {}) => {
+  const res = await fetch(`${CRM}/api${path}`, { method, headers: { 'content-type': 'application/json', ...headers }, body: body && JSON.stringify(body) });
+  const t = await res.text(); assert.ok(res.ok, `${method} ${path}: ${res.status} ${t}`); return JSON.parse(t);
+};
+const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Una tarjeta nueva con un producto, abierta en la pantalla. `lento`: cuánto tarda cada respuesta.
+async function abrir(i, cantidad = 5000, lento = 700) {
+  const dep = await api('POST', '/users', { name: `Bultos ${RUN}${i}`, role: 'member', perfiles: ['deposito'] });
+  const D = { 'x-dev-user': dep.email }, n = String(5000000 + ((Date.now() + i) % 900000)), t = `bul${RUN}${i}`;
+  const { id } = await api('POST', '/records/order', { props: { hs_order_name: `PDV ${n} · Bultos` } });
+  enLaBase(`INSERT INTO produccion (task_id, record_id, pdv_task, es_pdv, nombre, npdv, cliente, estado) VALUES ('${t}', ${id}, '${t}', 1, 'PDV', '${n}', 'Bultos ${RUN}${i}', 'en produccion');
+    INSERT INTO produccion (task_id, record_id, pdv_task, es_pdv, nombre, cantidad, estado, entrega_real) VALUES ('${t}a', ${id}, '${t}', 0, 'Llavero ${RUN}${i}', ${cantidad}, 'listo para entregar', '${DIA}')`);
+  const ctx = await navegador.newContext({ viewport: { width: 1366, height: 800 }, extraHTTPHeaders: D }), p = await ctx.newPage();
+  p.setDefaultTimeout(15000);
+  const red = { guardar: lento, leer: lento, falla: false };
+  await p.route('**/api/deposito/dia', async (r) => { const x = await r.fetch({ url: `${CRM}/api/deposito/dia?fecha=${DIA}` }); await espera(red.leer); await r.fulfill({ response: x }).catch(() => {}); });
+  await p.route('**/api/deposito/bultos', async (r) => { await espera(red.guardar); if (red.falla) return r.fulfill({ status: 400, contentType: 'application/json', body: '{"error":"De prueba"}' }); await r.continue(); });
+  await p.goto(`${CRM}/`);
+  await p.locator('.dep-sentido', { hasText: /sale/i }).click();
+  await p.locator('.dep-fila', { hasText: n }).first().click();
+  const g = p.locator('.dep-producto').first();
+  await g.waitFor();
+  const entran = g.getByLabel(/^Entran por bulto/).first(), bultos = g.getByLabel(/^Cuántos bultos/).first();
+  const modo = (cual) => g.getByRole('button', { name: cual, exact: true }).click(), pie = () => g.locator('.dep-renglon-pie').innerText();
+  // Cada cuadro, lo que muestran los campos.
+  await p.evaluate(() => { window.vistos = []; let antes = ''; const mirar = () => { const v = [...document.querySelectorAll('.dep-producto .dep-renglon')].map((r) => [...r.querySelectorAll('.dep-num input')].map((x) => x.value || '-').join('/')).join(' | ');
+    if (v !== antes) { antes = v; window.vistos.push(v); } requestAnimationFrame(mirar); }; mirar(); });
+  const vistos = () => p.evaluate(() => window.vistos.splice(0));
+  const tarjeta = async () => (await api('GET', `/deposito/dia?fecha=${DIA}`, undefined, D)).tarjetas.find((x) => x.pdv === n);
+  const guardado = async () => (await tarjeta()).renglones?.map((r) => [r.cantidad, r.por_caja ?? null]) ?? null;
+  const quieto = async () => { await p.locator('.dep-bultos-estado', { hasText: 'Guardado' }).waitFor(); await espera(red.leer + 300); };
+  return { ctx, p, g, n, red, entran, bultos, vistos, guardado, quieto, modo, pie, tarjeta };
+}
+
+test('bultos con conexión lenta: escribir, borrar y volver a escribir no muestra nada que no se escribió', { skip: navegador ? false : motivo }, async () => {
+  const b = await abrir(1);
+  await b.vistos();
+  await b.entran.fill('1788'); await espera(1200);       // el primero está viajando
+  await b.entran.fill(''); await espera(1300);
+  await b.modo('Bultos'); await b.bultos.fill('4'); await espera(1300);
+  await b.bultos.fill(''); await espera(1300);
+  await b.bultos.fill('5'); await b.quieto();
+  assert.deepEqual(await b.vistos(), ['1788', '-', '4', '-', '5']);
+  assert.deepEqual(await b.guardado(), [[5, null]]);
+  await b.ctx.close();
+});
+
+test('bultos: si no se pudo guardar, lo escrito queda y sale con el próximo cambio', { skip: navegador ? false : motivo }, async () => {
+  const b = await abrir(2, 5000, 100);
+  b.red.falla = true;
+  await b.entran.fill('300');
+  await b.p.getByText(/No se guardaron los bultos/).first().waitFor();
+  assert.equal(await b.entran.inputValue(), '300');
+  assert.match(await b.pie(), /^16 bultos de 300 y 1 de 200/);
+  b.red.falla = false;
+  await b.entran.fill('250'); await b.quieto();
+  assert.deepEqual(await b.guardado(), [[20, 250]]);
+  await b.ctx.close();
+});
+
+test('bultos: volver a la tarjeta con el guardado en camino muestra lo último', { skip: navegador ? false : motivo }, async () => {
+  const b = await abrir(3);
+  await b.p.setViewportSize({ width: 390, height: 844 });
+  await b.p.locator('.dep-volver').waitFor();
+  await b.g.getByLabel(/^Entran por bulto/).first().fill('300');
+  await b.p.locator('.dep-volver').click();
+  await b.p.locator('.dep-fila', { hasText: b.n }).first().click();
+  await b.g.waitFor();
+  assert.equal(await b.entran.inputValue(), '300');
+  await espera(2500);
+  assert.equal(await b.entran.inputValue(), '300');
+  assert.deepEqual(await b.guardado(), [[17, 300]]);
+  await b.ctx.close();
+});
+
+test('bultos: un dato manda y el otro se lee; elegir cómo cargar no cambia nada hasta que se escribe', { skip: navegador ? false : motivo }, async () => {
+  const b = await abrir(4, 5000, 50);
+  const alto = () => b.g.evaluate((e) => e.getBoundingClientRect().height);
+  const mal = [];
+  // En la compu, en una más angosta con letra más ancha (los botones no pueden bajar de renglón) y en el celular.
+  for (const [width, letra] of [[1366, ''], [1200, '15.5px'], [390, '']]) {
+  await b.p.setViewportSize({ width, height: 800 });
+  await b.p.addStyleTag({ content: letra ? `.dep-renglon-pie, .dep-renglon-pie * { font-size: ${letra}; }` : ' ' });
+  await b.modo('Entran'); await b.entran.fill('1'); await b.entran.fill('');
+  const a = await alto();
+  // Lo escrito, y lo que tiene que decir abajo.
+  for (const [modo, valor, dice] of [['Entran', '300', /^16 bultos de 300 y 1 de 200/], ['Entran', '', /^Poné cuántos entran/], ['Entran', '0', /^Poné cuántos entran/], ['Entran', '9000', /^1 bulto de 5\.000/],
+    ['Entran', '250', /^20 bultos de 250/], ['Bultos', null, /^20 bultos de 250/], ['Bultos', '3', /^2 bultos de 1\.667 y 1 de 1\.666/], ['Entran', null, /^2 bultos de 1\.667/], ['Bultos', '6000', /^Hay más bultos que unidades/],
+    ['Bultos', '', /^Poné los bultos/], ['Bultos', '1', /^1 bulto de 5\.000/], ['Entran', '5000', /^1 bulto de 5\.000/]]) {
+    await b.modo(modo);
+    const campo = modo === 'Entran' ? b.entran : b.bultos;
+    if (valor != null) await campo.pressSequentially(valor, { delay: 5 }).then(async () => { if (!valor) await campo.fill(''); else if ((await campo.inputValue()) !== (valor === '0' ? '' : valor)) await campo.fill(valor); });
+    const t = await b.pie();
+    if (!dice.test(t)) mal.push(`${width}, ${modo} ${valor}: ${t}`);
+    if (await alto() !== a) mal.push(`${width}, ${modo} ${valor}: se corrió`);
+  }
+  }
+  assert.deepEqual(mal, []);
+  await b.quieto();
+  assert.deepEqual(await b.guardado(), [[1, 5000]]);
+  await b.ctx.close();
+});
+
+test('bultos: corregir cuántos van en cada uno, y sale así en los rótulos', { skip: navegador ? false : motivo }, async () => {
+  const b = await abrir(5, 1000, 50);
+  await b.modo('Bultos'); await b.bultos.fill('3');
+  const v = b.p.getByRole('dialog', { name: 'Cuántos van en cada bulto' }), abrirV = () => b.g.getByRole('button', { name: 'Corregir cada bulto' }).click();
+  await abrirV();
+  const uno = (i) => v.getByLabel(`Bulto ${i}`, { exact: true }), listo = v.getByRole('button', { name: 'Listo', exact: true });
+  assert.deepEqual([await uno(1).inputValue(), await uno(2).inputValue(), await uno(3).inputValue()], ['334', '333', '333']);
+  await uno(1).fill('500');
+  await v.getByText('Sobran 166').waitFor();
+  assert.equal(await listo.isDisabled(), true, 'si no suma, no se guarda');
+  await uno(2).fill('');
+  await v.getByText('Faltan 167').waitFor();
+  await v.getByRole('button', { name: 'Sumarlos al último' }).click();
+  await v.getByText('Hay un bulto vacío').waitFor();
+  assert.equal(await listo.isDisabled(), true, 'un bulto vacío no va');
+  await uno(2).fill('100'); await v.getByRole('button', { name: 'Sacarlos del último' }).click();
+  await listo.click();
+  assert.match(await b.pie(), /^1 bulto de 500, 1 de 100 y 1 de 400/);
+  await b.quieto();
+  assert.deepEqual((await b.tarjeta()).renglones[0].por_bulto, [500, 100, 400]);
+  await b.p.getByRole('button', { name: 'Imprimir rótulos' }).click();
+  const hoja = b.p.frameLocator('iframe').first();
+  await hoja.getByText(/500/).first().waitFor();
+  await b.p.getByRole('button', { name: 'Cerrar', exact: true }).first().click();
+  // Cancelar no cambia nada; escribir otra cantidad de bultos vuelve a repartir parejo.
+  await abrirV(); await uno(1).fill('1'); await v.getByRole('button', { name: 'Cancelar' }).click();
+  assert.match(await b.pie(), /^1 bulto de 500/);
+  await b.bultos.fill('2');
+  assert.match(await b.pie(), /^2 bultos de 500/);
+  await b.ctx.close();
+});

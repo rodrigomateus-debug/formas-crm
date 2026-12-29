@@ -42,6 +42,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 | Escribir una prueba | Los números de PDV salgan de un rango que no use otra; las fechas «hace N horas» valgan a cualquier hora; el SQL vaya por `test/enLaBase.mjs` | [16](#16-pruebas-que-fallan-al-azar) |
 | Imprimir algo en un papel que no es A4 | Haya una prueba para medir: el papel lo decide el driver, no la página | [23](#23-el-rótulo-salía-achicado-o-cortado) |
 | Dividir algo que después se puede borrar | Lo que llevaba la parte borrada vuelva a la otra: la suma no puede cambiar | [24](#24-al-borrar-una-entrega-dividida-se-perdía-la-cantidad) |
+| Guardar solo mientras se escribe | Una respuesta vieja no pise lo escrito y los guardados vayan de a uno | [25](#25-los-bultos-parpadeaban-al-escribir-y-borrar) |
 | Armar una redirección con algo que mandó el usuario | Sea una ruta interna: no alcanza con que empiece con barra, validá el destino | [22](#22-la-vuelta-del-login-tiene-que-ser-una-ruta-interna) |
 
 ## Base de datos (D1)
@@ -431,6 +432,17 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Cómo se arregló.** Cada entrega recuerda de cuál salió (`grupo`) y al borrarla lo suyo vuelve a otra del mismo grupo. PR #633.
 - **Qué cuidar.** Lo guardado en el navegador antes del cambio no trae `grupo`: se deduce al leerlo. Una entrega que ya vino separada del Hub solo se saca.
 - **Pruebas.** `test/rotulador.test.mjs`.
+
+### 25. Los bultos parpadeaban al escribir y borrar
+
+- **Qué pasó.** En Depósito, al escribir y borrar «Entran por bulto» o «Bultos», los campos se vaciaban y volvían a llenarse solos (29/12/2026).
+- **Por qué.** Cada guardado volvía a pedir el día. Si mientras tanto se seguía escribiendo, esa respuesta traía lo de antes y pisaba lo escrito, hasta
+  que llegaba la siguiente. Además, dos guardados podían viajar juntos y llegar al revés.
+- **Cómo se arregló.** Se guarda de a uno y en orden, y una respuesta pedida antes de terminar de guardar no toca lo escrito
+  (`web/src/deposito/guardarBultos.ts`). Si no se pudo guardar, lo escrito queda en la pantalla y se vuelve a mandar con el próximo cambio.
+- **Qué cuidar.** Un campo con guardado solo no se llena con cualquier respuesta: hay que saber cuándo se pidió. Probarlo con conexión lenta; en local,
+  con todo rápido, no se ve. Y dos campos no se escriben uno al otro: uno manda y el otro se muestra como resultado.
+- **Pruebas.** `test/pantalla-bultos.test.mjs`.
 
 ## Para sumar una entrada
 

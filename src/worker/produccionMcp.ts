@@ -115,16 +115,17 @@ export const PRODUCCION_TOOLS: Tool[] = [
       + 'o una fecha (ingreso_proveedor, retiro_proveedor, egreso_impresor, retiro_impresor, ingreso_impresor o entrega_real; AAAA-MM-DD o null). La entrega_real del PDV se calcula sola: es la más alta de sus artículos sin entregar. Se cambia en cada artículo; en el PDV solo si tiene un único producto (`entrega_editable` en la herramienta produccion), y va a ese producto. '
       + 'Con `tareas` (lista) cambia todos los talles de un producto a la vez. '
       + 'Al pasar un producto a «impresión aprobada» (o «articulo con logo») sin un boceto aprobado, el Hub pide decir cómo está: preguntáselo a la persona y mandá `boceto` (aprobado, no_lleva o falta: pasarlo igual). '
-      + 'Al sacarlo de «boceto pendiente» para que siga, `boceto` dice si ya está; sin decirlo queda que falta. Solo Producción y administradores.',
+      + 'Al sacarlo de «boceto pendiente» para que siga, `boceto` dice si ya está; sin decirlo queda que falta. '
+      + 'En un artículo desglosado (`piezas`), el cambio va a todas sus piezas; si tienen datos distintos, el Hub contesta cuál tiene cada una: mostráselo a la persona y, si acepta, mandá `pisar_piezas: true`. Para una sola, usá la `tarea` de esa pieza. Solo Producción y administradores.',
     inputSchema: {
       type: 'object',
-      properties: { tarea: { type: 'string' }, tareas: { type: 'array', items: { type: 'string' } }, campo: { type: 'string' }, valor: {}, boceto: BOCETO },
+      properties: { tarea: { type: 'string' }, tareas: { type: 'array', items: { type: 'string' } }, campo: { type: 'string' }, valor: {}, boceto: BOCETO, pisar_piezas: { type: 'boolean', description: 'La persona ya aceptó cambiar todas las piezas aunque tengan datos distintos.' } },
       required: ['campo'],
     },
     run: (a, ctx, env, _base, exec) => {
       if (Array.isArray(a.tareas) && a.tareas.length) return llamarApi(env, ctx, exec, 'PATCH', '/produccion/grupo', { body: { tareas: a.tareas, campo: a.campo, valor: a.valor ?? null, boceto: a.boceto } });
       if (!a.tarea) throw new HttpError(400, 'Falta `tarea` (o `tareas` para todos los talles de un producto).');
-      return llamarApi(env, ctx, exec, 'PATCH', `/produccion/${encodeURIComponent(String(a.tarea))}`, { body: { campo: a.campo, valor: a.valor ?? null, boceto: a.boceto } });
+      return llamarApi(env, ctx, exec, 'PATCH', `/produccion/${encodeURIComponent(String(a.tarea))}`, { body: { campo: a.campo, valor: a.valor ?? null, boceto: a.boceto, pisar_piezas: a.pisar_piezas === true } });
     },
   },
   {

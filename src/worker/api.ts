@@ -40,7 +40,7 @@ import { cronogramaVentas, diasVentas, direccionesVentas } from './cronogramaVen
 import { resolverCantidad, resolverQuitado } from './cambiosFinnegans';
 import { avisarBocetoMal, avisarFaltaBoceto, marcarBoceto } from './bocetoProduccion';
 import { vincularOc } from './ocManual';
-import { agregarOpcion, combinarOpciones, guardarMailProduccion, buscarEmpresasParaOpcion, listaOpciones, agregarPiezas, borrarPieza, fotoDeProducto, fotoPieza, renombrarPieza, servirFotoPieza, editarProduccion, editarProduccionGrupo, editarProduccionLote, guardarProduccionConfig, produccionConfig, produccionDeEmpresa, produccionDePedido, puedeEditarProduccion, recalcularPorServicios, replicaClickup, sumarPersonasProduccion, vistaProduccion } from './produccion';
+import { agregarOpcion, combinarOpciones, guardarMailProduccion, buscarEmpresasParaOpcion, listaOpciones, agregarPiezas, borrarPieza, fotoDeProducto, fotoPieza, renombrarPieza, servirFotoPieza, confirmarPiezas, editarProduccion, editarProduccionGrupo, editarProduccionLote, guardarProduccionConfig, produccionConfig, produccionDeEmpresa, produccionDePedido, puedeEditarProduccion, recalcularPorServicios, replicaClickup, sumarPersonasProduccion, vistaProduccion } from './produccion';
 import { adjuntosSql, armarAdjuntos, armarFotos, extrasDePedidos, fotosSql, orderProducts, type Adjuntos } from './productos';
 import { cambiarTipo } from './servicios';
 import { numeroPdv, vincularNegocio } from './vinculos';
@@ -2802,7 +2802,8 @@ api.post('/produccion/:task/mail-impresor/archivo', async (c) => {
 // Mandarlo desde la casilla de quien lo pide: { para, asunto, cuerpo, adjuntos: { tarea: { boceto, logo } }, sin_lo_que_falta, clave }.
 api.post('/produccion/:task/mail-impresor', async (c) => c.json(await mandarMailImpresor(c.env, c.get('ctx'), c.req.param('task'), await c.req.json())));
 api.patch('/produccion/:task', async (c) => {
-  const b = await c.req.json<{ campo?: string; valor?: unknown; boceto?: unknown }>();
+  const b = await c.req.json<{ campo?: string; valor?: unknown; boceto?: unknown; pisar_piezas?: boolean }>();
+  if (b.pisar_piezas !== true && c.req.header('x-confirmar') !== 'piezas') await confirmarPiezas(c.env, c.get('ctx'), c.req.param('task'), String(b.campo ?? ''), b.valor);
   const previos = await itemsAntes(c.env, b.campo, [c.req.param('task')]);
   const pdv = await editarProduccion(c.env, c.get('ctx'), c.req.param('task'), String(b.campo ?? ''), b.valor, { boceto: b.boceto });
   return c.json({ pdv, ...(await entregaRealDesdeProduccion(c.env, c.get('ctx'), b.campo, [c.req.param('task')], previos)) });

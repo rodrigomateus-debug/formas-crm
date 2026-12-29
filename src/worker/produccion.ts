@@ -21,6 +21,7 @@ import { compararTalles, costoLogoDeGrupo, esGenerico, nombreSinTalle, raizTalle
 import { relacionesDe } from './relacion';
 import { likeContiene } from './like';
 import { CAMPOS_KIT, esCampoKit, pasarMarcas, piezasQueVan, resumenDePiezas, resumirKit, SIN_DESGLOSAR_SQL } from './kits';
+import { NOMBRE_DATO_KIT, pisaPiezas } from './kitsRegla';
 import { calcularEntregaPdv, ENTREGA_PDV_CALCULADA, fijarSinFecha, paraEntregaPdv } from './entregaPdv';
 import { actualizarEntregaReal } from './entregaReal';
 import { anotarBoceto, bocetosDePdvs, controlarBoceto, leerBocetos, leerMarca, type BocetoArticulo } from './bocetoProduccion';
@@ -1422,6 +1423,27 @@ export async function editarProduccion(env: Env, ctx: Ctx, taskId: string, campo
     await refrescarPdv(env, ctx, fila.pdv_task).catch((e) => console.error('produccion: refrescar', fila.pdv_task, (e as Error).message));
   }
   return opts.sinVista ? null : pdvVista(db, fila.pdv_task);
+}
+
+// Lo que se elige en un artículo desglosado va a todas sus piezas: si tienen datos distintos, se pide confirmar (409 con
+// `confirmar`) y se dice cuál tiene cada una. La pantalla pregunta antes con su ventana; esto cuida el conector y lo demás.
+export async function confirmarPiezas(env: Env, ctx: Ctx, taskId: string, campo: string, valor: unknown) {
+  if (!esCampoKit(campo) || !puedeEditarProduccion(ctx.user)) return;
+  const piezas = piezasQueVan((await env.DB.prepare(`SELECT nombre, estado, ${campo} AS valor FROM produccion WHERE kit_task = ? ORDER BY orden, task_id`)
+    .bind(taskId).all<{ nombre: string; estado: string; valor: string | null }>()).results);
+  if (piezas.length < 2) return;
+  const nuevo = valor == null ? '' : String(valor);
+  const opcion = campo === 'proveedor' || campo === 'impresor';
+  let texto = (x: string) => (x ? `${x.slice(8, 10)}/${x.slice(5, 7)}` : '');
+  if (opcion) {
+    // Dos opciones de la misma empresa son la misma, como en la pantalla.
+    const ops = new Map((await env.DB.prepare(`SELECT o.option_id, COALESCE(r.name, o.nombre) AS nombre FROM produccion_opciones o LEFT JOIN records r ON r.id = o.company_id
+      WHERE o.campo = ? AND o.option_id IN (SELECT value FROM json_each(?))`).bind(campo, JSON.stringify([nuevo, ...piezas.map((p) => p.valor ?? '')])).all<{ option_id: string; nombre: string }>()).results.map((o) => [o.option_id, o.nombre]));
+    texto = (x) => (x ? ops.get(x) ?? x : '');
+  }
+  const hoy = piezas.map((p) => texto(p.valor ?? ''));
+  if (!(opcion ? pisaPiezas(hoy, texto(nuevo)) : pisaPiezas(piezas.map((p) => (p.valor ?? '').slice(0, 10)), nuevo.slice(0, 10)))) return;
+  throw new HttpError(409, `Las piezas tienen datos distintos en ${NOMBRE_DATO_KIT[campo]} (${piezas.map((p, i) => `${p.nombre}: ${hoy[i] || 'sin dato'}`).join('; ')}). ${nuevo ? `¿Poner «${texto(nuevo)}» en todas?` : '¿Borrarlo de todas?'}`, { confirmar: 'piezas' });
 }
 
 // Un producto con talles (talles.ts) se edita entero, desde su renglón: el mismo cambio en cada talle (cada uno es su

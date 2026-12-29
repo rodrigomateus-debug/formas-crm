@@ -672,6 +672,10 @@ original es el resumen de ellas, como el PDV lo es de sus artículos (`src/worke
 
 - **Lo que se cambia en el original va a todas las piezas** que faltan entregar, en la tabla, en lote, en el celular y desde
   Claude. Si una no se puede cambiar, las demás quedan cambiadas y el aviso dice cuál no.
+- **Se avisa antes** (29/12/2026): al abrir un dato del original dice «Cambia las N piezas». En proveedor, impresor y fechas, si
+  las piezas tienen datos distintos y alguna perdería el suyo, una ventana muestra cuál tiene cada una y pide confirmar
+  (`src/worker/kitsRegla.ts`). Si todas tienen el mismo o solo se completa la que faltaba, no pregunta. La API contesta 409
+  (`confirmar: 'piezas'`) si no se le manda `pisar_piezas: true`; desde Claude es igual. En lote no se pregunta: se eligió a propósito.
 - **Desglosar** pide todas las piezas juntas, dos como mínimo, también la principal: el original no es una pieza más. Cada una
   arranca con lo que ya tenía cargado, también lo marcado en el Cronograma. Sumar otra después toma lo que las demás tienen en común.
 - **Si ninguna pieza tiene un dato** y el original sí (lo desglosado antes de este cambio), se sigue viendo el del original.

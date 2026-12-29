@@ -13,6 +13,8 @@ import { revisarFestejos } from '../Chispin';
 import { FotoProducto, type CambiarFoto } from '../FotoProducto';
 import { juntarTalles, textoTalles } from '../talles';
 import { ChipBoceto, conArchivo, IconoBoceto, IconoBocetoPdv, quePreguntar, VentanaBoceto, type PreguntaDeBoceto } from '../bocetoProduccion';
+import { preguntaDePiezas, VentanaPiezas, type PreguntaDePiezas } from '../piezasDistintas';
+import { cuantasPiezas } from '../../../src/worker/kitsRegla';
 import { NOMBRE_BOCETO, VA_SIN_LOGO, type Boceto, type BocetosSueltos, type EligeBoceto, type MarcaBoceto } from '../../../src/worker/bocetoRegla';
 import { DatosEmpresa, buscarEmpresasElegibles, type EmpresaElegible } from '../proveedores';
 
@@ -106,6 +108,8 @@ function useProduccion() {
     if (motivo) setPregunta(motivo === 'marcar' ? { ...base, motivo, responder: (b) => { marcar(tareas, b); } } : { ...base, motivo, responder: seguir });
     return !!motivo;
   };
+  // Las piezas de un artículo desglosado tienen datos distintos: se pregunta antes de pisarlos, como en la computadora.
+  const [pisar, setPisar] = useState<PreguntaDePiezas | null>(null);
   const marcar = async (tareas: string[], boceto: EligeBoceto | null) => {
     try {
       const r = await http<{ pdvs: Pdv[] }>('POST', '/produccion/boceto', { tareas, boceto });
@@ -113,12 +117,18 @@ function useProduccion() {
       toast('Guardado');
     } catch (e) { toast((e as Error).message, true); }
   };
-  const editar = async (pdv: Pdv, taskId: string, campo: Campo, valor: unknown, aviso = 'Guardado en ClickUp', boceto?: MarcaBoceto): Promise<void> => {
+  const editar = async (pdv: Pdv, taskId: string, campo: Campo, valor: unknown, aviso = 'Guardado en ClickUp', boceto?: MarcaBoceto, piezasOk?: boolean): Promise<void> => {
+    const v = carga.datos, kit = !piezasOk && v && pdv.articulos.find((a) => a.task_id === taskId && a.piezas);
+    if (kit) {
+      const texto = (x: string | null) => (campo === 'proveedor' || campo === 'impresor' ? nombreOpcion(v, campo, x) : dia(x)) ?? '';
+      const q = preguntaDePiezas(kit, piezasDe(pdv, taskId), campo, valor, texto, () => { editar(pdv, taskId, campo, valor, aviso, boceto, true); });
+      if (q) { setPisar(q); return; }
+    }
     if (!boceto && preguntar(pdv, [taskId], campo, valor, (b) => { editar(pdv, taskId, campo, valor, aviso, b); })) return;
     const antes = carga.datos;
     carga.setDatos((v) => v && { ...v, pdvs: v.pdvs.map((p) => (p.task_id === pdv.task_id ? aplicar(p, taskId, campo, valor) : p)) });
     try {
-      const r = await http<{ pdv: Pdv | null }>('PATCH', `/produccion/${encodeURIComponent(taskId)}`, { campo, valor, boceto });
+      const r = await http<{ pdv: Pdv | null }>('PATCH', `/produccion/${encodeURIComponent(taskId)}`, { campo, valor, boceto, pisar_piezas: piezasOk });
       revisarFestejos();   // si el pedido pasó a listo para entregar o entregado, Chispín lo festeja (Chispin.tsx)
       if (r.pdv) carga.setDatos((v) => v && { ...v, pdvs: v.pdvs.map((p) => (p.task_id === r.pdv!.task_id ? r.pdv! : p)) });
       toast(aviso);
@@ -162,7 +172,7 @@ function useProduccion() {
     } catch (e) { toast((e as Error).message, true); return null; }
   };
   const puedeCrear = !!carga.datos?.puede_editar && carga.datos.config?.replica_clickup === false;
-  return { ...carga, pregunta, cerrarPregunta: () => setPregunta(null), editar, editarGrupo, cambiarFoto, crearOpcion: puedeCrear ? crearOpcion : undefined };
+  return { ...carga, pregunta, cerrarPregunta: () => setPregunta(null), pisar, cerrarPisar: () => setPisar(null), editar, editarGrupo, cambiarFoto, crearOpcion: puedeCrear ? crearOpcion : undefined };
 }
 const yoEn = (v: Vista | null, userId: number) => v?.personas.find((p) => p.user_id === userId)?.clickup_id ?? null;
 
@@ -459,8 +469,9 @@ export function FichaPdv() {
 
       {hoja === 'real' && <HojaFecha titulo={`Entrega real del PDV ${p.npdv}`} valor={p.entrega_real} onClose={() => setHoja(null)} onElegir={(f) => prod.editar(p, p.task_id, 'entrega_real', f)} />}
       {hoja === 'asignados' && <HojaAsignados v={v} ids={p.asignados} nota="Pasa también a sus artículos abiertos." onClose={() => setHoja(null)} onCambio={(ids) => prod.editar(p, p.task_id, 'asignados', ids, 'Reasignado en ClickUp')} />}
-      {art && <HojaArticulo a={art} cambiarFoto={ed ? (f) => prod.cambiarFoto(art.task_id, f) : undefined} v={v} ed={ed} puedeAsignar={v.puede_editar} crearOpcion={prod.crearOpcion} onClose={() => setHoja(null)} editar={(campo, valor, aviso) => prod.editar(p, art.task_id, campo, valor, aviso)} />}
+      {art && <HojaArticulo a={art} piezas={art.piezas ? piezasDe(p, art.task_id).length : undefined} cambiarFoto={ed ? (f) => prod.cambiarFoto(art.task_id, f) : undefined} v={v} ed={ed} puedeAsignar={v.puede_editar} crearOpcion={prod.crearOpcion} onClose={() => setHoja(null)} editar={(campo, valor, aviso) => prod.editar(p, art.task_id, campo, valor, aviso)} />}
       {prod.pregunta && <VentanaBoceto p={prod.pregunta} onCerrar={prod.cerrarPregunta} />}
+      {prod.pisar && <VentanaPiezas p={prod.pisar} onCerrar={prod.cerrarPisar} />}
       {grupoArt && <HojaArticulo a={{ ...grupoArt, foto: talles.find((x) => x.foto)?.foto }} cambiarFoto={ed ? (f) => prod.cambiarFoto(talles[0].task_id, f) : undefined} v={v} ed={ed} puedeAsignar={v.puede_editar} crearOpcion={prod.crearOpcion} onClose={() => setHoja(null)} talles={talles} onTalle={(id) => setHoja({ articulo: id })}
         editar={(campo, valor) => prod.editarGrupo(p, talles.map((a) => a.task_id), campo, valor)} />}
     </div>
@@ -469,13 +480,14 @@ export function FichaPdv() {
 
 // ---------- Hojas para editar ----------
 
-function HojaFecha({ titulo, valor, onElegir, onClose }: { titulo: string; valor: string | null; onElegir: (f: string) => void; onClose: () => void }) {
+function HojaFecha({ titulo, valor, nota, onElegir, onClose }: { titulo: string; nota?: string; valor: string | null; onElegir: (f: string) => void; onClose: () => void }) {
   const hoy = hoyIso();
   const [f, setF] = useState(valor?.slice(0, 10) ?? '');
   const elegir = (x: string) => { onElegir(x); onClose(); };
   return (
     <Hoja titulo={titulo} onClose={onClose}>
       <div className="m-form">
+        {nota && <small className="muted">{nota}</small>}
         <div className="m-chips">{[0, 1, 2, 3, 4, 7].map((n) => { const d = sumar(hoy, n); return <button key={n} type="button" className={`chip${valor?.slice(0, 10) === d ? ' on' : ''}`} onClick={() => elegir(d)}>{n === 0 ? 'Hoy' : n === 1 ? 'Mañana' : dia(d)}</button>; })}</div>
         <label className="field">Otra fecha<input className="input" type="date" value={f} onChange={(e) => setF(e.target.value)} /></label>
         <button type="button" className="btn primary m-grande" disabled={!f || f === valor?.slice(0, 10)} onClick={() => elegir(f)}>Guardar</button>
@@ -513,15 +525,16 @@ function HojaAsignados({ v, ids, nota, onCambio, onClose }: { v: Vista; ids: num
 const FECHAS: Array<[Campo, string]> = [['entrega_real', 'Entrega real'], ['ingreso_proveedor', 'Ingreso del proveedor'], ['retiro_proveedor', 'Retiro del proveedor'],
   ['egreso_impresor', 'Egreso al impresor'], ['retiro_impresor', 'Retiro del impresor'], ['ingreso_impresor', 'Ingreso del impresor']];
 // `talles`: una prenda en varios talles (talles.ts): lo que se elige va a todos sus talles; abajo, cada talle para cambiarlo solo.
-function HojaArticulo({ a, v, ed, puedeAsignar, editar, onClose, talles, onTalle, crearOpcion, cambiarFoto }: { a: Articulo; cambiarFoto?: CambiarFoto; v: Vista; ed: boolean; puedeAsignar: boolean; editar: (c: Campo, valor: unknown, aviso?: string) => void; onClose: () => void;
+function HojaArticulo({ a, v, ed, puedeAsignar, editar, onClose, talles, onTalle, crearOpcion, cambiarFoto, piezas }: { a: Articulo; piezas?: number; cambiarFoto?: CambiarFoto; v: Vista; ed: boolean; puedeAsignar: boolean; editar: (c: Campo, valor: unknown, aviso?: string) => void; onClose: () => void;
   talles?: Articulo[]; onTalle?: (taskId: string) => void; crearOpcion?: CrearOpcion }) {
   const [sub, setSub] = useState<null | { fecha: Campo } | { opcion: 'proveedor' | 'impresor' } | 'asignados'>(null);
+  const nota = piezas ? `Cambia ${cuantasPiezas(piezas)}` : undefined;
   if (sub && typeof sub === 'object' && 'fecha' in sub) {
     const [, nombre] = FECHAS.find(([c]) => c === sub.fecha)!;
-    return <HojaFecha titulo={`${nombre}: ${a.nombre}`} valor={a[sub.fecha as keyof Articulo] as string | null} onClose={() => setSub(null)} onElegir={(f) => editar(sub.fecha, f)} />;
+    return <HojaFecha titulo={`${nombre}: ${a.nombre}`} valor={a[sub.fecha as keyof Articulo] as string | null} nota={nota} onClose={() => setSub(null)} onElegir={(f) => editar(sub.fecha, f)} />;
   }
-  if (sub && typeof sub === 'object' && 'opcion' in sub) return <HojaOpcion v={v} campo={sub.opcion} valor={a[sub.opcion]} onClose={() => setSub(null)} onElegir={(x) => editar(sub.opcion, x)} crear={crearOpcion} />;
-  if (sub === 'asignados') return <HojaAsignados v={v} ids={a.asignados} onClose={() => setSub(null)} onCambio={(ids) => editar('asignados', ids, 'Reasignado en ClickUp')} />;
+  if (sub && typeof sub === 'object' && 'opcion' in sub) return <HojaOpcion v={v} campo={sub.opcion} valor={a[sub.opcion]} nota={nota} onClose={() => setSub(null)} onElegir={(x) => editar(sub.opcion, x)} crear={crearOpcion} />;
+  if (sub === 'asignados') return <HojaAsignados v={v} ids={a.asignados} nota={nota} onClose={() => setSub(null)} onCambio={(ids) => editar('asignados', ids, 'Reasignado en ClickUp')} />;
   const conocido = v.estados.some((x) => x.status === a.estado);
   // Lo que espera a ventas se ve arriba, pero no se elige (como el desplegable de la pantalla).
   const espera = !!v.estados.find((x) => x.status === a.estado)?.de_ventas;
@@ -577,7 +590,7 @@ function HojaArticulo({ a, v, ed, puedeAsignar, editar, onClose, talles, onTalle
   );
 }
 
-function HojaOpcion({ v, campo, valor, onElegir, onClose, crear }: { v: Vista; campo: 'proveedor' | 'impresor'; valor: string | null; onElegir: (x: string) => void; onClose: () => void; crear?: CrearOpcion }) {
+function HojaOpcion({ v, campo, valor, nota, onElegir, onClose, crear }: { v: Vista; campo: 'proveedor' | 'impresor'; valor: string | null; nota?: string; onElegir: (x: string) => void; onClose: () => void; crear?: CrearOpcion }) {
   const [q, setQ] = useState('');
   const t = q.trim().toLowerCase();
   const actual = valor ? v.opciones.find((o) => o.campo === campo && o.option_id === valor) : null;
@@ -601,6 +614,7 @@ function HojaOpcion({ v, campo, valor, onElegir, onClose, crear }: { v: Vista; c
   return (
     <Hoja titulo={campo === 'proveedor' ? 'Proveedor' : 'Impresor'} onClose={onClose}>
       <div className="m-form">
+        {nota && <small className="muted">{nota}</small>}
         <div className="search"><Icon name="search" /><input className="input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar…" aria-label="Buscar" /></div>
         <div className="m-etapas m-opciones-largas" role="radiogroup" aria-label={campo}>
           {valor && <button type="button" role="radio" aria-checked={false} onClick={() => { onElegir(''); onClose(); }}><Icon name="x" size={16} />Sacar el {campo}</button>}

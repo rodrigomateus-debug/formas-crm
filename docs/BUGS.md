@@ -442,7 +442,9 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   (`web/src/deposito/guardarBultos.ts`). Si no se pudo guardar, lo escrito queda en la pantalla y se vuelve a mandar con el próximo cambio.
 - **Qué cuidar.** Un campo con guardado solo no se llena con cualquier respuesta: hay que saber cuándo se pidió. Probarlo con conexión lenta; en local,
   con todo rápido, no se ve. Y dos campos no se escriben uno al otro: uno manda y el otro se muestra como resultado.
-- **Pruebas.** `test/pantalla-bultos.test.mjs`.
+- **De paso.** Al recordar cuántos entran, una tarjeta con todos los productos genéricos mandaba un `batch` vacío y D1 contestaba «No SQL
+  statements detected»: antes de `db.batch(lista)`, mirar que la lista tenga algo. Se vio al juntar los PRs, antes de publicar.
+- **Pruebas.** `test/pantalla-bultos.test.mjs` y `test/deposito.test.mjs` («recuerda cuántos entran»).
 
 ## Para sumar una entrada
 

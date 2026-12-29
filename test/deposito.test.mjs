@@ -453,6 +453,14 @@ test('perfil Depósito: recuerda cuántos entran por producto y caja, sin quedar
   assert.equal(await antes(), undefined);
   await cargar(0, 300, '40x30', {}, /GENERICO/);
   assert.equal(prod(await tarjeta(5), /GENERICO/).entran_antes, undefined);
+  // Un PDV donde no hay nada para recordar (todo genérico) guarda los bultos igual: la base rechaza un lote vacío.
+  const solo = String(6900000 + (Date.now() % 90000)), ts = `recs${RUN}`;
+  const pedidoSolo = (await call('POST', '/records/order', { props: { hs_order_name: `PDV ${solo} · Genérico` } })).data;
+  enLaBase(`INSERT INTO produccion (task_id, record_id, pdv_task, es_pdv, nombre, npdv, cliente, estado, cantidad, entrega_real) VALUES
+    ('${ts}', ${pedidoSolo.id}, '${ts}', 1, 'PDV', '${solo}', 'Genérico ${RUN}', 'en produccion', NULL, NULL), ('${ts}g', ${pedidoSolo.id}, '${ts}', 0, 'PRODUCCION SIMPLE HOGAR GENERICO', NULL, NULL, 'listo para entregar', 1000, '${DIA}')`);
+  pdvs.push(solo);
+  await cargar(6, 300, '40x30', {}, /GENERICO/);
+  assert.equal((await tarjeta(6)).renglones[0].cantidad, 4);
   // El autoguardado a medio escribir se pisa: queda lo último.
   await cargar(0, 30); await cargar(0, 300);
   assert.deepEqual(await antes(), [{ medida: '40x30', detalle: null, por_caja: 300, veces: 1 }]);

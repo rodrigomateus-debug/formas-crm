@@ -666,7 +666,9 @@ export async function bultosDeposito(env: Env, ctx: Ctx, input: { tarjeta?: unkn
     await env.DB.prepare('INSERT OR REPLACE INTO deposito_bultos (clave, renglones, user_id, at) VALUES (?, ?, ?, ?)')
       .bind(res.clave, JSON.stringify(renglones), ctx.user.id, now()).run();
   }
-  await env.DB.batch(recordarEntran(env.DB, ctx.user.id, t.productos, renglones));
+  // Vacío si no hay nada que recordar (todo genérico): la base rechaza un lote sin sentencias.
+  const recuerdo = recordarEntran(env.DB, ctx.user.id, t.productos, renglones);
+  if (recuerdo.length) await env.DB.batch(recuerdo);
   return { ...res, renglones: renglones.length ? renglones : null };
 }
 const MEDIDA_RENGLON: Record<string, RenglonBultos['medida']> = { '40x30': '40x30', '30x40': '40x30', '60x40': '60x40', '40x60': '60x40', otra: 'otra' };

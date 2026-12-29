@@ -16,13 +16,14 @@ if (!navegador && process.env.CI) throw new Error(`Las pruebas de pantalla tiene
 
 // Finnegans simulado (puerto 8797, .dev.vars.example): cada pedido, con el campo de la orden de compra que se le ponga.
 const enFinnegans = {};
-let consultas = 0, lee = {};
+let consultas = 0, lee = {}, cuenta = 100;
 const pedidosIa = [];
 const fin = http.createServer((req, res) => {
   const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   if (p === '/fin/oauth/token') return res.end('"token-de-prueba"');
   res.setHeader('content-type', 'application/json');
   // Claude simulado (mismo puerto): contesta lo que la prueba deje en `lee` y guarda lo que le mandaron.
+  if (p.endsWith('/v1/messages/count_tokens')) { req.resume(); return res.end(JSON.stringify({ input_tokens: cuenta })); }
   if (p.endsWith('/v1/messages')) {
     let cuerpo = ''; req.on('data', (x) => { cuerpo += x; });
     return void req.on('end', () => { pedidosIa.push(JSON.parse(cuerpo)); res.end(JSON.stringify({ id: 'm', type: 'message', role: 'assistant', model: 'claude-de-prueba', stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: 'text', text: JSON.stringify(lee) }] })); });
@@ -328,6 +329,7 @@ test('aprende por repetición: a los tres pedidos lo sugiere, y si se saltea pre
 });
 
 test('leer la orden de compra y los mails: propone, no guarda, y descarta lo que no está escrito', async (t) => {
+  enLaBase('DELETE FROM cliente_lecturas_usos');   // el tope es por día: que no cuenten corridas anteriores
   const cliente = `Lee Inventada ${RUN} SA`, emp = (await api('POST', '/records/company', { props: { name: cliente } })).id;
   const p = await pdv(80, [['Mazo inventado', 500], ['Bolsa inventada', 80]], cliente, { empresa: emp });
   const cuerpo = { record_id: p.id, calles: [], productos: [{ nombre: 'Mazo inventado', cantidad: 500 }, { nombre: 'Bolsa inventada', cantidad: 80 }] };
@@ -346,6 +348,22 @@ test('leer la orden de compra y los mails: propone, no guarda, y descarta lo que
   assert.equal(pedidosIa.length, 1, 'lo mismo no se lee dos veces');
   assert.equal((await pedir(p.n)).entregas[0].productos[0].codigo, undefined, 'no guarda nada');
   assert.equal((await llamar('POST', '/deposito/rotulos/leer', cuerpo, V)).status, 403);
+  // Tope de gasto: 3 lecturas por pedido y por día. Repetir lo ya leído no cuenta.
+  const con = (n) => ({ ...cuerpo, productos: cuerpo.productos.map((x) => ({ ...x, cantidad: n })) });
+  await api('POST', '/deposito/rotulos/leer', con(11), D); await api('POST', '/deposito/rotulos/leer', con(12), D);
+  const tope = await llamar('POST', '/deposito/rotulos/leer', con(13), D);
+  assert.equal(tope.status, 429); assert.equal(pedidosIa.length, 3, 'pasado el tope no se llama a Claude');
+  assert.equal((await llamar('POST', '/deposito/rotulos/leer', con(12), D)).status, 200, 'lo ya leído se sigue viendo');
+  // Una orden larguísima no se manda, y lo que no se cobró no gasta el tope.
+  const largo = await pdv(83, [['Mazo inventado', 500]], cliente, { empresa: emp });
+  await api('POST', `/records/order/${largo.id}/oc-cliente`, { base64: Buffer.from('%PDF-1.4\n%%EOF').toString('base64'), nombre: 'OC larga.pdf', tipo: 'application/pdf' });
+  const antes = pedidosIa.length;
+  cuenta = 90_000;
+  for (let i = 0; i < 4; i++) assert.equal((await llamar('POST', '/deposito/rotulos/leer', { ...cuerpo, record_id: largo.id }, D)).status, 413);
+  cuenta = 100;
+  assert.equal(pedidosIa.length, antes);
+  await api('POST', '/deposito/rotulos/leer', { ...cuerpo, record_id: largo.id }, D);
+  assert.equal(pedidosIa.length, antes + 1);
 });
 
 test('la pantalla pregunta sin frenar ni correr nada, y usa lo que encontró', { skip: navegador ? false : motivo }, async () => {

@@ -42,6 +42,9 @@ recibidos en los últimos 60 días del pedido, del cliente y de la empresa que r
 - Un código o una orden que dice salir de un mail tiene que estar escrito en ese mail; si no, se descarta. En un PDF o una foto no se puede comprobar.
 - **El Depósito no ve los mails**: ve el código, el nombre, el número de la orden y la fecha del mail.
 - Corre solo al tocar el botón, porque cada lectura se cobra. Si nada cambió, repite la anterior sin volver a leer.
+- **Tope de gasto**: 20 lecturas por día en todo el Hub y 3 por pedido (`TOPE_LECTURAS` y `TOPE_PEDIDO` en `clienteLee.ts`), y no lee una
+  orden de más de unos 60.000 tokens. Una lectura común cuesta alrededor de US$ 0,10 y la más grande posible, unos US$ 0,40 (estimado con los
+  precios de Claude Opus 5.5 de diciembre de 2026, sin medir). Lo que gastó cada una queda en `cliente_lecturas_usos`.
 
 ## Si falta algo, frena con salida
 

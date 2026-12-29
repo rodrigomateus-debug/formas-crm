@@ -59,6 +59,7 @@ export const PASA: Regla[] = [
   { tabla: 'cliente_codigos', col: 'record_id', tipos: PEDIDO, que: 'Códigos del cliente (el pedido donde se usaron)' },
   { tabla: 'cliente_senales', col: 'record_id', tipos: PEDIDO, que: 'Lo que se cargó al rotular', unica: ['senal'], borrarResto: true },
   { tabla: 'cliente_lecturas', col: 'record_id', tipos: PEDIDO, que: 'Códigos leídos de la orden de compra', unica: [], borrarResto: true },
+  { tabla: 'cliente_lecturas_usos', col: 'record_id', tipos: PEDIDO, que: 'Lecturas con Claude (gasto)' },
   { tabla: 'line_item_tipos', col: 'record_id', tipos: TODOS, que: 'Tipo de los productos', unica: ['code'] },
   { tabla: 'deposito_control', col: 'pedido_id', tipos: PEDIDO, que: 'Controles de Depósito' },
   { tabla: 'deposito_foto', col: 'pedido_id', tipos: PEDIDO, que: 'Fotos de Depósito' },

@@ -10,6 +10,9 @@ import { claveLugar } from '../../web/src/rotuloPide';
 // El Depósito no ve los mails: de cada uno salen solo el código, el nombre, el número de orden y de qué día es.
 
 const DIAS = 60, MAX_MAILS = 12, MAX_CUERPO = 8000, MAX_ARCHIVOS = 3, MAX_BYTES = 10 * 1024 * 1024;
+// Lo que se gasta (cada lectura se cobra): tope por día para todo el Hub y por pedido, y de tamaño por lectura.
+export const TOPE_LECTURAS = 20, TOPE_PEDIDO = 3;
+const MAX_TOKENS_LEE = 60_000;
 const IMAGENES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 export interface Leido { producto: number; codigo: string; nombre: string; fuente: string }
 export interface LecturaCodigos { filas: Leido[]; oc: { numero: string; fuente: string } | null; fuentes: number }
@@ -90,12 +93,29 @@ export async function leerCodigos(env: Env, ctx: Ctx, b: Record<string, unknown>
   const pdv = await db.prepare('SELECT npdv FROM produccion WHERE record_id = ? AND es_pdv = 1 LIMIT 1').bind(recordId).first<{ npdv: string | null }>();
   content.push({ type: 'text', text: `Cliente: ${c.nombre ?? 'sin nombre'}. Pedido nuestro: PDV ${pdv?.npdv ?? '-'}.\nProductos nuestros:\n${productos.map((p, i) => `${i}: ${p.nombre}${p.cantidad ? `, ${p.cantidad} unidades` : ''}`).join('\n')}` });
 
+  // Se reserva antes de llamar, en una sola consulta: dos pedidos a la vez no pasan el tope.
+  const hoy = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+  const uso = await db.prepare(`INSERT INTO cliente_lecturas_usos (record_id, user_id, dia, at) SELECT ?1, ?2, ?3, ?4
+    WHERE (SELECT COUNT(*) FROM cliente_lecturas_usos WHERE dia = ?3) < ?5 AND (SELECT COUNT(*) FROM cliente_lecturas_usos WHERE dia = ?3 AND record_id = ?1) < ?6 RETURNING id`)
+    .bind(recordId, ctx.user.id, hoy, now(), TOPE_LECTURAS, TOPE_PEDIDO).first<{ id: number }>();
+  if (!uso) throw new HttpError(429, 'Ya se usaron las lecturas con Claude de hoy. Cargá los códigos a mano o pegalos del mail.');
+  let contesto = false;
+
   let crudo: { productos?: Array<{ producto: number; codigo: string; nombre: string; fuente: number }>; orden_compra?: string; orden_compra_fuente?: number };
   try {
-    const res = await clienteClaude(env).beta.messages.create({ model: MODELO, max_tokens: 8000, output_config: { effort: 'medium', format: { type: 'json_schema', schema: ESQUEMA } }, system: INSTRUCCIONES, messages: [{ role: 'user', content }] });
+    const claude = clienteClaude(env), messages: Anthropic.Beta.BetaMessageParam[] = [{ role: 'user', content }];
+    // Contar no se cobra. Un PDF chico en bytes puede tener cientos de hojas.
+    if (fuentes.some((x) => x.texto == null) && (await claude.beta.messages.countTokens({ model: MODELO, system: INSTRUCCIONES, messages })).input_tokens > MAX_TOKENS_LEE) {
+      throw new HttpError(413, 'La orden adjunta es muy larga para leerla. Cargá los códigos a mano o pegalos del mail.');
+    }
+    const res = await claude.beta.messages.create({ model: MODELO, max_tokens: 8000, output_config: { effort: 'medium', format: { type: 'json_schema', schema: ESQUEMA } }, system: INSTRUCCIONES, messages });
+    contesto = true;
+    await db.prepare('UPDATE cliente_lecturas_usos SET tokens_in = ?, tokens_out = ? WHERE id = ?').bind(res.usage?.input_tokens ?? 0, res.usage?.output_tokens ?? 0, uso.id).run();
     if (res.stop_reason === 'refusal' || res.stop_reason === 'max_tokens') throw new Error(res.stop_reason);
     crudo = JSON.parse(res.content.map((x) => (x.type === 'text' ? x.text : '')).join(''));
   } catch (e) {
+    if (!contesto) await db.prepare('DELETE FROM cliente_lecturas_usos WHERE id = ?').bind(uso.id).run();   // si no se cobró, no gasta el tope
+    if (e instanceof HttpError) throw e;
     console.error('cliente-pide: lectura', e);
     throw new HttpError(502, 'No se pudo leer ahora. Probá de nuevo o cargalos a mano.');
   }

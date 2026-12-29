@@ -40,3 +40,15 @@ CREATE TABLE IF NOT EXISTS cliente_lecturas (
   user_id INTEGER REFERENCES users(id),
   at TEXT NOT NULL
 );
+
+-- Cada lectura que se le pagó a Claude: para el tope del día y para saber cuánto se gasta.
+CREATE TABLE IF NOT EXISTS cliente_lecturas_usos (
+  id INTEGER PRIMARY KEY,
+  record_id INTEGER NOT NULL REFERENCES records(id),
+  user_id INTEGER REFERENCES users(id),
+  dia TEXT NOT NULL,                          -- hora de Buenos Aires
+  tokens_in INTEGER,
+  tokens_out INTEGER,
+  at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS cliente_lecturas_usos_dia ON cliente_lecturas_usos(dia, record_id);

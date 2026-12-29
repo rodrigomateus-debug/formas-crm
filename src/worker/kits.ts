@@ -74,8 +74,8 @@ export const pasarMarcas = (db: D1Database, de: string, a: string[]) => [
 // ---------- En el Cronograma ----------
 
 // Las piezas vivas de un artículo desglosado, en una columna de la consulta de movimientos (por el índice de kit_task).
-export const PIEZAS_SQL = (a: string) => `(SELECT json_group_array(json_object('task_id', h.task_id, 'nombre', h.nombre, 'estado', h.estado,
-    ${FECHAS_KIT.map((c) => `'${c}', h.${c}`).join(', ')})) FROM produccion h WHERE h.kit_task = ${a}.task_id AND h.estado NOT IN ${ANULADOS_SQL})`;
+export const PIEZAS_SQL = (a: string) => `(SELECT json_group_array(json_object('task_id', pz.task_id, 'nombre', pz.nombre, 'estado', pz.estado,
+    ${FECHAS_KIT.map((c) => `'${c}', pz.${c}`).join(', ')})) FROM produccion pz WHERE pz.kit_task = ${a}.task_id AND pz.estado NOT IN ${ANULADOS_SQL})`;
 export type PiezaMov = { task_id: string; nombre: string; estado: string } & Record<(typeof FECHAS_KIT)[number], string | null>;
 export function leerPiezas(json: string | null | undefined): PiezaMov[] {
   if (!json || json === '[]') return [];

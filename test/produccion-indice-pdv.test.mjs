@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync, readdirSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 
 const RAIZ = new URL('../', import.meta.url).pathname;
 const db = new DatabaseSync(':memory:');
@@ -32,9 +33,15 @@ test('la lista de Producción busca los artículos de cada PDV por su índice', 
   assert.ok(plan("SELECT * FROM produccion WHERE es_pdv = 0 AND pdv_task IN (SELECT value FROM json_each('[]'))").some((d) => /produccion_pdv_estado/.test(d)));
 });
 
-test('«Listos para avanzar» y el Cronograma también', () => {
+test('«Listos para avanzar» y el Cronograma también', async () => {
   const avisos = /export async function pdvsParaAvanzar[\s\S]*?db\.prepare\(`([\s\S]*?)`\)\.bind/.exec(leer('produccionAvisos.ts'))[1];
   vaPorElPdv(avisos, 'a');
-  const mov = /const SELECT_MOV = `([\s\S]*?)`;/.exec(leer('cronograma.ts'))[1];
+  // Las piezas de un artículo desglosado (kits.ts) van en la misma consulta, por el índice de su artículo.
+  const kits = await import(`data:text/javascript,${encodeURIComponent(stripTypeScriptTypes(leer('kits.ts')).replace(/^import .*$/m, ''))}`);
+  const mov = /const SELECT_MOV = `([\s\S]*?)`;/.exec(leer('cronograma.ts'))[1]
+    .replaceAll("${PIEZAS_SQL('a')}", kits.PIEZAS_SQL('a')).replaceAll("${SIN_PIEZAS_SQL('a')}", kits.SIN_PIEZAS_SQL('a'));
   vaPorElPdv(mov, 'h');
+  const p = plan(mov);
+  assert.ok(p.some((d) => /^SEARCH pz .*kit_task=/.test(d)), p.join('\n'));
+  assert.ok(p.some((d) => /^SEARCH kk .*task_id=/.test(d)), p.join('\n'));
 });

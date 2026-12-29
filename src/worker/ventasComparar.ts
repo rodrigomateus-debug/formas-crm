@@ -1,3 +1,4 @@
+import { ORDER_ANULADO, UNIDADES } from './records';
 import { UNIDADES_EOS, type UnidadEos } from './eos';
 
 // «Plata» de Prioridades: la venta contra el año anterior, en pesos ajustados por IPC y en dólar MEP (pedido de Ro del
@@ -150,6 +151,17 @@ export function conversores(ix: Indices | null) {
   return { mepDe, factorIpc, ipc_hasta: ultimoMes, mep: ultimoMep };
 }
 
+// Lo de Beneficios al personal por unidad y día, para restarlo de la venta que viene de Finnegans. Son pocos: arranca por ellos.
+export async function beneficiosPorDia(db: D1Database, desde: string, hasta: string) {
+  const { results } = await db.prepare(`SELECT UPPER(COALESCE(json_extract(r.props, '$.unidad_de_negocio'), '')) AS unidad, json_extract(r.props, '$.fecha_pedido') AS dia,
+      SUM(COALESCE(r.amount, 0)) AS monto, COUNT(*) AS pedidos
+    FROM beneficio_pedido b CROSS JOIN records r ON r.id = b.record_id AND r.archived = 0
+    WHERE b.estado = 'si' AND COALESCE(json_extract(r.props, '$.hs_pipeline_stage'), '') != ? AND json_extract(r.props, '$.fecha_pedido') BETWEEN ? AND ? GROUP BY 1, 2`)
+    .bind(ORDER_ANULADO, desde, hasta).all<{ unidad: string; dia: string; monto: number; pedidos: number }>();
+  const de = (u: string) => (Object.keys(UNIDADES) as UnidadEos[]).find((k) => UNIDADES[k].pedido.includes(u));
+  return results.map((x) => ({ ...x, unidad: de(x.unidad) }));
+}
+
 // La venta de cada unidad (del mes y del año a hoy) contra los mismos días del año anterior. Solo la unidad entera: la tabla
 // no separa por vendedora.
 export async function compararConAnioAnterior(db: D1Database, unidades: UnidadEos[], hoy: string) {
@@ -160,6 +172,9 @@ export async function compararConAnioAnterior(db: D1Database, unidades: UnidadEo
   const { results } = await db.prepare(`SELECT unidad, dia, monto, pedidos FROM ventas_dia
     WHERE (dia BETWEEN ? AND ?) OR (dia BETWEEN ? AND ?)`).bind(inicioAnioAnt, hoyAnt, inicioAnio, hoy)
     .all<{ unidad: UnidadEos; dia: string; monto: number; pedidos: number }>();
+  // Finnegans no sabe cuáles son Beneficios al personal (docs/BENEFICIOS.md): se restan de su día.
+  const casa = await beneficiosPorDia(db, inicioAnioAnt, hoy);
+  for (const x of results) for (const b of casa) if (b.unidad === x.unidad && b.dia === x.dia) { x.monto -= b.monto; x.pedidos -= b.pedidos; }
   const vacio = (): Medida => ({ ars: 0, ipc: 0, usd: 0, pedidos: 0 });
   const sumar = (m: Medida, x: { dia: string; monto: number; pedidos: number }) => {
     m.ars += x.monto; m.pedidos += x.pedidos;

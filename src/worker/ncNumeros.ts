@@ -1,3 +1,4 @@
+import { sinBeneficiosSql } from '../../web/src/beneficiosRegla';
 import type { Ctx } from './env';
 import { HttpError } from './env';
 import { visibleSql } from './alcance';
@@ -33,7 +34,7 @@ export async function numerosNc(db: D1Database, ctx: Ctx, q: { desde?: string; h
   const abiertas = results.filter((n) => n.estado !== 'Cerrada').map((n) => ({ ...n, ...plazos(n, fer, hoy) }));
   const resueltas = results.filter((n) => n.resuelta_at && enPeriodo(hoyBA(new Date(n.resuelta_at))));
   const dias = resueltas.map((n) => habilesEntre(n.fecha_reclamo, hoyBA(new Date(n.resuelta_at!)), fer));
-  const pedidos = (await db.prepare(`SELECT COUNT(*) AS n FROM records r WHERE r.object_type = 'order' AND r.archived = 0 AND ${visibleSql('r', user)}
+  const pedidos = (await db.prepare(`SELECT COUNT(*) AS n FROM records r WHERE r.object_type = 'order' AND r.archived = 0 AND ${sinBeneficiosSql()} AND ${visibleSql('r', user)}
       AND substr(r.created_at, 1, 10) BETWEEN ? AND ?`).bind(desde, hasta).first<{ n: number }>())?.n ?? 0;
   const atrasada = (n: (typeof abiertas)[number]) => ({ id: n.id, codigo: `NC-${String(n.numero).padStart(4, '0')}`, cliente: n.empresa ?? n.cliente, severidad: n.severidad,
     etapa: n.etapa_texto, vence: n.vence, atraso: n.atraso, responsable: n.responsable });

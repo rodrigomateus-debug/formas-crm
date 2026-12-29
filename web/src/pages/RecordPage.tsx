@@ -1,3 +1,6 @@
+import { BENEFICIO, esBeneficio } from '../beneficiosRegla';
+import { BeneficioDelPedido, type Beneficio } from './Beneficios';
+import { ChipBeneficio } from '../components';
 import { EMPRESA } from '../../../src/empresa';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ProductsCard } from './ProductosPedido';
@@ -110,7 +113,7 @@ export default function RecordPage() {
           {(type === 'deal' || type === 'order') && !esMarketing(yo) && <EncargosCard tipo={type} record={record} />}
           {type === 'order' && <PagoFinnegansCard record={record} onChange={refresh} />}
           {type === 'order' && <OcClienteCard key={`oc${record.id}`} recordId={record.id} />}
-          {(type === 'order' || type === 'deal' || type === 'company') && <RazonSocialCard type={type} recordId={record.id} clave={claveEmpresas(associations)} onCambio={refresh} />}
+          {((type === 'order' && !esBeneficio(record.props.tipo_de_pedido)) || type === 'deal' || type === 'company') && <RazonSocialCard type={type} recordId={record.id} clave={claveEmpresas(associations)} onCambio={refresh} />}
           {type === 'order' && <ProductsCard key={record.id} recordId={record.id} max={5} empresas={claveEmpresas(associations)} />}
           {type === 'order' && !facturaPendiente && <div className="solo-ancho"><FacturacionCard record={record} /></div>}
           {type === 'order' && <RemitosCard record={record} onChange={refresh} />}
@@ -251,6 +254,15 @@ function LeftPanel({ type, record, associations, onChange, produccion, soloVer }
   const [hist, setHist] = useState<string | null>(null);
   const [merge, setMerge] = useState(false);
   const [editNombre, setEditNombre] = useState(false);
+  const beneficio = useAsync(() => (type === 'order' ? http<Beneficio>('GET', `/records/order/${record.id}/beneficio`) : Promise.resolve(undefined)), [type, record.id, record.props.tipo_de_pedido]);
+  const cambiarBeneficio = async (si: boolean) => {
+    if (si && record.props.owner_id && !confirm('El pedido queda sin comercial y deja de contar como venta. Se puede volver atrás.')) return;
+    try {
+      await http('PUT', `/records/order/${record.id}/beneficio`, { beneficio: si });
+      toast(si ? 'Pasó a Beneficios al personal' : 'Ya no es de Beneficios al personal');
+      beneficio.reload(); onChange();
+    } catch (e) { toast((e as Error).message, true); }
+  };
   const [filter, setFilter] = useState('');
   const groups = useMemo(() => {
     const m = new Map<string, Property[]>();
@@ -296,6 +308,7 @@ function LeftPanel({ type, record, associations, onChange, produccion, soloVer }
                 {produccion && <QuienProduce {...produccion} />}
               </div>
             )}
+            {type === 'order' && <BeneficioDelPedido record={record} b={beneficio.data} onCambio={cambiarBeneficio} />}
             {(type === 'company' || type === 'contact') && <MarcasRelacion props={record.props} />}
             <TagChips meta={meta} ids={record.tags} />
             {soloVer && <div className="rec-solo-ver small" title={`Lo ves por tu permiso para ver lo de otras personas (o porque está asociado a lo tuyo). Lo cambia${soloVer.de ? ` ${soloVer.de}` : ' quien lo tiene'} o un administrador.`}>
@@ -303,6 +316,9 @@ function LeftPanel({ type, record, associations, onChange, produccion, soloVer }
           <RecordMenu items={[
             ...(!soloMira(meta) ? [{ label: 'Cambiar nombre', icon: 'edit', onClick: () => setEditNombre(true) },
               { label: 'Combinar con otro…', icon: 'merge', onClick: () => setMerge(true) }] : []),
+            ...(beneficio.data?.puede && !soloMira(meta) ? [beneficio.data.beneficio
+              ? { label: 'Sacar de Beneficios al personal', icon: 'user', title: 'Vuelve a ser un pedido común, con el comercial que tenía', onClick: () => void cambiarBeneficio(false) }
+              : { label: 'Es de Beneficios al personal', icon: 'user', title: 'Lo compró alguien que trabaja acá: queda sin comercial y fuera de ventas', onClick: () => void cambiarBeneficio(true) }] : []),
             ...(type === 'deal' && !soloMira(meta) ? [{
               label: 'Clonar', icon: 'plus', title: 'Crea una copia con los mismos datos y asociaciones, en la primera etapa', onClick: async () => {
                 try { const r = await http<CrmRecord>('POST', `/records/deal/${record.id}/clone`); toast('Negocio clonado'); navigate(recordUrl('deal', r.id)); }
@@ -1447,7 +1463,7 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
     // Quién lo tiene en producción (asignados en ClickUp), como en la tarjeta del tablero y en la ficha.
     ...(data.data?.produccion ? [['Producción', <QuienProduce key="prod" {...data.data.produccion} />] as [string, ReactNode]] : []),
     // «Evento» va como marca al lado de la etapa y el pedido normal no lleva nada; cualquier otro tipo, acá.
-    ...(record.props.tipo_de_pedido && !['EVENTO', 'PEDIDO NORMAL'].includes(record.props.tipo_de_pedido) ? [['Tipo', record.props.tipo_de_pedido] as [string, ReactNode]] : []),
+    ...(record.props.tipo_de_pedido && !['EVENTO', 'PEDIDO NORMAL', BENEFICIO].includes(record.props.tipo_de_pedido) ? [['Tipo', record.props.tipo_de_pedido] as [string, ReactNode]] : []),
     ...(comprador ? [['Comprador', comprador] as [string, ReactNode]] : []),
     // El número ya está en el título: acá queda solo el acceso a Finnegans, si lo tiene.
     ...(safeUrl(record.props.url_pdv_finnegans) ? [['Finnegans', <a key="pdv" href={safeUrl(record.props.url_pdv_finnegans)} target="_blank" rel="noreferrer">Abrir el PDV {record.props.pdv_finnegans || ''}</a>] as [string, ReactNode]] : []),
@@ -1472,6 +1488,7 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
             {type === 'order' ? <div className="preview-marcas">
               {record.props.hs_pipeline_stage ? <EtapaPedido value={record.props.hs_pipeline_stage} label={formatValue(meta, 'order', 'hs_pipeline_stage', record.props.hs_pipeline_stage, record.props)} /> : null}
               {record.props.tipo_de_pedido === 'EVENTO' && <span className="chip-evento con-icono"><Icon name="star" size={11} />Evento</span>}
+              {esBeneficio(record.props.tipo_de_pedido) && <ChipBeneficio />}
             </div> : <div className="preview-sum">
               {summary.map(([k, v]) => <div key={k}><span className="muted">{k}:</span> {v}</div>)}
             </div>}
@@ -1502,7 +1519,7 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
         {!esVentas(meta.me) && !esMarketing(meta.me) && type === 'company' && esProveedor(record.props) && <ProduccionProveedorCard companyId={record.id} />}
         {type === 'deal' && <CotizadosCard key={`cz${record.id}`} record={record} max={3} />}
         {type === 'deal' && <FacturarCard record={record} />}
-        {(type === 'order' || type === 'deal' || type === 'company') && <RazonSocialCard type={type} recordId={id} clave={claveEmpresas(associations)} onCambio={changed} />}
+        {((type === 'order' && !esBeneficio(record.props.tipo_de_pedido)) || type === 'deal' || type === 'company') && <RazonSocialCard type={type} recordId={id} clave={claveEmpresas(associations)} onCambio={changed} />}
         {type === 'order' && <ProductsCard key={id} recordId={id} max={3} onCambio={onChange} empresas={claveEmpresas(associations)} />}
         {type === 'order' && !facturaPendiente && <FacturacionCard record={record} />}
         {/* Los remitos y qué falta entregar, igual que en la ficha (el camioncito de la tarjeta del tablero los cuenta). */}

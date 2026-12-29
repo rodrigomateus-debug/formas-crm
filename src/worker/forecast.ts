@@ -1,3 +1,4 @@
+import { sinBeneficiosSql } from '../../web/src/beneficiosRegla';
 // Inicio de Ventas (pedido de Rodrigo del 19/11/2026): estimación de ventas de la próxima semana y del próximo mes según los
 // negocios abiertos de la vendedora, su tasa de cierre y su lag time (cuánto tardan sus negocios en cerrarse), y lo que tiene
 // en marcha: negocios abiertos, pedidos abiertos y en producción y producciones en curso hoy.
@@ -87,11 +88,11 @@ export async function inicioVendedora(db: D1Database, ownerId: number | null) {
         s.probability FROM records r JOIN stages s ON s.id = r.stage_id
       WHERE r.object_type = 'deal' AND r.archived = 0 AND s.is_closed = 0 ${ow}`).bind(...ob),
     db.prepare(`SELECT json_extract(r.props, '$.hs_pipeline_stage') AS etapa, COUNT(*) AS n, COALESCE(SUM(r.amount), 0) AS monto FROM records r
-      WHERE r.object_type = 'order' AND r.archived = 0 ${ow}
+      WHERE r.object_type = 'order' AND r.archived = 0 AND ${sinBeneficiosSql()} ${ow}
         AND COALESCE(json_extract(r.props, '$.hs_pipeline_stage'), '') NOT IN (?, ?, ?) GROUP BY etapa`).bind(...ob, ENTREGADO, PARCIAL, ANULADO),
     // Una prenda en varios talles cuenta una vez (talles.ts).
     db.prepare(`SELECT COUNT(DISTINCT COALESCE(p.pdv_task || '|' || p.grupo_talle, p.task_id)) AS articulos, COUNT(DISTINCT p.pdv_task) AS pedidos FROM produccion p JOIN records r ON r.id = p.record_id
-      WHERE p.es_pdv = 0 AND LOWER(p.estado) IN (SELECT value FROM json_each(?)) ${ow}`).bind(JSON.stringify(PRODUCCION_ACTIVA), ...ob),
+      WHERE p.es_pdv = 0 AND ${sinBeneficiosSql()} AND LOWER(p.estado) IN (SELECT value FROM json_each(?)) ${ow}`).bind(JSON.stringify(PRODUCCION_ACTIVA), ...ob),
   ]);
   const deals = abiertos.results as Array<{ id: number; name: string; owner_id: number | null; pipeline_id: string; stage_id: string; amount: number; created_at: string; entro: string; probability: number }>;
   const hist = await historico(db, [...new Set(deals.map((d) => d.pipeline_id).filter(Boolean))]);

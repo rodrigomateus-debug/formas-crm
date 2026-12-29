@@ -1,3 +1,4 @@
+import { sinBeneficiosSql } from '../../web/src/beneficiosRegla';
 import type { Ctx } from './env';
 import { HttpError } from './env';
 import { esMarketing, esVentas, conPerfilSql } from './alcance';
@@ -44,6 +45,7 @@ export async function kpisEosProduccion(db: D1Database, ctx: Ctx, q: { persona?:
       FROM produccion p LEFT JOIN records r ON r.id = p.record_id
       WHERE p.es_pdv = 1 AND COALESCE(p.unidad, '') IN (SELECT value FROM json_each(?1))
         AND NOT EXISTS (SELECT 1 FROM records x WHERE x.id = p.record_id AND x.archived = 1)
+        AND ${sinBeneficiosSql()}
         AND (EXISTS (SELECT 1 FROM produccion a WHERE a.pdv_task = p.task_id AND a.es_pdv = 0 AND a.estado NOT IN (SELECT value FROM json_each(?2)))
           OR (NOT EXISTS (SELECT 1 FROM produccion a WHERE a.pdv_task = p.task_id AND a.es_pdv = 0) AND p.estado NOT IN (SELECT value FROM json_each(?2))))`)
       .bind(JSON.stringify(unidades), JSON.stringify(CERRADOS)),
@@ -54,11 +56,11 @@ export async function kpisEosProduccion(db: D1Database, ctx: Ctx, q: { persona?:
       WHERE a.es_pdv = 0 AND a.estado NOT IN (SELECT value FROM json_each(?2))`).bind(JSON.stringify(unidades), JSON.stringify([...CERRADOS, ...LISTOS])),
     db.prepare('SELECT clickup_id FROM clickup_personas WHERE user_id = ?').bind(personaId),
     db.prepare(`SELECT UPPER(COALESCE(json_extract(r.props, '$.unidad_de_negocio'), '')) AS unidad, COUNT(*) AS n FROM records r
-      WHERE r.object_type = 'order' AND r.archived = 0 AND COALESCE(json_extract(r.props, '$.hs_pipeline_stage'), '') != ?
+      WHERE r.object_type = 'order' AND r.archived = 0 AND ${sinBeneficiosSql()} AND COALESCE(json_extract(r.props, '$.hs_pipeline_stage'), '') != ?
         AND COALESCE(json_extract(r.props, '$.fecha_pedido'), CASE WHEN COALESCE(r.source, '') NOT LIKE 'clickup%' THEN substr(datetime(r.created_at, '-3 hours'), 1, 10) END) BETWEEN ? AND ?
       GROUP BY unidad`).bind(ANULADO, desde7, hoy),
     db.prepare(`SELECT UPPER(COALESCE(json_extract(r.props, '$.unidad_de_negocio'), '')) AS unidad, COUNT(*) AS n FROM records r
-      WHERE r.object_type = 'order' AND r.archived = 0 AND json_extract(r.props, '$.hs_pipeline_stage') = ?
+      WHERE r.object_type = 'order' AND r.archived = 0 AND ${sinBeneficiosSql()} AND json_extract(r.props, '$.hs_pipeline_stage') = ?
         AND substr(json_extract(r.props, '$.entregado_el'), 1, 10) BETWEEN ? AND ? GROUP BY unidad`).bind(ENTREGADO, desde7, hoy),
     // Para el selector de administradores: quienes tienen algo asignado en Producción y usuario en el Hub.
     db.prepare(`SELECT DISTINCT u.id, u.name FROM clickup_personas cp JOIN users u ON u.id = cp.user_id AND u.deleted_at IS NULL AND u.active = 1

@@ -153,6 +153,16 @@ export const BETA: FuncionBeta[] = [
     ],
   },
   {
+    // Beneficios al personal (docs/BENEFICIOS.md): los pedidos de la gente de la casa, aparte de las ventas.
+    clave: 'beneficios', nombre: 'Beneficios al personal', desde: '2026-12-29',
+    criterios: [
+      { texto: 'Pedidos nuevos que el Hub reconoció solo', sql: "SELECT COUNT(*) AS n FROM beneficio_pedido WHERE origen = 'auto' AND estado = 'si'", meta: 5 },
+      { texto: 'Pedidos sin confirmar', sql: "SELECT COUNT(*) AS n FROM beneficio_pedido WHERE estado = 'dudoso'", meta: 0, maximo: true },
+      dias('2026-12-29', 14),
+      sinErrores('beneficio'),
+    ],
+  },
+  {
     // Quién está usando el Hub ahora (docs/PRESENCIA.md). No se guarda nada, así que el uso no se mide.
     clave: 'presencia', nombre: 'Quién está en el Hub', desde: '2026-12-24',
     criterios: [

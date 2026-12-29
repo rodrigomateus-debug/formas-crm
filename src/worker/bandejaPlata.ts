@@ -1,3 +1,4 @@
+import { sinBeneficiosSql } from '../../web/src/beneficiosRegla';
 import type { Ctx } from './env';
 import { HttpError } from './env';
 import { duenosVistos, esDeposito, esMarketing, esOperaciones, gerenciaDe, ladoComercial } from './alcance';
@@ -6,7 +7,7 @@ import { kpisEos, unidadesEosDe, UNIDADES_EOS, type UnidadEos } from './eos';
 import { UNIDADES } from './records';
 import { hoyBA, feriados, habilesEntre } from './ncPlazos';
 import { objetivoDelAnio, objetivosDelMes, objetivosDeVendedoras } from './objetivos';
-import { compararConAnioAnterior, leerVentasVendedoras, type Comparacion } from './ventasComparar';
+import { beneficiosPorDia, compararConAnioAnterior, leerVentasVendedoras, type Comparacion } from './ventasComparar';
 import { usuarioPorNombre } from './clickup';
 import type { ItemBandeja } from './bandeja';
 
@@ -145,7 +146,7 @@ export async function plata(db: D1Database, ctx: Ctx) {
     const ped = UNIDADES[k].pedido;
     const [venta, cobrar, facturar, delDia, abiertos] = await db.batch([
       db.prepare(`SELECT r.owner_id, COUNT(*) AS n, COALESCE(SUM(r.amount), 0) AS monto FROM records r
-        WHERE ${vivos} AND ${deUnidad(k)}${ow} AND ${fechaPedido} BETWEEN ? AND ? GROUP BY r.owner_id`).bind(ANULADO, ...ped, ...ob, desdeMes, hoy),
+        WHERE ${vivos} AND ${sinBeneficiosSql()} AND ${deUnidad(k)}${ow} AND ${fechaPedido} BETWEEN ? AND ? GROUP BY r.owner_id`).bind(ANULADO, ...ped, ...ob, desdeMes, hoy),
       db.prepare(`SELECT r.id, r.name, ${n('saldo_pendiente_de_pago_mxn')} AS monto, r.owner_id, json_extract(r.props, '$.fecha_pedido') AS fecha
         FROM records r WHERE ${vivos} AND ${deUnidad(k)} AND ${n('saldo_pendiente_de_pago_mxn')} > 1${ow} ORDER BY monto DESC`).bind(ANULADO, ...ped, ...ob),
       db.prepare(`SELECT r.id, r.name, ${n('importe_por_facturar')} AS monto, r.owner_id, json_extract(r.props, '$.fecha_pedido') AS fecha
@@ -153,7 +154,7 @@ export async function plata(db: D1Database, ctx: Ctx) {
       // La venta de hoy (pedido de Ro del 19/12: «que diga en vivo cuánto se vendió hoy») y la del mismo día de la semana
       // pasada, para comparar. Los pedidos entran a los pocos minutos por el aviso de Finnegans (pedidosfin.ts).
       db.prepare(`SELECT ${fechaPedido} AS dia, COUNT(*) AS n, COALESCE(SUM(r.amount), 0) AS monto FROM records r
-        WHERE ${vivos} AND ${deUnidad(k)}${ow} AND ${fechaPedido} IN (?, ?) GROUP BY dia`).bind(ANULADO, ...ped, ...ob, hoy, haceUnaSemana),
+        WHERE ${vivos} AND ${sinBeneficiosSql()} AND ${deUnidad(k)}${ow} AND ${fechaPedido} IN (?, ?) GROUP BY dia`).bind(ANULADO, ...ped, ...ob, hoy, haceUnaSemana),
       db.prepare(`SELECT r.id, r.name, COALESCE(r.amount, 0) AS monto, s.label AS etapa FROM records r JOIN stages s ON s.id = r.stage_id
         WHERE r.object_type = 'deal' AND r.archived = 0 AND s.is_closed = 0
           AND r.pipeline_id IN (SELECT id FROM pipelines WHERE team_id = ?)${ow} ORDER BY monto DESC`).bind(UNIDADES[k].team, ...ob),
@@ -184,8 +185,11 @@ export async function plata(db: D1Database, ctx: Ctx) {
         .bind(k, `${hoy.slice(0, 4)}-01-01`, hoy).first<{ hasta: string | null; monto: number; n: number }>();
       if (fin?.hasta) {
         const resto = await db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(r.amount), 0) AS monto FROM records r
-          WHERE ${vivos} AND ${deUnidad(k)} AND ${fechaPedido} > ? AND ${fechaPedido} <= ?`).bind(ANULADO, ...ped, fin.hasta, hoy).first<{ n: number; monto: number }>();
-        va = { n: Number(fin.n) + Number(resto?.n ?? 0), monto: Number(fin.monto) + Number(resto?.monto ?? 0) };
+          WHERE ${vivos} AND ${sinBeneficiosSql()} AND ${deUnidad(k)} AND ${fechaPedido} > ? AND ${fechaPedido} <= ?`).bind(ANULADO, ...ped, fin.hasta, hoy).first<{ n: number; monto: number }>();
+        // La lectura de Finnegans no sabe cuáles son Beneficios al personal: se restan acá, y el resto del Hub se suma sin ellos.
+        const casa = (await beneficiosPorDia(db, `${hoy.slice(0, 4)}-01-01`, fin.hasta)).filter((x) => x.unidad === k);
+        const menos = casa.reduce((t, x) => ({ n: t.n + x.pedidos, monto: t.monto + x.monto }), { n: 0, monto: 0 });
+        va = { n: Number(fin.n) + Number(resto?.n ?? 0) - menos.n, monto: Number(fin.monto) + Number(resto?.monto ?? 0) - menos.monto };
       }
     } else {
       // A una vendedora: los meses cerrados del año, de Finnegans por vendedora (el Hub tiene los pedidos recién desde marzo de

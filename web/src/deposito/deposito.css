@@ -95,6 +95,8 @@
 .dep-bultos.sin { font-weight: 400; color: var(--text-3); }
 .dep-evento { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 2px 9px; border-radius: var(--r-pill); background: var(--ui-warning-soft);
   color: var(--ui-warning-ink); font-size: 13px; font-weight: 700; vertical-align: middle; white-space: nowrap; }
+.dep-beneficio { display: inline-block; margin-left: 8px; padding: 2px 9px; border-radius: var(--r-pill); background: var(--ui-info-soft); color: var(--ui-info-ink); font-size: 13px;
+  font-weight: 700; vertical-align: middle; white-space: nowrap; }
 
 /* El estado: los colores de la planilla, con ícono y palabra. */
 .dep-estado { width: 104px; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 8px 4px; text-align: center;

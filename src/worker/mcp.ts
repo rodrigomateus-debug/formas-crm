@@ -47,6 +47,8 @@ import { SALUD_TOOLS } from './saludMcp';
 import { senalClaude } from './presencia';
 import { PRESENCIA_TOOLS } from './presenciaMcp';
 import { BETA_TOOLS } from './betaMcp';
+import { BENEFICIOS_TOOLS } from './beneficiosMcp';
+import { BENEFICIO, esBeneficio, sinBeneficiosSql } from '../../web/src/beneficiosRegla';
 import { LINKEDIN_TOOLS } from './inboundMcp';
 import { INVESTIGACION_TOOLS } from './investigacionMcp';
 import { anotarFalla, esFalla } from './errores';
@@ -596,7 +598,7 @@ const TODAS: Tool[] = [
         pedidos: assoc.order.slice(0, 10).map((o) => ({ id: o.id, name: o.name, estado: o.props.hs_pipeline_stage == null ? null
           : nombreEtapaPedido(o.props.hs_pipeline_stage, orderStage.get(String(o.props.hs_pipeline_stage)) ?? String(o.props.hs_pipeline_stage), [o.props.unidad_de_negocio]),
           entrega_prometida: o.props.fecha_de_entrega ?? null, entregado_el: o.props.entregado_el ?? null, detalle_produccion: detalleLegible(o.props.detalle_produccion),
-          evento: o.props.tipo_de_pedido === 'EVENTO', factura: o.props.factura_numero ?? null, facturacion: facturacionPedido(o.props), url: link(base, 'order', o.id) })),
+          evento: o.props.tipo_de_pedido === 'EVENTO', beneficio_al_personal: esBeneficio(o.props.tipo_de_pedido), factura: o.props.factura_numero ?? null, facturacion: facturacionPedido(o.props), url: link(base, 'order', o.id) })),
         tareas_abiertas: tl.activities.filter((x) => x.type === 'task' && x.status !== 'COMPLETED').map((x) => ({ id: x.id, subject: x.subject, vence: x.due_at, owner_id: x.owner_id })),
         actividad_reciente: tl.activities.filter((x) => x.type !== 'task').map((x) => ({ id: x.id, type: x.type, when: x.occurred_at, direction: x.direction, subject: x.subject, body: x.body.slice(0, 700) })),
         // Mails automáticos de marketing: no son un contacto de la comercial.
@@ -727,6 +729,7 @@ const TODAS: Tool[] = [
   // Salud del Hub (saludMcp.ts, errores.ts): los errores anotados y marcarlos resueltos. Solo administradores.
   ...SALUD_TOOLS,
   ...BETA_TOOLS,
+  ...BENEFICIOS_TOOLS,
   // LinkedIn (inboundMcp.ts): el permiso de cada persona y cómo está la conexión con Inbound Tools.
   ...LINKEDIN_TOOLS,
   ...INVESTIGACION_TOOLS,
@@ -924,8 +927,11 @@ export async function report(db: D1Database, ctx: Ctx, type: ObjectType, groupBy
     else cols.push((await sqlFor(meta, type, g)).expr);
   }
   const sumExpr = sumProp ? (await sqlFor(meta, type, sumProp)).expr : type === 'deal' || type === 'order' ? 'r.amount' : null;
-  const ids = await searchRecords(db, ctx, type, { filters, limit: 1 });
-  const where: string[] = ['r.object_type = ?', 'r.archived = 0', visibleSql('r', ctx.user)];
+  // Beneficios al personal no es venta (docs/BENEFICIOS.md): afuera, salvo que se pregunte por el tipo de pedido.
+  const sinBeneficios = type === 'order' && !groupBy.includes('tipo_de_pedido') && !filters.some((f) => f.prop === 'tipo_de_pedido');
+  if (sinBeneficios && filters.length) filters = [...filters, { prop: 'tipo_de_pedido', op: 'neq', value: BENEFICIO }];
+  const ids = await searchRecords(db, ctx, type, { filters: sinBeneficios && !filters.length ? [{ prop: 'tipo_de_pedido', op: 'neq', value: BENEFICIO }] : filters, limit: 1 });
+  const where: string[] = ['r.object_type = ?', 'r.archived = 0', visibleSql('r', ctx.user), ...(sinBeneficios ? [sinBeneficiosSql()] : [])];
   const binds: unknown[] = [type];
   // Reutiliza el armado de filtros de la búsqueda: subconsulta por ids que cumplen.
   if (filters.length) {
@@ -941,6 +947,7 @@ export async function report(db: D1Database, ctx: Ctx, type: ObjectType, groupBy
   return {
     total: ids.total,
     group_by: groupBy,
+    ...(sinBeneficios ? { sin: 'No cuenta los pedidos de Beneficios al personal: para verlos, agrupá o filtrá por tipo_de_pedido.' } : {}),
     groups: results.map((r) => ({ keys: cols.map((_, i) => r[`g${i}`]), count: r.count, ...(sumExpr ? { sum: r.sum } : {}) })),
   };
 }

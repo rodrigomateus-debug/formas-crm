@@ -305,8 +305,8 @@ function MovimientosDia({ v, dia, pendientes, onPendientes, recargar }: { v: Vis
                   {(() => { const ls = lineasMovs(t.movs.filter((m) => m.articulo)); return (
                     <div className="m-mov-arts">{ls.slice(0, 3).map((l) => <span key={l.key}>{l.texto}</span>)}{ls.length > 3 && <span className="muted">y {ls.length - 3} más</span>}</div>
                   ); })()}
-                  {(t.avisos.length > 0 || t.evento || t.retira_en) && (
-                    <div className="m-mov-avisos">{t.evento && <span className="m-pill aviso">Evento</span>}{t.retira_en && <span className="m-pill">Retira en {t.retira_en}</span>}
+                  {(t.avisos.length > 0 || t.evento || t.beneficio || t.retira_en) && (
+                    <div className="m-mov-avisos">{t.evento && <span className="m-pill aviso">Evento</span>}{t.beneficio && <span className="m-pill">Beneficio</span>}{t.retira_en && <span className="m-pill">Retira en {t.retira_en}</span>}
                       {t.avisos.map((a) => <span key={a} className="m-pill aviso">{a}</span>)}</div>
                   )}
                   {puede && !t.hecho && (

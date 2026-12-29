@@ -243,6 +243,8 @@ Producción trabaja con los pedidos, no con la parte comercial:
   cambiarlo, y Ventas en los productos de sus pedidos, cuando falta o está para aprobar.
 - **«Va sin logo»** (28/12/2026): lo ve quien ve el pedido, Producción o Depósito. Lo marca y lo saca quien puede cambiar el logo de ese
   pedido; desde la pantalla de Producción, el perfil Producción y los administradores. «Solo mira» y Depósito, no. Desde Claude, igual.
+- **Beneficios al personal** (29/12/2026, [BENEFICIOS.md](BENEFICIOS.md)): la marca la ve quien ve el pedido, Producción o Depósito. Lo ponen y lo
+  sacan, y manejan la lista de personas, los administradores y Back office; la pestaña de Configuración es de administradores.
 - **Iconito de bocetos** (28/12/2026): lo ven en Producción los que ya la ven (Producción, Logística y administradores). Asignar un boceto desde ahí
   usa los permisos de siempre: quien puede cambiar los bocetos del pedido; «Solo mira» no.
 - **OC vinculada a mano a un producto** (24/12/2026): la eligen y la sacan Producción y los administradores. La ven los mismos que ya

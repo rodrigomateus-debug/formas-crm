@@ -27,7 +27,7 @@ const tablasDe = (db) => db.prepare("SELECT name FROM sqlite_master WHERE type =
 // Columnas que terminan en «_id» y NO son un registro (contacto, empresa, negocio o pedido): apuntan a otra cosa.
 const OTRA_COSA = new Set([
   // personas y equipos
-  'user_id', 'team_id', 'owner_id', 'vendedor_id', 'responsable_id', 'comercial_id', 'jefe_id', 'obs_user_id', 'asignada_user_id',
+  'user_id', 'persona_id', 'team_id', 'owner_id', 'vendedor_id', 'responsable_id', 'comercial_id', 'jefe_id', 'obs_user_id', 'asignada_user_id',
   'remitente_user_id', 'cargo_id', 'usuario_id', 'clickup_id', 'hs_owner_id',
   // actividades (tareas, notas) y mensajes: activity_links y mensajes pasan con su registro
   'activity_id', 'tarea_id', 'agradecer_tarea_id', 'nota_id', 'mensaje_id', 'aviso_id', 'comentario_id', 'thread_id',

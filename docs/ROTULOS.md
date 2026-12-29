@@ -23,6 +23,8 @@ depósito» hay un enlace arriba. Los perfiles son los mismos que ven los rótul
 - Viene todo cargado: una entrega por día y por lugar, con su dirección, quién recibe, el expreso, los productos y los bultos
   anotados. Las ya entregadas aparecen sin marcar, por si hay que volver a imprimir.
 - **Dividir entrega** pide cuánto de cada producto va a la otra. Las dos quedan sin bultos, porque las cajas ya no son las mismas.
+  **Si se borra una, lo que llevaba vuelve a la otra** (29/12/2026). Una entrega que ya venía separada del Hub solo se saca.
+- Al lado de cada producto dice cuánto lleva **todo el PDV**, aunque la entrega lleve menos.
 - Se puede cambiar todo, sacar o agregar productos y entregas, imprimir solo algunas o un solo bulto, y hacer un rótulo en blanco
   para un PDV que no está en el Hub. Cada entrega numera sus propias cajas.
 - **La dirección se completa con Google** al elegirla de la lista: calle y altura, localidad, código postal y provincia. El piso o
@@ -52,6 +54,21 @@ depósito» hay un enlace arriba. Los perfiles son los mismos que ven los rótul
 
 Sin destinatario, dirección o cantidad de bultos **no se imprime**. Si la entrega va a varios lugares desde la misma tarjeta,
 se elige uno y se dice cuántos bultos van ahí.
+
+## Cuánto va en cada bulto
+
+Pedido de Rodrigo del 29/12/2026. En la ventana de los rótulos y en el Rotulador, la cantidad **se reparte sola entre los bultos**: 1.200 en 4
+bultos dice «**300** Taza (1.200 en los 4 bultos)». Se puede apagar, y entonces dice solo el total.
+
+- Si no da exacta, los primeros llevan uno más: 1.000 en 3 son 334, 333 y 333. Siempre suma el total.
+- Si la entrega lleva una parte del PDV, también lo dice: «(800 en los 4 bultos, 1.200 en el PDV)».
+- **Varios productos**: si la mesa anotó en qué bultos va cada uno, se reparte entre los suyos. Si no se sabe, el rótulo dice el contenido de
+  toda la entrega y «Decir qué va en cada bulto» deja cargarlo. No se inventa: una caja con el contenido equivocado es peor que una que
+  dice el total.
+- Se puede cambiar bulto por bulto. Si no suma lo que lleva la entrega, o un bulto queda vacío, no imprime y dice cuál. Si cambian los
+  bultos o las cantidades, se vuelve a repartir solo.
+- Con menos unidades que bultos no se reparte. Si el nombre es tan largo que no entra, se deja afuera lo que va entre paréntesis.
+- Conector: `repartir: false` lo apaga; a mano, `reparto` en `deposito_rotulos` y `por_bulto` en `deposito_rotulador`.
 
 ## El dibujo
 

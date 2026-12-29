@@ -101,10 +101,13 @@ test('rotulador: desde Claude, con una entrega dividida, y sin tocar nada del Hu
   const hoja = await llamar('GET', u.pathname.replace('/api', '') + u.search, undefined, D);
   assert.equal(hoja.status, 200);
   assert.equal(rotulos(hoja.data), 3);
-  assert.match(hoja.data, /Taza inventada \(80 en 2 bultos\)/);
+  assert.match(hoja.data, /<b>40<\/b> Taza inventada <span class="nota">\(80 en los 2 bultos, 120 en el PDV\)/);
   assert.match(hoja.data, /Otra Inventada 15/);
   const mal = (entregas) => llamar('GET', `/deposito/rotulador/hoja?${new URLSearchParams({ pdv: p.n, ...(entregas === undefined ? {} : { entregas }) })}`, undefined, D);
   assert.match((await mal()).data.error, /cuántos bultos/);
+  const porBulto = (xs) => mal(JSON.stringify([{ de: 0, bultos: 2, productos: [{ nombre: 'Taza inventada', cantidad: 120, por_bulto: xs }] }]));
+  assert.match((await porBulto([100, 20])).data, /<b>100<\/b>[^]*<b>20<\/b>/);
+  assert.match((await porBulto([100, 10])).data.error, /suman 110 y son 120/);
   for (const x of ['{', '[]', '[null]', '[{"de":9,"bultos":1}]', '[{"de":0,"bultos":150},{"de":0,"bultos":150}]']) assert.equal((await mal(x)).status, 400, x);
   assert.ok(!(await mal(JSON.stringify([{ de: 0, bultos: 1, calle: '<img src=x>' }]))).data.includes('<img'));
   assert.equal((await pedir(p.n)).data.entregas[0].productos[0].cantidad, 120);
@@ -192,6 +195,10 @@ test('rotulador: la pantalla, en la compu y en el celular', { skip: navegador ? 
     assert.equal(hojas.length, 3);
     assert.match(hojas[0], /Calle Inventada 742/); assert.match(hojas[2], /Expreso Inventado.*Otra Inventada 15.*40 Taza inventada/);
 
+    assert.match(hojas[2], /40 Taza inventada \(120 en el PDV\)/);
+    // Varios productos y sin saber en qué bulto va cada uno: el contenido entero.
+    assert.match(hojas[0], /Contenido de los 2 bultos/);
+
     // Solo una de las dos.
     await una.getByRole('checkbox', { name: 'Imprimir la entrega 1' }).uncheck();
     await q.getByRole('button', { name: 'Imprimir 1 rótulo', exact: true }).waitFor();
@@ -219,6 +226,27 @@ test('rotulador: la pantalla, en la compu y en el celular', { skip: navegador ? 
     await q.getByRole('option', { name: new RegExp(expreso) }).first().click();
     assert.equal(await dos.getByLabel('Expreso (si va por uno)').inputValue(), expreso);
     await dos.getByLabel('Dirección, piso o depto').fill('Otra Inventada 15');
+
+    // Decir qué va en cada bulto.
+    await una.getByRole('checkbox', { name: 'Imprimir la entrega 1' }).check();
+    await una.getByRole('button', { name: 'Decir qué va en cada bulto' }).click();
+    await una.getByLabel('Taza inventada en el bulto 1').fill('80');
+    await una.getByText('De Taza inventada, los bultos suman 120 y son 80.').waitFor();
+    await una.getByLabel('Taza inventada en el bulto 2').fill('');
+    await una.getByLabel('Gorra inventada en el bulto 1').fill('');
+    await una.getByLabel('Gorra inventada en el bulto 2').fill('50');
+    await q.frameLocator('iframe[title="Vista previa del rótulo"]').getByText('120 en el PDV').waitFor();
+    await ancho(); await foto('7-bulto-por-bulto');
+
+    // Al borrar la entrega que se había dividido, la cantidad vuelve; y «Deshacer» la trae de nuevo.
+    await q.getByRole('button', { name: 'Quitar la entrega 2' }).click();
+    await dos.waitFor({ state: 'detached' });
+    assert.equal(await una.getByLabel('Cantidad de Taza inventada').inputValue(), '120');
+    await una.getByText('120 en todo el PDV').waitFor();
+    await foto('8-borrada');
+    await q.getByRole('button', { name: 'Deshacer', exact: true }).click();
+    await dos.waitFor();
+    assert.equal(await una.getByLabel('Cantidad de Taza inventada').inputValue(), '80');
 
     // Se recuerda en este navegador, y se vuelve a lo del Hub.
     await q.reload();

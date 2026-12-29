@@ -28,10 +28,11 @@ const sql = (command) => enLaBase(command);
 
 test('rótulos: qué dice cada caja', () => {
   const ps = [{ id: 'a', nombre: 'Taza', cantidad: 120 }, { id: 'b', nombre: 'Gorra', cantidad: 50 }];
+  const linea = (b) => b.items.map((i) => [i.cantidad, i.nombre, i.nota]);
   // Cada producto en sus cajas: la caja no dice 120 si las 120 están repartidas en 2.
   const x = R.armarBultos(ps, [{ cantidad: 2, productos: ['a'] }, { cantidad: 1, productos: ['b'] }], 3);
-  assert.deepEqual(x.map((b) => [b.n, b.de, b.propio, b.items]), [
-    [1, 3, true, [{ cantidad: null, nombre: 'Taza (120 en 2 bultos)' }]], [2, 3, true, [{ cantidad: null, nombre: 'Taza (120 en 2 bultos)' }]], [3, 3, true, [{ cantidad: 50, nombre: 'Gorra' }]]]);
+  assert.deepEqual(x.map((b) => [b.n, b.de, b.propio, linea(b)]), [
+    [1, 3, true, [[60, 'Taza', '120 en 2 bultos']]], [2, 3, true, [[60, 'Taza', '120 en 2 bultos']]], [3, 3, true, [[50, 'Gorra', undefined]]]]);
   // Combinados: cuentan solo los puestos a mano, y dicen el contenido de toda la entrega.
   const y = R.armarBultos(ps, [{ cantidad: 2, productos: ['a'] }, { cantidad: 4, productos: [] }], 4);
   assert.equal(y.length, 4);
@@ -48,6 +49,31 @@ test('rótulos: qué dice cada caja', () => {
   assert.match(R.faltaRotulo(d, 201), /200/);
   // Lo escrito nunca entra como HTML.
   assert.ok(!R.htmlRotulos({ ...d, destinatario: '<img src=x>' }, x, '100x100').includes('<img'));
+});
+
+test('rótulos: la cantidad se reparte entre los bultos y siempre suma el total', () => {
+  const taza = [{ id: 'a', nombre: 'Taza', cantidad: 1200, total: 1200 }];
+  const van = (...a) => R.armarBultos(...a).map((b) => b.items.map((i) => i.cantidad));
+  assert.deepEqual(van(taza, [], 4), [[300], [300], [300], [300]]);
+  assert.equal(R.armarBultos(taza, [], 4)[0].items[0].nota, '1.200 en los 4 bultos');
+  // Si no da exacta, los primeros llevan uno más. Siempre suma lo mismo.
+  assert.deepEqual(van([{ ...taza[0], cantidad: 1000 }], [], 3), [[334], [333], [333]]);
+  for (const q of [7, 120, 999, 1201]) for (const n of [2, 3, 7]) assert.equal(van([{ ...taza[0], cantidad: q }], [], n).flat().reduce((x, y) => x + y, 0), q, `${q} en ${n}`);
+  // Parte de lo que lleva el PDV: dice las dos cosas. Menos unidades que bultos, o apagado: solo el total.
+  assert.equal(R.armarBultos([{ ...taza[0], cantidad: 800 }], [], 4)[0].items[0].nota, '800 en los 4 bultos, 1.200 en el PDV');
+  assert.equal(R.armarBultos([{ ...taza[0], cantidad: 800 }], [], 1)[0].items[0].nota, '1.200 en el PDV');
+  assert.deepEqual(van([{ ...taza[0], cantidad: 3 }], [], 5), Array(5).fill([null]));
+  assert.deepEqual(van(taza, [], 2, { repartir: false }), [[null], [null]]);
+  // Varios productos y sin saber dónde va cada uno: no se inventa. A mano sí, y tiene que cerrar.
+  const dos = [taza[0], { id: 'b', nombre: 'Gorra', cantidad: 50 }];
+  assert.equal(R.seSabeQueVa(dos, [], 2), false);
+  assert.deepEqual(van(dos, [], 2), [[1200, 50], [1200, 50]]);
+  assert.deepEqual(R.repartoInicial(dos, [], 2), { a: [600, 600], b: [25, 25] });
+  const manual = { a: [1200, 0], b: [0, 50] };
+  assert.equal(R.faltaReparto(dos, 2, manual), '');
+  assert.deepEqual(R.armarBultos(dos, [], 2, { manual }).map((b) => b.items.map((i) => [i.cantidad, i.nombre, i.nota])), [[[1200, 'Taza', undefined]], [[50, 'Gorra', undefined]]]);
+  assert.match(R.faltaReparto(dos, 2, { a: [1100, 0], b: [0, 50] }), /suman 1\.100 y son 1\.200/);
+  assert.match(R.faltaReparto(dos, 3, { a: [1200, 0, 0], b: [0, 50, 0] }), /bulto 3 quedó vacío/);
 });
 
 test('rótulos: el QR es el de formas.shop', () => {
@@ -149,6 +175,9 @@ test('rótulos: entran enteros en el papel, a un solo color, con textos largos',
   const c = JSON.parse((await rpc({ tarjeta: sale.clave, fragil: true })).content[0].text);
   assert.equal(c.bultos, 3);
   assert.match(c.imprimir, /\/api\/deposito\/rotulos\/hoja\?tarjeta=.*fragil=1/);
+  const mal = JSON.parse((await rpc({ tarjeta: sale.clave, reparto: { inventado: [1, 2, 3] } })).content[0].text);
+  const hojaMal = new URL(mal.imprimir);
+  assert.equal((await llamar('GET', hojaMal.pathname.replace('/api', '') + hojaMal.search, undefined, D)).status, 400, 'un reparto que no es de la entrega no imprime');
 
   // La pantalla: la ventana viene cargada, la vista previa entra y se imprime un rótulo por bulto.
   for (const [donde, viewport] of [['deposito', { width: 1440, height: 900 }], ['celular', { width: 390, height: 844 }], ['cronograma', { width: 1440, height: 900 }]]) {

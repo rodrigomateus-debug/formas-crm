@@ -1,5 +1,6 @@
+import { aReparto, type RepartoTexto } from '../../src/rotuloReparto';
 import { nombreParaImpresor } from '../../../src/worker/articuloCorto';
-import { armarBultos, type DatosRotulo, type ProductoRotulo, type RenglonRotulo } from '../../src/rotulo';
+import { armarBultos, faltaReparto, type DatosRotulo, type ProductoRotulo, type RenglonRotulo } from '../../src/rotulo';
 
 // Las entregas del Rotulador: lo que llega del Hub (src/worker/rotulador.ts) y lo que la persona cambia encima. Los cambios se
 // recuerdan solo en este navegador, por PDV; no tocan el pedido ni el Cronograma.
@@ -8,6 +9,9 @@ export interface EntregaHub extends Campos { nombre: string; fecha: string | nul
 export interface DatosPdv { pdv: string; cliente: string; unidad: string; hoy: string; entregas: EntregaHub[] }
 export interface Producto { id: string; nombre: string; cantidad: string }
 export interface Entrega extends Campos {
+  grupo?: string;      // de qué entrega salió: las que se dividieron de la misma lo comparten, y al borrar una lo suyo vuelve a otra
+  repartir?: boolean;  // la cantidad se reparte entre los bultos (si no dice nada, sí)
+  reparto?: RepartoTexto | null;   // cuánto va en cada bulto, dicho a mano
   id: string; fecha: string | null; hecha: boolean; imprime: boolean; fragil: boolean; bultos: string; productos: Producto[]; renglones: RenglonRotulo[]; avisos: string[];
   propuesto?: string;   // el expreso que propone el Hub si va al interior
   calleHub: string;   // la dirección que trajo el Hub: si se cambió, el aviso de «no está confirmada» ya no va
@@ -18,13 +22,23 @@ export const aNumero = (s: string) => { const n = Number(s.replace(/\./g, '').re
 export const aTexto = (n: number | null) => (n == null ? '' : String(n).replace('.', ','));
 
 export const delHub = (d: DatosPdv): Entrega[] => d.entregas.map((e, i) => ({
-  id: `h${i}`, destinatario: e.destinatario, contacto: e.contacto, calle: e.calle, localidad: e.localidad, expreso: e.expreso, calleHub: e.calle, fecha: e.fecha, hecha: e.hecha, imprime: !e.hecha,
+  id: `h${i}`, grupo: `h${i}`, destinatario: e.destinatario, contacto: e.contacto, calle: e.calle, localidad: e.localidad, expreso: e.expreso, calleHub: e.calle, fecha: e.fecha, hecha: e.hecha, imprime: !e.hecha,
   fragil: false, bultos: e.bultos ? String(e.bultos) : '', renglones: e.renglones, avisos: e.avisos, propuesto: e.propuesto, productos: e.productos.map((p) => ({ id: p.id, nombre: p.nombre, cantidad: aTexto(p.cantidad) })),
 }));
-export const enBlanco = (): Entrega => ({ id: nuevoId(), destinatario: '', contacto: '', calle: '', localidad: '', expreso: '', calleHub: '', fecha: null, hecha: false, imprime: true, fragil: false, bultos: '', renglones: [], avisos: [],
+export const enBlanco = (): Entrega => ({ id: nuevoId(), grupo: nuevoId(), destinatario: '', contacto: '', calle: '', localidad: '', expreso: '', calleHub: '', fecha: null, hecha: false, imprime: true, fragil: false, bultos: '', renglones: [], avisos: [],
   productos: [{ id: nuevoId(), nombre: '', cantidad: '' }] });
 
-export const bultosDe = (e: Entrega) => armarBultos(e.productos.filter((p) => p.nombre.trim()).map((p) => ({ id: p.id, nombre: p.nombre.trim(), cantidad: aNumero(p.cantidad) })), e.renglones, Number(e.bultos) || 0);
+// Lo que lleva el PDV entero de cada producto. Sale siempre del Hub, no de lo guardado en el navegador.
+export type Totales = Map<string, number>;
+export const totalesDe = (d: DatosPdv): Totales => new Map(d.entregas.flatMap((e) => e.productos.flatMap((p) => (p.total == null ? [] : [[p.id, p.total] as const]))));
+export const productosDe = (e: Entrega, totales: Totales): ProductoRotulo[] => e.productos.filter((p) => p.nombre.trim()).map((p) => ({ id: p.id, nombre: p.nombre.trim(), cantidad: aNumero(p.cantidad), total: totales.get(p.id) ?? null }));
+export const bultosDe = (e: Entrega, totales: Totales) => armarBultos(productosDe(e, totales), e.renglones, Number(e.bultos) || 0, { repartir: e.repartir !== false, manual: e.reparto && aReparto(e.reparto) });
+export const faltaEnBultos = (e: Entrega) => (e.reparto ? faltaReparto(productosDe(e, new Map()), Number(e.bultos) || 0, aReparto(e.reparto)) : '');
+
+// Si cambian los bultos o las cantidades, lo dicho a mano para cada bulto ya no vale: se vuelve a repartir solo.
+const cantidades = (ps: Producto[]) => ps.map((p) => `${p.id}:${p.cantidad}`).join();
+export const conCambio = (e: Entrega, c: Partial<Entrega>): Entrega => ({ ...e, ...c,
+  ...((c.bultos !== undefined && c.bultos !== e.bultos) || (c.productos && cantidades(c.productos) !== cantidades(e.productos)) ? { reparto: null } : {}) });
 
 // Dividir: `pasa` dice cuánto de cada producto va a la entrega nueva (o todo, si no tiene cantidad). Las dos quedan sin bultos:
 // las cajas ya no son las mismas.
@@ -37,21 +51,49 @@ export function dividir(e: Entrega, pasa: Record<string, number | true>): [Entre
     queda.push({ ...p, cantidad: aTexto(Math.round((n - q) * 100) / 100) });
     va.push({ ...p, cantidad: aTexto(q) });
   }
-  return [{ ...e, productos: queda, bultos: '', renglones: [] }, { ...e, id: nuevoId(), productos: va, bultos: '', renglones: [], hecha: false, imprime: true }];
+  return [{ ...e, productos: queda, bultos: '', renglones: [], reparto: null }, { ...e, id: nuevoId(), productos: va, bultos: '', renglones: [], reparto: null, hecha: false, imprime: true }];
+}
+
+// Borrar una entrega. Si se había dividido de otra, lo que llevaba vuelve a la otra (`a`): así el PDV sigue sumando lo mismo
+// (pedido de Rodrigo del 29/12/2026). Si queda igual que en el Hub, vuelven también sus bultos. Una que vino separada del Hub solo se saca.
+export function borrar(entregas: Entrega[], e: Entrega, hub: Entrega[]): { quedan: Entrega[]; a: string | null } {
+  const quedan = entregas.filter((x) => x.id !== e.id);
+  const otra = e.grupo ? quedan.find((x) => x.grupo === e.grupo) : undefined;
+  if (!otra) return { quedan, a: null };
+  const productos = otra.productos.map((p) => {
+    const q = aNumero(p.cantidad), suma = aNumero(e.productos.find((y) => y.id === p.id)?.cantidad ?? '');
+    return q == null || suma == null ? p : { ...p, cantidad: aTexto(Math.round((q + suma) * 100) / 100) };
+  });
+  productos.push(...e.productos.filter((p) => !productos.some((y) => y.id === p.id)));
+  const original = hub.find((x) => x.id === e.grupo);
+  // En el orden del Hub: un producto que se había ido entero no queda al final.
+  const orden = (p: Producto) => { const i = original?.productos.findIndex((y) => y.id === p.id) ?? -1; return i < 0 ? 999 : i; };
+  productos.sort((x, y) => orden(x) - orden(y));
+  const igual = !!original && cantidades(productos) === cantidades(original.productos);
+  return { quedan: quedan.map((x) => (x.id === otra.id ? { ...x, productos, reparto: null, bultos: igual ? original.bultos : '', renglones: igual ? original.renglones : [] } : x)), a: otra.id };
 }
 
 // Lo que cambió cada uno, en este navegador. `base`: cómo estaba en el Hub, para avisar si después cambió. Se borra solo a los 30 días.
 const CLAVE = 'rotulador:pdv:';
 const DIAS = 30;
 export interface Borrador { at: number; base: string; entregas: Entrega[] }
-export const firma = (d: DatosPdv) => JSON.stringify(d.entregas);
+export const firma = (d: DatosPdv) => JSON.stringify(sinTotal(d.entregas));
 // Lo guardado antes del 28/12/2026 a la tarde tenía el importador en el nombre de los productos («… - Zecat»): se saca al leerlo.
 const sinImportador = <T extends { productos: Array<{ nombre: string }> }>(es: T[]): T[] => es.map((e) => ({ ...e, productos: e.productos.map((p) => ({ ...p, nombre: nombreParaImpresor(p.nombre) })) }));
+// Lo guardado antes del 29/12/2026 no dice de qué entrega salió cada una: se sabe por los productos, que conservan su id al dividir.
+const conGrupo = (es: Entrega[], base: EntregaHub[]) => es.map((e) => {
+  if (e.grupo) return e;
+  const i = base.findIndex((b) => b.productos.some((p) => e.productos.some((y) => y.id === p.id)));
+  return { ...e, grupo: i < 0 ? e.id : `h${i}` };
+});
+// La firma de antes no tenía el total de cada producto: se compara sin él, para no avisar que el pedido cambió.
+const sinTotal = (es: EntregaHub[]) => es.map((e) => ({ ...e, productos: e.productos.map((p) => ({ ...p, total: undefined })) }));
 export function leerBorrador(pdv: string): Borrador | null {
   try {
     const b = JSON.parse(localStorage.getItem(CLAVE + pdv) ?? 'null') as Borrador | null;
     if (!b || !Array.isArray(b.entregas) || b.at <= Date.now() - DIAS * 86_400_000) return null;
-    return { ...b, base: JSON.stringify(sinImportador(JSON.parse(b.base) as EntregaHub[])), entregas: sinImportador(b.entregas) };
+    const base = sinImportador(JSON.parse(b.base) as EntregaHub[]);
+    return { ...b, base: JSON.stringify(sinTotal(base)), entregas: conGrupo(sinImportador(b.entregas), base) };
   } catch { return null; }
 }
 export function guardarBorrador(pdv: string, b: Borrador | null) {

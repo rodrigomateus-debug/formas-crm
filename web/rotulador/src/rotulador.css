@@ -60,6 +60,9 @@ button.rtl-falta { text-decoration: underline; text-underline-offset: 3px; curso
 .rtl-prod { margin-bottom: 6px; column-gap: 8px; grid-template-columns: 96px minmax(0, 1fr) var(--control-h); }
 /* El nombre se lee entero: baja de renglón en vez de cortarse. */
 .rtl-prod textarea.input { height: auto; min-height: var(--control-h); padding: calc((var(--control-h) - 1.35em) / 2 - 1px) 10px; line-height: 1.35; resize: none; overflow: hidden; field-sizing: content; }
+.rtl-prod .btn, .rtl-prod > button { grid-column: 3; grid-row: 1; }
+.rtl-total { grid-column: 2; font-size: 12px; color: var(--ui-ink-2); margin: -4px 0 2px; }
+.rtl-productos .rot-reparto { margin-top: 16px; }
 .rtl-prod-cab { column-gap: 8px; margin-bottom: 6px; font-size: 12px; font-weight: 500; color: var(--ui-ink-2); }
 .rtl-dividir { max-width: 640px; }
 .rtl-dividir p { margin: 0 0 8px; }

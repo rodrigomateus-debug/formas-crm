@@ -156,7 +156,7 @@ export const BETA: FuncionBeta[] = [
     criterios: [
       { texto: 'Inbound Tools, conectado', sql: 'SELECT COUNT(*) AS n FROM inbound_conexion WHERE error IS NULL', meta: 1 },
       { texto: 'Comerciales que permitieron leer su LinkedIn', sql: "SELECT COUNT(*) AS n FROM users WHERE linkedin_permiso = 1 AND active = 1 AND role <> 'admin'", meta: 3 },
-      { texto: 'La actividad de cada comercial', hecho: false },
+      { texto: 'La actividad de cada comercial', hecho: true },
       { texto: 'El resumen del día en el contacto y la empresa', hecho: false },
       dias('2026-12-28', 14),
       sinErrores('linkedin'),

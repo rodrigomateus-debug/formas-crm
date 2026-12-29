@@ -20,8 +20,10 @@ const usuario = (n, extra = {}) => ok('POST', '/users', { email: `${n}.${RUN}@fo
 const como = (u) => ({ 'x-dev-user': u.email });
 
 // Inbound Tools simulado: registra, da tokens que se renuevan (el de renovar cambia cada vez) y contesta por SSE.
-const it = { registros: [], tokens: [], metodos: [], revocados: [], vale: null, renovar: null, n: 0, renovarFalla: false, herramientas: ['get_logged_in_user', 'get_team_activity_by_user', 'list_inbox_chats', 'get_chat_messages', 'send_message'] };
+const it = { equipo: [], llamadas: [], registros: [], tokens: [], metodos: [], revocados: [], vale: null, renovar: null, n: 0, renovarFalla: false, herramientas: ['get_logged_in_user', 'get_team_activity_by_user', 'list_inbox_chats', 'get_chat_messages', 'send_message'] };
 let server;
+const contestar = ({ name, arguments: a }) => (name === 'get_logged_in_user' ? { id: 'yo', organizationId: 'org-1' }
+  : { success: true, data: it.equipo.filter((p) => !a.userId || p.userId === a.userId).map((p) => ({ ...p, messagesSent: 10, responses: 4, responseRate: 0, invitesSent: 20, connections: 5, acceptanceRate: 0, comments: 1, reactions: 2, profileVisits: 3 })) });
 before(async () => {
   server = http.createServer(async (req, res) => {
     let b = ''; for await (const c of req) b += c;
@@ -38,7 +40,8 @@ before(async () => {
       if (req.headers.authorization !== `Bearer ${it.vale}`) return json(401, { error: 'invalid_token' });
       const m = JSON.parse(b); it.metodos.push(m.method);
       if (m.id == null) { res.writeHead(202); return res.end(); }
-      const result = m.method === 'initialize' ? { protocolVersion: '2025-06-18', capabilities: {}, serverInfo: { name: 'x', version: '1' } } : { tools: it.herramientas.map((name) => ({ name })) };
+      if (m.method === 'tools/call') it.llamadas.push(m.params);
+      const result = m.method === 'tools/call' ? { content: [{ type: 'text', text: JSON.stringify(contestar(m.params)) }] } : m.method === 'initialize' ? { protocolVersion: '2025-06-18', capabilities: {}, serverInfo: { name: 'x', version: '1' } } : { tools: it.herramientas.map((name) => ({ name })) };
       res.writeHead(200, { 'content-type': 'text/event-stream', 'mcp-session-id': 's1' });
       return res.end(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: m.id, result })}\n\n`);
     }
@@ -153,4 +156,47 @@ test('desde Claude: el permiso propio y, para administradores, el estado; conect
   assert.ok(e.personas.some((p) => p.id === ana.id));
   assert.equal((await call('POST', '/linkedin/conexion', {}, { authorization: `Bearer ${admin}` })).status, 403);
   if (token) assert.ok(!(await rpc(token, 'tools/list')).tools.some((t) => t.name === 'linkedin_estado'));
+});
+
+test('la actividad: solo de quien lo permite, vincula por nombre o a mano, no repite y se borra al dejar de permitir', async () => {
+  const [ana, eva, noe] = await Promise.all([usuario('Ana Actividad'.replace(' ', '-act-')), usuario('eva-act'), usuario('noe-act')]);
+  sql('UPDATE users SET linkedin_permiso = NULL'); sql('DELETE FROM inbound_personas'); sql('DELETE FROM linkedin_dias');
+  it.equipo = [{ userId: 'ib-ana', name: ana.name.toUpperCase() }, { userId: 'ib-eva', name: 'Otro Nombre' }, { userId: 'ib-noe', name: noe.name }];
+  assert.equal((await call('POST', '/linkedin/actualizar', {})).status, 409, 'sin conectar');
+  assert.match((await conectar()).fin, /inbound=ok/);
+  for (const u of [ana, eva]) await ok('PUT', '/linkedin/permiso', { permite: true }, como(u));
+  it.llamadas.length = 0;
+
+  const leer = async () => { let r; for (let i = 0; i < 6; i++) { r = await ok('POST', '/linkedin/actualizar', {}); if (!r.quedan) return r; } assert.fail('no termina'); };
+  await leer();
+  const pedidas = it.llamadas.filter((l) => l.name === 'get_team_activity_by_user').map((l) => l.arguments);
+  assert.ok(it.llamadas.every((l) => ['get_logged_in_user', 'get_team_activity_by_user'].includes(l.name)));
+  assert.deepEqual([...new Set(pedidas.map((a) => a.userId).filter(Boolean))], ['ib-ana'], 'de a una persona, y solo de quien lo permite y está vinculada');
+  assert.equal(new Set(pedidas.filter((a) => a.userId).map((a) => a.startDate)).size, 30);
+  assert.ok(pedidas.every((a) => a.startDate === a.endDate && a.utcOffset === '-03:00' && a.organizationId === 'org-1'));
+
+  const de = async (u, h) => (await ok('GET', '/linkedin/actividad', undefined, h)).filas.find((f) => f.id === u.id);
+  assert.deepEqual((await de(ana)).numeros, { invitaciones: 600, aceptadas: 150, contactadas: 300, respuestas: 120, comentarios: 30, reacciones: 60, visitas: 90 });
+  assert.deepEqual([(await de(eva)).numeros, (await de(eva)).vinculada, (await de(noe)).permite], [null, false, null]);
+  assert.deepEqual((await ok('GET', '/linkedin/actividad', undefined, como(ana))).filas.map((f) => f.id), [ana.id], 'cada una, lo suyo');
+
+  // A mano, y los que ya se leyeron no se piden de nuevo.
+  assert.equal((await call('PUT', '/linkedin/personas/ib-eva', { user_id: eva.id }, como(ana))).status, 403);
+  assert.equal((await call('PUT', '/linkedin/personas/ib-eva', { user_id: ana.id })).status, 409);
+  await ok('PUT', '/linkedin/personas/ib-eva', { user_id: eva.id });
+  it.llamadas.length = 0;
+  await leer();
+  assert.deepEqual([...new Set(it.llamadas.map((l) => l.arguments.userId).filter(Boolean))], ['ib-eva']);
+  it.llamadas.length = 0;
+  assert.deepEqual(await ok('POST', '/linkedin/actualizar', {}), { leidos: 0, quedan: 0, conectada: true });
+  assert.equal(it.llamadas.length, 0, 'al día: no llama a nadie');
+
+  // Un día leído antes de que se completara se lee otra vez.
+  const dia = new Date(Date.now() - 3 * 3600_000 - 3 * 86_400_000).toISOString().slice(0, 10);
+  sql(`UPDATE linkedin_dias SET leido_at = '${dia}T15:00:00Z' WHERE user_id = ${ana.id} AND dia = '${dia}'`);
+  assert.equal((await ok('POST', '/linkedin/actualizar', {})).leidos, 1);
+
+  await ok('PUT', '/linkedin/permiso', { permite: false }, como(ana));
+  assert.equal(sql(`SELECT * FROM linkedin_dias WHERE user_id = ${ana.id}`).length, 0);
+  assert.equal((await de(ana)).numeros, null);
 });

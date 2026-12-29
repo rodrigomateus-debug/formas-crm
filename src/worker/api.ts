@@ -138,6 +138,7 @@ import { betaApi, enBeta } from './beta';
 import { avisarMensaje, presenciaApi, presenciaPara } from './presencia';
 import { saludBaseApi } from './saludBase';
 import { inboundApi } from './inbound';
+import { linkedinApi } from './linkedin';
 import { cambioUnico } from './cambiosUnicos';
 import { limpiarApodo } from './apodo';
 import { configMensajes, contactoDeTarea, guardarConfigMensajes } from './tareaCliente';
@@ -273,6 +274,7 @@ api.route('/', presenciaApi);   // quién está usando el Hub ahora (presencia.t
 api.route('/', chequeosApi);   // chequeos de datos (chequeos.ts)
 api.route('/', saludBaseApi);   // solidez de la base (saludBase.ts)
 api.route('/', inboundApi);   // LinkedIn: Inbound Tools y el permiso de cada persona (inbound.ts)
+api.route('/', linkedinApi);   // la actividad de LinkedIn por comercial (linkedin.ts); después de inboundApi, que controla el perfil
 api.route('/', cotizacionesApi);   // cotizaciones de formas.shop (cotizaciones.ts)
 api.route('/', stpConfigApi);   // la conexión con STP: claves y mails (stp.ts)
 api.route('/', bandejaApi);   // Prioridades: la bandeja de cada uno (bandeja.ts)

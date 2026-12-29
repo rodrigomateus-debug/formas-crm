@@ -130,6 +130,7 @@ export default function Deposito({ embebido = false }: { embebido?: boolean }) {
   const [sentido, setSentido] = useState<Sentido>('sale');
   const [buscar, setBuscar] = useState('');
   const [abierta, setAbierta] = useState<string | null>(null);
+  const [soloTipo, setSoloTipo] = useState<string | null>(null);
   const [verHechas, setVerHechas] = useState(false);
   const lista = useRef<HTMLDivElement>(null);
   const [ayuda, setAyuda] = useState(false);
@@ -261,6 +262,10 @@ export default function Deposito({ embebido = false }: { embebido?: boolean }) {
           <label className="dep-buscar"><Icon name="search" size={18} />
             <input id="dep-buscar" value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar cliente, PDV o producto" aria-label="Buscar" />
             {buscar && <button type="button" onClick={() => setBuscar('')} aria-label="Borrar la búsqueda"><Icon name="x" size={16} /></button>}</label>
+          {OP === 3 && sentido === 'sale' && <div className="dep-tipos" role="group" aria-label="Qué ver">
+            {([[null, 'Todo'], ['entrega', 'Al cliente'], ['egreso', 'Al impresor']] as Array<[string | null, string]>).map(([k, n]) => <button key={n} type="button" aria-pressed={soloTipo === k}
+              className={`dep-tipo${k ? ` cr-k-${MOV[k].k}` : ''}${soloTipo === k ? ' on' : ''}`} onClick={() => setSoloTipo(k)}>{k && <Icon name={MOV[k].icono} size={17} />}{n}<b>{pendientes.filter((t) => !k || t.tipo === k).length}</b></button>)}
+          </div>}
           <div className="dep-scroll" ref={lista}>
             {error && <div className="dep-aviso" role="alert">{datos ? 'No se pudo actualizar: se ve lo último que llegó. ' : ''}{error}
               <button type="button" className="dep-btn chico" onClick={pedir}>Reintentar</button></div>}
@@ -268,7 +273,16 @@ export default function Deposito({ embebido = false }: { embebido?: boolean }) {
             {pdvBuscado.pdv && <PdvEnTodos b={pdvBuscado} abierta={abierta} onAbrir={setAbierta} />}
             {datos && !visibles.length && !pdvBuscado.pdv && <div className="dep-vacio">{q ? 'No hay nada con esa búsqueda.' : sentido === 'sale' ? 'No sale nada este día.' : 'No entra nada este día.'}</div>}
             {datos && !visibles.length && pdvBuscado.pdv && <div className="dep-vacio chico">Nada de esto en {dia === 'hoy' ? 'hoy' : dia === 'manana' ? 'mañana' : 'lo atrasado'} ({sentido === 'sale' ? 'Sale' : 'Entra'}).</div>}
-            {grupos(pendientes).map((g) => (
+            {OP === 2 && !soloVerificar && ([['entrega'], ['egreso'], ['ingreso', 'ingreso_impresor'], ['retiro_proveedor', 'retiro_impresor']] as string[][]).map((ks) => {
+              const ts = pendientes.filter((t) => ks.includes(t.tipo));
+              const m = MOV[ks[0]];
+              return ts.length > 0 && <section key={ks[0]} className={`dep-bloque cr-k-${m.k}`}>
+                <h2 className="dep-bloque-t"><Icon name={ks[0].startsWith('ret') ? 'truck' : ks[0] === 'ingreso' ? 'box' : m.icono} size={20} />{({ entrega: 'Entregas al cliente', egreso: 'Van al impresor', ingreso: 'Las traen al depósito', retiro_proveedor: 'Las va a buscar el chofer' } as Record<string, string>)[ks[0]]}<span>{ts.length}</span></h2>
+                {grupos(ts).map((g) => <div key={g.titulo} className="dep-grupo">{ts[0].sentido === 'sale' && <h3>{g.titulo}</h3>}
+                  {g.ts.map((t) => <Fila key={t.clave} t={t} abierta={t.clave === abierta} onAbrir={() => setAbierta(t.clave)} />)}</div>)}
+              </section>;
+            })}
+            {(OP !== 2 || soloVerificar) && grupos(OP === 3 && soloTipo ? pendientes.filter((t) => t.tipo === soloTipo) : pendientes).map((g) => (
               <div key={g.titulo} className="dep-grupo">
                 <h3>{g.titulo}</h3>
                 {g.ts.map((t) => <Fila key={t.clave} t={t} abierta={t.clave === abierta} onAbrir={() => setAbierta(t.clave)} />)}
@@ -376,6 +390,17 @@ const cantidades = (t: Pick<Tarjeta, 'productos'>) => {
   return `${items} ítem${items === 1 ? '' : 's'}${total ? ` · ${num.format(total)} producto${total === 1 ? '' : 's'}` : ''}`;
 };
 
+// PROTOTIPO
+const OP = Number(localStorage.getItem('dep-op') ?? 0);
+const MOV: Record<string, { k: string; icono: string; texto: string }> = {
+  entrega: { k: 'E', icono: 'company', texto: 'Entrega al cliente' }, egreso: { k: 'G', icono: 'printer', texto: 'Va al impresor' },
+  ingreso: { k: 'I', icono: 'bag', texto: 'Llega del proveedor' }, ingreso_impresor: { k: 'I', icono: 'printer', texto: 'Vuelve del impresor' },
+  retiro_proveedor: { k: 'R', icono: 'bag', texto: 'A buscar al proveedor' }, retiro_impresor: { k: 'R', icono: 'printer', texto: 'A buscar al impresor' },
+};
+function Mov({ t, grande }: { t: Tarjeta; grande?: boolean }) {
+  const m = t.retira_en_formas ? { k: 'E', icono: 'home', texto: 'Lo retira el cliente' } : MOV[t.tipo];
+  return <span className={`dep-mov cr-k-${m.k}${grande ? ' grande' : ''}`}><Icon name={m.icono} size={grande ? 18 : 15} />{m.texto}</span>;
+}
 function Fila({ t, abierta, onAbrir }: { t: Tarjeta; abierta: boolean; onAbrir: () => void }) {
   const { hoy } = useContext(HoyCtx);
   const e = estadoDe(t, hoy);
@@ -384,14 +409,15 @@ function Fila({ t, abierta, onAbrir }: { t: Tarjeta; abierta: boolean; onAbrir: 
     <button type="button" data-clave={t.clave} className={`dep-fila${abierta ? ' on' : ''}`} aria-current={abierta || undefined} onClick={onAbrir}>
       <span className={`dep-estado e-${e.k}`}><span className="dep-estado-i" aria-hidden="true">{e.icono}</span>{e.texto}</span>
       <span className="dep-fila-txt">
+        {(OP === 1 || OP === 3) && <Mov t={t} />}
         {/* Orden de importancia (Rodrigo 18/12/2026): el N° de PDV bien grande, el cliente, de dónde viene (el proveedor o el
             impresor), si es evento, y cuántos ítems y cuántas unidades en total. */}
         <span className="dep-fila-pdv">{t.pdv ? <span className="dep-fila-pdv-num"><span className="dep-fila-pdv-l">PDV</span><span className="dep-fila-pdv-n">{t.pdv}</span></span> : <span className="dep-fila-pdv-l">Sin PDV</span>}
           {t.evento && <span className="dep-evento"><Icon name="star" size={12} />Evento</span>}</span>
         <span className="dep-fila-titulo">{titulo(t)}</span>
-        {t.lugar && t.tipo !== 'entrega' && <span className="dep-fila-lugar"><Icon name={t.sentido === 'entra' ? 'truck' : 'printer'} size={14} />{lindo(t.lugar)}</span>}
+        {t.lugar && t.tipo !== 'entrega' && <span className={`dep-fila-lugar${OP ? ` cr-k-${MOV[t.tipo].k} dep-k` : ''}`}><Icon name={OP ? MOV[t.tipo].icono : t.sentido === 'entra' ? 'truck' : 'printer'} size={14} />{lindo(t.lugar)}</span>}
         <span className="dep-fila-cant">{cantidades(t)}</span>
-        <span className="dep-fila-sub">{[t.que, t.sitio, t.parte ? `Parte ${t.parte}` : null, controlados(t)].filter(Boolean).join(' · ')}</span>
+        <span className="dep-fila-sub">{[OP ? null : t.que, t.sitio, t.parte ? `Parte ${t.parte}` : null, controlados(t)].filter(Boolean).join(' · ')}</span>
         <span className="dep-fila-pie">{t.hora && <span className="dep-hora">{t.hora}</span>}
           {(b || t.sentido === 'sale') && <span className={b ? 'dep-bultos' : 'dep-bultos sin'}><Icon name="box" size={15} />{b ? textoBultos(b) : 'Sin bultos'}</span>}
           {t.notas.length > 0 && <span className="dep-chat-hay" title={t.notas.join(' · ')}><Icon name="note" size={15} />Nota</span>}
@@ -419,8 +445,9 @@ function Detalle({ t, motivos, chatAparte, onVolver, onChat, onCambio }: { t: Ta
         <div className="dep-det-titulo">
           <span className={`dep-estado grande e-${e.k}`}><span className="dep-estado-i" aria-hidden="true">{e.icono}</span>{e.texto}</span>
           <div>
+            {OP > 0 && <Mov t={t} grande />}
             <h2>{titulo(t)}{t.evento && <span className="dep-evento"><Icon name="star" size={14} />Evento</span>}</h2>
-            <p>{[deDonde(t), t.pdv ? `PDV ${t.pdv}` : null, t.sitio, t.parte ? `Parte ${t.parte}` : null].filter(Boolean).join(' · ')}</p>
+            <p>{[OP ? (t.tipo === 'entrega' ? null : lindo(t.lugar)) : deDonde(t), t.pdv ? `PDV ${t.pdv}` : null, t.sitio, t.parte ? `Parte ${t.parte}` : null].filter(Boolean).join(' · ')}</p>
           </div>
         </div>
         <div className="dep-det-datos">

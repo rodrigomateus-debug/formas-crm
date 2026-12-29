@@ -43,6 +43,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 | Imprimir algo en un papel que no es A4 | Haya una prueba para medir: el papel lo decide el driver, no la página | [23](#23-el-rótulo-salía-achicado-o-cortado) |
 | Dividir algo que después se puede borrar | Lo que llevaba la parte borrada vuelva a la otra: la suma no puede cambiar | [24](#24-al-borrar-una-entrega-dividida-se-perdía-la-cantidad) |
 | Guardar solo mientras se escribe | Una respuesta vieja no pise lo escrito y los guardados vayan de a uno | [25](#25-los-bultos-parpadeaban-al-escribir-y-borrar) |
+| Sumar o listar artículos de Producción | Un artículo desglosado y sus piezas no se cuenten los dos (`src/worker/kits.ts`) | [26](#26-el-artículo-desglosado-se-contaba-dos-veces) |
 | Armar una redirección con algo que mandó el usuario | Sea una ruta interna: no alcanza con que empiece con barra, validá el destino | [22](#22-la-vuelta-del-login-tiene-que-ser-una-ruta-interna) |
 
 ## Base de datos (D1)
@@ -445,6 +446,17 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **De paso.** Al recordar cuántos entran, una tarjeta con todos los productos genéricos mandaba un `batch` vacío y D1 contestaba «No SQL
   statements detected»: antes de `db.batch(lista)`, mirar que la lista tenga algo. Se vio al juntar los PRs, antes de publicar.
 - **Pruebas.** `test/pantalla-bultos.test.mjs` y `test/deposito.test.mjs` («recuerda cuántos entran»).
+
+### 26. El artículo desglosado se contaba dos veces
+
+- **Qué pasó.** Con un producto desglosado en piezas, el Cronograma, el Depósito y los rótulos mostraban en la entrega el original y
+  también cada pieza: 100 unidades en 3 piezas salían como 400. Y había que cargar las mismas fechas en el original y en cada pieza.
+- **Por qué.** El original y sus piezas son filas iguales de `produccion`; cada consulta tenía que acordarse de separarlas y casi
+  ninguna lo hacía.
+- **Cómo se arregló.** El original es el resumen de sus piezas (`src/worker/kits.ts`): en una entrega va solo él y en lo demás, solo las piezas.
+- **Qué cuidar.** Una consulta nueva sobre `produccion` que sume o liste artículos usa `SIN_PIEZAS_SQL` (el producto) o
+  `SIN_DESGLOSAR_SQL` (lo que se trabaja), nunca los dos juntos.
+- **Pruebas.** `test/kits-resumen.test.mjs`.
 
 ## Para sumar una entrada
 

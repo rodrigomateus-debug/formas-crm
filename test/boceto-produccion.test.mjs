@@ -143,8 +143,8 @@ test('avanzar sin boceto, marcarlo, aprobar la impresión y avisar', async () =>
   assert.ok((await pdv()).articulos.filter((a) => rem.includes(a.task_id)).every((a) => a.estado === 'impresión aprobada' && a.boceto === 'aprobado'));
 
   // 6. Un kit: el boceto es de cada pieza. Volver a «boceto pendiente» saca el «aprobado» que se había marcado.
-  assert.equal((await call('POST', `/produccion/${id.Kit}/piezas`, { nombre: N('Pieza') }, C)).status, 200);
-  assert.equal((await marcar(['Kit'], 'aprobado')).data.cambiados, 1);
+  assert.equal((await call('POST', `/produccion/${id.Kit}/piezas`, { nombres: [N('Pieza'), N('Caja')] }, C)).status, 200);
+  assert.equal((await marcar(['Kit'], 'aprobado')).data.cambiados, 2, 'las dos piezas');
   const pieza = await art('Pieza'); id.Pieza = pieza.task_id;
   assert.deepEqual([pieza.boceto, (await art('Kit')).boceto], ['aprobado', null]);
   await pasar('Pieza', 'boceto pendiente');

@@ -163,7 +163,7 @@ test('Producción: el iconito rojo, y resolverlo ahí', opciones, async (t) => {
   const pdv = async () => (await call('GET', '/produccion?unidades=CORPORATE')).data.pdvs.find((x) => x.npdv === rojo.npdv);
   const art = (p, n) => p.articulos.find((a) => a.nombre.startsWith(n));
   const kit = art(await pdv(), 'Kit').task_id;
-  for (const n of ['Caja', 'Manta']) assert.equal((await call('POST', `/produccion/${kit}/piezas`, { nombre: `${n} ${RUN}` })).status, 200);
+  assert.equal((await call('POST', `/produccion/${kit}/piezas`, { nombres: ['Caja', 'Manta'].map((n) => `${n} ${RUN}`) })).status, 200);
   const tok = (await call('POST', '/tokens', { name: 'MCP', source: 'mcp', user_id: ceci.id })).data.token;
   const rojos = async () => (await (await fetch(`${CRM}/mcp/${tok}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
     params: { name: 'produccion', arguments: { unidades: ['CORPORATE'], buscar: rojo.npdv, sin_ningun_boceto: true } } }) })).json()).result.structuredContent.pdvs.map((x) => x.bocetos_pdv);

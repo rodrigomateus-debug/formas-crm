@@ -48,6 +48,7 @@ const COLUMNAS: ColFiltro[] = ['creado', 'entrega', 'familia', 'subfamilia', 'es
 export interface ArticuloFiltrable {
   nombre: string; estado: string; cantidad: number | null; proveedor: string | null; impresor: string | null;
   entrega_real: string | null; ingreso_proveedor: string | null; retiro_proveedor: string | null; egreso_impresor: string | null; retiro_impresor: string | null; ingreso_impresor: string | null;
+  varios?: string[];   // desglosado: en qué no coinciden sus piezas
 }
 export interface Ctx {
   estados: Array<{ status: string; color: string }>;
@@ -130,6 +131,7 @@ export function cumple(a: ArticuloFiltrable, f: FiltrosCol, ctx: Pick<Ctx, 'mism
   for (const campo of ['proveedor', 'impresor'] as const) {
     const sel = f[campo];
     if (!sel?.length) continue;
+    if (a.varios?.includes(campo)) return false;   // desglosado: lo dice cada pieza
     const ok = sel.some((id) => (id === '' ? !a[campo] : !!a[campo] && ctx.mismaEmpresa(campo, id).includes(a[campo]!)));
     if (!ok) return false;
   }

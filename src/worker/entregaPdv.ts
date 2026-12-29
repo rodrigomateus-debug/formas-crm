@@ -30,18 +30,19 @@ export const calcularEntregaPdv = (db: D1Database, pdvTask: string, conservar = 
 // quedan con ese día en vez de irse atrás de los que se mueven. `siempre` en el Cronograma, donde cada uno se ve en su día;
 // desde Producción, solo si la del PDV no salía de sus artículos (la habían puesto a mano, antes de este cambio).
 export const fijarSinFecha = (db: D1Database, pdvTask: string, cambian: string[], siempre: boolean) =>
-  db.prepare(`UPDATE produccion SET entrega_real = (SELECT p.entrega_real FROM produccion p WHERE p.task_id = ?1), leido_at = ?3
+  db.prepare(`UPDATE produccion SET entrega_real = COALESCE((SELECT k.entrega_real FROM produccion k WHERE k.task_id = produccion.kit_task), (SELECT p.entrega_real FROM produccion p WHERE p.task_id = ?1)), leido_at = ?3
     WHERE pdv_task = ?1 AND es_pdv = 0 AND entrega_real IS NULL AND estado NOT IN ${ANULADOS_SQL} AND task_id NOT IN (SELECT value FROM json_each(?2))
       AND (SELECT p.entrega_real FROM produccion p WHERE p.task_id = ?1) IS NOT NULL
       ${siempre ? '' : `AND (SELECT p.entrega_real FROM produccion p WHERE p.task_id = ?1) IS NOT ${CALCULADA('?1')}`}`).bind(pdvTask, JSON.stringify(cambian), now());
 
 // Los artículos a los que va una fecha puesta en el PDV: los que faltan entregar o, si no falta ninguno, los entregados.
 // `productos`: cuántos productos distintos son (los talles de una prenda son uno). Con uno solo, cambiar la del PDV es
-// cambiar la de ese producto; con varios, no se sabe a cuál va y se cambia en cada uno.
-type Art = { task_id: string; estado: string; grupo_talle?: string | null };
+// cambiar la de ese producto; con varios, no se sabe a cuál va y se cambia en cada uno. Las piezas van con su artículo (kits.ts).
+type Art = { task_id: string; estado: string; grupo_talle?: string | null; kit_task?: string | null };
 const ANULADOS = ['anulado', 'anulada', 'cancelado'];
 export function paraEntregaPdv<T extends Art>(arts: T[]) {
-  const vivos = arts.filter((a) => !ANULADOS.includes(a.estado));
+  const ids = new Set(arts.map((a) => a.task_id));
+  const vivos = arts.filter((a) => !ANULADOS.includes(a.estado) && !(a.kit_task && ids.has(a.kit_task)));
   const abiertos = vivos.filter((a) => a.estado !== 'entregados');
   const van = abiertos.length ? abiertos : vivos;
   return { van, productos: new Set(van.map((a) => a.grupo_talle || a.task_id)).size };

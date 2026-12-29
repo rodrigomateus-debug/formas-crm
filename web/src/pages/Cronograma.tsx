@@ -60,6 +60,7 @@ export interface Mov {
   // Una prenda en varios talles es un producto (talles.ts): su talle, la clave del producto y el nombre sin el talle. La
   // tarjeta los muestra en un renglón, con el desglose de talles.
   talle?: string | null; grupo?: string | null; producto?: string | null;
+  piezas?: string[];          // la entrega de un artículo desglosado: qué lleva armado (kits.ts)
   // Para la vendedora, lo de un pedido que no es suyo (cronogramaVentas.ts): sin cliente, PDV ni productos, con la zona.
   ajeno?: boolean; zona?: string | null;
   owner_id?: number | null;   // el comercial: el dueño del pedido (filtro «Comercial»)
@@ -129,6 +130,9 @@ export function lindo(s: string | null | undefined): string {
 // (en un pedido que va a varios lugares).
 export const idsYLugares = (movs: Array<Pick<Mov, 'task_id' | 'dir'>>) => ({ ids: movs.map((m) => m.task_id), dirs: movs.map((m) => m.dir ?? null) });
 export const cantidad = (m: { cantidad: number | null; articulo: string; enviado?: { cantidad: number } | null }) => { const c = m.enviado?.cantidad ?? m.cantidad; return [c != null ? num.format(c) : '', m.articulo].filter(Boolean).join(' '); };
+
+// «Bolígrafo y Caja», «Taza, Mate y Bolsa»: las piezas que lleva armadas un producto.
+export const enumerar = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}` : xs[0] ?? '');
 
 // Una tarjeta: los artículos de un PDV que tienen el mismo movimiento, el mismo día, en el mismo lugar.
 // `parada`: va en la ruta del día (no es un ingreso ni lo retira el cliente), así que se le elige el chofer.
@@ -920,7 +924,8 @@ function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando
                 {expandida && <FotoProducto url={m.foto} nombre={m.articulo} />}
                 {puede && onEnviado ? <button type="button" className="cr-t-cant num" title={m.enviado ? `Se ${t.tipo === 'egreso' ? 'mandan' : 'reciben'} ${num.format(m.enviado.cantidad)} (el pedido es de ${m.cantidad != null ? num.format(m.cantidad) : '—'})${m.enviado.motivo ? `: ${m.enviado.motivo}` : ''}${m.enviado.por ? ` · ${m.enviado.por.split(' ')[0]}` : ''}. Clic para cambiarlo.` : 'Anotar la cantidad que realmente va (demasía)'}
                   onClick={() => onEnviado(m)}>{cant}</button> : <b className="num">{cant}</b>}
-                <span>{m.articulo}{m.dir != null && <LugarEntrega m={m} />}{npDe(m)}{m.enviado && dif !== 0 && <em className="cr-t-demasia">{dif > 0 ? `+${num.format(dif)} de más` : `${num.format(dif)}`}</em>}</span>
+                <span>{m.articulo}{m.dir != null && <LugarEntrega m={m} />}{npDe(m)}{m.enviado && dif !== 0 && <em className="cr-t-demasia">{dif > 0 ? `+${num.format(dif)} de más` : `${num.format(dif)}`}</em>}
+                  {!!m.piezas?.length && <small className="cr-t-piezas">Con {enumerar(m.piezas)}</small>}</span>
               </div>
             );
           })}

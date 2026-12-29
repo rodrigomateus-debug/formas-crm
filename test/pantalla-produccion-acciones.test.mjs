@@ -53,7 +53,7 @@ test('Producción: las acciones del artículo, a la derecha del nombre y solo al
   const arts = async () => (await call('GET', '/produccion?unidades=CORPORATE')).data.pdvs.find((x) => x.npdv === npdv).articulos;
   const [porta, botella] = ['Porta', 'Botella'].map((n) => (x) => x.nombre.startsWith(n));
   const a = (await arts()).find(porta), b = (await arts()).find(botella);
-  assert.equal((await call('POST', `/produccion/${a.task_id}/piezas`, { nombre: `Pieza ${RUN}` })).status, 200);
+  assert.equal((await call('POST', `/produccion/${b.task_id}/piezas`, { nombres: [`Pieza ${RUN}`, `Caja ${RUN}`] })).status, 200);
   assert.equal((await call('PATCH', `/produccion/${a.task_id}`, { campo: 'impresor', valor: `imp-ac-${RUN}` })).status, 200);
   sql(`UPDATE produccion SET url = 'https://app.clickup.com/t/${RUN}' WHERE task_id = '${a.task_id}'`);
   const nota = await call('POST', `/productos/sku/${encodeURIComponent(b.sku)}/notas`, { texto: 'La tinta se corre', tipo: 'serigrafia', gravedad: 'ojo' });
@@ -80,7 +80,7 @@ test('Producción: las acciones del artículo, a la derecha del nombre y solo al
     return { opacidad: getComputedStyle(acc).opacity, fondo: getComputedStyle(acc).backgroundColor, fondoTd: getComputedStyle(td).backgroundColor, alto: tr.offsetHeight,
       acc: r(acc), td: r(td), creado: td.nextElementSibling && r(td.nextElementSibling), foto: r(tr.querySelector('.prod-foto')), botones: [...acc.children].map((x) => ({ ...r(x), t: x.getAttribute('aria-label') })) };
   });
-  const encima = async (p, n) => { await fila(p, n).locator('.prod-art-txt > .ellipsis').hover(); return caja(p, n); };
+  const encima = async (p, n) => { await fila(p, n).locator('.prod-art-txt > .ellipsis').hover({ position: { x: 20, y: 8 } }); return caja(p, n); };
 
   // 1) Sin el mouse no se ven; al pasarlo, todas en un renglón sobre la celda vacía de «Creado».
   const p = await abrir();
@@ -91,7 +91,7 @@ test('Producción: las acciones del artículo, a la derecha del nombre y solo al
   const con = await encima(p, largo);
   assert.equal(con.opacidad, '1');
   assert.equal(con.alto, quieta.alto, 'la fila no cambia de alto');
-  assert.deepEqual(con.botones.map((x) => x.t.replace(largo, 'X')), ['Agregar un subartículo a X', 'Agregar una nota de X', 'Mail al impresor de X', 'Reportar un problema con X', 'Abrir X en ClickUp']);
+  assert.deepEqual(con.botones.map((x) => x.t.replace(largo, 'X')), ['Desglosar X en piezas', 'Agregar una nota de X', 'Boceto de X', 'Mail al impresor de X', 'Reportar un problema con X', 'Abrir X en ClickUp']);
   assert.equal(new Set(con.botones.map((x) => x.y)).size, 1, 'en un solo renglón');
   assert.ok(con.acc.x >= con.td.der - 1 && con.acc.der <= con.creado.der + 1, `entran en la celda de «Creado»: ${JSON.stringify(con)}`);
   assert.equal((await caja(p, `Botella ${RUN}`)).opacidad, '0', 'solo las de la fila del mouse');
@@ -186,7 +186,7 @@ test('Producción: las acciones del artículo, a la derecha del nombre y solo al
   const tablet = await abrir({ viewport: { width: 1180, height: 820 }, hasTouch: true, isMobile: true });
   const tab = await caja(tablet, largo);
   assert.equal(tab.opacidad, '1');
-  assert.ok(tab.acc.der <= tab.td.der && tab.botones.length === 5, JSON.stringify(tab));
+  assert.ok(tab.acc.der <= tab.td.der && tab.botones.length === 6, JSON.stringify(tab));
   assert.deepEqual(errores, []);
 
   // 9) Quien no edita Producción: solo lo que ya podía hacer.

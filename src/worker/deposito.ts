@@ -40,6 +40,7 @@ const QUE: Record<Tipo, string> = {
 const LISTOS = ['listo para entergar', 'listo para entregar', 'parcial entregado', 'entregados'];
 
 export interface ProductoDeposito {
+  piezas?: string[];         // un artículo desglosado sale armado: qué lleva (kits.ts)
   sin_logo?: true;           // se entrega liso (sinLogo.ts)
   id: string;                // el movimiento («tarea:tipo» o «tarea:tipo@dir»), la clave de su control y sus bultos
   nombre: string;            // el producto, sin el talle
@@ -187,7 +188,7 @@ export function tarjetasDeposito(movs: Movimiento[]): TarjetaDeposito[] {
     }
     const p: ProductoDeposito = {
       id: m.id, nombre: (g ? m.producto : null) || m.articulo || 'Producto', cantidad: cant, talles: g ? [{ id: m.id, talle: m.talle!, cantidad: cant }] : null, ids: [m.id], control: null,
-      foto: m.foto ?? null, listo, hecho: m.hecho, falta, np: m.np ?? null,
+      foto: m.foto ?? null, listo, hecho: m.hecho, falta, np: m.np ?? null, ...(m.piezas ? { piezas: m.piezas } : {}),
     };
     if (g) grupos.set(g, p);
     t.productos.push(p);
@@ -260,15 +261,16 @@ export async function buscarPdv(db: D1Database, user: User, q: unknown): Promise
       FROM produccion p LEFT JOIN records r ON r.id = p.record_id WHERE p.es_pdv = 1 AND p.npdv = ? ORDER BY p.actualizado DESC LIMIT 1`).bind(pdv)
     .first<{ task_id: string; cliente: string | null; estado: string; unidad: string | null; etapa: string | null }>();
   if (!cab) return { pdv, encontrado: false, cliente: null, estado: null, hoy, tarjetas: [], bultos: null, sin_fecha: [] };
-  const filas = (await db.prepare(`SELECT nombre, cantidad, estado, entrega_real, ingreso_proveedor, retiro_proveedor, egreso_impresor, retiro_impresor, ingreso_impresor
+  const filas = (await db.prepare(`SELECT task_id, kit_task, nombre, cantidad, estado, entrega_real, ingreso_proveedor, retiro_proveedor, egreso_impresor, retiro_impresor, ingreso_impresor
       FROM produccion WHERE pdv_task = ? AND es_pdv = 0 AND estado NOT IN ('anulado', 'anulada', 'cancelado')`).bind(cab.task_id)
-    .all<{ nombre: string; cantidad: number | null; estado: string } & Record<'entrega_real' | 'ingreso_proveedor' | 'retiro_proveedor' | 'egreso_impresor' | 'retiro_impresor' | 'ingreso_impresor', string | null>>()).results;
+    .all<{ task_id: string; kit_task: string | null; nombre: string; cantidad: number | null; estado: string } & Record<'entrega_real' | 'ingreso_proveedor' | 'retiro_proveedor' | 'egreso_impresor' | 'retiro_impresor' | 'ingreso_impresor', string | null>>()).results;
   // La entrega del PDV puede estar en el PDV y no en el artículo (COALESCE(a.entrega_real, p.entrega_real) del Cronograma).
   const pdvEntrega = (await db.prepare('SELECT entrega_real FROM produccion WHERE task_id = ?').bind(cab.task_id).first<{ entrega_real: string | null }>())?.entrega_real ?? null;
   const fechasDe = (f: typeof filas[number]) => [f.entrega_real ?? pdvEntrega, f.ingreso_proveedor, f.retiro_proveedor, f.egreso_impresor, f.retiro_impresor, f.ingreso_impresor]
     .map((x) => (x ?? '').slice(0, 10)).filter(esDia);
   const fechas = filas.flatMap(fechasDe).sort();
-  const sin_fecha = filas.filter((f) => !fechasDe(f).length).map((f) => ({ nombre: f.nombre, cantidad: f.cantidad, estado: estadoVisible(f.estado, cab.etapa, cab.unidad) }));
+  // Las piezas de un artículo desglosado van con él.
+  const sin_fecha = filas.filter((f) => !fechasDe(f).length && !filas.some((k) => k.task_id === f.kit_task)).map((f) => ({ nombre: f.nombre, cantidad: f.cantidad, estado: estadoVisible(f.estado, cab.etapa, cab.unidad) }));
   let tarjetas: TarjetaDeposito[] = [];
   if (fechas.length) {
     const hasta = fechas.at(-1)!;

@@ -17,6 +17,7 @@ import { normalizarUbicacion } from '../../web/src/localidades';
 import { destinoDeDireccion, leerDestinos, textoDestino, type DestinoExpreso } from '../../web/src/destinosExpreso';
 import { empresaDePedidos, notasPara, type NotaLogistica } from './logistica';
 import { npDeArticulos } from './npproveedor';
+import { FECHAS_KIT, leerPiezas, PIEZAS_SQL, SIN_PIEZAS_SQL, type PiezaMov } from './kits';
 import { compararTalles, nombreSinTalle, talleCanonico } from './talles';
 import { vehiculos } from './vehiculos';
 import { viajesHechos } from './muestras';
@@ -127,6 +128,7 @@ export interface Movimiento {
   // Una prenda en varios talles es un producto (talles.ts): su talle, la clave que comparten los talles del producto (del
   // PDV) y el nombre del producto sin el talle. La tarjeta los muestra juntos: «30 Campera Stone (XS 3 · S 4 · M 8…)».
   talle?: string | null; grupo?: string | null; producto?: string | null;
+  piezas?: string[];         // la entrega de un artículo desglosado (kits.ts): qué piezas lleva armadas
   // Para la vendedora (cronogramaVentas.ts), lo de un pedido que no es suyo: sin el detalle, con la zona a la que se va.
   ajeno?: boolean; zona?: string | null;
   owner_id?: number | null;  // el comercial: el dueño del pedido (filtro «Comercial», pedido de Rodrigo del 15/12/2026)
@@ -177,7 +179,7 @@ const pos = (estado: string) => POS.get(estado) ?? -1;
 const EN_DEPOSITO = pos('en control de depósito'), DE_VUELTA = pos('articulo con logo');
 const LISTOS_DESP = ['listo para entergar', 'listo para entregar', 'parcial entregado', 'entregados'];
 const plata = (n: number) => `$ ${Math.round(n).toLocaleString('es-AR')}`;
-type FilaDesp = FilaDb & { etapa?: string | null; pdv_unidad?: string | null; saldo?: number | string | null; total?: number | string | null; cobrado?: number | string | null; remito_fin?: string | null; owner_id?: number | null };
+type FilaDesp = FilaDb & { etapa?: string | null; pdv_unidad?: string | null; saldo?: number | string | null; total?: number | string | null; cobrado?: number | string | null; remito_fin?: string | null; owner_id?: number | null; piezas?: PiezaMov[] };
 type Check = Despacho['checks'][number];
 
 // El pago de un pedido, como en Pedidos (cobroPedido): no pagó nada, pagó una parte (lo cobrado de sus facturas pasa el 1 % de lo
@@ -200,9 +202,12 @@ export function despachoDe(f: FilaDesp, tipo: Tipo, fecha: string, hecho: boolea
   const p = pos(f.estado);
   // Lo que tenía que llegar antes y no llegó: un ingreso o retiro del proveedor, o la vuelta del impresor, con fecha pasada,
   // sin marcar y con el artículo todavía antes de ese paso. Con un estado desconocido no se marca nada.
-  const fechaDe: Partial<Record<Tipo, string | null>> = { ingreso: f.ingreso_proveedor, retiro_proveedor: f.retiro_proveedor, retiro_impresor: f.retiro_impresor, ingreso_impresor: f.ingreso_impresor };
-  const falta = (t: Tipo, hasta: number) => { const d = fechaDe[t];
-    return !!d && d < hoy && d <= fecha && !hechos.has(`${f.task_id}:${t}`) && p >= 0 && p < hasta; };
+  // Un producto desglosado espera a cada una de sus piezas.
+  const falta = (t: 'ingreso' | 'retiro_proveedor' | 'retiro_impresor' | 'ingreso_impresor', hasta: number) => {
+    const col = TIPOS[t].col as 'ingreso_proveedor';
+    return (f.piezas?.some((x) => x[col]) ? f.piezas : [f]).some((x) => { const d = x[col], q = pos(x.estado);
+      return !!d && d < hoy && d <= fecha && !hechos.has(`${x.task_id}:${t}`) && q >= 0 && q < hasta; });
+  };
   const noVinoProv = falta('ingreso', EN_DEPOSITO) || falta('retiro_proveedor', EN_DEPOSITO);
   const noVinoImp = falta('retiro_impresor', DE_VUELTA) || falta('ingreso_impresor', DE_VUELTA);
   if (tipo === 'ingreso' || tipo === 'ingreso_impresor') {
@@ -237,7 +242,7 @@ export function despachoDe(f: FilaDesp, tipo: Tipo, fecha: string, hecho: boolea
 export const claveParada = (m: Pick<Movimiento, 'tipo' | 'pdv_task' | 'company_id' | 'lugar' | 'dir_n'>) =>
   m.tipo === 'entrega' ? `p:${m.pdv_task}${m.dir_n ? `:${m.dir_n + 1}` : ''}` : m.company_id ? `e:${m.company_id}` : `o:${norm(m.lugar ?? 'Sin proveedor')}`;
 export const esDeLaParada = (clave: string, base: string) => clave === base || clave.startsWith(`${base}:`);
-type FilaMov = FilaDesp & { pdv_npdv: string | null; pdv_cliente: string | null; pdv_unidad: string | null; pdv_record: number | null; pdv_entrega: string | null; evento: string | null; pactada: string | null };
+type FilaMov = FilaDesp & { pdv_npdv: string | null; pdv_cliente: string | null; pdv_unidad: string | null; pdv_record: number | null; pdv_entrega: string | null; evento: string | null; pactada: string | null; piezas_json?: string | null; es_pieza?: number };
 interface Opcion { campo: string; option_id: string; nombre: string; company_id: number | null; empresa: string | null }
 
 export const sumarDias = (dia: string, n: number) => new Date(Date.parse(`${dia}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -250,6 +255,7 @@ const talleDe = (f: FilaDb) => (f.es_pdv || !f.grupo_talle ? { talle: f.es_pdv ?
   : { talle: f.talle ?? null, grupo: `${f.pdv_task}|${f.grupo_talle}`, producto: nombreSinTalle(nombreArticulo(f.nombre)) });
 
 const SELECT_MOV = `SELECT a.*, p.npdv AS pdv_npdv, p.cliente AS pdv_cliente, p.unidad AS pdv_unidad, p.record_id AS pdv_record, p.entrega_real AS pdv_entrega,
+    ${PIEZAS_SQL('a')} AS piezas_json, NOT ${SIN_PIEZAS_SQL('a')} AS es_pieza,
     json_extract(r.props, '$.tipo_de_pedido') AS evento, json_extract(r.props, '$.fecha_de_entrega') AS pactada,
     json_extract(r.props, '$.hs_pipeline_stage') AS etapa, json_extract(r.props, '$.saldo_pendiente_de_pago_mxn') AS saldo, json_extract(r.props, '$.hs_total_price') AS total,
     json_extract(r.props, '$.importe_cobrado') AS cobrado,
@@ -269,14 +275,19 @@ function armar(filas: FilaMov[], ops: Map<string, Opcion>, hechos: Map<string, {
   const out: Movimiento[] = [];
   const hoy = hoyBsAs();
   for (const f of filas) {
+    // Un artículo desglosado (kits.ts): se entrega armado, así que la entrega es la del original; ingresos, egresos y retiros son
+    // de cada pieza. Si ninguna tiene ese dato (se desglosó antes de este cambio), queda el del original.
+    const piezas = f.piezas = leerPiezas(f.piezas_json);
     const fechas: Record<Tipo, string | null> = {
       entrega: f.entrega_real ?? f.pdv_entrega, ingreso: f.ingreso_proveedor, retiro_proveedor: f.retiro_proveedor,
       egreso: f.egreso_impresor, retiro_impresor: f.retiro_impresor, ingreso_impresor: f.ingreso_impresor,
     };
-    const previos = [fechas.ingreso, fechas.retiro_proveedor, fechas.egreso, fechas.retiro_impresor, fechas.ingreso_impresor].filter((x): x is string => !!x).sort();
+    const previos = [fechas.ingreso, fechas.retiro_proveedor, fechas.egreso, fechas.retiro_impresor, fechas.ingreso_impresor,
+      ...piezas.flatMap((x) => FECHAS_KIT.map((c) => x[c]))].filter((x): x is string => !!x).sort();
     for (const tipo of Object.keys(TIPOS) as Tipo[]) {
       const fecha = fechas[tipo];
       if (!fecha || fecha < desde || fecha > hasta) continue;
+      if (tipo === 'entrega' ? f.es_pieza : piezas.some((x) => x[TIPOS[tipo].col as 'ingreso_proveedor'])) continue;
       const rol = TIPOS[tipo].rol;
       const op = rol ? ops.get(`${rol}:${f[rol] ?? ''}`) : undefined;
       const marca = hechos.get(`${f.task_id}:${tipo}`);
@@ -307,7 +318,7 @@ function armar(filas: FilaMov[], ops: Map<string, Opcion>, hechos: Map<string, {
         estado: f.estado, lugar: rol ? op?.empresa ?? op?.nombre ?? null : null, company_id: op?.company_id ?? null,
         hecho: !!marca || implicito, hecho_por: marca?.user_id ?? null, evento: String(f.evento ?? '').toUpperCase() === 'EVENTO', avisos, url: f.url,
         owner_id: f.owner_id ?? null,
-        ...talleDe(f),
+        ...talleDe(f), ...(tipo === 'entrega' && piezas.length ? { piezas: piezas.map((x) => nombreArticulo(x.nombre)) } : {}),
       });
     }
   }
@@ -943,7 +954,8 @@ async function moverSinAvisar(env: Env, ctx: Ctx, b: { ids?: unknown; dirs?: unk
     const pedidos = new Set(filas.map((f) => f.task_id));
     for (const id of pdvIds) {
       const p = todos.find((x) => x.task_id === id);
-      const arts = todos.filter((x) => x.pdv_task === id && !x.es_pdv && !['anulado', 'anulada', 'cancelado'].includes(x.estado));
+      // Las piezas de un artículo desglosado se mueven con él.
+      const arts = todos.filter((x) => x.pdv_task === id && !x.es_pdv && !['anulado', 'anulada', 'cancelado'].includes(x.estado) && !todos.some((k) => k.task_id === x.kit_task));
       // El PDV entero (o uno todavía sin artículos): van todos los que faltan entregar.
       const entero = pedidos.has(id);
       const mueve = arts.filter((f) => pedidos.has(f.task_id) || (entero && f.estado !== 'entregados'));
@@ -1043,7 +1055,7 @@ async function fechaEnClickup(env: Env, ctx: Ctx, pedidos: number[]) {
   if (!pedidos.length) return 0;
   const db = env.DB;
   const arts = (await db.prepare(`SELECT a.* FROM produccion a JOIN produccion p ON p.task_id = a.pdv_task WHERE p.record_id IN (SELECT value FROM json_each(?))
-    AND a.es_pdv = 0 AND a.estado NOT IN ('anulado', 'anulada', 'cancelado')`).bind(JSON.stringify(pedidos)).all<FilaDb>()).results;
+    AND a.es_pdv = 0 AND a.estado NOT IN ('anulado', 'anulada', 'cancelado') AND ${SIN_PIEZAS_SQL('a')}`).bind(JSON.stringify(pedidos)).all<FilaDb>()).results;
   if (!arts.length) return 0;
   const { lugares } = await lugaresDe(db, [...new Set(arts.map((a) => a.pdv_task))]);
   const porDia = new Map<string, string[]>();
@@ -1236,7 +1248,7 @@ export async function dividirEntrega(env: Env, ctx: Ctx, b: DividirInput) {
   // entero a todas): se ata antes desde la ficha del pedido.
   const [productos, claves] = await Promise.all([productosDelPedido(db, recordId), clavesDeTareas(db, [recordId])]);
   const arts = (await db.prepare(`SELECT a.task_id, a.nombre, a.estado FROM produccion a JOIN produccion p ON p.task_id = a.pdv_task AND p.es_pdv = 1
-    WHERE p.record_id = ? AND a.es_pdv = 0`).bind(recordId).all<{ task_id: string; nombre: string; estado: string }>()).results.filter((a) => !ANULADOS_ART.includes(a.estado));
+    WHERE p.record_id = ? AND a.es_pdv = 0 AND ${SIN_PIEZAS_SQL('a')}`).bind(recordId).all<{ task_id: string; nombre: string; estado: string }>()).results.filter((a) => !ANULADOS_ART.includes(a.estado));
   const sinRenglon = arts.find((a) => !claves.get(a.task_id) || !productos.some((p) => p.clave === claves.get(a.task_id)));
   if (sinRenglon) throw new HttpError(409, `«${nombreArticulo(sinRenglon.nombre)}» no está atado a su renglón del pedido, así que no se sabe a qué entrega va. Atalo en la ficha del pedido (Productos) y volvé a dividir.`);
 

@@ -27,7 +27,8 @@ interface Articulo {
   ingreso_proveedor: string | null; retiro_proveedor: string | null; egreso_impresor: string | null; retiro_impresor: string | null; ingreso_impresor: string | null; asignados: number[];
   url: string | null; foto?: string | null; logo?: string | null; kit?: { task_id: string } | null;   // kit: subartículo (sin foto original a la que volver)
   talle?: string | null; grupo?: string | null;   // una prenda en varios talles es un producto (talles.ts)
-  piezas?: number; sin_logo?: boolean; boceto?: Boceto | null; boceto_id?: number; boceto_archivo?: boolean; boceto_por?: { quien: string | null; at: string };   // cómo está el boceto, aparte del estado (bocetoProduccion.tsx)
+  piezas?: number; varios?: string[]; de?: string;   // desglosado: el resumen de sus piezas; `varios`, en qué no coinciden (kits.ts)
+  sin_logo?: boolean; boceto?: Boceto | null; boceto_id?: number; boceto_archivo?: boolean; boceto_por?: { quien: string | null; at: string };   // cómo está el boceto, aparte del estado (bocetoProduccion.tsx)
   quitado_fin?: string | null;   // se sacó del pedido en Finnegans (cambiosFinnegans.ts): en el celular se anula eligiendo «Anulado»
   cantidad_fin?: number | null;  // cambió la cantidad en Finnegans con el artículo ya arrancado: se usa o se mantiene en la computadora
 }
@@ -84,15 +85,21 @@ function aplicar(p: Pdv, taskId: string, campo: Campo, valor: unknown): Pdv {
     return { ...p, asignados: ids, articulos, asignados_todos: [...new Set([...ids, ...articulos.flatMap((a) => a.asignados)])] };
   }
   if (p.task_id === taskId) return { ...p, [campo]: v };
-  return { ...p, articulos: p.articulos.map((a) => (a.task_id === taskId ? { ...a, [campo]: v } : a)) };
+  // Un artículo desglosado: va a sus piezas, y él queda con ese valor.
+  const van = new Set(p.articulos.some((a) => a.task_id === taskId && a.piezas) ? piezasDe(p, taskId).map((a) => a.task_id) : []);
+  return { ...p, articulos: p.articulos.map((a) => (a.task_id === taskId ? { ...a, [campo]: v, varios: a.varios?.filter((c) => c !== campo) } : van.has(a.task_id) ? { ...a, [campo]: v } : a)) };
 }
+// Para contar productos: la pieza de un artículo desglosado va con él.
+const sinSusPiezas = (arts: Articulo[]) => arts.filter((a) => !a.de);
+// Las piezas que cambian con su artículo: las que faltan entregar (como en el servidor, piezasQueVan).
+const piezasDe = (p: Pdv, id: string) => { const ps = p.articulos.filter((a) => a.de === id); const ab = ps.filter((a) => !CERRADOS.includes(a.estado)); return ab.length ? ab : ps; };
 function useProduccion() {
   const toast = useToast();
   const carga = useCarga(() => http<Vista>('GET', '/produccion'), []);
   // Cómo está el boceto: al tocarlo o cuando el cambio de estado lo necesita, como en la computadora.
   const [pregunta, setPregunta] = useState<PreguntaDeBoceto | null>(null);
   const preguntar = (pdv: Pdv, tareas: string[], campo: Campo, valor: unknown, seguir: (b: MarcaBoceto) => void) => {
-    const arts = pdv.articulos.filter((a) => tareas.includes(a.task_id));
+    const arts = pdv.articulos.filter((a) => tareas.includes(a.task_id)).flatMap((a) => (a.piezas ? piezasDe(pdv, a.task_id) : [a]));
     const texto = arts.length > 1 ? pdv.grupos?.[arts[0].grupo ?? '']?.nombre ?? `${arts.length} productos` : arts[0]?.nombre ?? '';
     const motivo = campo === 'boceto' ? 'marcar' : campo === 'estado' ? quePreguntar(arts, String(valor)) : null;
     const base = { texto, estado: String(valor), actual: arts[0]?.boceto, sinLogo: arts[0]?.sin_logo, archivo: conArchivo(arts) };
@@ -398,7 +405,7 @@ export function FichaPdv() {
       {p.record_id && <div className="m-rapidas"><Link to={recordUrl('order', p.record_id)} className="btn"><Icon name="order" size={16} />Ver el pedido</Link></div>}
 
       <section className="m-sec" aria-label="Artículos">
-        <div className="m-sec-cab"><h2>Artículos</h2><span className="muted small">{juntarTalles(abiertos).length}{cerrados.length ? ` · ${juntarTalles(cerrados).length} cerrados` : ''}</span></div>
+        <div className="m-sec-cab"><h2>Artículos</h2><span className="muted small">{juntarTalles(sinSusPiezas(abiertos)).length}{sinSusPiezas(cerrados).length ? ` · ${juntarTalles(sinSusPiezas(cerrados)).length} cerrados` : ''}</span></div>
         {productos.map((e) => {
           if (e.k === 'talles') {
             const ts = e.xs, a = ts[0];
@@ -433,7 +440,8 @@ export function FichaPdv() {
               {a.foto ? <img className="m-art-img" src={a.foto} alt="" loading="lazy" /> : <span className="m-art-img vacia"><Icon name="bag" size={18} /></span>}
               <span className="m-item-txt">
                 <b className="m-art-nombre">{a.nombre}</b>
-                <small className="muted">{[a.cantidad != null ? `${a.cantidad.toLocaleString('es-AR')} u.` : null, nombreOpcion(v, 'proveedor', a.proveedor), nombreOpcion(v, 'impresor', a.impresor) && `imp. ${nombreOpcion(v, 'impresor', a.impresor)}`].filter(Boolean).join(' · ')}</small>
+                {a.de && <small className="muted">Pieza de {p.articulos.find((x) => x.task_id === a.de)?.nombre ?? 'un kit'}</small>}
+                <small className="muted">{[a.cantidad != null ? `${a.cantidad.toLocaleString('es-AR')} u.` : null, a.varios?.includes('proveedor') ? 'varios proveedores' : nombreOpcion(v, 'proveedor', a.proveedor), a.varios?.includes('impresor') ? 'varios impresores' : nombreOpcion(v, 'impresor', a.impresor) && `imp. ${nombreOpcion(v, 'impresor', a.impresor)}`].filter(Boolean).join(' · ')}</small>
                 <span className="m-art-pie">
                   <EstadoClickup estado={a.estado} color={estado?.color} />
                   <span className="icono-y-marca"><IconoBoceto fijo arts={[a]} p={p} /><ChipBoceto a={a} /></span>
@@ -522,6 +530,7 @@ function HojaArticulo({ a, v, ed, puedeAsignar, editar, onClose, talles, onTalle
       <div className="m-form">
         {(a.foto || cambiarFoto) && <FotoProducto url={a.foto} nombre={a.nombre} cambiar={cambiarFoto} original={!a.kit} clase="product-img m-art-foto" vacia="none" icono={22} />}
         {talles && talles.length > 0 && <small className="muted">{talles.length} talles ({talles.map((t) => t.talle).join(', ')}): lo que elijas acá va a todos.</small>}
+        {!!a.piezas && <small className="muted">Desglosado en {a.piezas === 1 ? '1 pieza' : `${a.piezas} piezas`}: estos datos salen de ellas y lo que elijas acá va a todas.</small>}
         <div className="field">Estado
           <div className="m-estados" role="radiogroup" aria-label="Estado">
             {[...v.estados.filter((e) => e.status === a.estado || seElige(e, espera)), ...(conocido ? [] : [{ status: a.estado, color: '', type: '' }])].map((e) => (
@@ -535,12 +544,12 @@ function HojaArticulo({ a, v, ed, puedeAsignar, editar, onClose, talles, onTalle
         <div className="m-datos m-datos-hoja">
           {FECHAS.map(([c, l]) => (
             <button key={c} type="button" className="m-dato" disabled={!ed} onClick={() => setSub({ fecha: c })}>
-              <span className="m-dato-et">{l}</span><span className={`m-dato-val${a[c as keyof Articulo] ? '' : ' vacio'}`}>{dia(a[c as keyof Articulo] as string | null) || (ed ? 'Poner fecha' : '—')}</span>
+              <span className="m-dato-et">{l}</span><span className={`m-dato-val${a[c as keyof Articulo] ? '' : ' vacio'}`}>{dia(a[c as keyof Articulo] as string | null) || (a.varios?.includes(c) ? 'Varias' : ed ? 'Poner fecha' : '—')}</span>
             </button>
           ))}
           {(['proveedor', 'impresor'] as const).map((c) => (
             <button key={c} type="button" className="m-dato" disabled={!ed} onClick={() => setSub({ opcion: c })}>
-              <span className="m-dato-et">{c === 'proveedor' ? 'Proveedor' : 'Impresor'}</span><span className={`m-dato-val${a[c] ? '' : ' vacio'}`}>{nombreOpcion(v, c, a[c]) ?? (ed ? 'Elegir' : '—')}</span>
+              <span className="m-dato-et">{c === 'proveedor' ? 'Proveedor' : 'Impresor'}</span><span className={`m-dato-val${a[c] ? '' : ' vacio'}`}>{nombreOpcion(v, c, a[c]) ?? (a.varios?.includes(c) ? 'Varios' : ed ? 'Elegir' : '—')}</span>
             </button>
           ))}
           {!a.piezas && !LISTOS.includes(a.estado) && !CERRADOS.includes(a.estado) && <button type="button" className="m-dato" disabled={!ed} onClick={() => editar('boceto', null)}>

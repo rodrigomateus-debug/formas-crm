@@ -135,7 +135,7 @@ test('réplica a ClickUp apagada: anular el pedido anula sus artículos en el Hu
   assert.ok(mail.gmail_url.startsWith('https://mail.google.com/mail/?view=cm'));
   // Un kit desglosado: la pieza nace en el Hub.
   const kit = vuelto.articulos.find((a) => a.estado === 'listo para producción');
-  const r = await call('POST', `/produccion/${kit.task_id}/piezas`, { nombre: `Visera ${RUN}` });
+  const r = await call('POST', `/produccion/${kit.task_id}/piezas`, { nombres: [`Visera ${RUN}`, `Bolsa ${RUN}`] });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   const conPieza = await pdvDe(n);
   assert.ok(JSON.stringify(conPieza).includes(`Visera ${RUN}`));
@@ -195,7 +195,8 @@ test('subartículos: debajo de su artículo, renombrar, foto y borrar', async ()
   const pdv = await pdvDe(n);
   assert.equal(pdv.articulos.length, 2);
   const [primero, segundo] = pdv.articulos;
-  for (const nombre of [`Mat ${RUN}`, `Mat ${RUN} 2`]) assert.equal((await call('POST', `/produccion/${primero.task_id}/piezas`, { nombre })).status, 200);
+  assert.equal((await call('POST', `/produccion/${primero.task_id}/piezas`, { nombre: `Mat ${RUN}` })).status, 400, 'la primera vez, dos como mínimo');
+  assert.equal((await call('POST', `/produccion/${primero.task_id}/piezas`, { nombres: [`Mat ${RUN}`, `Mat ${RUN} 2`] })).status, 200);
   let x = await pdvDe(n);
   assert.deepEqual(x.articulos.map((a) => a.nombre), [primero.nombre, `Mat ${RUN}`, `Mat ${RUN} 2`, segundo.nombre], 'los subartículos van debajo del artículo que los creó');
   const [sub, sub2] = x.articulos.slice(1, 3);
@@ -209,13 +210,11 @@ test('subartículos: debajo de su artículo, renombrar, foto y borrar', async ()
   assert.equal((await call('PATCH', `/produccion/${sub.task_id}/pieza`, { nombre: ' ' })).status, 400);
   // El mail al impresor: el subartículo tiene el suyo, solo con él; el del artículo no lo incluye.
   await sql(`INSERT OR IGNORE INTO produccion_opciones (campo, option_id, nombre, orden) VALUES ('impresor', 'imp-${RUN}', 'Imprenta ${RUN}', 99)`);
-  for (const t of [primero.task_id, sub2.task_id]) assert.equal((await call('PATCH', `/produccion/${t}`, { campo: 'impresor', valor: `imp-${RUN}` })).status, 200);
+  assert.equal((await call('PATCH', `/produccion/${primero.task_id}`, { campo: 'impresor', valor: `imp-${RUN}` })).status, 200, 'va a sus piezas');
   const mSub = (await call('GET', `/produccion/${sub2.task_id}/borrador-impresor`)).data;
   assert.equal(mSub.articulos, 1);
   assert.deepEqual(mSub.productos.map((x) => x.nombre), [`Mat ${RUN} 2`]);
-  const mArt = (await call('GET', `/produccion/${primero.task_id}/borrador-impresor`)).data;
-  assert.equal(mArt.articulos, 1, 'sin los subartículos');
-  assert.ok(mArt.productos.every((x) => !/Mat /.test(x.nombre)));
+  assert.equal((await call('GET', `/produccion/${primero.task_id}/borrador-impresor`)).status, 400, 'desglosado: el mail sale desde cada pieza');
   // Un artículo del pedido no se renombra ni se borra así.
   assert.equal((await call('PATCH', `/produccion/${segundo.task_id}/pieza`, { nombre: 'X' })).status, 400);
   assert.equal((await call('DELETE', `/produccion/${segundo.task_id}/pieza`)).status, 400);

@@ -102,7 +102,7 @@ test('kits: la pieza se crea dentro del artículo del kit y queda atada a ese ki
   assert.equal(p.articulos.length, 2);
   assert.ok(p.articulos.every((a) => !a.kit), 'con dos productos con código, nada es pieza de un kit');
 
-  const r = await api('POST', `/produccion/${KIT}/piezas`, { nombre: '  Bolígrafos  ' });
+  const r = await api('POST', `/produccion/${KIT}/piezas`, { nombres: ['  Bolígrafos  ', 'Lapiceras'] });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.equal(creadas[0].parent, KIT, 'se crea dentro del artículo del kit');
   assert.equal(creadas[0].name, 'Bolígrafos');
@@ -112,7 +112,7 @@ test('kits: la pieza se crea dentro del artículo del kit y queda atada a ese ki
   assert.ok(creadas[0].custom_fields.some((c) => c.id === F.cantidad && c.value === 29), 'con la cantidad del kit');
   p = r.data.pdv;
   const nombres = p.articulos.map((a) => a.nombre);
-  assert.deepEqual(nombres, [`Cuadernos ${RUN}`, 'Bolígrafos', `Taza ${RUN}`], 'la pieza va debajo del kit');
+  assert.deepEqual(nombres, [`Cuadernos ${RUN}`, 'Bolígrafos', 'Lapiceras', `Taza ${RUN}`], 'las piezas van debajo del kit');
   const pieza = p.articulos.find((a) => a.nombre === 'Bolígrafos');
   assert.equal(pieza.kit?.task_id, KIT);
 
@@ -120,7 +120,7 @@ test('kits: la pieza se crea dentro del artículo del kit y queda atada a ese ki
   // subtareas. Sigue en su PDV y atada al kit, no se borra.
   await sync();
   p = await elPdv();
-  assert.deepEqual(p.articulos.map((a) => a.nombre), [`Cuadernos ${RUN}`, 'Bolígrafos', `Taza ${RUN}`]);
+  assert.deepEqual(p.articulos.map((a) => a.nombre), [`Cuadernos ${RUN}`, 'Bolígrafos', 'Lapiceras', `Taza ${RUN}`]);
   assert.equal(p.articulos.find((a) => a.nombre === 'Bolígrafos').kit?.task_id, KIT);
   assert.ok(!(await api('GET', '/produccion')).data.pdvs.some((x) => x.task_id === KIT), 'el kit no pasa a ser un PDV');
 
@@ -131,7 +131,7 @@ test('kits: la pieza se crea dentro del artículo del kit y queda atada a ese ki
   assert.equal(p.articulos.find((a) => a.nombre === `Bolsa ${RUN}`)?.kit ?? null, null);
 
   // El estado del kit sale de sus piezas: con una, el mismo; se escribe también en ClickUp.
-  const otro = (await api('POST', `/produccion/${KIT}/piezas`, { nombre: 'Lapiceras' })).data.pdv;
+  const otro = p;
   assert.equal(otro.total, 3 + 1, 'cuentan las dos piezas, la taza y la bolsa; el kit no');
   const ids = otro.articulos.filter((a) => a.kit?.task_id === KIT && !a.piezas).map((a) => a.task_id);
   assert.equal(ids.length, 2);
@@ -148,12 +148,15 @@ test('kits: la pieza se crea dentro del artículo del kit y queda atada a ese ki
   assert.equal(kitEstado, atrasada, 'y así queda en ClickUp');
   r2 = await api('PATCH', `/produccion/${ids[1]}`, { campo: 'estado', valor: 'entregados' });
   k = r2.data.pdv.articulos.find((a) => a.task_id === KIT);
-  const parcial = orden.includes('parcial entregado') ? 'parcial entregado' : 'en el impresor';
-  assert.equal(k.estado, parcial, 'una entregada y otra no: «parcial entregado» (si la lista lo tiene) o la que falta');
-  // A mano no se cambia.
-  const aMano = await api('PATCH', `/produccion/${KIT}`, { campo: 'estado', valor: 'listo para entergar' });
-  assert.equal(aMano.status, 409);
-  assert.match(aMano.data.error ?? JSON.stringify(aMano.data), /sale de sus piezas/);
+  assert.equal(k.estado, orden.includes('parcial entregado') ? 'parcial entregado' : 'en el impresor', 'una entregada y otra no: «parcial entregado» (si la lista lo tiene) o la que falta');
+  // Cambiado en el kit, va a la pieza que falta; la entregada no se toca.
+  const aMano = await api('PATCH', `/produccion/${KIT}`, { campo: 'estado', valor: 'en revision' });
+  assert.equal(aMano.status, 200, JSON.stringify(aMano.data));
+  const est = (id) => aMano.data.pdv.articulos.find((a) => a.task_id === id).estado;
+  assert.equal(est(ids[0]), 'en revision');
+  assert.equal(piezas.find((x) => x.id === ids[1]).status.status, 'entregados');
+  const parcial = est(KIT);
+  assert.equal(parcial, orden.includes('parcial entregado') ? 'parcial entregado' : 'en revision');
   // Una sincronización no lo pisa con lo que tenía en ClickUp.
   kitEstado = 'pdv';
   await sync();

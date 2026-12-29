@@ -21,6 +21,7 @@ import { esDeposito, tienePerfil } from './alcance';
 import { esNombreDeBoceto } from './bocetoRegla';
 import type { Bultos } from '../../web/src/bultos';
 import { bultosPara } from '../../web/src/porBulto';
+import { conEntranAntes, recordarEntran, type EntranAntes } from './entran';
 
 // Quién ve «Hoy en el depósito»: el perfil Depósito, y Logística, Producción y los administradores (para saber qué ve la
 // mesa, y porque son quienes la arman). Ventas y Marketing, no.
@@ -52,6 +53,7 @@ export interface ProductoDeposito {
   falta: string | null;      // en lo que sale y no está listo: por qué («No llegó del proveedor (Textil Oeste)», «En producción»)
   np: string | null;         // en lo que llega del proveedor o se le va a buscar: el NP del proveedor (npproveedor.ts)
   foto_real?: FotoReal | null;   // la foto que le sacó la mesa al salir o al entrar (opcional; deposito_foto)
+  entran_antes?: EntranAntes[];   // cuántos entraron por bulto otras veces, por caja: para sugerirlo (entran.ts)
   bocetos?: BocetoDeposito[];    // los bocetos del pedido atados a este producto (Rodrigo 17/12/2026, para control)
 }
 // Un boceto del pedido, para que la mesa lo mire al controlar (Rodrigo 17/12/2026: «que aparezcan los BOCETOS siempre que
@@ -218,7 +220,7 @@ export async function diaDeposito(db: D1Database, user: User, fecha?: string): P
   const todas = tarjetasDeposito(v.movimientos.filter((m) => m.fecha === hoy || m.fecha === manana || m.fecha < hoy));
   await conControl(db, todas);
   const tarjetas = todas.filter((t) => t.fecha >= hoy || !t.hecho || t.productos.some((p) => p.control && !p.control.verificado));
-  await Promise.all([conChat(db, user, tarjetas), conPersonas(db, tarjetas), conRenglones(db, tarjetas), conBocetos(db, tarjetas)]);
+  await Promise.all([conChat(db, user, tarjetas), conPersonas(db, tarjetas), conRenglones(db, tarjetas), conBocetos(db, tarjetas), conEntranAntes(db, tarjetas.flatMap((t) => t.productos))]);
   const cuenta = (filtro: (t: TarjetaDeposito) => boolean) => {
     const ts = tarjetas.filter(filtro);
     return { sale: ts.filter((t) => t.sentido === 'sale').length, entra: ts.filter((t) => t.sentido === 'entra').length, pendientes: ts.filter((t) => !t.hecho).length,
@@ -273,7 +275,7 @@ export async function buscarPdv(db: D1Database, user: User, q: unknown): Promise
     const desde = fechas[0] < masDias(hasta, -199) ? masDias(hasta, -199) : fechas[0];
     const v = await vistaCronograma(db, user, { desde, hasta });
     tarjetas = tarjetasDeposito(v.movimientos.filter((m) => m.pdv_task === cab.task_id));
-    await Promise.all([conChat(db, user, tarjetas), conControl(db, tarjetas), conPersonas(db, tarjetas), conRenglones(db, tarjetas), conBocetos(db, tarjetas)]);
+    await Promise.all([conChat(db, user, tarjetas), conControl(db, tarjetas), conPersonas(db, tarjetas), conRenglones(db, tarjetas), conBocetos(db, tarjetas), conEntranAntes(db, tarjetas.flatMap((t) => t.productos))]);
   }
   const bultos = (await bultosDePdvs(db, [cab.task_id])).get(cab.task_id) ?? null;
   return { pdv, encontrado: true, cliente: cab.cliente, estado: estadoVisible(cab.estado, cab.etapa, cab.unidad), hoy, tarjetas, bultos, sin_fecha };
@@ -664,6 +666,7 @@ export async function bultosDeposito(env: Env, ctx: Ctx, input: { tarjeta?: unkn
     await env.DB.prepare('INSERT OR REPLACE INTO deposito_bultos (clave, renglones, user_id, at) VALUES (?, ?, ?, ?)')
       .bind(res.clave, JSON.stringify(renglones), ctx.user.id, now()).run();
   }
+  await env.DB.batch(recordarEntran(env.DB, ctx.user.id, t.productos, renglones));
   return { ...res, renglones: renglones.length ? renglones : null };
 }
 const MEDIDA_RENGLON: Record<string, RenglonBultos['medida']> = { '40x30': '40x30', '30x40': '40x30', '60x40': '60x40', '40x60': '60x40', otra: 'otra' };

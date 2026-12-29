@@ -6,7 +6,7 @@ import { Rotulos } from '../Rotulos';
 import { ChipSinLogo } from '../bocetoProduccion';
 import { useTema } from '../theme';
 import { useInstalar } from '../instalar';
-import { conBultos, conEntran, resumenBultos } from '../porBulto';
+import { cajaPlana, conBultos, conEntran, resumenBultos, textoAntes, type EntranAntes } from '../porBulto';
 import { MEDIDAS, textoBultos, textoTotalPdv, totalBultos, type Bultos, type TotalBultosPdv } from '../bultos';
 import { BotonCerrar } from '../botones';
 import { VistaPdf } from '../pages/Bocetos';
@@ -34,6 +34,7 @@ interface Producto {
   listo: boolean | null; hecho: boolean; control: Control | null; falta: string | null;
   sin_logo?: boolean;            // se entrega liso: sin logo ni boceto (ChipSinLogo)
   np: string | null;   // lo que llega del proveedor o se le va a buscar: el número de pedido que hay que pedir allá
+  entran_antes?: EntranAntes[];  // cuántos entraron por bulto otras veces, por caja (29/12/2026)
   foto_real?: FotoReal | null;   // la foto que le sacó la mesa al salir o al entrar (opcional; Rodrigo 16/12/2026)
   bocetos?: Boceto[];            // los bocetos del pedido atados a este producto (Rodrigo 17/12/2026)
 }
@@ -943,10 +944,15 @@ function RenglonBultos({ r, nombre, onCambio, onEntran, onBultos, onSacar }: { r
 // Los renglones de un grupo: los de un producto (`p`), o los del total a mano. Siempre hay uno a la vista, aunque esté vacío.
 function Renglones({ bul, p, pie }: { bul: BultosEstado; p?: Producto; pie?: ReactNode }) {
   const mios = bul.rs.flatMap((r, i) => ((p ? r.productos.length === 1 && r.productos[0] === p.id : esManual(r)) ? [i] : []));
-  const nuevo: Renglon = { cantidad: null, medida: '40x30', detalle: null, productos: p ? [p.id] : [] };
+  // La primera vez, la caja que más se usó con este producto; si no, 40×30.
+  const usual = mios.length ? undefined : p?.entran_antes?.[0];
+  const nuevo: Renglon = { cantidad: null, medida: usual?.medida ?? '40x30', detalle: usual?.detalle ?? null, productos: p ? [p.id] : [] };
   const ver = mios.length ? mios.map((i) => bul.rs[i]) : [nuevo];
   const editar = (k: number, c: Partial<Renglon>) => bul.cambiar(mios.length ? bul.rs.map((r, i) => (i === mios[k] ? { ...r, ...c } : r)) : [...bul.rs, { ...nuevo, ...c }]);
   const nombre = p ? ` de ${lindo(p.nombre)}` : '';
+  // Cuántos entraron otras veces en la caja elegida: se sugiere, y se usa con un toque.
+  const antes = p?.cantidad && ver.every((r) => !r.cantidad && !r.por_caja)
+    ? p.entran_antes?.find((a) => a.medida === ver[0].medida && (a.medida !== 'otra' || !ver[0].detalle || a.detalle === cajaPlana(ver[0].detalle))) : undefined;
   const como = p ? resumenBultos(p.cantidad, ver) : null;
   return (
     <>
@@ -954,8 +960,11 @@ function Renglones({ bul, p, pie }: { bul: BultosEstado; p?: Producto; pie?: Rea
         onEntran={p && p.cantidad ? (n) => editar(k, conEntran(p.cantidad, ver, k, n)) : undefined} onBultos={(n) => editar(k, p ? conBultos(p.cantidad, ver, k, n) : { cantidad: n })}
         onSacar={ver.length > 1 ? () => bul.cambiar(bul.rs.filter((_, i) => i !== mios[k]), true) : undefined} />)}
       <div className="dep-renglon-pie">
-        {como && <span className={como.mal ? 'mal' : ver.some((r) => r.cantidad) ? 'bien' : undefined} role="status">{como.texto}</span>}
-        {ver.some((r) => r.cantidad) && <button type="button" className="dep-link dep-renglon-mas" onClick={() => bul.cambiar([...bul.rs, nuevo])}><Icon name="plus" size={16} />Otra medida</button>}
+        {antes ? <>
+          <span>{textoAntes(antes)}</span>
+          <button type="button" className="dep-b dep-usar" onClick={() => editar(0, { ...conEntran(p!.cantidad, ver, 0, antes.por_caja), detalle: ver[0].detalle ?? antes.detalle })}>Usar {num.format(antes.por_caja)}</button>
+        </> : como && <span className={como.mal ? 'mal' : ver.some((r) => r.cantidad) ? 'bien' : undefined} role="status">{como.texto}</span>}
+        {!antes && ver.some((r) => r.cantidad) && <button type="button" className="dep-link dep-renglon-mas" onClick={() => bul.cambiar([...bul.rs, nuevo])}><Icon name="plus" size={16} />Otra medida</button>}
         {pie}
       </div>
     </>

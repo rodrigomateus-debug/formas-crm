@@ -5,7 +5,7 @@
 // Reglas de la térmica: negro puro (sin grises ni tramas), letra de 7 pt para arriba y trazos de 0,25 mm o más (2 puntos a
 // 203 dpi). Cada módulo del QR mide 0,75 mm: 6 puntos justos a 203 dpi, para que no salgan desparejos.
 import { LOGO, LOGO_VISTA, QR, QR_LADO } from './rotuloMarca';
-import { llenar, partes } from './porBulto';
+import { llenar, partes, type EntranAntes } from './porBulto';
 
 // `nota`: lo que lleva la entrega entera y el PDV, para que se entienda la cantidad de la caja.
 export interface ItemRotulo { cantidad: number | null; nombre: string; nota?: string }
@@ -28,7 +28,7 @@ export const medidaRotulo = (id: unknown) => MEDIDAS_ROTULO.find((m) => m.id ===
 // producto llevan ese producto, y si hay alguno combinado (sin producto o con varios) cuenta solo lo combinado, como en
 // «Bultos totales». Con un solo producto, está en todas. Si no se sabe qué va en cada caja, todas dicen el contenido entero.
 // `total`: lo que lleva todo el PDV de ese producto, si se sabe.
-export interface ProductoRotulo { id: string; nombre: string; cantidad: number | null; total?: number | null }
+export interface ProductoRotulo { id: string; nombre: string; cantidad: number | null; total?: number | null; entran_antes?: EntranAntes[] }
 // `por_caja`: cuántos entran en cada una de esas cajas, si se dijo (porBulto.ts): la última lleva lo que sobra.
 export interface RenglonRotulo { cantidad: number; productos: string[]; por_caja?: number }
 export const MAX_ROTULOS = 200;

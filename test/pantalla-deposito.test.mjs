@@ -93,7 +93,8 @@ test('Depósito: la tarjeta abierta no se monta ni se sale, en el celular y en l
   const [uno, varios, sale] = [n(1), n(2), n(3)];
   const pUno = await pdv(`Uno ${RUN}`, uno, [['Set de asado de madera', 400]], true, 'NO ESTRÉS');
   const pVarios = await pdv(`Varios ${RUN}`, varios, [['Gorra bordada', 100], ['Botella térmica', 60], ['Mochila', 40], ['Cuaderno A5', 80]], true, 'FORMAS SHOP');
-  const pSale = await pdv(`Sale ${RUN}`, sale, [['Taza blanca', 120], ['Lapicera', 300]], false, 'CORPORATE');
+  const pSale = await pdv(`Sale ${RUN}`, sale, [['Taza blanca', 120], [`Lapicera ${RUN}`, 300]], false, 'CORPORATE');
+  sql(`INSERT INTO deposito_entran (producto, caja, tarea, por_caja, at) VALUES ('lapicera ${RUN}', '40x30', 'otra${RUN}', 100, '2026-12-01'), ('lapicera ${RUN}', '40x30', 'otrb${RUN}', 100, '2026-12-01')`);
   // Bocetos (17/12/2026): uno en el producto, uno en un producto de la grilla y uno general (PDF).
   boceto(pUno, 'Set de asado de madera');
   boceto(pVarios, 'Mochila');
@@ -165,6 +166,13 @@ test('Depósito: la tarjeta abierta no se monta ni se sale, en el celular y en l
         while (await ultimo.getByRole('button', { name: /^Sacar esta medida/ }).count()) await ultimo.getByRole('button', { name: /^Sacar esta medida/ }).last().click();
         await ultimo.getByLabel(/^Entran por bulto/).fill(''); await ultimo.getByLabel(/^Bultos/).fill('');
         const antes = await alto(), lleva = Number((await ultimo.locator('.dep-producto-cant').innerText()).replace(/\D/g, ''));
+        if (cliente.startsWith('Sale')) {
+          // Lo que entró otras veces se sugiere (no se carga solo), y usarlo tampoco corre nada.
+          assert.match(await ultimo.locator('.dep-renglon-pie').innerText(), /Otras veces entraron 100/, `${donde}: dice cuántos entraron`);
+          await ultimo.getByRole('button', { name: 'Usar 100' }).click();
+          assert.equal(await ultimo.getByLabel(/^Bultos/).inputValue(), '3', `${donde}: con la sugerencia, los bultos se calculan`);
+          assert.equal(await alto(), antes, `${donde}: al usar la sugerencia no se corre nada`);
+        }
         await ultimo.getByLabel(/^Entran por bulto/).fill(String(lleva - 1));
         assert.equal(await ultimo.getByLabel(/^Bultos/).inputValue(), '2', `${donde}: los bultos se calculan`);
         assert.match(await ultimo.locator('.dep-renglon-pie').innerText(), /1 bulto de [\d.]+ y 1 de 1/, `${donde}: dice cómo quedan`);

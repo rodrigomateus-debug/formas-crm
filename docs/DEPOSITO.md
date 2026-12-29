@@ -110,6 +110,10 @@ Lo que antes era la planilla con colores. En cada producto de la tarjeta, dos bo
 - Cada producto tiene la carga **siempre a la vista** (Rodrigo 29/12/2026: «tocás agregar bultos y se arrastra todo para abajo»): la caja (40×30,
   60×40 u otra escrita a mano), **cuántos entran por bulto** y los bultos. Al cargar no se corre nada. Antes era un «+ Bultos» que se abría.
 - Con cuántos entran, los bultos se calculan y dice cómo quedan: «16 bultos de 300 y 1 de 200». También se pueden poner directo los bultos.
+- **Recuerda cuántos entraron otras veces** (Rodrigo 29/12/2026): en el próximo pedido del mismo producto propone la caja más usada y dice
+  «Otras veces entraron 300», con «Usar 300». No se carga solo y se puede poner otro número. Es por producto (el nombre, sin el importador) y
+  por caja. Para no aprender un número raro: solo cuenta si se llenó al menos una caja y siguió otra, y de las últimas 5 entregas vale el
+  que más se repite. Un genérico sin describir no se recuerda. Si se sacan los bultos, eso se olvida (`deposito_entran`, migración 0238; `entran.ts`).
 - Si va en dos medidas, «Otra medida» suma un renglón: con menos bultos en el primero, el otro se calcula con lo que falta. Si algo no
   cierra, lo dice («Faltan 2.000…»), pero igual se guarda.
 - Abajo, **«Bultos totales»**: la suma de los productos. Si van combinados (un bulto con varios productos), «Poner el total

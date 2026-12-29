@@ -81,7 +81,7 @@ export const DEPOSITO_TOOLS: Tool[] = [
         destinatario: { type: 'string' }, calle: { type: 'string' }, localidad: { type: 'string', description: 'localidad, CP y provincia' }, contacto: { type: 'string', description: 'quién recibe y su teléfono' },
         expreso: { type: 'string', description: 'vacío: no va por expreso' },
         productos: { type: 'array', description: 'si no va, los del Hub', items: { type: 'object', properties: { nombre: { type: 'string' }, cantidad: { type: 'number' },
-          entran: { type: 'number', description: 'cuántos entran por bulto; si va en un producto, va en todos, y los bultos se calculan (sin `bultos`)' },
+          entran: { type: 'number', description: 'cuántos entran por bulto; si va en un producto, va en todos, y los bultos se calculan (sin `bultos`). `entran_antes` dice cuántos entraron otras veces' },
           por_bulto: { type: 'array', items: { type: 'number' }, description: 'cuánto va en cada bulto, en orden; si va en un producto, va en todos, y tiene que sumar la cantidad' } }, required: ['nombre'] } },
       } } },
     } },
@@ -165,7 +165,7 @@ export const DEPOSITO_TOOLS: Tool[] = [
     name: 'deposito_bultos',
     description: 'Anotar los bultos de una tarjeta de «Hoy en el depósito». Lo mejor: `renglones`, cada uno con cantidad, medida («40x30», «60x40» u '
       + '«otra», con `detalle` como «30x50») y `productos`: los de cada producto llevan su id (uno solo); el total a mano, cuando van '
-      + 'combinados, va sin productos. Con `por_caja` (cuántos entran por bulto, en los de un producto) y sin `cantidad`, los bultos se calculan: 5.000 de a 300 son 17, 16 de 300 y 1 de 200, y así salen en los rótulos. El total es el de los renglones a mano si hay, si no la suma de los productos; es la misma cuenta '
+      + 'combinados, va sin productos. Con `por_caja` (cuántos entran por bulto, en los de un producto) y sin `cantidad`, los bultos se calculan: 5.000 de a 300 son 17, 16 de 300 y 1 de 200, y así salen en los rótulos. En deposito_dia, `entran_antes` de cada producto dice cuántos entraron otras veces por caja: proponelo, no lo des por hecho. El total es el de los renglones a mano si hay, si no la suma de los productos; es la misma cuenta '
       + 'que ven la Ruta y el Cronograma. Sin renglones, c40/c60/otros (borra el detalle). '
       + 'Una lista vacía saca los bultos.',
     ver: veDeposito,

@@ -5,6 +5,13 @@ const num = new Intl.NumberFormat('es-AR');
 const redondo = (n: number) => Math.round(n * 1000) / 1000;
 const bultos = (n: number) => `${num.format(n)} bulto${n === 1 ? '' : 's'}`;
 
+// Lo que entró otras veces de un producto en una caja (entran.ts del servidor), para sugerirlo.
+export interface EntranAntes { medida: '40x30' | '60x40' | 'otra'; detalle: string | null; por_caja: number; veces: number }
+export const cajaTexto = (r: { medida: string; detalle: string | null }) => (r.medida === 'otra' ? r.detalle ?? 'otra medida' : r.medida).replace(/x/gi, '×');
+// La caja escrita a mano, siempre igual: «30 × 50» y «30x50» son la misma.
+export const cajaPlana = (d: string | null | undefined) => String(d ?? '').toLowerCase().replace(/[×*]|\s+por\s+/g, 'x').replace(/\s+/g, '');
+export const textoAntes = (a: EntranAntes) => `${a.veces > 1 ? 'Otras veces entraron' : 'La última vez entraron'} ${num.format(a.por_caja)}`;
+
 export const MAX_BULTOS = 9999;
 export const bultosPara = (cantidad: number, porCaja: number) => Math.ceil(redondo(cantidad / porCaja));
 export const partes = (q: number, k: number) => Array.from({ length: k }, (_, i) => Math.floor(q / k) + (i < q % k ? 1 : 0));

@@ -256,6 +256,7 @@
 .dep-renglon-sacar:hover { background: var(--ui-surface-sunken); }
 /* El alto queda reservado: al aparecer «Otra medida» no se corre nada. */
 .dep-renglon-pie { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; min-height: 44px; font-size: 14px; color: var(--ui-ink-2); }
+.dep-renglon-pie .dep-usar { min-height: 44px; }
 .dep-renglon-pie .bien { font-weight: 600; color: var(--ui-ink); }
 .dep-renglon-pie .mal { flex: 1; font-weight: 600; color: var(--ui-negative-ink); }
 .dep-renglon-mas { display: inline-flex; align-items: center; align-self: center; gap: 4px; font-size: 14px; }

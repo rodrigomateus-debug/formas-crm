@@ -37,7 +37,7 @@ type Totales = Map<string, number | null>;
 
 export function productosDe(t: TarjetaDeposito, proveedores: string[], totales: Totales, ids?: Set<string>): ProductoRotulo[] {
   return t.productos.filter((p) => !ids || p.ids.some((id) => ids.has(id)))
-    .map((p) => ({ id: p.id, cantidad: p.cantidad, total: totalDe(p.ids, totales), nombre: nombreParaImpresor(limpio(p.nombre), proveedores) + (p.talles && p.talles.length > 1 ? ` (${p.talles.map((x) => `${x.talle} ${x.cantidad ?? '–'}`).join(' · ')})` : '') }));
+    .map((p) => ({ id: p.id, cantidad: p.cantidad, total: totalDe(p.ids, totales), ...(p.entran_antes ? { entran_antes: p.entran_antes } : {}), nombre: nombreParaImpresor(limpio(p.nombre), proveedores) + (p.talles && p.talles.length > 1 ? ` (${p.talles.map((x) => `${x.talle} ${x.cantidad ?? '–'}`).join(' · ')})` : '') }));
 }
 
 export function destinoDe(t: TarjetaDeposito, p: Parada, proveedores: string[], totales: Totales): DestinoRotulo {

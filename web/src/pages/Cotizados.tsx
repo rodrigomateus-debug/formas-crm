@@ -89,7 +89,7 @@ export function CotizadosCard({ record, max, movil = false }: { record: CrmRecor
   const [todos, setTodos] = useState(false);
   const [busy, setBusy] = useState(false);
   const d = res.data;
-  if (!d?.productos.length) return null;
+  if (!d?.productos?.length) return null;
   const puede = !soloMira(meta) && (meta.me.role === 'admin' || ladoComercial(meta.me));
   const orden = enOrden(d.productos);
   const lista = todos ? orden : orden.slice(0, max);

@@ -699,3 +699,9 @@ Los pendientes de cada uno, para la app /prioridades y para Claude ([PRIORIDADES
   en sus unidades, sin objetivo (es de la unidad) ni vendedoras ni total. Solo lectura: nadie crea, edita ni borra.
 - **Claude**: `bandeja`, `bandeja_cargar`, `bandeja_descartar`, `bandeja_borrador`, `bandeja_mandar`, `bandeja_posponer`,
   `bandeja_resolver`, `bandeja_negocio`, `bandeja_whatsapp_borrador`, `bandeja_whatsapp_mandar` y `bandeja_plata`, por las mismas rutas.
+
+## Información de las empresas (pedido de Rodrigo del 29/12/2026)
+
+La pestaña «Información» de la empresa ([INFORMACION-EMPRESAS.md](INFORMACION-EMPRESAS.md)): la ve quien ve la empresa, menos Producción,
+Logística y Depósito. Investigar, descartar, crear la tarea y aceptar una marca son de quien puede cambiar esa empresa (la propietaria, su back
+office, su gerenta y los administradores; si no tiene propietario, cualquiera del lado comercial). «Solo mira» no cambia nada. Desde Claude, lo mismo.

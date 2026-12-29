@@ -5078,3 +5078,29 @@ button.chip-sin-logo { cursor: pointer; }
 .como-trabaja-alta .input { width: 100%; }
 .como-trabaja-grupo { display: flex; align-items: center; gap: 8px; }
 .como-trabaja-botones { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* «Información» de la empresa (InformacionEmpresa.tsx) */
+.inv-cab { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.inv-cab .input { flex: 1 1 220px; min-width: 0; }
+.inv-estado { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; }
+.inv-estado .beta { margin-left: 0; }
+.inv-sec { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--ui-line); }
+.inv-sec h3 { margin: 0 0 8px; }
+.inv-sec > p { margin: 0; }
+.inv-sec ul { list-style: none; margin: 0; padding: 0; }
+.inv-it { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; column-gap: 12px; align-items: start; padding: 8px 0; }
+.inv-f { color: var(--text-3); font-size: 12px; line-height: 20px; white-space: nowrap; }
+.inv-it b { font-weight: 600; }
+.inv-it p { margin: 2px 0 0; color: var(--ui-ink-2); overflow-wrap: anywhere; }
+.inv-acc { display: flex; align-items: center; gap: 4px; }
+.inv-dat { margin: 0; display: grid; gap: 8px; }
+.inv-dat > div { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; }
+.inv-dat dt { color: var(--text-3); }
+.inv-dat dd { margin: 0; overflow-wrap: anywhere; }
+.inv-marcas, .inv-propuesta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+@media (max-width: 720px) {
+  .inv-cab .btn { flex: 1 1 100%; justify-content: center; }
+  .inv-it { grid-template-columns: 72px minmax(0, 1fr); }
+  .inv-acc { grid-column: 2; margin-top: 6px; }
+  .inv-dat > div { grid-template-columns: 1fr; gap: 0; }
+}

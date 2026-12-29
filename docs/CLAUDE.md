@@ -134,6 +134,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   `entregas_colgadas_avisar` (admin, 17/12/2026: revisa ya lo colgado y manda los recordatorios que tocan). Editan
   Logística, Producción y admin; Ventas mira la semana, anota en la entrega de sus pedidos y ve sus remitos de entrega;
   Marketing no lo tiene.
+- **Información de las empresas** ([INFORMACION-EMPRESAS.md](INFORMACION-EMPRESAS.md), beta): `investigacion_empezar` (qué buscar y qué ya se sabe), `investigacion_guardar`, `investigacion_ver` e
+  `investigacion_cambiar` (descartar, restaurar, aceptar una marca, anotar la tarea). Los perfiles comerciales y los administradores; cambia quien puede cambiar la empresa.
 - **Hoy en el depósito** (`depositoMcp.ts`, perfil Depósito, 15/12/2026): `deposito_dia`, `deposito_chat`,
   `deposito_chat_escribir` (solo el chat interno), `deposito_controlar` y `deposito_bultos` (16/12). Depósito, Logística,
   Producción y admin. `deposito_rotulos`: los rótulos de las cajas de una entrega ([ROTULOS.md](ROTULOS.md)). `deposito_rotulador`: los de un PDV entero, con o sin fecha, y con la entrega dividida. `deposito_rotulo_cliente`: la orden de compra, los códigos y lo que pide el cliente en el rótulo, y contestar lo que pregunta el Hub ([CLIENTE-PIDE.md](CLIENTE-PIDE.md)). `deposito_rotulo_leer`: busca esos códigos en la orden adjunta y los mails, y los propone. `deposito_direccion`: completar una dirección con Google. `deposito_expresos`: los expresos de la libreta, y cargar uno nuevo. `deposito_para_verificar` y `deposito_verificar`: Logística y admin. Al Claude de alguien de

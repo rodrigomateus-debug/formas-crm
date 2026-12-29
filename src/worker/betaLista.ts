@@ -174,6 +174,22 @@ export const BETA: FuncionBeta[] = [
       sinErrores('linkedin'),
     ],
   },
+  {
+    // La pestaña «Información» de la empresa (docs/INFORMACION-EMPRESAS.md): lo que investiga el Claude de cada ejecutiva.
+    clave: 'informacion-empresas', nombre: 'Información de las empresas', desde: '2026-12-29',
+    criterios: [
+      { texto: 'Personas que investigaron 3 empresas o más',
+        sql: `SELECT COUNT(*) AS n FROM (SELECT v.user_id FROM empresa_investigaciones v JOIN users u ON u.id = v.user_id
+          WHERE v.terminada_at IS NOT NULL AND u.role <> 'admin' GROUP BY v.user_id HAVING COUNT(DISTINCT v.company_id) >= 3)`, meta: 2 },
+      { texto: 'Posibles pedidos que terminaron en una tarea', sql: 'SELECT COUNT(*) AS n FROM empresa_info WHERE tarea_id IS NOT NULL', meta: 5 },
+      // Si descartan mucho, la lista de lo que hay que buscar está mal. Con menos de 20 datos no dice nada.
+      { texto: 'Posibles pedidos y novedades descartados', pct: true, maximo: true, meta: 30,
+        sql: "SELECT CASE WHEN COUNT(*) >= 20 THEN CAST(100.0 * SUM(estado = 'descartado') / COUNT(*) AS INTEGER) END AS n FROM empresa_info WHERE tipo IN ('disparador', 'novedad')" },
+      dias('2026-12-29', 14),
+      sinErrores('/informacion'),
+      { ...sinErrores('investigacion_'), texto: 'Errores desde Claude en los últimos días' },
+    ],
+  },
 ];
 
 export interface CriterioMedido { texto: string; ok: boolean; valor: string }

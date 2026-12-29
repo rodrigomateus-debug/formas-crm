@@ -441,7 +441,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Cómo se arregló.** Se guarda de a uno y en orden, y una respuesta pedida antes de terminar de guardar no toca lo escrito
   (`web/src/deposito/guardarBultos.ts`). Si no se pudo guardar, lo escrito queda en la pantalla y se vuelve a mandar con el próximo cambio.
 - **Qué cuidar.** Un campo con guardado solo no se llena con cualquier respuesta: hay que saber cuándo se pidió. Probarlo con conexión lenta; en local,
-  con todo rápido, no se ve.
+  con todo rápido, no se ve. Y dos campos no se escriben uno al otro: uno manda y el otro se muestra como resultado.
 - **Pruebas.** `test/pantalla-bultos.test.mjs`.
 
 ## Para sumar una entrada

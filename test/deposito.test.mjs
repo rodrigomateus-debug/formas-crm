@@ -330,6 +330,10 @@ test('perfil Depósito: control por producto, cuántos llegaron, bultos y verifi
   assert.equal(conR.renglones[0].por_caja, lleva - 1);
   assert.equal((await bul([{ medida: '40x30', productos: [taza.id], por_caja: 0 }])).status, 400);
   assert.equal((await bul([{ cantidad: 1, medida: '40x30', por_caja: 5 }])).status, 400);
+  // Cuánto va en cada bulto: uno por bulto, mayor que 0, de un solo producto y sin «cuántos entran».
+  r = await bul([{ cantidad: 2, medida: '40x30', productos: [taza.id], por_bulto: [lleva - 3, 3] }]);
+  assert.deepEqual(r.data.renglones[0].por_bulto, [lleva - 3, 3], JSON.stringify(r.data));
+  for (const mal of [{ por_bulto: [1] }, { por_bulto: [0, 5] }, { por_bulto: 'x' }, { por_bulto: [1, 2], por_caja: 3 }, { por_bulto: [1, 2], productos: [] }]) assert.equal((await bul([{ cantidad: 2, medida: '40x30', productos: [taza.id], ...mal }])).status, 400, JSON.stringify(mal));
   // Si Logística cambia los bultos desde el Cronograma, el detalle deja de valer.
   assert.equal((await call('POST', '/cronograma/bultos', { claves: entra.productos.flatMap((p) => p.ids), c40: 4 }, L)).status, 200);
   conR = (await call('GET', `/deposito/dia?fecha=${DIA}`, undefined, D)).data.tarjetas.find((t) => t.clave === entra.clave);

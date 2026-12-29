@@ -118,7 +118,7 @@ export interface TarjetaDeposito {
 }
 // Un renglón de bultos (16/12/2026): «3 bultos de 30×40 con las botellas», «2 de 60×40 con mates y gorras».
 // `productos`: ids de productos de la tarjeta; vacío = todo el pedido (general).
-export interface RenglonBultos { cantidad: number; medida: '40x30' | '60x40' | 'otra'; detalle: string | null; productos: string[]; por_caja?: number }
+export interface RenglonBultos { cantidad: number; medida: '40x30' | '60x40' | 'otra'; detalle: string | null; productos: string[]; por_caja?: number; por_bulto?: number[] }
 export interface DiaDeposito {
   hoy: string;
   // sale/entra: cuántas tarjetas hay; faltan: las que la mesa todavía no terminó (ni hechas ni con todo controlado);
@@ -686,10 +686,14 @@ function leerRenglones(t: TarjetaDeposito, v: unknown): RenglonBultos[] {
     const cantidad = r.cantidad == null && por != null ? bultosPara(lleva!, por) : Number(r.cantidad ?? 0);
     if (!Number.isInteger(cantidad) || cantidad < 0 || cantidad > 9999) throw new HttpError(400, 'La cantidad de bultos es un número entero (de 0 a 9999).');
     if (!cantidad) return [];   // un renglón en 0 no cuenta
+    // Cuánto va en cada bulto, corregido a mano (29/12/2026): tiene que sumar bien al imprimir; acá, uno por bulto.
+    const cada = r.por_bulto == null ? null : Array.isArray(r.por_bulto) ? r.por_bulto.map(Number) : [];
+    if (cada && (cada.length !== cantidad || cada.length > 200 || cada.some((n) => !(n > 0 && n <= 999999)))) throw new HttpError(400, '`por_bulto` lleva un número mayor que 0 por cada bulto (hasta 200).');
+    if (cada && (por != null || productos.length !== 1)) throw new HttpError(400, 'Cuánto va en cada bulto se dice de un solo producto, y sin cuántos entran.');
     const medida = MEDIDA_RENGLON[String(r.medida ?? '').toLowerCase().replace(/[×\s]/g, 'x').replace(/x+/g, 'x')];
     if (!medida) throw new HttpError(400, 'La medida es «40x30», «60x40» u «otra».');
     const detalle = medida === 'otra' ? texto(r.detalle, 30) : null;
-    return [{ cantidad, medida, detalle, productos, ...(por != null ? { por_caja: por } : {}) }];
+    return [{ cantidad, medida, detalle, productos, ...(por != null ? { por_caja: por } : {}), ...(cada ? { por_bulto: cada } : {}) }];
   });
 }
 // El detalle en renglones de cada tarjeta (deposito_bultos), si el total sigue siendo el de cronograma_bultos.

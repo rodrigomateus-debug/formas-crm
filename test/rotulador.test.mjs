@@ -189,6 +189,12 @@ test('rotulador: la pantalla, en la compu y en el celular', { skip: navegador ? 
     await entran('Gorra').fill('1000');
     assert.equal(await una.getByRole('textbox', { name: 'Bultos', exact: true }).inputValue(), '4', '3 de tazas y 1 de gorras');
     await una.getByText(/50 en 2 bultos y 20 en 1/).waitFor();
+    // Borrar uno: los bultos calculados se van; al volver a ponerlo, vuelven.
+    await entran('Gorra').fill('');
+    assert.equal(await una.getByRole('textbox', { name: 'Bultos', exact: true }).inputValue(), '', 'sin el dato no queda una cuenta vieja');
+    assert.equal(await entran('Taza').inputValue(), '50');
+    await entran('Gorra').fill('1000');
+    assert.equal(await una.getByRole('textbox', { name: 'Bultos', exact: true }).inputValue(), '4');
     await ancho(); await foto('9-entran');
     await una.getByRole('textbox', { name: 'Bultos', exact: true }).fill('6');
     assert.equal(await entran('Taza').inputValue(), '', 'con otros bultos, lo que entra ya no vale');

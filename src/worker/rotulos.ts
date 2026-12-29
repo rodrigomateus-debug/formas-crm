@@ -61,7 +61,7 @@ export const sinParada = (t: TarjetaDeposito, retira: boolean, proveedores: stri
   calle: retira ? 'Lo retira el cliente en Formas' : '', localidad: '', expreso: '', productos: productosDe(t, proveedores, totales), avisos: retira ? [] : ['Falta la dirección de entrega.'] });
 
 // Los bultos que anotó la mesa. `por_caja` va solo si se dijo: el Rotulador compara lo que llega con lo guardado.
-export const renglonesRotulo = (t: TarjetaDeposito) => (t.renglones ?? []).map((r) => ({ cantidad: r.cantidad, productos: r.productos, ...(r.por_caja ? { por_caja: r.por_caja } : {}) }));
+export const renglonesRotulo = (t: TarjetaDeposito) => (t.renglones ?? []).map((r) => ({ cantidad: r.cantidad, productos: r.productos, ...(r.por_caja ? { por_caja: r.por_caja } : {}), ...(r.por_bulto ? { por_bulto: r.por_bulto } : {}) }));
 
 export async function datosRotulos(env: Env, user: User, clave: unknown) {
   const t = await tarjetaConBultos(env.DB, user, clave);

@@ -64,11 +64,9 @@ test('rótulos: con cuántos entran por bulto, el último lleva lo que sobra', (
   assert.deepEqual(van([r(2, 300)]), [null, null]); assert.deepEqual(van([r(3, 300)], 600), [null, null, null]); assert.deepEqual(van([r(1, 300)]), [null]);
   // A mano arranca de lo que ya se dijo.
   assert.deepEqual(R.repartoInicial(p, [r(17, 300)], 17).a.slice(-2), [300, 200]);
-  // Mientras se carga: los bultos salen solos, menos bultos deja el resto para otra medida y más bultos anula cuántos entran.
-  assert.deepEqual(R.conEntran(5000, [{ cantidad: null }], 0, 300), { cantidad: 17, por_caja: 300 });
-  assert.deepEqual(R.conBultos(5000, [{ cantidad: 17, por_caja: 300 }], 0, 10), { cantidad: 10, por_caja: 300 });
-  assert.deepEqual(R.conBultos(5000, [{ cantidad: 17, por_caja: 300 }], 0, 20), { cantidad: 20, por_caja: null });
-  assert.deepEqual(R.conEntran(5000, [{ cantidad: 10, por_caja: 300 }, { cantidad: null }], 1, 500), { cantidad: 4, por_caja: 500 });
+  // Corregido a mano, bulto por bulto (la carga en sí la prueba por-bulto.test.mjs).
+  assert.deepEqual(van([{ ...r(3), por_bulto: [2000, 2900, 100] }]), [2000, 2900, 100]);
+  assert.deepEqual(van([{ ...r(3), por_bulto: [2000, 2900, 100] }], 6000), [null, null, null]);
   assert.match(R.resumenBultos(5000, [{ cantidad: 10, por_caja: 300 }]).texto, /Faltan 2\.000/);
   assert.match(R.resumenBultos(100, [{ cantidad: 3, por_caja: 100 }]).texto, /Sobran/);
   assert.deepEqual(R.resumenBultos(20000, [{ cantidad: null, por_caja: 1 }]).mal, true);

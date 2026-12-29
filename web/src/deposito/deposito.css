@@ -246,6 +246,8 @@
 .dep-num input::placeholder { color: var(--ui-ink-3); font-weight: 500; }
 .dep-caja { flex: 0 0 auto; max-width: none; }
 .dep-seg { display: grid; grid-template-columns: 68px 68px 76px; overflow: hidden; }
+.dep-seg.dos { grid-template-columns: 76px 76px; }
+.dep-modo { flex: 0 0 auto; max-width: none; }
 .dep-seg button { min-width: 0; border: 0; border-left: 1px solid var(--ui-line); background: transparent; color: inherit; font: 600 15px var(--font); cursor: pointer; }
 .dep-seg button:first-child { border-left: 0; }
 .dep-seg button.activo { background: var(--ui-info-soft); color: var(--ui-info-ink); }
@@ -256,9 +258,13 @@
 .dep-renglon-sacar:hover { background: var(--ui-surface-sunken); }
 /* El alto queda reservado: al aparecer «Otra medida» no se corre nada. */
 .dep-renglon-pie { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; min-height: 44px; font-size: 14px; color: var(--ui-ink-2); }
+/* El alto de dos renglones queda reservado: al escribir cambia el texto y no se corre nada. */
+.dep-como { flex: 1 1 200px; min-width: 0; line-height: 1.35; }
+.dep-renglon-acc { display: flex; align-items: center; gap: 0 12px; min-height: 44px; }
+.dep-renglon-acc .dep-link { align-self: center; font-size: 14px; white-space: nowrap; }
 .dep-renglon-pie .dep-usar { min-height: 44px; }
 .dep-renglon-pie .bien { font-weight: 600; color: var(--ui-ink); }
-.dep-renglon-pie .mal { flex: 1; font-weight: 600; color: var(--ui-negative-ink); }
+.dep-renglon-pie .mal { font-weight: 600; color: var(--ui-negative-ink); }
 .dep-renglon-mas { display: inline-flex; align-items: center; align-self: center; gap: 4px; font-size: 14px; }
 .dep-bultos-fila { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
 .dep-bultos-fila .dep-contador button, .dep-bultos-fila .dep-contador input { background: var(--ui-surface); }
@@ -386,7 +392,19 @@
   .dep-carga .dep-num { max-width: none; }
   .dep-carga .dep-caja { flex: 1 1 100%; }
   .dep-carga .dep-seg { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .dep-carga .dep-modo { flex: 1 1 140px; }
+  .dep-carga .dep-seg.dos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dep-carga .dep-como { flex: 1 1 100%; min-height: 38px; display: flex; align-items: center; }
 }
+
+/* Corregir cada bulto: la cuenta queda fija arriba mientras se recorre la lista. */
+.dep-cada-cab { position: sticky; top: -16px; z-index: 1; margin: -16px 0 0; padding: 16px 0 8px; background: var(--ui-surface); }
+.dep-cada-cab p { margin: 0; }
+.dep-cada-falta { display: flex; align-items: center; gap: 12px; min-height: 44px; font-weight: 600; }
+.dep-cada-falta .mal { color: var(--ui-negative-ink); }
+.dep-cada-falta .dep-link { align-self: center; }
+.dep-cada-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 12px; }
+.dep-cada-lista .dep-num { max-width: none; }
 
 /* «Foto real» de cada producto al salir o al entrar (Rodrigo 16/12/2026), abajo de los bultos. */
 .dep-producto-acc { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

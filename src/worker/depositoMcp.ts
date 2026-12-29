@@ -171,7 +171,7 @@ export const DEPOSITO_TOOLS: Tool[] = [
     ver: veDeposito,
     inputSchema: { type: 'object', properties: { tarjeta: { type: 'string' }, c40: { type: 'number' }, c60: { type: 'number' }, otros: { type: 'number' },
       renglones: { type: 'array', items: { type: 'object', properties: { cantidad: { type: 'number' }, medida: { type: 'string', enum: ['40x30', '60x40', 'otra'] },
-        detalle: { type: 'string' }, por_caja: { type: 'number', description: 'cuántos entran por bulto' }, productos: { type: 'array', items: { type: 'string' } } }, required: ['medida'] } } }, required: ['tarjeta'] },
+        detalle: { type: 'string' }, por_caja: { type: 'number', description: 'cuántos entran por bulto' }, por_bulto: { type: 'array', items: { type: 'number' }, description: 'en vez de por_caja: cuánto va en cada bulto, en orden, uno por cada uno de `cantidad`; tiene que sumar lo que lleva el producto' }, productos: { type: 'array', items: { type: 'string' } } }, required: ['medida'] } } }, required: ['tarjeta'] },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/deposito/bultos', { body: a }),
   },
   {

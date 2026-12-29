@@ -28,46 +28,66 @@ export function llenar(cantidad: number, topes: Array<number | null>): number[] 
   return xs.every((x) => x > 0) ? xs : null;
 }
 
-// «16 bultos de 300 y 1 de 200».
+// «16 bultos de 300 y 1 de 200». Con muchos distintos, solo de cuánto a cuánto.
 export function textoPorBulto(xs: number[]) {
   const veces = new Map<number, number>();
   for (const x of xs) veces.set(x, (veces.get(x) ?? 0) + 1);
+  if (veces.size > 3) return `${bultos(xs.length)}, de ${num.format(Math.min(...xs))} a ${num.format(Math.max(...xs))}`;
   const ts = [...veces].map(([x, k], i) => `${i ? num.format(k) : bultos(k)} de ${num.format(x)}`);
   return ts.length > 1 ? `${ts.slice(0, -1).join(', ')} y ${ts.at(-1)}` : ts[0] ?? '';
 }
 
-// Los renglones de bultos de un producto, mientras se cargan.
-export interface CajasDe { cantidad: number | null; por_caja?: number | null }
-const topesDe = (rs: CajasDe[]) => rs.flatMap((r) => Array.from({ length: Math.min(r.cantidad ?? 0, MAX_BULTOS) }, () => r.por_caja ?? null));
+// Los renglones de bultos de un producto, mientras se cargan. Un dato manda y el otro sale de la cuenta (Rodrigo 29/12/2026): se
+// dice cuántos entran (`por_caja`) y los bultos se calculan, o se dicen los bultos y se reparte parejo. `por_bulto`: cuánto va en
+// cada uno, corregido a mano. `modo` es lo que eligió la persona; solo vive en la pantalla.
+export type Modo = 'entran' | 'bultos';
+export interface CajasDe { cantidad: number | null; por_caja?: number | null; por_bulto?: number[] | null; modo?: Modo }
+export const modoDe = (r: CajasDe): Modo => r.modo ?? (r.cantidad && !r.por_caja ? 'bultos' : 'entran');
+const suma = (xs: number[]) => redondo(xs.reduce((a, b) => a + b, 0));
+export const topesDe = (r: CajasDe): Array<number | null> => (r.por_bulto && r.por_bulto.length === r.cantidad ? r.por_bulto
+  : Array.from({ length: Math.min(r.cantidad ?? 0, MAX_BULTOS) }, () => r.por_caja ?? null));
 // Lo que queda para el renglón `i`, sacando lo que ya entra en los otros.
-const quedaPara = (total: number, rs: CajasDe[], i: number) => redondo(total - rs.reduce((n, r, k) => (k !== i && r.por_caja && r.cantidad ? n + r.por_caja * r.cantidad : n), 0));
+const quedaPara = (total: number, rs: CajasDe[], i: number) => redondo(total - suma(rs.flatMap((r, k) => (k === i ? [] : topesDe(r).map((t) => t ?? 0)))));
 
-// Se escribió cuántos entran: los bultos salen solos.
+// Se escribió cuántos entran. En la última medida los bultos salen solos; en las otras se dicen, porque el resto va en la que sigue.
 export function conEntran(total: number | null, rs: CajasDe[], i: number, porCaja: number | null): CajasDe {
-  if (!porCaja) return { cantidad: rs[i].cantidad, por_caja: null };
-  if (total == null) return { cantidad: rs[i].cantidad, por_caja: porCaja };
+  const base = { por_caja: porCaja, por_bulto: null, modo: 'entran' as const };
+  if (i < rs.length - 1 || total == null) return { ...base, cantidad: rs[i].cantidad };
+  if (!porCaja) return { ...base, cantidad: null };
   const queda = quedaPara(total, rs, i), n = queda > 0 ? bultosPara(queda, porCaja) : 0;
-  return { cantidad: n && n <= MAX_BULTOS ? n : null, por_caja: porCaja };
+  return { ...base, cantidad: n && n <= MAX_BULTOS ? n : null };
 }
-// Se escribieron los bultos: «cuántos entran» sigue valiendo si son los justos o menos (el resto va en otra medida).
-export function conBultos(total: number | null, rs: CajasDe[], i: number, cantidad: number | null): CajasDe {
-  const por = rs[i].por_caja ?? null;
-  const vale = por && (!cantidad || (total != null && cantidad <= bultosPara(Math.max(0, quedaPara(total, rs, i)), por)));
-  return { cantidad: cantidad || null, por_caja: vale ? por : null };
+// Se escribieron los bultos: en la única medida (o la última) se reparte parejo; en las otras sigue valiendo cuántos entran.
+export const conBultos = (rs: CajasDe[], i: number, cantidad: number | null): CajasDe => ({ cantidad: cantidad || null, por_bulto: null,
+  ...(i < rs.length - 1 ? { por_caja: rs[i].por_caja ?? null } : { por_caja: null, modo: 'bultos' }) });
+// Al cambiar una medida, la última se vuelve a calcular si se cargó por cuántos entran.
+export function recalcular<T extends CajasDe>(total: number | null, rs: T[]): T[] {
+  const u = rs.length - 1;
+  return u > 0 && rs[u].por_caja && modoDe(rs[u]) === 'entran' ? rs.map((r, k) => (k === u ? { ...r, ...conEntran(total, rs, u, r.por_caja!) } : r)) : rs;
+}
+
+// Corregir cada bulto a mano: hasta 100, para que se pueda recorrer.
+export const MAX_A_MANO = 100;
+export const cadaBulto = (total: number, rs: CajasDe[]) => { const ts = rs.flatMap(topesDe); return llenar(total, ts) ?? ts.map((t) => t ?? 0); };
+export function conCadaBulto<T extends CajasDe>(rs: T[], xs: number[]): T[] {
+  let i = 0;
+  return rs.map((r) => { const n = r.cantidad ?? 0, suyos = xs.slice(i, i + n); i += n; return { ...r, por_caja: null, por_bulto: n ? suyos : null, modo: 'bultos' as const }; });
 }
 
 // Lo que se ve al lado: cómo queda, o qué no cierra.
 export function resumenBultos(total: number | null, rs: CajasDe[]): { texto: string; mal: boolean } {
-  const topes = topesDe(rs);
+  const topes = rs.flatMap(topesDe);
   if (!topes.length) {
-    if (total != null && rs.some((r) => r.por_caja)) return { texto: quedaPara(total, rs, -1) > 0 ? `Son más de ${num.format(MAX_BULTOS)} bultos: revisá cuántos entran.` : 'Ya entra todo en la otra medida.', mal: true };
-    return { texto: total == null ? 'Poné los bultos.' : 'Poné cuántos entran, o directo los bultos.', mal: false };
+    if (total != null && rs.some((r) => r.por_caja)) return rs.length > 1 ? { texto: 'Poné cuántos bultos de la primera medida.', mal: true } : { texto: `Son más de ${num.format(MAX_BULTOS)} bultos: revisá cuántos entran.`, mal: true };
+    return { texto: total == null || modoDe(rs[0]) === 'bultos' ? 'Poné los bultos.' : 'Poné cuántos entran por bulto.', mal: false };
   }
   if (total == null) return { texto: bultos(topes.length), mal: false };
+  const u = rs[rs.length - 1];
+  if (rs.length > 1 && !u.cantidad && u.por_caja) return { texto: 'Ya entra todo en la otra medida: poné menos bultos ahí.', mal: true };
   const xs = llenar(total, topes);
   if (xs) return { texto: textoPorBulto(xs), mal: false };
-  if (topes.some((t) => t == null)) return { texto: topes.length > total ? 'Hay más bultos que unidades.' : bultos(topes.length), mal: topes.length > total };
-  const entran = redondo(topes.reduce<number>((n, t) => n + t!, 0));
-  return entran < total ? { texto: `Faltan ${num.format(redondo(total - entran))}: cambiá cuántos entran o sumá otra medida.`, mal: true }
-    : { texto: 'Sobran bultos: revisá las cantidades.', mal: true };
+  if (topes.length > total) return { texto: 'Hay más bultos que unidades.', mal: true };
+  if (topes.some((t) => t == null)) return rs.length > 1 ? { texto: 'Falta decir cuántos van en cada bulto.', mal: true } : { texto: bultos(topes.length), mal: false };
+  const dif = redondo(total - suma(topes as number[])), como = rs.some((r) => r.por_bulto) ? 'corregí cada bulto' : 'cambiá cuántos entran o sumá otra medida';
+  return dif > 0 ? { texto: `Faltan ${num.format(dif)}: ${como}.`, mal: true } : { texto: 'Sobran bultos: revisá las cantidades.', mal: true };
 }

@@ -61,7 +61,18 @@ se elige uno y se dice cuántos bultos van ahí.
 - El QR abre https://formas.shop. Cada módulo mide 0,75 mm, 6 puntos justos en una Zebra de 203 dpi.
 - Lo largo se achica hasta que entra; nunca se corta un nombre ni una dirección. Si los productos no entran, dice «y 3
   productos más (ver remito)». Si ni así entra, no imprime y lo dice.
-- En la impresora: papel del tamaño del rollo, escala 100 % y sin márgenes.
+- En la impresora: papel del tamaño del rollo, escala 100 % y sin márgenes (abajo, «Si sale achicado o cortado»).
+- Una coma suelta en la dirección («Depósito , Calle 123») se acomoda al dibujar.
+
+## Si sale achicado o cortado
+
+El 29/12/2026, en la primera prueba real, el rótulo salió a la mitad del tamaño, o entero pero cortado a la derecha. La hoja pide el
+tamaño justo (`@page`, sin márgenes), pero **manda el papel que tiene cargado el driver de la impresora**: si dice otro más angosto,
+el navegador achica o corta, y desde la página no se puede cambiar. Se arregla una vez en cada computadora: medida del rollo en
+las preferencias de la impresora y calibrar.
+
+«¿Sale achicado o cortado?», en la ventana de los rótulos y en el Rotulador, tiene los pasos y una **etiqueta de prueba**
+(`htmlPrueba`): un marco a 3 mm del borde y una línea de 80 mm para medir con regla.
 
 ## Qué se usa en Argentina
 

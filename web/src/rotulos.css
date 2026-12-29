@@ -20,6 +20,13 @@
 @media (max-width: 860px) {
   .rot { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .rot-fila { grid-template-columns: 80px minmax(0, 1fr); }
+  .rot-fila > :last-child { grid-column: 1 / -1; }
   .rot-vista iframe { zoom: .72; }
 }
 .dep-b-icono { display: inline-flex; align-items: center; gap: 8px; }
+.rot-ayuda { font-size: 13px; color: var(--ui-ink-2); }
+.rot-ayuda summary { cursor: pointer; padding: 4px 0; color: var(--ui-ink); }
+.rot-ayuda[open] > * + * { margin: 8px 0 0; }
+.rot-ayuda ol { padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.rot-ayuda b { color: var(--ui-ink); font-weight: 600; }
+@media (pointer: coarse) { .rot-ayuda summary { padding: 12px 0; } }

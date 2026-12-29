@@ -12,6 +12,8 @@
   --mal: #b3261e; --sobre-mal: #ffffff; --mal-suave: #fbe1de; --tinta-mal: #96201a;
   --neutro: #dfe3ee; --sobre-neutro: #12143a; --neutro-suave: #e9ecf3; --tinta-neutro: #3f4361;
   --foco: #000085; --cabecera: #000085;
+  /* Los movimientos, como en el Cronograma y Depósito (--k-* de styles.css). */
+  --mov-e: #1e40af; --mov-g: #8a2a7a; --mov-i: #0f6e6e; --mov-r: #8a5b0f;
   --sombra: 0 1px 2px rgba(18, 20, 58, .06), 0 8px 24px -12px rgba(18, 20, 58, .22);
   --fuente: 'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --suave: cubic-bezier(.2, 0, 0, 1);
@@ -27,6 +29,7 @@
     --mal: #d5433a; --sobre-mal: #ffffff; --mal-suave: #401a18; --tinta-mal: #ffa59e;
     --neutro: #2a2f58; --sobre-neutro: #f1f2ff; --neutro-suave: #20244a; --tinta-neutro: #c0c4e2;
     --foco: #c4c9ff; --cabecera: #06062e;
+    --mov-e: #a9b9ff; --mov-g: #f0a6e2; --mov-i: #7fd6d0; --mov-r: #f6c77f;
     --sombra: 0 0 0 1px #2a2f58;
   }
 }
@@ -357,6 +360,8 @@ h2 { font-size: 15px; line-height: 1.3; font-weight: 600; color: var(--tinta-2);
 .ruta-quien { display: flex; flex-direction: column; min-width: 0; }
 .ruta-quien strong { font-size: 16px; overflow-wrap: anywhere; }
 .ruta-quien span { font-size: 14px; color: var(--tinta-2); overflow-wrap: anywhere; }
+.mov-E { --mov: var(--mov-e); } .mov-G { --mov: var(--mov-g); } .mov-I { --mov: var(--mov-i); } .mov-R { --mov: var(--mov-r); }
+.ruta-quien .ruta-mov { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; color: var(--mov); }
 .ruta-hora { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
 /* La hora fijada por Logística, abajo de la llegada. */
 .ruta-hora { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.1; }
@@ -438,6 +443,7 @@ h2 { font-size: 15px; line-height: 1.3; font-weight: 600; color: var(--tinta-2);
 .parada-estado.neutro { background: var(--neutro-suave); color: var(--tinta-neutro); }
 .parada-tipos { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .parada-tipos span { font-size: 13px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 3px 10px; border-radius: 8px; background: var(--hundido); color: var(--tinta-2); }
+.parada-tipos span[class^="mov-"] { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; letter-spacing: 0; text-transform: none; background: var(--mov); color: var(--superficie); }
 .parada-expreso { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--aviso-suave); color: var(--tinta-aviso); }
 .parada-dir, .parada-llega, .parada-ojo, .parada-foto { margin: 0; display: flex; gap: 10px; align-items: flex-start; }
 .parada-dir { font-size: 19px; font-weight: 600; line-height: 1.3; }

@@ -11,6 +11,7 @@ import { BotonCerrar } from '../botones';
 import { VistaPdf } from '../pages/Bocetos';
 import { AmpliarFoto } from '../FotoProducto';
 import { Avatar, nombreEstado, UnidadBadge } from '../components';
+import { movVista, type CarrilMov } from '../movimientos';
 import './deposito.css';
 
 // «Hoy en el depósito» (perfil Depósito, pedido de Rodrigo del 15/12/2026; src/worker/deposito.ts, docs/DEPOSITO.md). La única
@@ -65,13 +66,21 @@ const lindo = (s: string | null | undefined) => {
 // El título es el cliente (también en lo que entra: tres tarjetas «Win» no se distinguían, crítica del 16/12/2026); en lo que
 // va al impresor o entra, el lugar va abajo («Vuelve de Win»).
 const titulo = (t: Tarjeta) => lindo(t.cliente) || lindo(t.lugar) || (t.pdv ? `PDV ${t.pdv}` : 'Sin nombre');
-const deDonde = (t: Tarjeta) => (t.tipo === 'entrega' || !t.lugar ? t.que : `${t.que} · ${lindo(t.lugar)}`);
+const mov = (t: Tarjeta) => movVista(t.tipo, { retiraEnFormas: t.retira_en_formas });
 // Lo que la mesa ya terminó: hecho, o con todo controlado (como terminada() de deposito.ts).
 const terminada = (t: Tarjeta) => t.hecho || (t.productos.length > 0 && t.productos.every((p) => p.control));
 const diasDesde = (fecha: string, hoy: string) => Math.round((Date.parse(`${hoy}T12:00:00Z`) - Date.parse(`${fecha}T12:00:00Z`)) / 86400_000);
 // El grupo de la lista, como grupoDe() de deposito.ts (el servidor ya las manda ordenadas así: cada grupo sale una vez).
 const grupoDe = (t: Tarjeta) => (t.sentido === 'entra' ? (t.tipo === 'ingreso' || t.tipo === 'ingreso_impresor' ? 'Lo traen al depósito' : 'Lo va a buscar nuestro chofer')
   : t.retira_en_formas ? 'Lo retira el cliente en Formas' : t.chofer ? lindo(t.chofer) : 'Sin chofer asignado');
+
+// Los bloques de la lista (Rodrigo 29/12/2026: «las entregas deberían estar bien diferenciadas de lo que envías al impresor»):
+// lo que va al cliente y lo que va al impresor, nunca mezclados; en lo que entra, lo que traen y lo que se va a buscar.
+const BLOQUES: Array<{ k: CarrilMov; icono: string; titulo: string }> = [
+  { k: 'E', icono: 'company', titulo: 'Entregas al cliente' }, { k: 'G', icono: 'printer', titulo: 'Van al impresor' },
+  { k: 'I', icono: 'box', titulo: 'Lo traen al depósito' }, { k: 'R', icono: 'truck', titulo: 'Lo va a buscar nuestro chofer' },
+];
+const nBloque = (t: Tarjeta) => BLOQUES.findIndex((b) => b.k === mov(t).k);
 
 // El estado de la tarjeta, como los colores de la planilla pero con ícono y palabra. En la parte 1 sale de lo que ya sabe el
 // Hub: si se hizo y, en lo que sale, si Producción ya terminó todo. El control del depósito (OK o problema) llega después.
@@ -130,7 +139,6 @@ export default function Deposito({ embebido = false }: { embebido?: boolean }) {
   const [sentido, setSentido] = useState<Sentido>('sale');
   const [buscar, setBuscar] = useState('');
   const [abierta, setAbierta] = useState<string | null>(null);
-  const [soloTipo, setSoloTipo] = useState<string | null>(null);
   const [verHechas, setVerHechas] = useState(false);
   const lista = useRef<HTMLDivElement>(null);
   const [ayuda, setAyuda] = useState(false);
@@ -147,7 +155,9 @@ export default function Deposito({ embebido = false }: { embebido?: boolean }) {
     .filter((t) => !q || [t.cliente, t.lugar, t.pdv, t.chofer, ...t.productos.flatMap((p) => [p.nombre, p.np])].some((x) => (x ?? '').toLowerCase().includes(q))), [datos, delDia, sentido, q, soloVerificar]);
   const nVerificar = (datos?.tarjetas ?? []).filter(porVerificar).length;
   // Lo terminado (hecho o con todo controlado) va plegado al final: arriba queda solo lo que falta.
-  const pendientes = visibles.filter((t) => !terminada(t));
+  // En el orden de los bloques que se ven (menos en «Para verificar», que va por día): las flechas del teclado lo siguen.
+  const sueltas = visibles.filter((t) => !terminada(t));
+  const pendientes = soloVerificar ? sueltas : [...sueltas].sort((a, b) => nBloque(a) - nBloque(b));
   const hechas = visibles.filter((t) => terminada(t));
   const navegables = verHechas ? [...pendientes, ...hechas] : pendientes;
   const pdvBuscado = usePdv(q);
@@ -196,7 +206,8 @@ export default function Deposito({ embebido = false }: { embebido?: boolean }) {
     const out: Array<{ titulo: string; ts: Tarjeta[] }> = [];
     for (const t of ts) {
       const g = grupoDe(t);
-      const conFecha = soloVerificar ? `${t.fecha === datos?.hoy ? 'Hoy' : fechaLarga(t.fecha)} · ${t.sentido === 'sale' ? 'Sale' : 'Entra'}` : dia === 'atrasado' ? `${fechaLarga(t.fecha)} · ${g}` : g;
+      // En lo que entra, el grupo ya lo dice el título del bloque.
+      const conFecha = soloVerificar ? `${t.fecha === datos?.hoy ? 'Hoy' : fechaLarga(t.fecha)} · ${t.sentido === 'sale' ? 'Sale' : 'Entra'}` : [dia === 'atrasado' ? fechaLarga(t.fecha) : null, t.sentido === 'sale' ? g : null].filter(Boolean).join(' · ');
       const ya = out.find((x) => x.titulo === conFecha);
       if (ya) ya.ts.push(t); else out.push({ titulo: conFecha, ts: [t] });
     }
@@ -262,10 +273,6 @@ export default function Deposito({ embebido = false }: { embebido?: boolean }) {
           <label className="dep-buscar"><Icon name="search" size={18} />
             <input id="dep-buscar" value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar cliente, PDV o producto" aria-label="Buscar" />
             {buscar && <button type="button" onClick={() => setBuscar('')} aria-label="Borrar la búsqueda"><Icon name="x" size={16} /></button>}</label>
-          {OP === 3 && sentido === 'sale' && <div className="dep-tipos" role="group" aria-label="Qué ver">
-            {([[null, 'Todo'], ['entrega', 'Al cliente'], ['egreso', 'Al impresor']] as Array<[string | null, string]>).map(([k, n]) => <button key={n} type="button" aria-pressed={soloTipo === k}
-              className={`dep-tipo${k ? ` cr-k-${MOV[k].k}` : ''}${soloTipo === k ? ' on' : ''}`} onClick={() => setSoloTipo(k)}>{k && <Icon name={MOV[k].icono} size={17} />}{n}<b>{pendientes.filter((t) => !k || t.tipo === k).length}</b></button>)}
-          </div>}
           <div className="dep-scroll" ref={lista}>
             {error && <div className="dep-aviso" role="alert">{datos ? 'No se pudo actualizar: se ve lo último que llegó. ' : ''}{error}
               <button type="button" className="dep-btn chico" onClick={pedir}>Reintentar</button></div>}
@@ -273,26 +280,21 @@ export default function Deposito({ embebido = false }: { embebido?: boolean }) {
             {pdvBuscado.pdv && <PdvEnTodos b={pdvBuscado} abierta={abierta} onAbrir={setAbierta} />}
             {datos && !visibles.length && !pdvBuscado.pdv && <div className="dep-vacio">{q ? 'No hay nada con esa búsqueda.' : sentido === 'sale' ? 'No sale nada este día.' : 'No entra nada este día.'}</div>}
             {datos && !visibles.length && pdvBuscado.pdv && <div className="dep-vacio chico">Nada de esto en {dia === 'hoy' ? 'hoy' : dia === 'manana' ? 'mañana' : 'lo atrasado'} ({sentido === 'sale' ? 'Sale' : 'Entra'}).</div>}
-            {OP === 2 && !soloVerificar && ([['entrega'], ['egreso'], ['ingreso', 'ingreso_impresor'], ['retiro_proveedor', 'retiro_impresor']] as string[][]).map((ks) => {
-              const ts = pendientes.filter((t) => ks.includes(t.tipo));
-              const m = MOV[ks[0]];
-              return ts.length > 0 && <section key={ks[0]} className={`dep-bloque cr-k-${m.k}`}>
-                <h2 className="dep-bloque-t"><Icon name={ks[0].startsWith('ret') ? 'truck' : ks[0] === 'ingreso' ? 'box' : m.icono} size={20} />{({ entrega: 'Entregas al cliente', egreso: 'Van al impresor', ingreso: 'Las traen al depósito', retiro_proveedor: 'Las va a buscar el chofer' } as Record<string, string>)[ks[0]]}<span>{ts.length}</span></h2>
-                {grupos(ts).map((g) => <div key={g.titulo} className="dep-grupo">{ts[0].sentido === 'sale' && <h3>{g.titulo}</h3>}
-                  {g.ts.map((t) => <Fila key={t.clave} t={t} abierta={t.clave === abierta} onAbrir={() => setAbierta(t.clave)} />)}</div>)}
-              </section>;
-            })}
-            {(OP !== 2 || soloVerificar) && grupos(OP === 3 && soloTipo ? pendientes.filter((t) => t.tipo === soloTipo) : pendientes).map((g) => (
-              <div key={g.titulo} className="dep-grupo">
-                <h3>{g.titulo}</h3>
-                {g.ts.map((t) => <Fila key={t.clave} t={t} abierta={t.clave === abierta} onAbrir={() => setAbierta(t.clave)} />)}
-              </div>
-            ))}
+            {soloVerificar ? grupos(pendientes).map((g) => <Grupo key={g.titulo} g={g} etiqueta abierta={abierta} onAbrir={setAbierta} />)
+              : BLOQUES.map((b) => {
+                const ts = pendientes.filter((t) => mov(t).k === b.k);
+                return ts.length > 0 && (
+                  <section key={b.k} className={`dep-bloque cr-k-${b.k}`} aria-label={b.titulo}>
+                    <h2 className="dep-bloque-t"><Icon name={b.icono} size={20} />{b.titulo}<span>{ts.length}</span></h2>
+                    {grupos(ts).map((g) => <Grupo key={g.titulo} g={g} abierta={abierta} onAbrir={setAbierta} />)}
+                  </section>
+                );
+              })}
             {!!hechas.length && (
               <div className="dep-grupo">
                 <button type="button" className="dep-plegado" aria-expanded={verHechas} onClick={() => setVerHechas(!verHechas)}>
                   <Icon name={verHechas ? 'down' : 'chevron'} size={16} />Terminadas: controladas, {sentido === 'sale' ? 'ya salieron' : 'ya llegaron'} ({hechas.length})</button>
-                {verHechas && hechas.map((t) => <Fila key={t.clave} t={t} abierta={t.clave === abierta} onAbrir={() => setAbierta(t.clave)} />)}
+                {verHechas && hechas.map((t) => <Fila key={t.clave} t={t} etiqueta abierta={t.clave === abierta} onAbrir={() => setAbierta(t.clave)} />)}
               </div>
             )}
           </div>
@@ -354,7 +356,7 @@ function PdvEnTodos({ b, abierta, onAbrir }: { b: PdvBuscado; abierta: string | 
           <div key={t.clave} className="dep-pdv-fila">
             {(i === 0 || r.tarjetas[i - 1].fecha !== t.fecha || (r.tarjetas[i - 1].hora || '') !== (t.hora || '')) &&
               <span className={`dep-pdv-fecha${t.fecha === r.hoy ? ' hoy' : t.fecha < r.hoy ? ' antes' : ''}`}>{t.fecha === r.hoy ? 'Hoy' : fechaLarga(t.fecha)}{t.hora ? ` · ${t.hora}` : ''}</span>}
-            <Fila t={t} abierta={t.clave === abierta} onAbrir={() => onAbrir(t.clave)} />
+            <Fila t={t} etiqueta abierta={t.clave === abierta} onAbrir={() => onAbrir(t.clave)} />
           </div>
         ))}
         {r.sin_fecha.length > 0 && <div className="dep-nota"><Icon name="calendar" size={16} />
@@ -390,18 +392,21 @@ const cantidades = (t: Pick<Tarjeta, 'productos'>) => {
   return `${items} ítem${items === 1 ? '' : 's'}${total ? ` · ${num.format(total)} producto${total === 1 ? '' : 's'}` : ''}`;
 };
 
-// PROTOTIPO
-const OP = Number(localStorage.getItem('dep-op') ?? 0);
-const MOV: Record<string, { k: string; icono: string; texto: string }> = {
-  entrega: { k: 'E', icono: 'company', texto: 'Entrega al cliente' }, egreso: { k: 'G', icono: 'printer', texto: 'Va al impresor' },
-  ingreso: { k: 'I', icono: 'bag', texto: 'Llega del proveedor' }, ingreso_impresor: { k: 'I', icono: 'printer', texto: 'Vuelve del impresor' },
-  retiro_proveedor: { k: 'R', icono: 'bag', texto: 'A buscar al proveedor' }, retiro_impresor: { k: 'R', icono: 'printer', texto: 'A buscar al impresor' },
-};
-function Mov({ t, grande }: { t: Tarjeta; grande?: boolean }) {
-  const m = t.retira_en_formas ? { k: 'E', icono: 'home', texto: 'Lo retira el cliente' } : MOV[t.tipo];
+// Qué movimiento es: color del Cronograma, ícono y palabra (movimientos.ts). En la tarjeta abierta y en las listas sin bloques.
+function EtiquetaMov({ t, grande }: { t: Tarjeta; grande?: boolean }) {
+  const m = mov(t);
   return <span className={`dep-mov cr-k-${m.k}${grande ? ' grande' : ''}`}><Icon name={m.icono} size={grande ? 18 : 15} />{m.texto}</span>;
 }
-function Fila({ t, abierta, onAbrir }: { t: Tarjeta; abierta: boolean; onAbrir: () => void }) {
+function Grupo({ g, etiqueta, abierta, onAbrir }: { g: { titulo: string; ts: Tarjeta[] }; etiqueta?: boolean; abierta: string | null; onAbrir: (c: string) => void }) {
+  return (
+    <div className="dep-grupo">
+      {g.titulo && <h3>{g.titulo}</h3>}
+      {g.ts.map((t) => <Fila key={t.clave} t={t} etiqueta={etiqueta} abierta={t.clave === abierta} onAbrir={() => onAbrir(t.clave)} />)}
+    </div>
+  );
+}
+// etiqueta: la fila dice qué movimiento es; adentro de un bloque ya lo dice el título.
+function Fila({ t, etiqueta, abierta, onAbrir }: { t: Tarjeta; etiqueta?: boolean; abierta: boolean; onAbrir: () => void }) {
   const { hoy } = useContext(HoyCtx);
   const e = estadoDe(t, hoy);
   const b = totalBultos(t.bultos);
@@ -409,15 +414,15 @@ function Fila({ t, abierta, onAbrir }: { t: Tarjeta; abierta: boolean; onAbrir: 
     <button type="button" data-clave={t.clave} className={`dep-fila${abierta ? ' on' : ''}`} aria-current={abierta || undefined} onClick={onAbrir}>
       <span className={`dep-estado e-${e.k}`}><span className="dep-estado-i" aria-hidden="true">{e.icono}</span>{e.texto}</span>
       <span className="dep-fila-txt">
-        {(OP === 1 || OP === 3) && <Mov t={t} />}
+        {etiqueta && <EtiquetaMov t={t} />}
         {/* Orden de importancia (Rodrigo 18/12/2026): el N° de PDV bien grande, el cliente, de dónde viene (el proveedor o el
             impresor), si es evento, y cuántos ítems y cuántas unidades en total. */}
         <span className="dep-fila-pdv">{t.pdv ? <span className="dep-fila-pdv-num"><span className="dep-fila-pdv-l">PDV</span><span className="dep-fila-pdv-n">{t.pdv}</span></span> : <span className="dep-fila-pdv-l">Sin PDV</span>}
           {t.evento && <span className="dep-evento"><Icon name="star" size={12} />Evento</span>}</span>
         <span className="dep-fila-titulo">{titulo(t)}</span>
-        {t.lugar && t.tipo !== 'entrega' && <span className={`dep-fila-lugar${OP ? ` cr-k-${MOV[t.tipo].k} dep-k` : ''}`}><Icon name={OP ? MOV[t.tipo].icono : t.sentido === 'entra' ? 'truck' : 'printer'} size={14} />{lindo(t.lugar)}</span>}
+        {t.lugar && t.tipo !== 'entrega' && <span className={`dep-fila-lugar cr-k-${mov(t).k}`}><Icon name={mov(t).icono} size={15} />{lindo(t.lugar)}</span>}
         <span className="dep-fila-cant">{cantidades(t)}</span>
-        <span className="dep-fila-sub">{[OP ? null : t.que, t.sitio, t.parte ? `Parte ${t.parte}` : null, controlados(t)].filter(Boolean).join(' · ')}</span>
+        {(t.sitio || t.parte || controlados(t)) && <span className="dep-fila-sub">{[t.sitio, t.parte ? `Parte ${t.parte}` : null, controlados(t)].filter(Boolean).join(' · ')}</span>}
         <span className="dep-fila-pie">{t.hora && <span className="dep-hora">{t.hora}</span>}
           {(b || t.sentido === 'sale') && <span className={b ? 'dep-bultos' : 'dep-bultos sin'}><Icon name="box" size={15} />{b ? textoBultos(b) : 'Sin bultos'}</span>}
           {t.notas.length > 0 && <span className="dep-chat-hay" title={t.notas.join(' · ')}><Icon name="note" size={15} />Nota</span>}
@@ -445,9 +450,9 @@ function Detalle({ t, motivos, chatAparte, onVolver, onChat, onCambio }: { t: Ta
         <div className="dep-det-titulo">
           <span className={`dep-estado grande e-${e.k}`}><span className="dep-estado-i" aria-hidden="true">{e.icono}</span>{e.texto}</span>
           <div>
-            {OP > 0 && <Mov t={t} grande />}
+            <EtiquetaMov t={t} grande />
             <h2>{titulo(t)}{t.evento && <span className="dep-evento"><Icon name="star" size={14} />Evento</span>}</h2>
-            <p>{[OP ? (t.tipo === 'entrega' ? null : lindo(t.lugar)) : deDonde(t), t.pdv ? `PDV ${t.pdv}` : null, t.sitio, t.parte ? `Parte ${t.parte}` : null].filter(Boolean).join(' · ')}</p>
+            <p>{[t.tipo !== 'entrega' && t.lugar ? lindo(t.lugar) : null, t.pdv ? `PDV ${t.pdv}` : null, t.sitio, t.parte ? `Parte ${t.parte}` : null].filter(Boolean).join(' · ')}</p>
           </div>
         </div>
         <div className="dep-det-datos">

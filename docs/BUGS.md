@@ -272,6 +272,8 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **El pie de las columnas no se alcanzaba.** En una notebook Full HD con Windows al 150 % (1280 × 600) los filtros ocupaban el alto, el
   tablero tiene un mínimo y la página no se desplazaba (`overflow: hidden`): el total de cada etapa y la barra para correrlo quedaban
   afuera. Los filtros ocupan menos y, si igual no entra, la página se desplaza (`web/src/pantallaChica.css`).
+- **Depósito se corría 6 px de costado en el celular (29/12/2026).** Una columna `1fr` no baja del ancho de lo que tiene adentro: «Sale» y
+  «Entra» la ensanchaban. Va `minmax(0, 1fr)`. Prueba: `test/pantalla-tipos-movimiento.test.mjs`.
 - **Achicar una foto le ponía fondo negro (28/12/2026).** Un PNG transparente pasado a JPEG quedaba en negro: `achicarImagen` pinta
   primero de blanco (#608). Todavía no tiene prueba.
 - **Qué cuidar.** Usar `useFloating` para lo que flota. Probar con textos largos, ancho de celular y poco alto (1280 × 600).

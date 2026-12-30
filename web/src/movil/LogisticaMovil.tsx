@@ -4,8 +4,8 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { saludoDe, http, qs, useMeta, useToast, Icon, Cargando, fmtDate, fmtRelative, userOf, recordUrl, type CrmRecord } from '../lib';
 import { Avatar } from '../components';
 import {
-  CARRILES, carrilDe, cantidad, diaCorto, diaLargo, lindo, lunesDe, sumar, tarjetas, tarjetasListos, deListos, NuevoTransportista,
-  type Mov, type Tarjeta, type Tipo, type Vista,
+  CARRILES, carrilDe, cantidad, diaCorto, diaLargo, lindo, lunesDe, sumar, tarjetas, repartirListos, porDia, deListos, NuevoTransportista,
+  type Mov, type Tarjeta, type TarjetaListo, type Tipo, type Vista,
   idsYLugares,
 } from '../pages/Cronograma';
 import { MOTIVO, hechaParada, type Datos as Ruta, type Parada } from '../pages/CronogramaRuta';
@@ -142,7 +142,8 @@ export function HoyLogistica() {
   const v = semana.datos;
   const atrasadas = useMemo(() => tarjetas((v?.movimientos ?? []).filter((m) => m.fecha < hoy && !m.hecho)), [v, hoy]);
   // Listos sin fecha o con la fecha pasada de hace más de una semana (lo de la última semana ya está en «atrasados»).
-  const listos = tarjetasListos(deListos(v?.listos ?? [])).filter((t) => !t.fecha || t.fecha < hoy);
+  // De un pedido que ya está en «atrasados» no se cuenta otra vez.
+  const listos = repartirListos(deListos(v?.listos ?? []), atrasadas).barra.filter((t) => !t.fecha || t.fecha < hoy);
   const sinChofer = (v?.encargos ?? []).filter((e) => e.fecha >= hoy && e.estado === 'pendiente' && !e.chofer);
   const sinFoto = ruta.datos ? ruta.datos.paradas.filter((p) => hechaParada(p) && !p.fotos) : [];
   const fecha = new Date().toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -278,6 +279,8 @@ function MovimientosDia({ v, dia, pendientes, onPendientes, recargar }: { v: Vis
   const texto = q.trim().toLowerCase();
   const movs = v.movimientos.filter((m) => m.fecha === dia && (!pendientes || !m.hecho) && (!texto || [m.npdv, m.cliente, m.articulo, m.lugar].some((x) => (x ?? '').toLowerCase().includes(texto))));
   const ts = tarjetas(movs);
+  // Lo demás listo de un pedido que ya tiene su entrega esta semana: en esa tarjeta, y no otra vez en «Listos».
+  const { ademas } = repartirListos(deListos(v.listos ?? []), tarjetas(v.movimientos));
   const encs = (v.encargos ?? []).filter((e) => e.fecha === dia && (!pendientes || e.estado !== 'hecho') && (!texto || [e.destino, e.quien, e.notas].some((x) => (x ?? '').toLowerCase().includes(texto))));
   const notas = v.notas.filter((n) => n.fecha === dia);
   const vacio = !ts.length && !encs.length;
@@ -308,6 +311,9 @@ function MovimientosDia({ v, dia, pendientes, onPendientes, recargar }: { v: Vis
                   {(() => { const ls = lineasMovs(t.movs.filter((m) => m.articulo)); return (
                     <div className="m-mov-arts">{ls.slice(0, 3).map((l) => <span key={l.key}>{l.texto}</span>)}{ls.length > 3 && <span className="muted">y {ls.length - 3} más</span>}</div>
                   ); })()}
+                  {ademas.has(t.key) && <div className="m-ademas"><b>Falta entregar, ya listo</b>{porDia(ademas.get(t.key)!).map((d) => (
+                    <div key={d.fecha || 'sin'}><span>{d.texto} · {d.fecha ? diaCorto(d.fecha) : 'Sin fecha'}</span>
+                      {puede && <button type="button" className="btn sm ghost" onClick={() => setHoja({ dia: { ...t, movs: d.movs, fecha: d.fecha } })}><Icon name="calendar" size={14} />{d.fecha ? 'Cambiar día' : 'Poner día'}</button>}</div>))}</div>}
                   {(t.avisos.length > 0 || t.evento || t.beneficio || t.retira_en) && (
                     <div className="m-mov-avisos">{t.evento && <span className="m-pill aviso">Evento</span>}{t.beneficio && <span className="m-pill">Beneficio</span>}{t.retira_en && <span className="m-pill">Retira en {t.retira_en}</span>}
                       {t.avisos.map((a) => <span key={a} className="m-pill aviso">{a}</span>)}</div>
@@ -370,32 +376,38 @@ function ListosMovil({ v, onCambio }: { v: Vista | null; onCambio: () => void })
   const toast = useToast();
   const [elegir, setElegir] = useState<Tarjeta | null>(null);
   if (!v) return <Cargando />;
-  const ts = tarjetasListos(deListos(v.listos ?? []));
+  // Acá no hay columna de Colgados: solo se saca lo que ya se ve en los días de la semana.
+  const ts = repartirListos(deListos(v.listos ?? []), tarjetas(v.movimientos)).barra;
+  const sin = ts.filter((t) => !t.fecha), con = ts.filter((t) => t.fecha);
   const poner = async (t: Tarjeta, fecha: string) => {
     const { ids, dirs } = idsYLugares(t.movs);
     try { for (let i = 0; i < ids.length; i += 25) await http('POST', '/cronograma/mover', { ids: ids.slice(i, i + 25), dirs: dirs.slice(i, i + 25), tipo: 'entrega', fecha }); toast(`${t.pdv}: entrega el ${diaCorto(fecha)}.`); }
     catch (e) { toast((e as Error).message, true); }
     onCambio();
   };
-  return (
-    <section className="m-sec" aria-label="Listos para entregar">
-      <div className="m-sec-cab"><h2>Listos para entregar</h2></div>
-      {!ts.length && <div className="m-vacio">No hay nada listo fuera de esta semana.</div>}
-      {ts.map((t) => {
+  const fila = (t: TarjetaListo) => {
         const tarde = !!t.fecha && t.fecha < v.hoy;
         // Una prenda en varios talles es un producto (talles.ts).
         const que = juntarTalles(t.movs, (x) => `${x.grupo}|${x.dir ?? ''}`).map((e) => (e.k === 'uno' ? cantidad(e.x)
           : `${cantidad({ cantidad: e.xs.reduce((n, x) => n + (x.cantidad ?? 0), 0), articulo: e.xs[0].producto || e.xs[0].articulo })} (${textoTalles(e.xs)})`)).filter(Boolean).join(' · ');
         return (
           <div key={t.key} className="m-item">
-            <div className="m-item-txt"><b>{t.titulo}</b><small className="muted">{t.pdv} · <span className={tarde ? 'overdue' : undefined}>{t.fecha ? `${diaCorto(t.fecha)}${tarde ? ' · atrasado' : ''}` : 'Sin fecha'}</span>{(t.movs[0].partes ?? 1) > 1 && ` · Entrega ${t.movs[0].parte} de ${t.movs[0].partes}`}</small>
-              {que && <small className="muted">{que}</small>}</div>
+            <div className="m-item-txt"><b>{t.titulo}</b><small className="muted">{t.pdv}{t.fecha ? ' · ' : ''}<span className={tarde ? 'overdue' : undefined}>{t.fecha ? `${diaCorto(t.fecha)}${tarde ? ' · atrasado' : ''}` : ''}</span>{(t.movs[0].partes ?? 1) > 1 && ` · Entrega ${t.movs[0].parte} de ${t.movs[0].partes}`}</small>
+              {que && <small className="muted">{que}</small>}
+              {t.ademas.length > 0 && <small className="muted">Otra parte: {porDia(t.ademas).map((d) => `${diaCorto(d.fecha)} (${d.texto})`).join(' · ')}</small>}</div>
             {v.puede_editar && <button type="button" className="btn sm" onClick={() => setElegir(t)}><Icon name="calendar" size={14} />{t.fecha ? 'Cambiar día' : 'Poner día'}</button>}
           </div>
         );
-      })}
+      };
+  return (
+    <>
+      {!ts.length && <section className="m-sec" aria-label="Listos para entregar"><div className="m-vacio">No hay nada listo fuera de esta semana.</div></section>}
+      {sin.length > 0 && <section className="m-sec m-sin-fecha" aria-label="Listos sin fecha">
+        <div className="m-sec-cab"><h2>Sin fecha</h2><span className="muted small">{sin.length}</span></div>{sin.map(fila)}</section>}
+      {con.length > 0 && <section className="m-sec" aria-label="Listos con fecha de otra semana">
+        <div className="m-sec-cab"><h2>Con fecha de otra semana</h2><span className="muted small">{con.length}</span></div>{con.map(fila)}</section>}
       {elegir && <HojaDia desde={hoyIso()} actual={elegir.fecha} onClose={() => setElegir(null)} onElegir={(f) => void poner(elegir, f)} />}
-    </section>
+    </>
   );
 }
 

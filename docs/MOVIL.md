@@ -21,7 +21,7 @@ con cuántos remitos hay para revisar).
   - **Ruta**: un recorrido por chofer, con su avance; las paradas en su orden (el que arma el servidor), con lo que hay
     que hacer, horario o hora fijada, «no se pudo» con el motivo y si tiene la foto del remito. **Hecha**, **Llamar** (el
     teléfono de la libreta), **Cómo llegar** y **Otro chofer**. Abajo, lo que llega al depósito y lo que retiran en Formas.
-  - **Listos**: lo listo para entregar sin fecha o de otra semana, en el orden de la compu, para ponerle día o cambiarlo.
+  - **Listos**: lo listo para entregar sin fecha o de otra semana, en dos grupos y sin repetir pedidos, como en la compu, para ponerle día o cambiarlo.
 - **Entregas**: los remitos para revisar con la foto grande (se abre con «Ver el remito»), lo leído y por qué hay que
   revisarlo; **Es de {pedido}** (los posibles), **Es de otro pedido** (buscador), **Leer de nuevo** y **Descartar**. La
   pestaña **Revisados** muestra qué se decidió y quién.

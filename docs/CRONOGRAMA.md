@@ -116,8 +116,11 @@ sus piezas. El Depósito y los rótulos salen de la misma lista.
   cancelan). Tabla `cronograma_colgados` (migración `0095`), `colgados` y `colgarMovimiento` en `cronograma.ts`,
   `POST /api/cronograma/colgar` con `{ ids, tipo, motivo }`.
 - **Listos para entregar** (29/12/2026): la barra de abajo de la semana, con todo lo que ya se puede entregar, falta
-  entregar y no está en la semana a la vista. Primero lo que no tiene fecha y después por fecha, de la más vieja (lo
-  atrasado, en rojo) a la más lejana. Con «parcial entregado» van solo las partes que faltan, cada una con su día; si no
+  entregar y no está en la semana a la vista. En dos grupos con su título y su cuenta: **Sin fecha** (punteado) y **Con
+  fecha de otra semana**, de la más vieja (lo atrasado, en rojo) a la más lejana. **Un pedido nunca sale dos veces**: una
+  tarjeta por PDV (con una parte sin fecha y otra con, va en «Sin fecha» y dice «Otra parte: …»; al arrastrarla se mueve
+  solo la de su grupo), y si su entrega ya está en la semana o en Colgados, lo demás se anota en esa tarjeta («Falta
+  entregar, ya listo») y no va a la barra, salvo que un filtro esconda esa tarjeta (`repartirListos`, `Cronograma.tsx`). Con «parcial entregado» van solo las partes que faltan, cada una con su día; si no
   está dividido, el pedido entero. No repite lo de la semana ni Colgados, y no van anulados ni pedidos archivados. La
   tarjeta se arrastra a un día o se le elige con el calendario; la fecha lleva a su semana. Valen los filtros y el
   buscador. Se abre y se cierra (queda como se dejó); en pantallas bajas arranca cerrada, con el resumen a la vista. Si no

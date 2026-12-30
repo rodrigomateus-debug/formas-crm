@@ -556,7 +556,8 @@ export async function colgados(db: D1Database): Promise<Movimiento[]> {
 // que va en partes (o a varios lugares), solo las que faltan, cada una con su día. No va lo que ya se ve en otro lado: los
 // días de la semana (`aLaVista`) ni Colgados. El texto es el del índice parcial produccion_listos (migración 0245).
 const LISTOS_SQL = "a.estado IN ('listo para entergar', 'listo para entregar', 'parcial entregado')";
-export type Listo = Omit<Movimiento, 'fecha'> & { fecha: string | null };
+// `ya_a_la_vista`: el pedido tiene otra entrega en esos días o en Colgados. La pantalla no lo repite: lo anota en esa tarjeta.
+export type Listo = Omit<Movimiento, 'fecha'> & { fecha: string | null; ya_a_la_vista: boolean };
 async function listosFuera(db: D1Database, aLaVista: Set<string>): Promise<Movimiento[]> {
   const { results } = await db.prepare(`${SELECT_MOV} AND ${LISTOS_SQL} AND (p.record_id IS NULL OR r.id IS NOT NULL)`).all<FilaMov>();
   if (!results.length) return [];
@@ -791,7 +792,9 @@ export async function vistaCronograma(db: D1Database, user: User, q: { desde: st
     for (const m of deLaSemana) if (!llega(m.tipo)) m.hora = texto(m.fecha, claveParada(m));
     for (const e of encargos) e.hora = texto(e.fecha, e.parada);
   }
-  const listos: Listo[] = fuera.map((m) => ({ ...m, fecha: m.fecha === SIN_FECHA ? null : m.fecha }));
+  const pdvDe = (m: Movimiento) => String(m.npdv ?? '').trim() || m.pdv_task;
+  const vistos = new Set([...deLaSemana, ...colg].filter((m) => m.tipo === 'entrega').map(pdvDe));
+  const listos: Listo[] = fuera.map((m) => ({ ...m, fecha: m.fecha === SIN_FECHA ? null : m.fecha, ya_a_la_vista: vistos.has(pdvDe(m)) }));
   return {
     hoy, desde: q.desde, hasta: q.hasta,
     movimientos: deLaSemana, encargos, colgados: colg,

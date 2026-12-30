@@ -447,6 +447,9 @@ body.movil .drawer-head { padding-top: calc(14px + env(safe-area-inset-top)); }
 .m-mov-tit:disabled { cursor: default; }
 .m-mov-tit b { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 15px; font-weight: 600; }
 .m-mov-tit small { display: block; font-size: 13px; margin-top: 2px; overflow-wrap: anywhere; }
+.m-ademas { margin-top: 6px; padding: 8px 10px; border-radius: var(--r-control); background: var(--ui-surface-sunken); font-size: 13px; color: var(--ui-ink-2); } .m-ademas > b { font-weight: 600; color: var(--ui-ink); }
+.m-ademas > div { display: flex; align-items: center; gap: 8px; } .m-ademas > div > span { flex: 1; min-width: 0; }
+.m-sin-fecha { border: 1.5px dashed var(--ui-line-strong); }
 .m-mov-arts { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--ui-ink-2); }
 .m-mov-avisos { display: flex; flex-wrap: wrap; gap: 6px; }
 .m-mov-acc { display: flex; flex-wrap: wrap; gap: 8px; }

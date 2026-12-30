@@ -26,7 +26,7 @@ async function call(method, path, body, como) {
   const t = await res.text();
   return { status: res.status, data: t ? JSON.parse(t) : null };
 }
-const BASE = 1520000 + Math.floor(Math.random() * 9000);
+const BASE = 1990000 + Math.floor(Math.random() * 9000);
 let n = 0, antes = null, vende = null, otra = null, logi = null;
 const P = {}, tareas = [];
 async function pedido(clave, cliente, unidad, owner, arts) {
@@ -54,7 +54,12 @@ before(async () => {
   await pedido('semana', 'Estudio Lindero', 'CORPORATE', otra.id, [['Gorra trucker', 200, LISTO, '2026-12-30']]);
   await pedido('partes', 'Cooperativa Los Aromos', 'CORPORATE', otra.id, [['Remera de algodón', 1000, 'parcial entregado', '2027-01-07']]);
   await pedido('reciente', 'Hotel Las Lomas', 'NO ESTRÉS', otra.id, [['Paraguas largo', 50, LISTO, '2026-12-22']]);
-  await pedido('colgado', 'Librería Andén', 'FORMAS SHOP', otra.id, [['Bolsa de tela', 90, LISTO, '2026-12-21']]);
+  // Pedidos que podrían salir repetidos: una parte sin fecha y otras con dos fechas; una en la semana y otra no; uno que ya
+  // entregó una parte esta semana; y uno colgado con otra parte lista.
+  await pedido('mixto', 'Museo del Agua', 'CORPORATE', otra.id, [['Lámina', 40, LISTO, null], ['Catálogo', 80, LISTO, '2026-12-15'], ['Tubo', 40, LISTO, '2027-01-20']]);
+  await pedido('repartido', 'Bodega Tres Ríos', 'CORPORATE', otra.id, [['Copa grabada', 30, LISTO, '2026-12-31'], ['Sacacorchos', 45, LISTO, '2027-01-14'], ['Estuche', 15, LISTO, null]]);
+  await pedido('salio', 'Club Náutico Sur', 'CORPORATE', otra.id, [['Gorro', 500, 'entregados', '2026-12-28'], ['Toalla', 400, LISTO, '2027-01-05']]);
+  await pedido('colgado', 'Librería Andén', 'FORMAS SHOP', otra.id, [['Bolsa de tela', 90, LISTO, '2026-12-21'], ['Cinta', 25, LISTO, '2026-12-23']]);
   await pedido('anulado', 'Anulado SA', 'FORMAS SHOP', otra.id, [['Pin', 90, 'anulado', '2026-12-21']]);
   await pedido('archivado', 'Archivado SA', 'FORMAS SHOP', otra.id, [['Pin', 90, LISTO, '2026-12-21']]);
   await pedido('entregado', 'Entregado SA', 'FORMAS SHOP', otra.id, [['Pin', 90, 'entregados', '2026-12-21']]);
@@ -78,20 +83,21 @@ const ver = async (q = SEMANA, como) => { const r = await call('GET', `/cronogra
 
 test('lo listo fuera de la semana: sin fecha primero, después por fecha, sin repetir nada', async () => {
   const v = await ver();
-  assert.deepEqual(nuestros(v.listos), ['sin', 'sin', 'sin', 'vieja', 'reciente', 'partes', 'lejana']);
+  assert.deepEqual(nuestros(v.listos), ['sin', 'sin', 'sin', 'mixto', 'repartido', 'vieja', 'mixto', 'reciente', 'colgado', 'salio', 'partes', 'lejana', 'repartido', 'mixto']);
+  assert.deepEqual([...new Set(nuestros(v.listos.filter((m) => m.ya_a_la_vista)))], ['repartido', 'colgado', 'salio'], 'los que ya tienen su entrega en la semana o en Colgados');
   assert.ok(nuestros(v.movimientos).includes('semana'));
   assert.ok(nuestros(v.colgados).includes('colgado'));
   const parte = v.listos.find((m) => m.pdv_task === P.partes.pdv);
   assert.deepEqual([parte.fecha, parte.parte, parte.partes], ['2027-01-07', 2, 2], 'de un pedido en partes, solo la que falta');
   assert.equal(v.listos[0].fecha === null || v.listos.some((m) => m.fecha === null), true);
-  assert.deepEqual(nuestros(v.sin_fecha), ['sin', 'sin', 'sin'], 'las pantallas abiertas de antes siguen andando');
+  assert.deepEqual(nuestros(v.sin_fecha), ['sin', 'sin', 'sin', 'mixto', 'repartido'], 'las pantallas abiertas de antes siguen andando');
   // En otra semana, sale lo que ya se ve ahí y entra lo de esta.
-  assert.deepEqual(nuestros((await ver('desde=2027-01-04&hasta=2027-01-10')).listos), ['sin', 'sin', 'sin', 'vieja', 'reciente', 'semana', 'lejana']);
+  assert.deepEqual(nuestros((await ver('desde=2027-01-04&hasta=2027-01-10')).listos), ['sin', 'sin', 'sin', 'mixto', 'repartido', 'vieja', 'mixto', 'reciente', 'colgado', 'semana', 'repartido', 'lejana', 'repartido', 'mixto']);
 });
 
 test('perfiles: la vendedora ve las suyas y el filtro «Comercial» vale', async () => {
   assert.deepEqual([...new Set(nuestros((await ver(SEMANA, vende.email)).listos))], ['sin', 'vieja']);
-  assert.deepEqual(nuestros((await ver(`${SEMANA}&comercial=${otra.id}`)).listos), ['reciente', 'partes', 'lejana']);
+  assert.deepEqual(nuestros((await ver(`${SEMANA}&comercial=${otra.id}`)).listos), ['mixto', 'repartido', 'mixto', 'reciente', 'colgado', 'salio', 'partes', 'lejana', 'repartido', 'mixto']);
   assert.deepEqual(nuestros((await ver(`${SEMANA}&comercial=${otra.id}`, vende.email)).listos), [], 'el filtro nunca le suma lo que no ve');
 });
 
@@ -129,7 +135,7 @@ test('pantalla: la barra entra en una notebook, no tapa la semana y se acuerda s
     assert.deepEqual([m.ancho, m.abajo, m.noTapa], [true, true, true], `${nombre}: ${JSON.stringify(m)}`);
     assert.ok(m.semana >= 200, `${nombre}: la semana quedó de ${m.semana} px`);
     const orden = (await nuestras(p)).map((t) => Object.keys(P).find((k) => t.includes(P[k].npdv))).filter(Boolean);
-    assert.deepEqual(orden, ['sin', 'vieja', 'reciente', 'partes', 'lejana'], nombre);
+    assert.deepEqual(orden, ['sin', 'mixto', 'vieja', 'reciente', 'partes', 'lejana'], nombre);
     if (nombre === 'grande') {
       await cab.click(); await p.reload(); await cab.waitFor();
       assert.equal(await cab.getAttribute('aria-expanded'), 'false', 'queda como se dejó');
@@ -142,8 +148,13 @@ test('pantalla: el buscador la filtra, la fecha lleva a su semana y elegir el d�
   const p = await abrir({ width: 1440, height: 900 });
   const de = (k) => p.locator('.cr-listos .cr-tarjeta', { hasText: P[k].npdv });
   await de('vieja').waitFor();
-  assert.match(await de('vieja').innerText(), /14\/12 · atrasado/);
-  assert.match(await de('sin').innerText(), /Sin fecha/);
+  assert.match(await de('vieja').innerText(), /14\/12/);
+  // Dos grupos con su título: cada pedido, en uno solo.
+  const grupo = (n) => p.locator('.cr-listos').getByRole('region', { name: n, exact: true });
+  const cuales = async (n) => (await grupo(n).locator('.cr-tarjeta').allInnerTexts()).map((t) => Object.keys(P).find((k) => t.includes(P[k].npdv))).filter(Boolean);
+  assert.deepEqual(await cuales('Sin fecha'), ['sin', 'mixto']);
+  assert.deepEqual(await cuales('Con fecha de otra semana'), ['vieja', 'reciente', 'partes', 'lejana']);
+  assert.match(await de('mixto').innerText(), /Otra parte: .*15\/12 y .*20\/1/);
   assert.match(await de('partes').innerText(), /Entrega 2 de 2/);
   await p.getByRole('textbox', { name: 'Buscar', exact: true }).fill(P.vieja.npdv);
   await de('sin').waitFor({ state: 'detached' });
@@ -163,16 +174,65 @@ test('pantalla: el buscador la filtra, la fecha lleva a su semana y elegir el d�
   await p.context().close();
 });
 
+// En cada tarjeta de entrega de la página: de qué pedido de la prueba es y si está en la barra.
+const aLaVista = (p) => p.locator('.cr-k-E .cr-tarjeta').evaluateAll((ts) => ts.map((t) => ({ barra: !!t.closest('.cr-listos'), texto: t.innerText })))
+  .then((ts) => ts.map((t) => ({ ...t, k: Object.keys(P).find((k) => t.texto.includes(P[k].npdv)) })).filter((t) => t.k));
+async function sinRepetir(p, donde) {
+  const ts = await aLaVista(p), barra = ts.filter((t) => t.barra).map((t) => t.k), semana = ts.filter((t) => !t.barra).map((t) => t.k);
+  assert.equal(new Set(barra).size, barra.length, `${donde}: repetidos en la barra: ${barra}`);
+  assert.deepEqual(barra.filter((k) => semana.includes(k)), [], `${donde}: en la barra y también en la semana o Colgados`);
+  return ts;
+}
+test('pantalla: ningún pedido sale dos veces, en ninguna semana, con filtros ni al arrastrar, y no se pierde nada', opciones, async () => {
+  const p = await abrir({ width: 1440, height: 900 });
+  for (const semana of ['2026-12-14', '2026-12-21', '2026-12-28', '2027-01-04', '2027-01-11', '2027-01-18']) {
+    await p.goto(`${CRM}/cronograma?semana=${semana}`);
+    await p.locator('.cr-listos .cr-tarjeta').first().waitFor();
+    const ts = await sinRepetir(p, semana);
+    for (const k of ['lejana', 'vieja', 'sin', 'semana', 'partes', 'reciente', 'mixto', 'repartido', 'salio', 'colgado']) assert.ok(ts.some((t) => t.k === k), `${semana}: falta ${k}`);
+  }
+  await p.goto(`${CRM}/cronograma?semana=2026-12-28`);
+  const enSemana = (k) => p.locator('.cr-semana .cr-tarjeta', { hasText: P[k].npdv }), enBarra = (k) => p.locator('.cr-listos .cr-tarjeta', { hasText: P[k].npdv });
+  await enSemana('repartido').waitFor();
+  // Lo demás de cada uno, anotado en su tarjeta: la pendiente, la ya entregada y la colgada.
+  assert.match(await enSemana('repartido').innerText(), /Falta entregar, ya listo[\s\S]*15 Estuche[\s\S]*Sin fecha[\s\S]*45 Sacacorchos[\s\S]*14\/1/);
+  assert.match(await enSemana('salio').innerText(), /400 Toalla[\s\S]*5\/1/);
+  assert.match(await enSemana('colgado').innerText(), /25 Cinta[\s\S]*23\/12/);
+  await foto(p, 'sin-repetir');
+  // Con «Solo lo pendiente» se esconde lo entregado: lo que falta de ese pedido pasa a la barra.
+  await p.getByRole('button', { name: 'Solo lo pendiente' }).click();
+  await enBarra('salio').waitFor(); await sinRepetir(p, 'solo lo pendiente');
+  await p.getByRole('button', { name: 'Solo lo pendiente' }).click();
+  // Buscando un producto de la otra parte, sale en la barra y una sola vez.
+  await p.getByRole('textbox', { name: 'Buscar', exact: true }).fill('sacacorchos');
+  await enBarra('repartido').waitFor(); await sinRepetir(p, 'buscando');
+  await p.getByRole('textbox', { name: 'Buscar', exact: true }).fill('');
+  // Al arrastrar, se mueve solo la parte sin fecha; las otras dos quedan anotadas en la tarjeta de ese día, con su fecha.
+  await enBarra('mixto').dragTo(p.locator('.cr-dia', { hasText: '31/12' }));
+  await enSemana('mixto').waitFor(); await enBarra('mixto').waitFor({ state: 'detached' });
+  await p.waitForTimeout(1500); await sinRepetir(p, 'después de arrastrar');
+  assert.match(await enSemana('mixto').innerText(), /40 *\n? *Lámina[\s\S]*Falta entregar, ya listo[\s\S]*15\/12[\s\S]*20\/1/);
+  const fechas = JSON.parse(enLaBase(`SELECT entrega_real FROM produccion WHERE pdv_task = '${P.mixto.pdv}' AND es_pdv = 0 ORDER BY orden`))[0].results.map((x) => x.entrega_real);
+  assert.deepEqual(fechas, ['2026-12-31', '2026-12-15', '2027-01-20'], 'las otras partes no cambian de día');
+  await p.context().close();
+});
+
 test('pantalla: en oscuro y en el celular', opciones, async () => {
   const o = await abrir({ width: 1440, height: 900 }, undefined, 'dark');
   await o.locator('.cr-listos .cr-tarjeta').first().waitFor(); await foto(o, 'oscuro'); await o.context().close();
   const c = await abrir({ width: 390, height: 844 }, '/cronograma?vista=sinfecha', undefined, logi.email);
-  const lista = c.getByRole('region', { name: 'Listos para entregar' });
-  await lista.getByText(P.sin.npdv, { exact: false }).first().waitFor();
-  const filas = await lista.locator('.m-item').evaluateAll((xs) => xs.map((x) => x.innerText));
-  const orden = filas.map((t) => ['sin', 'reciente', 'partes', 'lejana'].find((k) => t.includes(P[k].npdv))).filter(Boolean);
-  assert.deepEqual(orden, ['sin', 'reciente', 'partes', 'lejana'], 'en el celular, el mismo orden');
-  assert.equal(await lista.getByRole('button', { name: 'Poner día' }).count() >= 1, true);
+  const grupo = (n) => c.getByRole('region', { name: n, exact: true });
+  const cuales = async (n) => (await grupo(n).locator('.m-item').allInnerTexts()).map((t) => Object.keys(P).find((k) => t.includes(P[k].npdv))).filter(Boolean);
+  await grupo('Listos sin fecha').getByText(P.sin.npdv, { exact: false }).first().waitFor();
+  assert.deepEqual(await cuales('Listos sin fecha'), ['sin']);
+  // El celular no muestra Colgados: lo demás listo de ese pedido va acá.
+  assert.deepEqual(await cuales('Listos con fecha de otra semana'), ['reciente', 'colgado', 'partes', 'lejana']);
+  assert.ok(await grupo('Listos sin fecha').getByRole('button', { name: 'Poner día' }).count() >= 1);
   assert.ok(await c.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'se sale a lo ancho');
-  await foto(c, 'celular'); await c.context().close();
+  await foto(c, 'celular');
+  await c.goto(`${CRM}/cronograma?dia=2026-12-31`);
+  const suya = c.locator('.m-mov', { hasText: P.repartido.npdv });
+  assert.match(await suya.innerText(), /Falta entregar, ya listo[\s\S]*Estuche · Sin fecha[\s\S]*Sacacorchos · .*14\/1/);
+  assert.ok(await c.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'se sale a lo ancho');
+  await foto(c, 'celular-dia'); await c.context().close();
 });

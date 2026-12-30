@@ -2425,8 +2425,21 @@ button.cr-bultos { cursor: pointer; } button.cr-bultos:hover { border-color: var
 .cr-listos-cab b { font-weight: 600; } .cr-listos-cab > .num, .cr-listos-ayuda { color: var(--text-3); }
 .cr-listos-res { color: var(--ui-ink-2); margin-left: 6px; } .cr-listos-res > span + span::before { content: ' · '; color: var(--text-3); white-space: pre; }
 .cr-listos-ayuda { margin-left: auto; font-size: 12px; }
-.cr-listos-fila { display: flex; align-items: stretch; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; padding: 2px 12px 10px; }
-.cr-listos-fila::after { content: ''; flex: 0 0 64px; }   /* al final, lugar para que Chispín no tape la última */
+.cr-listos-grupos { display: flex; align-items: stretch; min-width: 0; border-top: 1px solid var(--ui-line); }
+.cr-listos-grupo { min-width: 0; display: flex; flex-direction: column; padding-top: 6px; } .cr-listos-grupo.con, .cr-listos-grupo.solo { flex: 1 1 0; }
+.cr-listos-grupo.sin:not(.solo) { flex: 0 1 auto; max-width: 42%; border-right: 1px solid var(--ui-line-strong); }
+.cr-listos-grupo h3 { display: flex; align-items: center; gap: 6px; margin: 0; padding: 0 12px 4px; font-size: 12px; font-weight: 600; color: var(--ui-ink); }
+.cr-listos-grupo h3 .num { color: var(--text-3); font-weight: 500; } .cr-listos-grupo h3 .overdue { color: var(--bad); font-weight: 500; }
+.cr-listos-fila { flex: 1; display: flex; align-items: stretch; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; padding: 2px 12px 10px; }
+.cr-listos-grupo.con .cr-listos-fila::after, .cr-listos-grupo.solo .cr-listos-fila::after { content: ''; flex: 0 0 64px; }   /* al final, lugar para que Chispín no tape la última */
+.cr-listos-grupo.sin .cr-tarjeta { background: var(--ui-surface); border: 1.5px dashed var(--ui-line-strong); }
+.cr-listos-grupo.con .cr-listos-dia { font-size: 12px; }
+.cr-listos-otras { color: var(--ui-ink-2); font-weight: 500; }
+.cr-ademas { flex: 1 1 100%; display: flex; flex-direction: column; gap: 2px; margin-top: 4px; padding: 5px 7px; border-radius: var(--r-control); background: var(--ui-surface); font-size: 11px; color: var(--ui-ink-2); text-decoration: none; cursor: default; }
+.cr-ademas > b { font-weight: 600; color: var(--ui-ink); } .cr-ademas > div { display: flex; align-items: center; gap: 6px; } .cr-ademas > div > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cr-ademas .cr-mini { opacity: 1; }
+.cr-tarjeta.compacta:has(.cr-ademas) { flex-wrap: wrap; height: auto; }
+.cr-tarjeta.hecho:has(.cr-ademas) { opacity: 1; } .cr-tarjeta.compacta:has(.cr-ademas) > :not(.cr-ademas) { opacity: .7; }   /* lo que falta se lee entero, aunque esa parte ya salió */
 .cr-listos .cr-tarjeta { flex: 0 0 232px; }
 .cr-listos .cr-t-quien { padding-right: 24px; } .cr-listos .cr-t-quien > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cr-listos .cr-t-item { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2592,6 +2605,9 @@ a.cr-tag.exp { text-decoration: none; } a.cr-tag.exp:hover { text-decoration: un
   .cr-ruta-cuerpo { grid-template-columns: minmax(0, 1fr); }
   .cr-ruta-lado { position: static; order: -1; } .cr-mapa { height: 36vh; }
   .cr-listos-ayuda { display: none; }
+}
+@media (max-width: 760px) {
+  .cr-listos-grupos { flex-direction: column; } .cr-listos-grupo.sin:not(.solo) { max-width: none; border-right: 0; border-bottom: 1px solid var(--ui-line-strong); }
 }
 @media (prefers-reduced-motion: reduce) { .cr-pin, .cr-tarjeta, .cr-dia { transition: none; } }
 

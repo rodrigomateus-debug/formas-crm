@@ -24,6 +24,7 @@ export const STP_POR_MINUTO = 120;
 const MAX_CUERPO = 200_000;
 const MAX_PDF = 15_000_000;
 const POR_PAGINA = 20;
+const RECHAZO_DIAS = 30;
 const PRUEBAS = 100, PRUEBA_DIAS = 7, PRUEBA_LARGO = 20_000;
 
 type Clave = { id: number; nombre: string; prueba: number };
@@ -38,6 +39,18 @@ async function anotarUso(env: Env, claveId: number, que: 'consultas' | 'cotizaci
   await env.DB.prepare(`INSERT INTO stp_uso (dia, clave_id, ${que}, ultimo_at) VALUES (?, ?, 1, ?) ON CONFLICT(dia, clave_id) DO UPDATE SET ${que} = ${que} + 1, ultimo_at = excluded.ultimo_at`)
     .bind(diaArg(), claveId, ts).run().catch(() => undefined);
 }
+
+// Lo que se anota de un rechazo, para que un administrador vea por qué (/stp/rechazos): nada de lo que traía la cotización.
+// Los textos de DatoMalo son fijos (dicen qué campo, no qué valor). `reintenta`: la tienda lo tiene que volver a mandar sola.
+function motivoDe(e: unknown) {
+  if (e instanceof DatoMalo) return { estado: 400, error: e.message, campo: e.campo, reintenta: false };
+  if (e instanceof Sobrecarga || esSobrecargaD1(e)) return { estado: 429, error: 'El Hub estaba ocupado.', reintenta: true };
+  if (e instanceof HttpError && e.status === 409) return { estado: 409, error: 'Estaba entrando dos veces a la vez.', reintenta: true };
+  if (e instanceof HttpError && e.status === 429) return { estado: 429, error: 'Se llegó al tope de PDF por día.', reintenta: true };
+  return { estado: 500, error: 'Falló el Hub al guardarla. El detalle está en Salud del Hub.', reintenta: true };
+}
+const GRANDE = { estado: 413, error: 'La cotización es demasiado grande (pasa de 200 KB).', reintenta: false };
+const corto = (v: unknown, max: number) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim().slice(0, max) || null : null);
 
 stpHook.onError((e, c) => {
   if (e instanceof Sobrecarga || esSobrecargaD1(e)) return error(c, 429, 'ocupado', 'El Hub está ocupado. Volvé a mandarlo en un minuto.');
@@ -140,13 +153,19 @@ stpHook.get('/negocios', async (c) => {
 stpHook.post('/cotizaciones', async (c) => {
   const clave = c.get('clave'), env = c.env;
   let ref: Record<string, unknown> = {};
+  const rechazar = (motivo: Record<string, unknown>) =>
+    c.executionCtx.waitUntil(Promise.all([anotarUso(env, clave.id, 'rechazos'), clave.prueba ? undefined : registrar(env, ref, motivo, false)]));
+  const muyGrande = () => { rechazar(GRANDE); return error(c, 413, 'muy_grande', 'La cotización es demasiado grande.'); };
   try {
-    if (Number(c.req.header('content-length') ?? 0) > MAX_CUERPO) return error(c, 413, 'muy_grande', 'La cotización es demasiado grande.');
+    if (Number(c.req.header('content-length') ?? 0) > MAX_CUERPO) return muyGrande();
     const crudo = await c.req.text();
     c.set('llego', { cuerpo: crudo, largo: crudo.length });
-    if (crudo.length > MAX_CUERPO) return error(c, 413, 'muy_grande', 'La cotización es demasiado grande.');
+    if (crudo.length > MAX_CUERPO) return muyGrande();
     let cuerpo: unknown;
     try { cuerpo = JSON.parse(crudo); } catch { throw new DatoMalo('cuerpo', 'El cuerpo no es un JSON válido.'); }
+    // Antes de validar: si algo viene mal, hay que saber de qué cotización era.
+    const suelto = (cuerpo ?? {}) as Record<string, unknown>;
+    ref = { cotizacion: corto(suelto.id, 100), numero: corto(suelto.numero, 40) };
     const cot = leerCotizacion(cuerpo, !!clave.prueba);
     // Lo que queda en el registro: qué cotización y qué negocio, sin cliente, productos ni precios.
     ref = { cotizacion: cot.id, numero: cot.numero, negocio: cot.negocio, productos: cot.productos.length, estado: cot.estado };
@@ -161,8 +180,7 @@ stpHook.post('/cotizaciones', async (c) => {
     c.executionCtx.waitUntil(Promise.all([anotarUso(env, clave.id, 'cotizaciones'), registrar(env, ref, res, true)]));
     return c.json({ ok: true, ...res });
   } catch (e) {
-    c.executionCtx.waitUntil(Promise.all([anotarUso(env, clave.id, 'rechazos'),
-      clave.prueba ? undefined : registrar(env, ref, { error: e instanceof DatoMalo ? e.message : 'No se pudo guardar.' }, false)]));
+    rechazar(motivoDe(e));
     throw e;
   }
 });
@@ -203,17 +221,17 @@ stpHook.post('/cotizaciones/:id/pdf', async (c) => {
     c.executionCtx.waitUntil(Promise.all([anotarUso(env, clave.id, que), clave.prueba ? undefined : registrar(env, ref, res, que === 'pdfs')]));
   try {
     const bytes = Number(c.req.header('content-length') ?? 0) > MAX_PDF ? null : await leerHasta(c.req.raw, MAX_PDF);
-    if (!bytes) { anotar('rechazos', { error: 'muy_grande' }); return error(c, 413, 'muy_grande', 'El PDF pasa de 15 MB.'); }
+    if (!bytes) { anotar('rechazos', { estado: 413, error: 'El PDF pasa de 15 MB.', reintenta: false }); return error(c, 413, 'muy_grande', 'El PDF pasa de 15 MB.'); }
     c.set('llego', { cuerpo: null, largo: bytes.length });
     // Por lo que es, no por lo que dice ser: después lo abre una persona desde el Hub.
     if (!new TextDecoder('latin1').decode(bytes.subarray(0, 5)).startsWith('%PDF-')) throw new DatoMalo('cuerpo', 'El cuerpo tiene que ser el archivo PDF, sin nada alrededor.');
     if (clave.prueba) { anotar('pdfs', null); return c.json({ ok: true, prueba: true, resultado: 'guardado', version: 1, negocio: 900000001, negocio_url: urlNegocio(env, 900000001) }); }
     const r = await guardarPdf(env, clave.id, id, bytes);
-    if (!r) { anotar('rechazos', { error: 'cotizacion_desconocida' }); return error(c, 404, 'cotizacion_desconocida', 'Primero hay que mandar la cotización y después su PDF.'); }
+    if (!r) { anotar('rechazos', { estado: 404, error: 'Llegó el PDF antes que su cotización.', reintenta: false }); return error(c, 404, 'cotizacion_desconocida', 'Primero hay que mandar la cotización y después su PDF.'); }
     anotar('pdfs', r);
     return c.json({ ok: true, ...r, negocio_url: urlNegocio(env, r.negocio) });
   } catch (e) {
-    anotar('rechazos', { error: e instanceof DatoMalo ? e.message : 'No se pudo guardar el PDF.' });
+    anotar('rechazos', motivoDe(e));
     throw e;
   }
 });
@@ -252,6 +270,30 @@ stpConfigApi.get('/stp/pruebas', async (c) => {
   const { results } = await c.env.DB.prepare('SELECT id, at, ruta, estado, cuerpo, largo, respuesta FROM stp_pruebas WHERE at >= ? ORDER BY id DESC LIMIT 30').bind(pruebasDesde())
     .all<{ id: number; at: string; ruta: string; estado: number; cuerpo: string | null; largo: number | null; respuesta: string }>();
   return c.json({ dias: PRUEBA_DIAS, envios: results.map((r) => ({ ...r, cortado: r.cuerpo != null && (r.largo ?? 0) > r.cuerpo.length })) });
+});
+
+// Lo que el Hub rechazó con la clave de verdad y por qué. Los reintentos de una misma cotización (o de su PDF) son un renglón, con
+// el último motivo; `entro_at`: después entró bien, así que no hay nada que hacer. Lo que no trae id va suelto.
+type Rechazo = { id: number; at: string; que: 'cotizacion' | 'pdf'; cotizacion: string | null; numero: string | null; estado: number | null; campo: string | null; motivo: string; reintenta: boolean; veces: number; entro_at: string | null };
+stpConfigApi.get('/stp/rechazos', async (c) => {
+  requireRole(c.get('ctx'), 'admin');
+  const { results } = await c.env.DB.prepare("SELECT id, received_at, payload, result, ok FROM inbound_log WHERE source = 'stp' AND received_at >= ? ORDER BY received_at DESC, id DESC LIMIT 2000")
+    .bind(new Date(Date.now() - RECHAZO_DIAS * 86400_000).toISOString()).all<{ id: number; received_at: string; payload: string; result: string | null; ok: number }>();
+  const rechazos = new Map<string, Rechazo>(), entro = new Map<string, string>();
+  for (const r of results) {
+    const p = JSON.parse(r.payload) as Record<string, string | null>, res = JSON.parse(r.result ?? '{}') as Record<string, unknown>;
+    const que = p.pdf_de != null ? 'pdf' : 'cotizacion', cotizacion = (que === 'pdf' ? p.pdf_de : p.cotizacion) ?? null;
+    const k = cotizacion == null ? `suelto:${r.id}` : `${que}:${cotizacion}`;
+    const ya = rechazos.get(k);
+    // De la más nueva a la más vieja: el primer «ok» que aparece antes que un rechazo es posterior a él.
+    if (r.ok) { if (!ya && !entro.has(k)) entro.set(k, r.received_at); continue; }
+    if (ya) { ya.veces++; ya.numero ??= p.numero ?? null; continue; }
+    rechazos.set(k, {
+      id: r.id, at: r.received_at, que, cotizacion, numero: p.numero ?? null, estado: (res.estado as number) ?? null, campo: (res.campo as string) ?? null,
+      motivo: String(res.error ?? 'Sin detalle.'), reintenta: !!res.reintenta, veces: 1, entro_at: entro.get(k) ?? null,
+    });
+  }
+  return c.json({ dias: RECHAZO_DIAS, rechazos: [...rechazos.values()].slice(0, 50) });
 });
 
 // La clave se muestra una sola vez: se guarda solo su hash.

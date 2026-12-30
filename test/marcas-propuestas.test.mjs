@@ -30,3 +30,16 @@ test('en un grupo, cada marca una vez: en la empresa que más la nombra', () => 
   const r = candidatas(empresas, [...neg(3, 'Tamboril tazas', 'Tamboril gorras', 'Tamboril vasos', 'Ferrana kit', 'Ferrana agenda'), ...neg(4, 'Tamboril bolsas', 'Tamboril buzos', 'Ostral tazas', 'Ostral vasos')]);
   assert.deepEqual([nombres(r, 3), nombres(r, 4)], [['Ferrana', 'Tamboril'], ['Ostral']]);
 });
+
+test('una marca no se pierde porque otro cliente la nombró una vez, y las siglas, áreas y lugares no se proponen', () => {
+  const empresas = [{ id: 1, nombre: 'Grupo Lunaria', grupo: null, personas: [] }, { id: 2, nombre: 'Otra', grupo: null, personas: [] }];
+  const de = (company_id, ...textos) => textos.map((texto) => ({ company_id, texto, de: 'negocio' }));
+  const salen = candidatas(empresas, [
+    ...de(1, 'VASOS SOLARIX', 'GORRAS SOLARIX', 'REMERAS SOLARIX', 'BOLSAS SOLARIX', 'TAZAS LA MARMITA', 'KIT LA MARMITA', 'CINTAS TIP TOP', 'TERMOS TIP TOP',
+      'Materiales DPP', 'Cuadernos DPP', 'Boligrafos Cardio', 'Kit Cardio', 'REGALOS SAN TELMO', 'CHOMBAS SAN TELMO', 'Stand Alfa Brisa', 'Taza Alfa Brisa', 'Stand Brisa Norte', 'Taza Brisa Norte'),
+    ...de(2, 'Bolso Solarix')]);
+  const nombres = salen.map((c) => c.nombre);
+  for (const n of ['SOLARIX', 'LA MARMITA', 'TIP TOP']) assert.ok(nombres.includes(n), n);
+  assert.ok(!nombres.some((n) => /DPP|Cardio|TELMO|Bolsa/i.test(n)), nombres.join());
+  assert.equal(nombres.filter((n) => /Brisa/.test(n)).length, 1, nombres.join());
+});

@@ -22,7 +22,9 @@ Las marcas se ven en todas las empresas que **se miden junto**, sin repetirlas e
 ## Cómo se cargan sin ir de a una
 
 Una vez por semana, de noche, `proponerMarcas` mira los nombres de los negocios, los logos y los cargos de los contactos. Propone lo que se repite
-en un cliente y no aparece en ningún otro (`marcasPropuestas.ts`), solo si le encuentra dos o más. Se suman las que encontró «Información» y las
+en un cliente y casi no aparece en los demás (`marcasPropuestas.ts`), solo si le encuentra dos o más. Saca productos, áreas, siglas internas y lugares.
+Medido el 30/12/2026 con títulos reales de 16 clientes grandes: 36 de 54 propuestas eran marcas (dos de cada tres). Una marca nombrada una sola vez
+no se propone: se agrega a mano o la propone Claude. Se suman las que encontró «Información» y las
 que proponga Claude (`marcas_cambiar`, `proponer`). **Siempre las confirma una persona**, y lo descartado no vuelve.
 
 ## Permisos

@@ -627,7 +627,7 @@ async function confirmarAnulacion(c: { env: Env; req: { header: (k: string) => s
   if (ctx.source !== 'crm' || ctx.user.role !== 'admin' || props?.hs_pipeline_stage !== ORDER_ANULADO || c.req.header('x-confirmar') === 'anular' || !ids.length) return;
   const db = c.env.DB;
   const pedidos = (await db.prepare(`SELECT id, name, json_extract(props, '$.pedido_finnegans') AS fin, json_extract(props, '$.url_clickup') AS cu FROM records
-    WHERE object_type = 'order' AND id IN (SELECT value FROM json_each(?)) AND COALESCE(json_extract(props, '$.hs_pipeline_stage'), '') != ?`)
+    WHERE +object_type = 'order' AND id IN (SELECT value FROM json_each(?)) AND COALESCE(json_extract(props, '$.hs_pipeline_stage'), '') != ?`)
     .bind(JSON.stringify(ids), ORDER_ANULADO).all<{ id: number; name: string; fin: string | null; cu: string | null }>()).results;
   if (!pedidos.length) return;
   const arts = (await db.prepare(`SELECT estado, COUNT(*) AS n FROM produccion WHERE es_pdv = 0 AND record_id IN (SELECT value FROM json_each(?)) GROUP BY estado`)

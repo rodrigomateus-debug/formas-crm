@@ -53,7 +53,7 @@ Dónde se ve, en la tarjeta **Referidos** de la ficha (no hay una pantalla apart
 - **«Referido» y «Ejecutiva de cuentas» son dos opciones distintas** (30/12/2026). «Referido» es solo cuando alguien lo
   recomendó, y «Agregar referido» la pone sola. Si ya es cliente de la ejecutiva, va «Ejecutiva de cuentas». Hasta ese día el
   valor `Ejecutiva de cuentas` se leía «Referido» (así vino de HubSpot, que además lo copiaba del contacto al negocio).
-- Volver atrás: la migración 0248 anotó cada registro que cambió en `changes`, con `source = 'referido-0248'` y el valor
+- Volver atrás: la migración 0249 anotó cada registro que cambió en `changes`, con `source = 'referido-0249'` y el valor
   anterior. Se les devuelve ese valor, se saca la opción `Referido` y se vuelve a la etiqueta anterior de `Ejecutiva de
   cuentas` en Configuración → Propiedades, y se revierte el PR.
 - Pruebas: `test/referidos.test.mjs` y `test/pantalla-referidos.test.mjs`.

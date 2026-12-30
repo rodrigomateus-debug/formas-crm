@@ -3,13 +3,14 @@ import type { Ctx, Env, User } from './env';
 import { HttpError } from './env';
 import { updateRecord } from './records';
 import { guardarComprasGrupos } from './grupos';
+import { guardarAnios, type CompraAnio } from './comprasAnio';
 
 // Compras de cada cliente (Finnegans → empresas del CRM). El cálculo pesado (años de pedidos, dólar MEP, estado del
 // cliente) lo hace scripts/clientes.mjs en GitHub Actions cada noche; acá solo se le da la lista de empresas, el
 // histórico de facturas anterior a Finnegans y se aplican los resultados. Ver docs/CLIENTES.md.
 
 export const PROPS_COMPRAS = ['estado_cliente', 'estado_propio', 'fecha_ultima_compra', 'fecha_primera_compra', 'cantidad_de_compras', 'compra_historica_usd',
-  'compra_12m_usd', 'ticket_promedio_usd', 'cada_cuanto_compra', 'saldo_pendiente', 'saldo_vencido', 'vendedora_finnegans', 'unidad_finnegans'];
+  'compra_12m_usd', 'pedidos_12m', 'mejor_ano_usd', 'por_recuperar_usd', 'ticket_promedio_usd', 'cada_cuanto_compra', 'saldo_pendiente', 'saldo_vencido', 'vendedora_finnegans', 'unidad_finnegans'];
 // Datos de facturación que se completan si la empresa no los tiene (nunca se pisan).
 const COMPLETAR = ['cuit', 'codigo_de_finnegans', 'razon_social'];
 
@@ -61,6 +62,9 @@ export async function aplicarCompras(env: Env, body: { updates?: Update[]; limpi
     await updateRecord(db, ctx, 'company', u.id, props, { system: true, strict: false });
     if (before !== JSON.stringify(PROPS_COMPRAS.map((k) => props[k] ?? cur[k] ?? null))) actualizadas++;
   }
+  // Una corrida del script de antes no manda los años: no se tocan.
+  await guardarAnios(db, [...(body.updates ?? []).filter((u) => Array.isArray(u.props.anios) || u.props.estado_propio === null).map((u) => ({ id: u.id, anios: (u.props.anios as CompraAnio[]) ?? [] })),
+    ...(body.limpiar ?? []).map((id) => ({ id, anios: [] }))]);
   // Empresas que tenían compras calculadas y ya no cruzan con ningún cliente (por ejemplo, se corrigió el CUIT).
   for (const id of body.limpiar ?? []) {
     await updateRecord(db, ctx, 'company', id, Object.fromEntries(PROPS_COMPRAS.map((k) => [k, null])), { system: true, strict: false }).catch(() => undefined);

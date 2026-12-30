@@ -8,6 +8,11 @@ on:
   schedule:
     - cron: '41 9 * * *'   # todos los días a las 6:41 de Buenos Aires
   workflow_dispatch:
+    inputs:
+      probar:
+        description: 'Solo calcular y mostrar cantidades, sin escribir nada en el Hub'
+        type: boolean
+        default: false
 
 jobs:
   clientes:
@@ -21,6 +26,7 @@ jobs:
           node-version: 22
       - run: node scripts/clientes.mjs
         env:
+          DRY_RUN: ${{ inputs.probar && '1' || '' }}
           CRM_URL: ${{ vars.CRM_URL }}
           CRM_TOKEN: ${{ secrets.CRM_TOKEN }}
           FINNEGANS_CLIENT_ID: ${{ secrets.FINNEGANS_CLIENT_ID || secrets.FIN_CLIENT_ID }}

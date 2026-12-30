@@ -153,6 +153,8 @@ test('rotulador: la pantalla, en la compu y en el celular', { skip: navegador ? 
     const q = await ctx.newPage();
     q.setDefaultTimeout(15000);
     const fallas = []; q.on('pageerror', (e) => fallas.push(e.message));
+    // El peor caso del azar: los id nuevos empezarían con «h», como los de las entregas que vienen del Hub (docs/BUGS.md, 31).
+    await q.addInitScript(() => { const azar = Math.random; Math.random = () => (17 + azar()) / 36; });
     await q.addInitScript(() => { window.print = () => { (window.top.impreso ??= []).push([...document.querySelectorAll('.rotulo')].map((x) => x.textContent.replace(/\s+/g, ' '))); }; });
     const foto = async (n) => { if (process.env.CAPTURAS) { await q.waitForTimeout(500); await q.screenshot({ path: `${process.env.CAPTURAS}/rotulador-${donde}-${n}.png`, fullPage: true }); } };
     const ancho = async () => assert.ok(await q.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${donde}: no se sale a lo ancho`);

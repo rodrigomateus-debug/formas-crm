@@ -36,7 +36,7 @@ En Empresas, todos los usuarios de Formas ven **siempre el listado completo y qu
 enseguida a quién le corresponde una consulta. Vale en la lista, el tablero, el buscador de arriba, el celular y Claude.
 
 - **Las que no son de su perfil van en resumen**: nombre, dominio, razón social, CUIT, rubro, ubicación, grupo, unidad, relación, estado del cliente,
-  última compra y de quién es (`src/empresaResumen.ts`). Ni montos, ni saldos, ni teléfonos o mails, ni actividad. El servidor no manda el resto; en
+  última compra y de quién es (`src/empresaResumen.ts`). Ni montos ni cuántos pedidos hizo, ni saldos, ni teléfonos o mails, ni actividad. El servidor no manda el resto; en
   la lista esas columnas llevan un candado, y filtrar por ellas no trae empresas en resumen. No se seleccionan ni se editan.
 - **Actividad e historial**: entre las comerciales, los ve enteros solo quien la tiene asignada. Si una comercial tiene un negocio o un contacto propio en
   la empresa de otra, abre la ficha y ve lo que hizo ella y lo de sus registros; no los cambios, la conversación ni «Información».

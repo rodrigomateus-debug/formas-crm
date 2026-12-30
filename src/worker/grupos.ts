@@ -3,6 +3,7 @@ import { HttpError } from './env';
 import { associate, associationsOf, dissociate } from './associations';
 import { updateRecord } from './records';
 import { visibleSql } from './alcance';
+import { comprasPorAnio } from './comprasAnio';
 
 // Grupos de empresas (pedido de Rodrigo del 30/11/2026: «DeltaPatagonia es una razón social de Gulf; están separadas porque
 // son dominios distintos y no necesariamente DeltaPatagonia va a ser únicamente Gulf en el futuro. Que haya dos versiones:
@@ -116,7 +117,8 @@ export async function vistaGrupo(db: D1Database, companyId: number, hidden: stri
     estado_propio: (r.props.estado_propio as string) ?? null, compra_12m_usd: (r.props.compra_12m_usd as number) ?? null, fecha_ultima_compra: (r.props.fecha_ultima_compra as string) ?? null,
   });
   const relacionadas = [...asociadas.map((r) => fila(r)), ...extra.map(fila)].sort((x, y) => Number(y.modo === 'junto') - Number(x.modo === 'junto'));
-  return { grupo, relacionadas };
+  // anios: lo que compró esta empresa sola cada año (los del grupo van en grupo.compras).
+  return { grupo, relacionadas, anios: await comprasPorAnio(db, companyId) };
 }
 
 // «Del grupo»: los negocios o pedidos de todas las empresas del grupo (los que ve quien mira), con de qué empresa son.

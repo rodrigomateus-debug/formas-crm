@@ -45,7 +45,7 @@ const LISTAS_PROPIAS = new Set(['order:hs_pipeline_stage', 'deal:motivo_de_cierr
 
 // Propiedades que llena el CRM (Finnegans, ClickUp, sus reglas): HubSpot no las pisa aunque también las tenga.
 const CRM_PROPIAS = new Set([
-  'company:cada_cuanto_compra', 'company:cantidad_de_compras', 'company:compra_12m_usd', 'company:compra_historica_usd', 'company:estado_cliente',
+  'company:cada_cuanto_compra', 'company:cantidad_de_compras', 'company:compra_12m_usd', 'company:compra_historica_usd', 'company:pedidos_12m', 'company:mejor_ano_usd', 'company:por_recuperar_usd', 'company:estado_cliente',
   'company:fecha_primera_compra', 'company:fecha_ultima_compra', 'company:saldo_pendiente', 'company:saldo_vencido', 'company:ticket_promedio_usd',
   'company:tipo_de_relacion', 'company:unidad_finnegans', 'company:unidades_de_negocio', 'company:vendedora_finnegans', 'company:proveedor_de',
   'contact:tipo_de_relacion', 'deal:monto_a_mano',

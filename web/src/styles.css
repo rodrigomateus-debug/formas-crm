@@ -968,6 +968,11 @@ table.grid th .col-menu:hover { background: var(--ui-line); color: var(--accent-
 .ec-perdido { background: var(--ui-negative-soft); color: var(--ui-negative-ink); --dot: var(--ui-negative); }
 .ec-dormido { background: var(--ui-surface-sunken); color: var(--ui-ink-2); --dot: var(--ui-ink-3); }
 .compras { display: grid; gap: 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.compras-anios { margin-top: 2px; padding-top: 8px; border-top: 1px solid var(--line); }
+.compras-anios table { width: 100%; border-collapse: collapse; }
+.compras-anios th { font-size: 12px; font-weight: 500; color: var(--muted); text-align: right; padding: 0 0 4px; }
+.compras-anios td { text-align: right; padding: 3px 0; }
+.compras-anios th:first-child, .compras-anios td:first-child { text-align: left; }
 .compras-row { display: flex; justify-content: space-between; gap: 12px; }
 .compras-row.bad { color: var(--bad); font-weight: 600; }
 .compras-sub { display: grid; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }

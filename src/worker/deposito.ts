@@ -215,7 +215,7 @@ export async function diaDeposito(db: D1Database, user: User, fecha?: string): P
   const hoy = fecha || hoyBsAs();
   const manana = proximoHabil(hoy);
   const desde = masDias(hoy, -7);
-  const v = await vistaCronograma(db, user, { desde, hasta: manana });
+  const v = await vistaCronograma(db, user, { desde, hasta: manana, sinListos: true });
   // Hoy y mañana, todo (lo hecho también, para que se vea qué salió); de los días anteriores, lo que quedó sin hacer.
   // De los anteriores también lo hecho que Logística todavía no verificó: «Para verificar» mira toda la semana (crítica del
   // 16/12/2026, punto 13). Para la mesa eso ya está terminado.
@@ -276,7 +276,7 @@ export async function buscarPdv(db: D1Database, user: User, q: unknown): Promise
   if (fechas.length) {
     const hasta = fechas.at(-1)!;
     const desde = fechas[0] < masDias(hasta, -199) ? masDias(hasta, -199) : fechas[0];
-    const v = await vistaCronograma(db, user, { desde, hasta });
+    const v = await vistaCronograma(db, user, { desde, hasta, sinListos: true });
     tarjetas = tarjetasDeposito(v.movimientos.filter((m) => m.pdv_task === cab.task_id));
     await Promise.all([conChat(db, user, tarjetas), conControl(db, tarjetas), conPersonas(db, tarjetas), conRenglones(db, tarjetas), conBocetos(db, tarjetas), conEntranAntes(db, tarjetas.flatMap((t) => t.productos))]);
   }
@@ -529,7 +529,7 @@ async function tarjetaActual(db: D1Database, user: User, clave: unknown) {
   if (!veDeposito(user)) throw new HttpError(403, 'Hoy en el depósito es de los perfiles Depósito, Logística y Producción.');
   const fecha = String(clave ?? '').split('|')[0];
   if (!esDia(fecha)) throw new HttpError(400, 'Esa tarjeta no se reconoce.');
-  const v = await vistaCronograma(db, user, { desde: fecha, hasta: fecha });
+  const v = await vistaCronograma(db, user, { desde: fecha, hasta: fecha, sinListos: true });
   const t = tarjetasDeposito(v.movimientos.filter((m) => m.fecha === fecha)).find((x) => x.clave === clave);
   if (!t) throw new HttpError(404, 'No está esa tarjeta (puede que la hayan cambiado): actualizá la pantalla.');
   return t;

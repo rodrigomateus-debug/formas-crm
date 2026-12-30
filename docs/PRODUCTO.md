@@ -11,6 +11,7 @@ Leerlo antes de sumar o cambiar una función. Cómo se ve está en [DISENO.md](D
 - Una propuesta siempre deja decir que no, elegir otra cosa o posponerla. Lo que ya se resolvió no vuelve a aparecer.
 - Antes de sumar una pantalla, ver si alcanza con una que ya existe.
 - Los botones conservan su nombre y su lugar. Las vistas y el orden que guardó cada uno se respetan.
+- En el Cronograma, un pedido listo para entregar no se repite: lo que le falta se anota en la tarjeta que ya está a la vista ([CRONOGRAMA.md](CRONOGRAMA.md)).
 
 ## Sugerir, no decidir
 

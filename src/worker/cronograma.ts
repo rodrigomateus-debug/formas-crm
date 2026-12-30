@@ -550,6 +550,26 @@ export async function colgados(db: D1Database): Promise<Movimiento[]> {
   return movs;
 }
 
+// ---------- Listos para entregar que no están a la vista (pedido de Rodrigo del 29/12/2026) ----------
+// Lo que ya se puede entregar, todavía no se entregó y no está en la semana que se mira: lo que no tiene fecha y lo que tiene
+// una de antes o de después. Primero lo que no tiene fecha y después por fecha, de la más vieja a la más lejana. De un pedido
+// que va en partes (o a varios lugares), solo las que faltan, cada una con su día. No va lo que ya se ve en otro lado: los
+// días de la semana (`aLaVista`) ni Colgados. El texto es el del índice parcial produccion_listos (migración 0245).
+const LISTOS_SQL = "a.estado IN ('listo para entergar', 'listo para entregar', 'parcial entregado')";
+export type Listo = Omit<Movimiento, 'fecha'> & { fecha: string | null };
+async function listosFuera(db: D1Database, aLaVista: Set<string>): Promise<Movimiento[]> {
+  const { results } = await db.prepare(`${SELECT_MOV} AND ${LISTOS_SQL} AND (p.record_id IS NULL OR r.id IS NOT NULL)`).all<FilaMov>();
+  if (!results.length) return [];
+  const filas = results.map((f) => (f.entrega_real || f.pdv_entrega ? f : { ...f, entrega_real: SIN_FECHA }));
+  const { results: hechos } = await db.prepare("SELECT task_id, tipo, user_id FROM cronograma_hechos WHERE tipo = 'entrega' AND task_id IN (SELECT value FROM json_each(?))")
+    .bind(JSON.stringify(filas.map((f) => f.task_id))).all<{ task_id: string; tipo: string; user_id: number | null }>();
+  const entregas = armar(filas, new Map(), new Map(hechos.map((h) => [`${h.task_id}:${h.tipo}`, h])), new Map(), '0000-00-00', '9999-12-31').filter((m) => m.tipo === 'entrega');
+  // SIN_FECHA es posterior a cualquier día: para ordenar, lo que no tiene fecha va primero.
+  const orden = (m: Movimiento) => (m.fecha === SIN_FECHA ? '' : m.fecha);
+  return (await repartirEntregas(db, entregas, new Map())).filter((m) => !m.hecho && !aLaVista.has(m.id)).map((m) => ({ ...m, avisos: [] }))
+    .sort((a, b) => orden(a).localeCompare(orden(b)) || String(a.npdv ?? '').localeCompare(String(b.npdv ?? '')) || a.id.localeCompare(b.id));
+}
+
 // Que los colgados no se olviden (estados de despacho, etapa 3; pedido de Logística del 19/11/2026). Corre cada hora:
 // - Si se destrabó lo que lo colgó (todos sus movimientos quedan listos o remitidos: entró el pago, llegó la mercadería),
 //   a Logística le llega «ya se puede reprogramar». Una vez; si se vuelve a trabar y se destraba, de nuevo.
@@ -736,8 +756,9 @@ async function ponerDominios(db: D1Database, movs: Movimiento[]) {
 // más ancho (`rd`–`rh`).
 // `contar`: otra manera de contar la barra de semanas (la vendedora cuenta solo sus entregas, cronogramaVentas.ts); si
 // devuelve null, se cuenta todo.
+// `sinListos`: sin «Listos para entregar» (el Depósito, que no los muestra: una consulta menos).
 export type DiaResumen = { total: number; pendientes: number; atrasados: number; entregas?: number; encargos?: number };
-export async function vistaCronograma(db: D1Database, user: User, q: { desde: string; hasta: string; rd?: string; rh?: string },
+export async function vistaCronograma(db: D1Database, user: User, q: { desde: string; hasta: string; rd?: string; rh?: string; sinListos?: boolean },
   contar?: (movs: Movimiento[], encs: EncargoDia[], hoy: string) => Promise<Record<string, DiaResumen> | null>) {
   if (!esDia(q.desde) || !esDia(q.hasta) || q.hasta < q.desde) throw new HttpError(400, 'Faltan las fechas (desde y hasta, AAAA-MM-DD).');
   const rd = esDia(q.rd) && q.rd < q.desde ? q.rd : q.desde;
@@ -754,15 +775,14 @@ export async function vistaCronograma(db: D1Database, user: User, q: { desde: st
     d.total++;
     if (!m.hecho) { d.pendientes++; if (m.fecha < hoy) d.atrasados++; }
   }
-  const [notas, sinFecha] = await Promise.all([
+  const deLaSemana = movs.filter((m) => m.fecha >= q.desde && m.fecha <= q.hasta);
+  const [notas, fuera] = await Promise.all([
     db.prepare('SELECT id, fecha, texto, hecho, user_id FROM cronograma_notas WHERE fecha BETWEEN ? AND ? ORDER BY id').bind(rd, rh).all<{ id: number; fecha: string; texto: string; hecho: number; user_id: number | null }>(),
-    db.prepare(`${SELECT_MOV} AND a.estado IN ('listo para entergar', 'listo para entregar') AND COALESCE(a.entrega_real, p.entrega_real) IS NULL
-      ORDER BY p.npdv LIMIT 150`).all<FilaMov>(),
+    q.sinListos ? [] : listosFuera(db, new Set([...deLaSemana, ...colg].map((m) => m.id))),
   ]);
   if (!propios) for (const n of notas.results) { const d = (dias[n.fecha] ??= { total: 0, pendientes: 0, atrasados: 0 }); d.total++; if (!n.hecho) { d.pendientes++; if (n.fecha < hoy) d.atrasados++; } }
-  const deLaSemana = movs.filter((m) => m.fecha >= q.desde && m.fecha <= q.hasta);
   const encargos = encs.filter((e) => e.fecha >= q.desde && e.fecha <= q.hasta);
-  const [, , quienes, horas] = await Promise.all([ponerDominios(db, deLaSemana), ponerChoferes(db, deLaSemana, encargos, q.desde, q.hasta), choferesYExpresos(db),
+  const [, , quienes, horas] = await Promise.all([ponerDominios(db, [...deLaSemana, ...fuera]), ponerChoferes(db, deLaSemana, encargos, q.desde, q.hasta), choferesYExpresos(db),
     horasDelDia(db, q.desde, q.hasta), ponerDominios(db, colg)]);
   for (const m of deLaSemana) if (!llega(m.tipo)) m.parada = claveParada(m);
   // La hora fijada en la ruta del día, en la tarjeta de su parada (un pedido que va a varias direcciones: la primera).
@@ -771,15 +791,15 @@ export async function vistaCronograma(db: D1Database, user: User, q: { desde: st
     for (const m of deLaSemana) if (!llega(m.tipo)) m.hora = texto(m.fecha, claveParada(m));
     for (const e of encargos) e.hora = texto(e.fecha, e.parada);
   }
+  const listos: Listo[] = fuera.map((m) => ({ ...m, fecha: m.fecha === SIN_FECHA ? null : m.fecha }));
   return {
     hoy, desde: q.desde, hasta: q.hasta,
     movimientos: deLaSemana, encargos, colgados: colg,
     notas: notas.results.filter((n) => n.fecha >= q.desde && n.fecha <= q.hasta),
-    feriados: Object.fromEntries(feriados), dias,
-    sin_fecha: sinFecha.results.map((f) => ({
-      task_id: f.task_id, pdv_task: f.pdv_task, npdv: f.pdv_npdv ?? f.npdv, cliente: f.cliente ?? f.pdv_cliente, unidad: f.pdv_unidad ?? f.unidad,
-      record_id: f.pdv_record ?? f.record_id, articulo: f.es_pdv ? '' : nombreArticulo(f.nombre), cantidad: f.cantidad, owner_id: f.owner_id ?? null, ...talleDe(f),
-    })),
+    feriados: Object.fromEntries(feriados), dias, listos,
+    // Lo mismo que `listos`, solo lo que no tiene fecha: para las pantallas que quedaron abiertas de antes.
+    sin_fecha: listos.filter((m) => !m.fecha).map((m) => ({ task_id: m.task_id, pdv_task: m.pdv_task, npdv: m.npdv, cliente: m.cliente, unidad: m.unidad,
+      record_id: m.record_id, articulo: m.articulo, cantidad: m.cantidad, owner_id: m.owner_id ?? null, talle: m.talle, grupo: m.grupo, producto: m.producto })),
     choferes: quienes.choferes, expresos: quienes.expresos.map((x) => x.nombre),
     puede_editar: puedeEditarCronograma(user),
   };
@@ -789,14 +809,14 @@ export async function vistaCronograma(db: D1Database, user: User, q: { desde: st
 // separados por coma; «sin», los pedidos sin comercial). Los encargos, los que pidió esa persona en Recorridos. Se aplica
 // después de lo que ve cada perfil: lo de los demás que la vendedora ve en general no tiene comercial y no pasa, así que
 // nunca le muestra más que lo suyo.
-export function filtrarPorComercial<V extends { movimientos: Movimiento[]; colgados: Movimiento[]; encargos: EncargoDia[]; sin_fecha: Array<{ owner_id?: number | null }> }>(v: V, comercial: string | undefined): V {
+export function filtrarPorComercial<V extends { movimientos: Movimiento[]; colgados: Movimiento[]; encargos: EncargoDia[]; listos: Listo[]; sin_fecha: Array<{ owner_id?: number | null }> }>(v: V, comercial: string | undefined): V {
   const claves = String(comercial ?? '').split(',').map((x) => x.trim()).filter(Boolean);
   if (!claves.length) return v;
   const ids = new Set(claves.map(Number).filter((n) => Number.isInteger(n) && n > 0)), sin = claves.includes('sin');
   const pasa = (m: { owner_id?: number | null; ajeno?: boolean }) => !m.ajeno && (m.owner_id ? ids.has(Number(m.owner_id)) : sin);
   return {
     ...v,
-    movimientos: v.movimientos.filter(pasa), colgados: v.colgados.filter(pasa), sin_fecha: v.sin_fecha.filter(pasa),
+    movimientos: v.movimientos.filter(pasa), colgados: v.colgados.filter(pasa), listos: v.listos.filter(pasa), sin_fecha: v.sin_fecha.filter(pasa),
     encargos: v.encargos.filter((e) => !e.ajeno && e.user_id != null && ids.has(Number(e.user_id))),
   };
 }

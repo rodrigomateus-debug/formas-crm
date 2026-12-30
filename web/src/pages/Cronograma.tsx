@@ -67,13 +67,13 @@ export interface Mov {
   owner_id?: number | null;   // el comercial: el dueño del pedido (filtro «Comercial»)
 }
 export interface Nota { id: number; fecha: string; texto: string; hecho: number }
-export interface SinFecha { task_id: string; pdv_task: string; npdv: string | null; cliente: string | null; unidad: string | null; record_id: number | null; articulo: string; cantidad: number | null;
-  talle?: string | null; grupo?: string | null; producto?: string | null; owner_id?: number | null }
+// Una entrega lista que no está en la semana a la vista ni en Colgados (cronograma.ts, listosFuera). Sin fecha: null.
+export type Listo = Omit<Mov, 'fecha'> & { fecha: string | null };
 // Para la vendedora (`solo_lo_suyo`), solo sus entregas (una por PDV) y sus encargos (pedido de Rodrigo del 3/12/2026).
 interface DiaResumen { total: number; pendientes: number; atrasados: number; entregas?: number; encargos?: number }
 export interface Vista {
   hoy: string; desde: string; hasta: string; movimientos: Mov[]; notas: Nota[]; feriados: Record<string, string>; dias: Record<string, DiaResumen>;
-  sin_fecha: SinFecha[]; puede_editar: boolean; choferes?: string[]; expresos?: string[];
+  listos?: Listo[]; puede_editar: boolean; choferes?: string[]; expresos?: string[];
   encargos?: Encargo[];   // lo que pidió alguien al recorrido de cada día (Recorridos)
   colgados?: Mov[];       // lo que no se pudo hacer y quedó pendiente, con su motivo: la misma columna en todas las semanas
   // Perfil Ventas (cronogramaVentas.ts): lo suyo con todo el detalle y lo de los demás en general (`ajeno`). Sin la Ruta del día.
@@ -270,16 +270,19 @@ export default function CronogramaPage() {
   const dias = [0, 1, 2, 3, 4, ...finDeSemana].map((i) => sumar(semana, i));
   const puede = !!v?.puede_editar;
   const colgSinTipo = useMemo(() => (v?.colgados ?? []).filter((m) => coincide(m, q) && deUnidad(m.unidad) && deComercial(m)), [v, q, unidades, comerciales]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // «Listos para entregar»: con los mismos filtros. Son todas entregas pendientes.
+  const listosSinTipo = useMemo(() => deListos(v?.listos ?? []).filter((m) => coincide(m, q) && deUnidad(m.unidad) && deComercial(m)), [v, q, unidades, comerciales]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const listos = deTipo('entrega') ? listosSinTipo : [];
   const colg = useMemo(() => colgSinTipo.filter((m) => deTipo(m.tipo)), [colgSinTipo, tipos]);   // eslint-disable-line react-hooks/exhaustive-deps
   // Estados de despacho: la dirección de la parada de una tarjeta (llega aparte) y a quién le toca cada una.
   const dirDe = (t: Tarjeta) => (t.parada && t.movs[0]?.parada ? dirs[`${t.fecha}|${t.movs[0].parada}`] : undefined);
   const pasaToca = (t: Tarjeta) => { const r = despachoTarjeta(t, dirDe(t))?.quien; return !toca.length || (!!r && toca.includes(r)); };
-  // Cuántas tarjetas hay de cada tipo (de la semana y colgadas), con los demás filtros puestos.
+  // Cuántas tarjetas hay de cada tipo (de la semana, colgadas y listas de otras semanas), con los demás filtros puestos.
   const porTipo = useMemo(() => {
     const n: Record<string, number> = { X: encsSinTipo.length };
-    for (const t of [...tarjetas(sinTipo), ...tarjetas(colgSinTipo).map((x) => ({ ...x, parada: false }))]) if (pasaToca(t)) { const k = carrilDe(t.tipo).k; n[k] = (n[k] ?? 0) + 1; }
+    for (const t of [...tarjetas(sinTipo), ...tarjetas(colgSinTipo).map((x) => ({ ...x, parada: false })), ...tarjetasListos(listosSinTipo)]) if (pasaToca(t)) { const k = carrilDe(t.tipo).k; n[k] = (n[k] ?? 0) + 1; }
     return n;
-  }, [sinTipo, colgSinTipo, encsSinTipo, toca, dirs]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sinTipo, colgSinTipo, listosSinTipo, encsSinTipo, toca, dirs]);   // eslint-disable-line react-hooks/exhaustive-deps
   // Los comerciales para elegir: los de lo que se ve esta semana (tarjetas de la semana, colgados y encargos), con cuántas
   // tarjetas tiene cada uno con los demás filtros puestos. La vendedora solo tiene el detalle de lo suyo (y de quienes ve):
   // no puede elegir a nadie más. Lo ya elegido queda en la lista aunque esta semana no tenga nada.
@@ -288,7 +291,7 @@ export default function CronogramaPage() {
     const n = new Map<string, number>();
     const contar = (k: string) => n.set(k, (n.get(k) ?? 0) + 1);
     const base = (m: Mov) => coincide(m, q) && deUnidad(m.unidad) && deTipo(m.tipo) && (!pendientes || !m.hecho) && !m.ajeno;
-    for (const t of [...tarjetas(v.movimientos.filter(base)), ...tarjetas((v.colgados ?? []).filter(base)).map((x) => ({ ...x, parada: false }))])
+    for (const t of [...tarjetas(v.movimientos.filter(base)), ...tarjetas((v.colgados ?? []).filter(base)).map((x) => ({ ...x, parada: false })), ...tarjetasListos(deListos(v.listos ?? []).filter(base))])
       if (pasaToca(t)) contar(t.movs[0]?.owner_id ? String(t.movs[0].owner_id) : 'sin');
     if (!unidades.length && (!tipos.length || tipos.includes('X'))) for (const e of v.encargos ?? []) if (!e.ajeno && e.user_id != null && coincideEnc(e, q) && (!pendientes || e.estado !== 'hecho')) contar(String(e.user_id));
     for (const k of comerciales) if (!n.has(k)) n.set(k, 0);
@@ -303,12 +306,12 @@ export default function CronogramaPage() {
   }, [v, q, unidades, tipos, pendientes, toca, dirs, comerciales, meta]);   // eslint-disable-line react-hooks/exhaustive-deps
   const porRol = useMemo(() => {
     const n: Partial<Record<Rol, number>> = {};
-    for (const t of [...tarjetas(movs), ...tarjetas(colg).map((x) => ({ ...x, parada: false }))]) {
+    for (const t of [...tarjetas(movs), ...tarjetas(colg).map((x) => ({ ...x, parada: false })), ...tarjetasListos(listos)]) {
       const r = despachoTarjeta(t, t.parada && t.movs[0]?.parada ? dirs[`${t.fecha}|${t.movs[0].parada}`] : undefined)?.quien;
       if (r) n[r] = (n[r] ?? 0) + 1;
     }
     return n;
-  }, [movs, colg, dirs]);
+  }, [movs, colg, listosSinTipo, tipos, dirs]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // Lo de un día, con los filtros puestos: sus movimientos, encargos y notas, y cuántos faltan (en la semana y en el día).
   const delDiaDe = (d: string) => {
@@ -322,7 +325,9 @@ export default function CronogramaPage() {
   async function mover(ids: string[], tipo: Tipo, fecha: string, pdv: string, dirs?: Array<number | null>) {
     // Es este movimiento: el del artículo o, en un pedido que va a varios lugares, la entrega de ese lugar.
     const es = (m: Mov) => m.tipo === tipo && ids.some((id, i) => id === m.task_id && (dirs?.[i] ?? null) === (m.dir ?? null));
-    setDatos((d) => d && { ...d, movimientos: d.movimientos.map((m) => (es(m) ? { ...m, fecha } : m)), sin_fecha: d.sin_fecha.filter((s) => !ids.includes(s.task_id)),
+    // Lo que sale de «Listos para entregar» pasa enseguida a su día, si es de esta semana.
+    setDatos((d) => d && { ...d, movimientos: [...d.movimientos.map((m) => (es(m) ? { ...m, fecha } : m)), ...deListos(d.listos ?? []).filter((m) => es(m) && fecha >= d.desde && fecha <= d.hasta).map((m) => ({ ...m, fecha }))],
+      listos: (d.listos ?? []).filter((m) => !es({ ...m, fecha: '' })),
       colgados: (d.colgados ?? []).filter((m) => !es(m)) });
     try {
       for (let i = 0; i < ids.length; i += 25) await http('POST', '/cronograma/mover', { ids: ids.slice(i, i + 25), dirs: dirs?.slice(i, i + 25), tipo, fecha });
@@ -333,7 +338,8 @@ export default function CronogramaPage() {
   // Deja un movimiento en «Colgados», con el motivo: sale de su día y al responsable del pedido le llega el aviso.
   async function colgar(a: { ids: string[]; dirs?: Array<number | null>; tipo: Tipo; pdv: string }, motivo: string) {
     setColgando(null);
-    setDatos((d) => d && { ...d, movimientos: d.movimientos.filter((m) => !(m.tipo === a.tipo && a.ids.some((id, i) => id === m.task_id && (a.dirs?.[i] ?? null) === (m.dir ?? null)))) });
+    const queda = (m: Pick<Mov, 'tipo' | 'task_id' | 'dir'>) => !(m.tipo === a.tipo && a.ids.some((id, i) => id === m.task_id && (a.dirs?.[i] ?? null) === (m.dir ?? null)));
+    setDatos((d) => d && { ...d, movimientos: d.movimientos.filter(queda), listos: (d.listos ?? []).filter(queda) });
     try {
       const avisados = new Set<string>();
       for (let i = 0; i < a.ids.length; i += 25) (await http<{ avisados: string[] }>('POST', '/cronograma/colgar', { ids: a.ids.slice(i, i + 25), dirs: a.dirs?.slice(i, i + 25), tipo: a.tipo, motivo })).avisados.forEach((x) => avisados.add(x));
@@ -636,8 +642,10 @@ export default function CronogramaPage() {
           )}
           {horaDe && <ModalHora t={horaDe} onCerrar={() => setHoraDe(null)} onListo={() => { setHoraDe(null); void cargar(); }} />}
           {enviando && <ModalEnviado m={enviando} onCerrar={() => setEnviando(null)} onListo={() => { setEnviando(null); void cargar(); }} />}
-          {v && vista === 'semana' && deTipo('entrega') && <SinFecha items={v.sin_fecha.filter((s) => coincide(s, q) && deUnidad(s.unidad) && deComercial(s))} puede={puede}
-            onArrastrar={(a) => { arrastre.current = a; if (!a) setSobre(null); }} onMover={(ids, f, pdv) => mover(ids, 'entrega', f, pdv)} onAbrir={setPreview} />}
+          {v && vista === 'semana' && <Listos ts={tarjetasListos(listos).filter(pasaToca)} hoy={v.hoy} puede={puede} onAbrir={abrirTarjeta}
+            onArrastrar={(t) => { arrastre.current = t ? { ...idsYLugares(t.movs), tipo: 'entrega', de: t.fecha || null, pdv: t.pdv } : null; if (!t) setSobre(null); }}
+            onMover={(t, f) => { const { ids, dirs: ds } = idsYLugares(t.movs); void mover(ids, 'entrega', f, t.pdv, ds); }}
+            onSemana={(d) => { setCentro(lunesDe(d)); ir({ semana: lunesDe(d), dia: null }); }} />}
         </>
       )}
 
@@ -1498,43 +1506,65 @@ function Feriado({ dia, nombre, puede, onCambio }: { dia: string; nombre?: strin
   ) : <button type="button" className="cr-agregar feriado" onClick={() => setAbierto(true)}>Marcar feriado</button>;
 }
 
-// Listos para entregar que todavía no tienen fecha: se arrastran al día, o se les elige la fecha.
-function SinFecha({ items, puede, onArrastrar, onMover, onAbrir }: {
-  items: SinFecha[]; puede: boolean; onArrastrar: (a: { ids: string[]; tipo: Tipo; de: string | null; pdv: string } | null) => void;
-  onMover: (ids: string[], fecha: string, pdv: string) => void; onAbrir: (id: number) => void;
+// Listos para entregar (pedido de Rodrigo del 29/12/2026): lo que ya se puede entregar, todavía no se entregó y no está en la
+// semana a la vista, porque no tiene fecha o porque es de otra semana. Primero lo que no tiene fecha y después por fecha. Se
+// arrastra al día, o se le elige la fecha; la fecha lleva a su semana. Va en un solo renglón que se corre para los costados,
+// así la semana no pierde lugar, y se puede cerrar (queda como lo dejó cada uno; en una pantalla baja arranca cerrada).
+const LISTOS_ABIERTA = 'cronograma.listos';
+const listosAbierta = () => { try { const x = localStorage.getItem(LISTOS_ABIERTA); if (x) return x === '1'; } catch { /* sin memoria */ } return !window.matchMedia('(min-width: 861px) and (max-height: 820px)').matches; };
+export const deListos = (ls: Listo[]): Mov[] => ls.map((m) => ({ ...m, fecha: m.fecha ?? '' }));
+// Una tarjeta por PDV y día, en el orden en que llegan (el del servidor): sin fecha primero y después por fecha.
+export const tarjetasListos = (movs: Mov[]) => tarjetas(movs).map((t) => ({ ...t, parada: false })).sort((a, b) => a.fecha.localeCompare(b.fecha) || a.pdv.localeCompare(b.pdv));
+// Cuántas hay de cada una: «2 sin fecha · 3 atrasadas · 5 más adelante».
+export function resumenListos(ts: Tarjeta[], hoy: string) {
+  const sin = ts.filter((t) => !t.fecha).length, atr = ts.filter((t) => t.fecha && t.fecha < hoy).length, otras = ts.length - sin - atr;
+  return { sin, atr, otras };
+}
+function Listos({ ts, hoy, puede, onArrastrar, onMover, onAbrir, onSemana }: {
+  ts: Tarjeta[]; hoy: string; puede: boolean; onArrastrar: (t: Tarjeta | null) => void; onMover: (t: Tarjeta, fecha: string) => void; onAbrir: (t: Tarjeta) => void; onSemana: (dia: string) => void;
 }) {
-  const grupos = useMemo(() => {
-    const m = new Map<string, SinFecha[]>();
-    for (const s of items) m.set(s.pdv_task, [...(m.get(s.pdv_task) ?? []), s]);
-    return [...m.values()];
-  }, [items]);
-  if (!grupos.length) return null;
+  const [abierta, setAbierta] = useState(listosAbierta);
+  if (!ts.length) return null;
+  const { sin, atr, otras } = resumenListos(ts, hoy);
+  const cambiar = () => { try { localStorage.setItem(LISTOS_ABIERTA, abierta ? '0' : '1'); } catch { /* sin memoria */ } setAbierta(!abierta); };
   return (
-    <section className="cr-bandeja cr-k-E">
-      <div className="cr-bandeja-tit"><div className="eyebrow">Listos para entregar, sin fecha</div><div className="muted small">{puede ? 'Arrastralos al día que corresponda' : `${grupos.length} PDV`}</div></div>
-      {grupos.map((g) => {
-        const pdv = `PDV ${g[0].npdv ?? '—'}`, ids = g.map((x) => x.task_id);
-        return (
-          <article key={g[0].pdv_task} className={`cr-tarjeta${g[0].record_id ? ' abre' : ''}`} draggable={puede}
-            onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', pdv); } catch { /* no hace falta */ } onArrastrar({ ids, tipo: 'entrega', de: null, pdv }); }}
-            onDragEnd={() => onArrastrar(null)}
-            onClick={(e) => { if (g[0].record_id && !(e.target as HTMLElement).closest('button, .popover, [role="dialog"]')) onAbrir(g[0].record_id); }}>
-            <div className="cr-t-quien">{lindo(g[0].cliente) || pdv}</div>
-            <div className="cr-t-linea">{unidadDeTexto(g[0].unidad) && <UnidadBadge k={unidadDeTexto(g[0].unidad)!} compact />}<span className="cr-t-pdv num">{pdv}</span></div>
-            {/* Una prenda en varios talles, en un renglón con sus talles (talles.ts). */}
-            {(() => {
-              const es = juntarTalles(g.filter((x) => x.articulo));
-              return <>
-                {es.slice(0, 3).map((e) => (e.k === 'uno' ? <div key={e.x.task_id} className="cr-t-item">{cantidad(e.x)}</div>
-                  : <div key={e.clave} className="cr-t-item">{cantidad({ cantidad: e.xs.reduce((n, x) => n + (x.cantidad ?? 0), 0), articulo: e.xs[0].producto || e.xs[0].articulo })}
-                    <span className="muted"> ({textoTalles(e.xs)})</span></div>))}
-                {es.length > 3 && <div className="cr-t-item muted">+ {es.length - 3} más</div>}
-              </>;
-            })()}
-            {puede && <div className="cr-t-acc"><SelectorFecha valor={null} onElegir={(f) => f && onMover(ids, f, pdv)} label="Ponerle fecha de entrega" className="cr-mini" title="Ponerle fecha de entrega"><Icon name="calendar" size={13} /></SelectorFecha></div>}
-          </article>
-        );
-      })}
+    <section className="cr-listos cr-k-E" aria-label="Listos para entregar">
+      <button type="button" className="cr-listos-cab" aria-expanded={abierta} onClick={cambiar} title={abierta ? 'Cerrar la barra' : 'Ver los pedidos'}>
+        <span className={`flecha${abierta ? '' : ' cerrada'}`}><Icon name="down" size={14} /></span>
+        <b>Listos para entregar</b><span className="num">{ts.length}</span>
+        <span className="cr-listos-res">{[sin > 0 && <span key="s">{sin} sin fecha</span>, atr > 0 && <span key="a" className="overdue">{atr} atrasado{atr === 1 ? '' : 's'}</span>,
+          otras > 0 && <span key="o">{otras} de otras semanas</span>].filter(Boolean)}</span>
+        {abierta && puede && <span className="cr-listos-ayuda">Arrastralos al día que corresponda</span>}
+      </button>
+      {abierta && (
+        <div className="cr-listos-fila">
+          {ts.map((t) => {
+            const m = t.movs[0], tarde = !!t.fecha && t.fecha < hoy;
+            const es = juntarTalles(t.movs.filter((x) => x.articulo), (x) => `${x.grupo}|${x.dir ?? ''}`);
+            return (
+              <article key={t.key} className={`cr-tarjeta${t.record_id ? ' abre' : ''}`} draggable={puede}
+                onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', t.pdv); } catch { /* no hace falta */ } onArrastrar(t); }}
+                onDragEnd={() => onArrastrar(null)}
+                onClick={(e) => { if (t.record_id && !(e.target as HTMLElement).closest('button, .popover, [role="dialog"]')) onAbrir(t); }}>
+                <div className="cr-t-quien" title={t.titulo}><span>{t.titulo}</span></div>
+                <div className="cr-t-linea">{unidadDeTexto(m.unidad) && <UnidadBadge k={unidadDeTexto(m.unidad)!} compact />}<span className="cr-t-pdv num">{t.pdv}</span>
+                  {t.fecha ? <button type="button" className={`cr-listos-dia${tarde ? ' overdue' : ''}`} onClick={() => onSemana(t.fecha)} title={`Ir a la semana del ${diaLargo(t.fecha).toLowerCase()}`}>{diaCorto(t.fecha)}{tarde ? ' · atrasado' : ''}</button>
+                    : <span className="cr-listos-dia sin">Sin fecha</span>}</div>
+                {/* Una prenda en varios talles, en un renglón con sus talles (talles.ts). De un pedido en partes, cuál es. */}
+                {es.slice(0, 2).map((e) => {
+                  const xs = e.k === 'uno' ? [e.x] : e.xs, x = xs[0];
+                  const parte = x.partes ? `Entrega ${x.parte} de ${x.partes}` : x.sitio || (x.estado === 'parcial entregado' && !x.repartida ? 'Ya salió una parte' : '');
+                  return <div key={x.id} className="cr-t-item">{e.k === 'uno' ? cantidad(x) : cantidad({ cantidad: xs.reduce((n, y) => n + (y.cantidad ?? 0), 0), articulo: x.producto || x.articulo })}
+                    {e.k === 'talles' && <span className="muted"> ({textoTalles(xs)})</span>}{parte && <b className="cr-listos-parte"> {parte}</b>}</div>;
+                })}
+                {es.length > 2 && <div className="cr-t-item muted">+ {es.length - 2} más</div>}
+                {m.expreso && <div className="cr-t-item muted">Va por {m.expreso.nombre}</div>}
+                {puede && <div className="cr-t-acc"><SelectorFecha valor={t.fecha || null} onElegir={(f) => f && onMover(t, f)} label={`${t.pdv}: elegir el día de entrega`} className="cr-mini" title="Elegir el día de entrega"><Icon name="calendar" size={13} /></SelectorFecha></div>}
+              </article>
+            );
+          })}
+        </div>
+      )}
     </section>
   );
 }

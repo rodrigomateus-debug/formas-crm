@@ -16,7 +16,7 @@ Nada se carga: los movimientos salen de las fechas de cada artículo en ClickUp,
 | Ingresos | INGRESO (PROVEEDOR) e INGRESO (IMPRESOR) | Lo trae el proveedor o el impresor al depósito (no es un viaje). El del impresor pasa poco: es en vez de ir a retirarlo, y si un artículo tiene los dos, el cronograma avisa |
 | Retiros | RETIROS (PROVEEDOR) y RETIRO (IMPRESOR) | El proveedor o el impresor |
 | Egresos | EGRESO (IMPRESOR) | El impresor |
-| Listos para entregar, sin fecha | Estado «listo para entregar» sin fecha de entrega | — |
+| Listos para entregar (la barra de abajo) | Estado «listo para entregar» o «parcial entregado», sin fecha o con fecha de otra semana | — |
 
 Lo único propio del CRM: las notas sueltas de un día, los feriados, lo que se marcó como hecho, los recorridos y lo que
 marca el chofer (migración `0045_cronograma.sql`). Además, los **encargos** que carga cualquiera en
@@ -115,6 +115,14 @@ sus piezas. El Depósito y los rótulos salen de la misma lista.
   que se entrega, se anula o se queda sin fecha en ClickUp sale solo. Los encargos no se cuelgan (se pasan de día o se
   cancelan). Tabla `cronograma_colgados` (migración `0095`), `colgados` y `colgarMovimiento` en `cronograma.ts`,
   `POST /api/cronograma/colgar` con `{ ids, tipo, motivo }`.
+- **Listos para entregar** (29/12/2026): la barra de abajo de la semana, con todo lo que ya se puede entregar, falta
+  entregar y no está en la semana a la vista. Primero lo que no tiene fecha y después por fecha, de la más vieja (lo
+  atrasado, en rojo) a la más lejana. Con «parcial entregado» van solo las partes que faltan, cada una con su día; si no
+  está dividido, el pedido entero. No repite lo de la semana ni Colgados, y no van anulados ni pedidos archivados. La
+  tarjeta se arrastra a un día o se le elige con el calendario; la fecha lleva a su semana. Valen los filtros y el
+  buscador. Se abre y se cierra (queda como se dejó); en pantallas bajas arranca cerrada, con el resumen a la vista. Si no
+  hay nada, no aparece. En el servidor, `listosFuera` (`cronograma.ts`, índice `produccion_listos`, migración `0245`);
+  `listos` en `GET /api/cronograma` y en `cronograma_semana` del conector, y el día se pone con `cronograma_accion`.
 - **Horario desde la tarjeta, también como rango** (pedido de Producción, Rodrigo del 19/11/2026): «⋯» → horario de cada
   tarjeta que es parada abre «Horario»: **Entre las… y las…**, A las, Antes de las o Desde las. Es la misma hora fijada de
   la Ruta del día (`cronograma_horas`, con `hasta` para el rango; migración `0097`): vale para toda la parada de ese día,
@@ -155,7 +163,7 @@ sus piezas. El Depósito y los rótulos salen de la misma lista.
   **En ClickUp**, que tiene una fecha y un estado por artículo: la fecha es la de la última entrega que falta
   (`fechaEnClickup`) y el estado, «parcial entregado» mientras falte algún lugar y «entregados» cuando se hicieron todos
   (`hechoPorLugar`). Si ClickUp no acepta la fecha, el lugar vuelve a donde estaba. En la ficha del pedido, cada lugar
-  dice qué día va o si ya se entregó. Mover la entrega entera (por ejemplo desde «listos sin fecha») pasa a ese día todos
+  dice qué día va o si ya se entregó. Mover la entrega entera (por ejemplo desde «Listos para entregar») pasa a ese día todos
   los lugares que faltan. Lo que cambien a mano en ClickUp no mueve los lugares que ya tienen día propio.
 - **Dividir una entrega** (Logística, Rodrigo 10/12/2026): un pedido que sale en varias veces **al mismo lugar**, en días
   distintos (falta un producto del proveedor, el cliente no recibe todo junto…). En la tarjeta de la entrega, el botón de la
@@ -219,7 +227,7 @@ el detalle de las entregas y sus encargos, o los de sus comerciales en el caso d
   «· 1 enc.» por sus encargos; las barritas de cada día y el rojo de atrasado, también solo con lo suyo. Lo cuenta el
   servidor (`diasVentas`); Logística, Producción y los administradores siguen viendo el total con pendientes y atrasados.
 - **Solo lo mío**, en la barra de filtros, saca lo de los demás.
-- Colgados y «Listos para entregar, sin fecha»: solo sus entregas. Las notas sueltas del día (texto libre de Logística) no van.
+- Colgados y «Listos para entregar»: solo sus entregas. Las notas sueltas del día (texto libre de Logística) no van.
 - **Solo mira**: no mueve, no marca, no elige chofer ni cuelga, y no tiene la Ruta del día (el mapa con todas las
   direcciones). De sus entregas ve la dirección en la tarjeta. Las anotaciones las sigue escribiendo desde su pedido.
 - Se arma en el servidor (`src/worker/cronogramaVentas.ts`): lo ajeno no llega a la pantalla. Abre `GET /api/cronograma`
@@ -288,8 +296,8 @@ los colgados que no se olvidan y la corrección a mano (la maqueta con las ideas
 - **Le toca a**: en la barra, Producción · Ventas · Proveedor · Logística con cuántas tarjetas tiene cada uno (también las
   colgadas); un clic deja solo esas.
 - **Comercial** (15/12/2026): en la barra, cada comercial (el dueño del pedido, `owner_id` de cada movimiento) con su foto
-  y cuántas tarjetas tiene, y «Sin comercial». Deja lo de los pedidos de esas personas (también colgados y «listos sin
-  fecha») y los encargos que pidieron. Va en la dirección (`?comercial=12,34`). La vendedora solo puede elegir entre ella
+  y cuántas tarjetas tiene, y «Sin comercial». Deja lo de los pedidos de esas personas (también colgados y «Listos
+  para entregar») y los encargos que pidieron. Va en la dirección (`?comercial=12,34`). La vendedora solo puede elegir entre ella
   y quienes ve (lo de los demás le llega sin comercial y no pasa); con una sola persona, el filtro no aparece. El servidor
   acepta el mismo `comercial` en `GET /api/cronograma` (`filtrarPorComercial`, después de lo que ve cada perfil) y el
   conector lo pasa en `cronograma_semana`.

@@ -7,12 +7,12 @@
 import type { User } from './env';
 import { duenosVistos } from './alcance';
 import { direccionesDePedidos } from './direcciones';
-import { llega, lugaresPara, lugaresPorId, ultimasEntregas, unicoLugar, type DiaResumen, type DireccionParada, type EncargoDia, type Movimiento, type Tipo } from './cronograma';
+import { llega, lugaresPara, lugaresPorId, ultimasEntregas, unicoLugar, type DiaResumen, type DireccionParada, type EncargoDia, type Listo, type Movimiento, type Tipo } from './cronograma';
 import { nombreZona, zonaDe, type Zona } from '../../web/src/zonas';
 
 type VistaCr = {
   movimientos: Movimiento[]; encargos: EncargoDia[]; colgados: Movimiento[]; notas: unknown[];
-  sin_fecha: Array<{ record_id: number | null }>; puede_editar: boolean;
+  listos: Listo[]; sin_fecha: Array<{ record_id: number | null }>; puede_editar: boolean;
 } & Record<string, unknown>;
 
 // De quién es cada pedido (su propietario).
@@ -116,7 +116,7 @@ function encargoAjeno(e: EncargoDia, zona: string | null): EncargoDia {
 }
 
 export async function cronogramaVentas<T extends VistaCr>(db: D1Database, user: User, v: T): Promise<T & { solo_lo_suyo: boolean }> {
-  const suyo = await suyosDelCronograma(db, user, [...v.movimientos, ...v.colgados, ...v.sin_fecha].map((m) => m.record_id));
+  const suyo = await suyosDelCronograma(db, user, [...v.movimientos, ...v.colgados, ...v.listos].map((m) => m.record_id));
   if (!suyo) return { ...v, solo_lo_suyo: false };
   // Con detalle, solo las entregas de sus pedidos (pedido de Rodrigo del 1/12/2026). Los retiros y egresos de sus pedidos
   // van en general, como los de los demás, y los ingresos (los trae el proveedor) no van.
@@ -131,9 +131,10 @@ export async function cronogramaVentas<T extends VistaCr>(db: D1Database, user: 
     ...v,
     movimientos: [...propios, ...ajenos(otros, zona)],
     encargos: v.encargos.map((e) => (suyo.encargo(e) ? e : encargoAjeno(e, zonaEnc(e)))),
-    // Colgados y «listos sin fecha»: solo sus entregas (lo de los demás no tiene día ni a dónde va nadie). Las notas sueltas del
+    // Colgados y «Listos para entregar»: solo sus entregas (lo de los demás no tiene día ni a dónde va nadie). Las notas sueltas del
     // día son texto libre de Logística: no van.
     colgados: v.colgados.filter(conDetalle),
+    listos: v.listos.filter((s) => suyo.pedido(s.record_id)),
     sin_fecha: v.sin_fecha.filter((s) => suyo.pedido(s.record_id)),
     notas: [],
     choferes: [], expresos: [],

@@ -21,7 +21,7 @@ import { visiblePipelineIds } from './pipelines';
 export const PIPELINE_SHOP = 'default';      // Formas Shop (Inbound)
 export const ETAPA_LEAD = '1000604528';      // «Lead»
 const TIPO_REFERIDO = 'Referido';
-const MEDIO_REFERIDO = 'Ejecutiva de cuentas';   // el valor interno de «Referido» en «Medio de origen» y «Canal de contacto»
+const MEDIO_REFERIDO = 'Referido';   // en «Medio de origen» y «Canal de contacto»; «Ejecutiva de cuentas» es otra cosa (30/12/2026)
 
 // Teléfono para WhatsApp: 549 + área + número (sin 0 ni 15), como el tablero.
 export function telAr(s: unknown) {

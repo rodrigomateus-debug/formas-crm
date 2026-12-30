@@ -31,7 +31,7 @@ test('Referidos: sin renglones de «Sin dato», con el nombre de cada negocio y 
   const vacia = await api('POST', '/records/company', { props: { name: `Sin Referidos Ejemplo${cola}` } });
   const mudos = [];
   for (const [i, n] of ['Agendas 2026', 'Botellas térmicas para el equipo de ventas y la fuerza comercial del interior', 'Mochilas', 'Kit de bienvenida', 'Gorras', 'Cuadernos', 'Lapiceras', 'Remeras', 'Llaveros'].entries()) {
-    const d = await api('POST', '/records/deal', { props: { dealname: `${n}${cola}`, origen_del_negocio: 'Ejecutiva de cuentas', ...(i % 4 === 3 ? { dealstage: 'closedwon', amount: 100000 } : {}) }, associations: [emp.id] });
+    const d = await api('POST', '/records/deal', { props: { dealname: `${n}${cola}`, origen_del_negocio: 'Referido', ...(i % 4 === 3 ? { dealstage: 'closedwon', amount: 100000 } : {}) }, associations: [emp.id] });
     mudos.push(d.id);
   }
   const soloMudos = `${CRM}/companies/${emp.id}`;

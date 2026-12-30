@@ -50,6 +50,17 @@ export const FICHA_TOOLS: Tool[] = [
     run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'POST', '/referidos', { body: a }),
   },
   {
+    name: 'compras_empresa',
+    description: 'Historial de compras de una empresa, como la tarjeta «Compras» de su ficha: `compras` (en los últimos 12 meses, en total, su mejor año, cuánto queda '
+      + 'por recuperar y cuántos pedidos), `anios` (pedidos y US$ de cada año, desde 2017) y, si se mide junto con otras, los números del `grupo`. Los importes en US$ '
+      + 'son sin IVA, cada compra al dólar MEP de su día; saldo_* va en pesos con IVA. Entre 2020 y marzo de 2023 se cuentan facturas, no pedidos; 2017 a 2019 es solo Corporate. '
+      + 'Se actualiza cada mañana. Para buscar quién compraba mucho y dejó: search_records de empresas con sort "por_recuperar_usd" y direction "desc" (también se filtra por '
+      + 'compra_12m_usd, pedidos_12m, compra_historica_usd, cantidad_de_compras y mejor_ano_usd). Una empresa de otra comercial no muestra estos importes.',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: { company_id: ID }, required: ['company_id'] },
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', `/records/company/${Number(a.company_id)}/compras`),
+  },
+  {
     name: 'grupo_empresas',
     description: 'El grupo de una empresa (las sucursales o razones sociales que van juntas) y sus relacionadas. Con `registros` = deal u order, los '
       + 'negocios o pedidos de todo el grupo.',

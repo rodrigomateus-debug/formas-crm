@@ -9,7 +9,7 @@ import { juntarTalles, textoTalles } from '../talles';
 import { LinkedinLogo } from '../LinkedinLogo';
 import { LinkedinCard } from './Linkedin';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { http, qs, useMeta, SIN_CREAR_PEDIDOS, esVentas, esMarketing, esOperaciones, soloLogistica, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, recordUrl, stageOf, fmtDate, fmtHaceDias, fmtFechaCorta, fmtMoney, cobroPedido, facturacionPedido, Icon, ACTIVITY_LABEL, safeUrl, TagChips, type Activity, type CrmRecord, type ObjectType, type Property, missingFor, type Stage, whatsappUrl, Cargando, KEY_PROPS, keyPropsFor, soloMira, puedeIntentarBorrar, usaTipo } from '../lib';
+import { http, qs, useMeta, SIN_CREAR_PEDIDOS, esVentas, esMarketing, esOperaciones, soloLogistica, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, recordUrl, stageOf, fmtDate, fmtHaceDias, fmtFechaCorta, fmtMoney, fmtNumber, fmtPedidos, cobroPedido, facturacionPedido, Icon, ACTIVITY_LABEL, safeUrl, TagChips, type Activity, type CrmRecord, type ObjectType, type Property, missingFor, type Stage, whatsappUrl, Cargando, KEY_PROPS, keyPropsFor, soloMira, puedeIntentarBorrar, usaTipo } from '../lib';
 import { MarcasRelacion, esProveedor, marcasDe } from '../relacionMarcas';
 import { BotonAgregar, MostrarOcultar } from '../botones';
 import { AnterioresFicha, PROP_ANTERIORES } from '../propietariosAnteriores';
@@ -99,7 +99,7 @@ export default function RecordPage() {
         <aside className="right">
           {/* Facturación va primero hasta que el pedido tenga la factura adjunta; después, en su lugar de siempre. */}
           {type === 'order' && facturaPendiente && <div className="solo-ancho"><FacturacionCard record={record} /></div>}
-          {type === 'company' && <ComprasCard record={record} grupo={grupoRes.data?.grupo ?? null} />}
+          {type === 'company' && <ComprasCard record={record} grupo={grupoRes.data?.grupo ?? null} anios={grupoRes.data?.anios} />}
           {(type === 'contact' || type === 'company') && <ConsultasCard type={type} id={record.id} />}
           {/* Email marketing (marketing.ts): si puede recibir, con qué permiso, o si se dio de baja. No en Producción ni Logística. */}
           {type === 'contact' && !operaciones && !esMarketing(yo) && <LinkedinCard id={record.id} />}
@@ -984,14 +984,15 @@ function FilasCompras({ p }: { p: Record<string, unknown> }) {
   const fila = (label: string, value: React.ReactNode, hint?: string) => (value == null || value === '' || value === false ? null
     : <div className="compras-row" title={hint}><span className="muted">{label}</span><span>{value}</span></div>);
   const usd = (v: unknown) => (v == null || v === '' ? null : fmtMoney(v, 'USD'));
+  const conPedidos = (v: unknown, n: unknown) => usd(v) && <>{usd(v)}{n != null && <span className="muted"> · {fmtPedidos(n)}</span>}</>;
   return <>
     {/* Igual que en la lista de Empresas: los días primero y la fecha abreviada (lib.tsx, fmtHaceDias). */}
     {fila('Última compra', !!p.fecha_ultima_compra && `${fmtHaceDias(p.fecha_ultima_compra, true)} · ${fmtFechaCorta(p.fecha_ultima_compra)}`, p.fecha_ultima_compra ? fmtDate(p.fecha_ultima_compra) : undefined)}
     {fila('Compra cada', p.cada_cuanto_compra != null && `${p.cada_cuanto_compra} días`, 'Mediana de los días entre una compra y la siguiente')}
-    {fila('Últimos 12 meses', usd(p.compra_12m_usd), 'Neto sin IVA, al dólar MEP del día de cada compra')}
-    {fila('Compra histórica', usd(p.compra_historica_usd), p.fecha_primera_compra ? `Desde ${fmtDate(p.fecha_primera_compra)}` : undefined)}
+    {fila('Últimos 12 meses', conPedidos(p.compra_12m_usd, p.pedidos_12m), 'Neto sin IVA, al dólar MEP del día de cada compra')}
+    {fila('En total', conPedidos(p.compra_historica_usd, p.cantidad_de_compras), p.fecha_primera_compra ? `Desde ${fmtDate(p.fecha_primera_compra)}` : undefined)}
+    {Number(p.por_recuperar_usd) > 0 && fila('Por recuperar', usd(p.por_recuperar_usd), 'Su mejor año menos los últimos 12 meses')}
     {fila('Ticket promedio', usd(p.ticket_promedio_usd))}
-    {fila('Compras', p.cantidad_de_compras as ReactNode)}
     {fila('Saldo pendiente', p.saldo_pendiente != null && fmtMoney(p.saldo_pendiente), 'Con IVA, en cuenta corriente de Finnegans')}
     {Number(p.saldo_vencido) > 0 && <div className="compras-row bad"><span>Vencido</span><span>{fmtMoney(p.saldo_vencido)}</span></div>}
     {fila('Vendedora', p.vendedora_finnegans as ReactNode)}
@@ -999,16 +1000,34 @@ function FilasCompras({ p }: { p: Record<string, unknown> }) {
   </>;
 }
 
+// Lo que compró cada año, el más nuevo primero: los últimos cinco y el resto a pedido.
+interface CompraAnio { anio: number; pedidos: number; usd: number }
+function ComprasPorAnio({ anios }: { anios?: CompraAnio[] | null }) {
+  const [todos, setTodos] = useState(false);
+  if (!anios?.length) return null;
+  const viejos = anios.length > 6 && !todos;
+  return (
+    <div className="compras-anios">
+      <table>
+        <thead><tr><th>Año</th><th>Pedidos</th><th title="Neto sin IVA, cada compra al dólar MEP de su día">US$ sin IVA</th></tr></thead>
+        <tbody>{(viejos ? anios.slice(0, 5) : anios).map((a) => <tr key={a.anio}><td>{a.anio}</td><td>{fmtNumber(a.pedidos)}</td><td>{fmtNumber(a.usd)}</td></tr>)}</tbody>
+      </table>
+      {viejos && <button className="btn sm ghost" onClick={() => setTodos(true)}>Ver desde {anios[anios.length - 1].anio}</button>}
+      {!viejos && anios.some((a) => a.anio < 2024) && <div className="small muted">{[anios.some((a) => a.anio >= 2020 && a.anio <= 2023) && 'De 2020 a marzo de 2023 se cuentan facturas.', anios.some((a) => a.anio < 2020) && 'De 2017 a 2019, solo Corporate.'].filter(Boolean).join(' ')}</div>}
+    </div>
+  );
+}
+
 // Compras de la empresa. En un grupo que se mide junto (grupos.ts): arriba el estado y los números del grupo, abajo los de
 // esta empresa sola (todas sus razones sociales).
-function ComprasCard({ record, grupo }: { record: CrmRecord; grupo: GrupoVista | null }) {
+function ComprasCard({ record, grupo, anios }: { record: CrmRecord; grupo: GrupoVista | null; anios?: CompraAnio[] }) {
   const p = record.props;
   const propias = !!p.estado_propio || p.fecha_ultima_compra != null || p.saldo_pendiente != null;
   if (!grupo && !p.estado_cliente && p.saldo_pendiente == null) return null;
   if (!grupo) return (
     <div className="panel">
       <div className="panel-head"><h3>Compras</h3>{!!p.estado_cliente && <EstadoCliente value={String(p.estado_cliente)} />}</div>
-      <div className="panel-body compras"><FilasCompras p={p} /></div>
+      <div className="panel-body compras"><FilasCompras p={p} /><ComprasPorAnio anios={anios} /></div>
     </div>
   );
   const otras = grupo.empresas.filter((e) => e.id !== record.id);
@@ -1018,10 +1037,10 @@ function ComprasCard({ record, grupo }: { record: CrmRecord; grupo: GrupoVista |
       <div className="panel-head"><h3>Compras · grupo {grupo.nombre}</h3>{!!estadoGrupo && <EstadoCliente value={estadoGrupo} />}</div>
       <div className="panel-body compras">
         <div className="small muted" style={{ marginBottom: 6 }}>Se mide junto con {otras.map((e, i) => <Fragment key={e.id}>{i ? ', ' : ''}<Link to={recordUrl('company', e.id)}>{e.name}</Link></Fragment>)}.</div>
-        {grupo.compras ? <FilasCompras p={grupo.compras} /> : <div className="small muted">Los números del grupo se calculan con las compras de Finnegans de cada mañana.</div>}
+        {grupo.compras ? <><FilasCompras p={grupo.compras} /><ComprasPorAnio anios={grupo.compras.anios as CompraAnio[] | undefined} /></> : <div className="small muted">Los números del grupo se calculan con las compras de Finnegans de cada mañana.</div>}
         <div className="compras-sub">
           <div className="compras-row"><b>Esta empresa sola</b>{!!p.estado_propio && <EstadoCliente value={String(p.estado_propio)} />}</div>
-          {propias ? <FilasCompras p={p} /> : <div className="small muted">Sin compras propias en Finnegans.</div>}
+          {propias ? <><FilasCompras p={p} /><ComprasPorAnio anios={anios} /></> : <div className="small muted">Sin compras propias en Finnegans.</div>}
         </div>
       </div>
     </div>
@@ -1031,7 +1050,7 @@ function ComprasCard({ record, grupo }: { record: CrmRecord; grupo: GrupoVista |
 // En la vista previa: la tarjeta Compras trae sola el grupo de la empresa.
 function ComprasConGrupo({ record }: { record: CrmRecord }) {
   const g = useAsync(() => http<VistaGrupo>('GET', `/grupos/empresa/${record.id}`), [record.id, record.updated_at], `/grupos/empresa/${record.id}`);
-  return <ComprasCard record={record} grupo={g.data?.grupo ?? null} />;
+  return <ComprasCard record={record} grupo={g.data?.grupo ?? null} anios={g.data?.anios} />;
 }
 
 // Datos para facturar: lo que administración necesita (CUIT válido, razón social) y lo que conviene saber antes.
@@ -1219,6 +1238,7 @@ function FilesCard({ recordId }: { recordId: number }) {
 interface GrupoVista { id: number; nombre: string; compras: Record<string, unknown> | null; compras_at: string | null; empresas: Array<{ id: number; name: string }> }
 interface VistaGrupo {
   grupo: GrupoVista | null;
+  anios?: CompraAnio[];
   relacionadas: Array<{ id: number; name: string; domain: string | null; modo: 'junto' | 'aparte'; directa: boolean; estado_propio: string | null }>;
 }
 const MODOS = { junto: 'Mismo grupo · se mide junto', aparte: 'Relacionada · se mide aparte' } as const;

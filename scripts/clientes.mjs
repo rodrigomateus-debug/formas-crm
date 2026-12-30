@@ -6,7 +6,7 @@
 // Después lo cruza con las empresas del CRM (código de Finnegans, CUIT o nombre) y lo aplica. Detalle en docs/CLIENTES.md.
 //
 //   CRM_URL=https://formas-crm.rodrigo-mateus.workers.dev CRM_TOKEN=fcrm_… FIN_CLIENT_ID=… FIN_SECRET=… node scripts/clientes.mjs
-//   DRY_RUN=1 calcula y muestra el resumen sin aplicar nada.
+//   DRY_RUN=1 calcula y muestra el resumen sin aplicar nada (en GitHub: «Run workflow» con «probar»).
 //
 // EL REPO ES PÚBLICO: este script nunca imprime nombres, CUIT ni montos, solo cantidades.
 import { pathToFileURL } from 'node:url';
@@ -15,6 +15,13 @@ import { fetchCrm } from './crm-reintentos.mjs';
 const FIN = (process.env.FINNEGANS_API_URL ?? 'https://api.finneg.com/api').replace(/\/$/, '');
 const MEP_URL = process.env.MEP_URL ?? 'https://api.argentinadatos.com/v1/cotizaciones/dolares/bolsa';
 const DESDE_PEDIDOS = '2023-01-01';
+// Lo guardado en compras_historicas vale hasta que arrancó Finnegans (abril de 2023); desde ahí, los pedidos. Los pocos pedidos
+// de fines de marzo no cortan antes las facturas: hasta el 30/12/2026 lo hacían y se perdían las de esa quincena.
+const HISTORICO_HASTA = '2023-04-01';
+// Dólar por mes antes de que haya serie del MEP (empieza el 29/10/2018): el oficial, sin cepo era el mismo.
+const DOLAR_ANTES = { '2017-01': 16.11, '2017-02': 15.78, '2017-03': 15.72, '2017-04': 15.55, '2017-05': 15.92, '2017-06': 16.30, '2017-07': 17.37, '2017-08': 17.63, 
+  '2017-09': 17.43, '2017-10': 17.66, '2017-11': 17.69, '2017-12': 17.81, '2018-01': 19.03, '2018-02': 19.83, '2018-03': 20.23, '2018-04': 20.25, 
+  '2018-05': 23.60, '2018-06': 26.65, '2018-07': 27.60, '2018-08': 29.93, '2018-09': 38.48, '2018-10': 37.04 };
 const EMPRESAS = ['EMPRE01', '7'];   // Formas Publicitarias SA y FP DEMO
 const DIA = 86_400_000;
 // Umbrales del tablero de márgenes (refresh_margenes.py): 12 meses para recuperado/perdido; en riesgo, más de 90 días y
@@ -65,6 +72,7 @@ export function compraDePedido(lineas) {
   if (/benefic/i.test(texto)) return null;                                                    // beneficios al personal
   if (unidad === 'Formas Shop' && /trafigura|refiner[ií]a\s+bah[ií]a\s+blanca/i.test(texto)) return null;
   if (/^\s*formas\s+publicitarias/i.test(cliente) && !/anti[\s\-]?estr[eé]?s|pelot/i.test(texto)) return null;   // ventas a Formas
+  if (/^\s*soutex\b/i.test(cliente)) return null;                                                // la empresa hermana
   if (unidad === 'Mercado Libre' || unidad === 'MarketShell') return null;                   // canales sin cliente
   return { doc: `${l0.EMPRESA ?? ''}:${l0.DOCNROINT}`, fecha, importe, cliente, cuit: cuitDigits(moda(lineas.map((l) => l.NRODEIDENTIFICACION))), vendedor, unidad };
 }
@@ -105,17 +113,31 @@ export function calcular(compras, hoy) {
   else estado = 'Activo';
   const total = cs.reduce((s, c) => s + c.usd, 0);
   const ult12 = cs.filter((c) => c.fecha > hace12);
+  // Año por año (lo que muestra la ficha). El mejor año, contra los últimos 12 meses, dice cuánto se puede recuperar.
+  const porAnio = new Map();
+  for (const c of cs) {
+    const a = porAnio.get(c.fecha.slice(0, 4)) ?? { anio: Number(c.fecha.slice(0, 4)), pedidos: 0, usd: 0 };
+    a.usd += c.usd; if (c.usd > 0) a.pedidos++;
+    porAnio.set(c.fecha.slice(0, 4), a);
+  }
+  const anios = [...porAnio.values()].map((a) => ({ ...a, usd: Math.round(a.usd) })).sort((a, b) => b.anio - a.anio);
+  const compra12 = Math.round(ult12.reduce((s, c) => s + c.usd, 0));
+  const mejor = Math.max(...anios.map((a) => a.usd));
   return {
     estado_cliente: estado,
     fecha_primera_compra: primera,
     fecha_ultima_compra: ultima,
     cantidad_de_compras: reales.length,
     compra_historica_usd: Math.round(total),
-    compra_12m_usd: Math.round(ult12.reduce((s, c) => s + c.usd, 0)),
+    compra_12m_usd: compra12,
+    pedidos_12m: ult12.filter((c) => c.usd > 0).length,
+    mejor_ano_usd: mejor,
+    por_recuperar_usd: Math.max(0, mejor - compra12),
     ticket_promedio_usd: Math.round(total / reales.length),
     cada_cuanto_compra: cadencia == null ? null : Math.round(cadencia),
     vendedora_finnegans: moda(ult12.map((c) => c.vendedor)) ?? [...cs].reverse().find((c) => c.vendedor)?.vendedor ?? null,
     unidad_finnegans: moda((ult12.length ? ult12 : cs).map((c) => c.unidad)) ?? null,
+    anios,
   };
 }
 
@@ -124,6 +146,7 @@ export function calcular(compras, hoy) {
 export function mepPorFecha(serie) {
   const pts = serie.map((x) => [x.fecha, Number(x.venta ?? x.compra)]).filter(([f, v]) => f && v > 0).sort((a, b) => a[0].localeCompare(b[0]));
   return (fecha) => {
+    if (fecha < pts[0]?.[0] && DOLAR_ANTES[fecha.slice(0, 7)]) return DOLAR_ANTES[fecha.slice(0, 7)];
     let lo = 0, hi = pts.length - 1, ans = pts[0];
     while (lo <= hi) { const mid = (lo + hi) >> 1; if (pts[mid][0] <= fecha) { ans = pts[mid]; lo = mid + 1; } else hi = mid - 1; }
     return ans?.[1] ?? null;
@@ -211,11 +234,10 @@ export function armarClientes({ pedidos, historico, mep, saldos, hoy }) {
     return c;
   };
   const anotar = (c, compra, nombre) => { c.compras.push(compra); if (nombre && compra.fecha >= c.ultimo[0]) c.ultimo = [compra.fecha, nombre]; };
-  const desdePedidos = pedidos.map((p) => p.fecha).sort()[0] ?? DESDE_PEDIDOS;
   for (const p of pedidos) anotar(cliente(p.cuit, p.cliente), { fecha: p.fecha, usd: p.importe / (mep(p.fecha) ?? NaN), vendedor: p.vendedor, unidad: p.unidad, pedido: true }, p.cliente);
-  // El histórico solo antes del primer pedido de Finnegans (después ya están los pedidos: no se cuenta dos veces).
+  // El histórico solo hasta que arrancó Finnegans (después ya están los pedidos: no se cuenta dos veces).
   for (const h of historico) {
-    if (h.fecha >= desdePedidos || /^\s*formas\s+publicitarias/i.test(h.cliente) || h.tipo === 'Anticipo') continue;
+    if (h.fecha >= HISTORICO_HASTA || /^\s*(formas\s+publicitarias|soutex)\b/i.test(h.cliente) || h.tipo === 'Anticipo') continue;
     const neto = h.tipo === 'Nota de crédito' ? -Math.abs(Number(h.neto)) : Number(h.neto);
     anotar(cliente(cuitDigits(h.cuit), h.cliente), { fecha: h.fecha, usd: neto / (mep(h.fecha) ?? NaN), vendedor: null, unidad: null, pedido: false }, h.cliente);
   }
@@ -247,7 +269,7 @@ export function combinar(cs, hoy) {
 }
 // Lo que se limpia de una empresa que no tiene compras propias (las claves de scripts → PROPS_COMPRAS de clientes.ts).
 const SIN_COMPRAS = ['estado_cliente', 'estado_propio', 'fecha_ultima_compra', 'fecha_primera_compra', 'cantidad_de_compras', 'compra_historica_usd',
-  'compra_12m_usd', 'ticket_promedio_usd', 'cada_cuanto_compra', 'saldo_pendiente', 'saldo_vencido', 'vendedora_finnegans', 'unidad_finnegans'];
+  'compra_12m_usd', 'pedidos_12m', 'mejor_ano_usd', 'por_recuperar_usd', 'ticket_promedio_usd', 'cada_cuanto_compra', 'saldo_pendiente', 'saldo_vencido', 'vendedora_finnegans', 'unidad_finnegans'];
 
 // Cruce con las empresas del CRM: código de Finnegans, CUIT o nombre (solo si el nombre es de un único cliente). Una empresa
 // suma además las compras de todas sus razones sociales (e.cuits, tabla razones_sociales del CRM): su estado y sus números
@@ -311,13 +333,17 @@ export function cruzar(empresas, clientes, { codigoDe = new Map(), nombreDeCodig
 
 // ---------- Corrida ----------
 
-async function main() {
+const contar = (xs) => { const c = {}; for (const x of xs) c[x] = (c[x] ?? 0) + 1; return c; };
+const pct = (parte, todo, k) => { const s = (l) => l.reduce((t, c) => t + (c.props[k] ?? 0), 0); return Math.round((s(parte) / (s(todo) || 1)) * 1000) / 10; };
+
+// Con `historico` se prueba otra historia antes de guardarla. Con DRY_RUN devuelve lo calculado, sin escribir nada.
+export async function main({ historico: otro } = {}) {
   const hoy = process.env.HOY ?? new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
   const t0 = Date.now();
   const tok = await finToken();
   const [rows, historico, serie, saldos, lista, empresas] = await Promise.all([
     traerPedidos(tok, hoy),
-    crm('/hooks/clientes/historico'),
+    otro ?? crm('/hooks/clientes/historico'),
     getJson(MEP_URL),
     traerSaldos(tok, hoy),
     getJson(finUrl(tok, 'cliente/list')).catch(() => []),
@@ -350,10 +376,15 @@ async function main() {
     con_varias_razones: updates.filter((u) => u.claves.length > 1).length,
     clientes_sin_empresa: clientes.filter((c) => !usadas.has(c.clave)).length,
     clientes_12m_sin_empresa: clientes.filter((c) => !usadas.has(c.clave) && c.props.compra_12m_usd > 0).length,
+    historico_por_anio: contar(historico.map((h) => h.fecha.slice(0, 4))),
+    // Cuánto pesa lo que no cruza, en porcentaje de los dólares (el repo es público: sin montos).
+    pct_usd_sin_empresa: pct(clientes.filter((c) => !usadas.has(c.clave)), clientes, 'compra_historica_usd'),
+    pct_usd_12m_sin_empresa: pct(clientes.filter((c) => !usadas.has(c.clave)), clientes, 'compra_12m_usd'),
+    clientes_en_varias_empresas: Object.values(contar(updates.flatMap((u) => [...new Set(u.claves)]))).filter((n) => n > 1).length,
     segundos: Math.round((Date.now() - t0) / 1000),
   };
   console.log(JSON.stringify(resumen, null, 1));
-  if (process.env.DRY_RUN) return;
+  if (process.env.DRY_RUN) return { clientes, updates, resumen, usadas };
   let aplicado = { actualizadas: 0, completadas: 0, limpiadas: 0 };
   for (let i = 0; i < Math.max(updates.length, 1); i += 100) {
     const last = i + 100 >= updates.length;

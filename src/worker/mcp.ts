@@ -55,6 +55,7 @@ import { anotarFalla, esFalla } from './errores';
 import { TAREAS_AUTO_TOOLS } from './tareasAutoMcp';
 import { BANDEJA_TOOLS } from './bandejaMcp';
 import { COTIZACIONES_TOOLS } from './cotizacionesMcp';
+import { comprasPorAnio } from './comprasAnio';
 import { emitiendo, esperar, mailAgente, mensajeAgente, pendientesAgente, preguntar, proponer, resultado, tomar } from './facturacion';
 import { empresaDeQuien, nombresDe, resumenEmpresa } from './empresasListado';
 import { assertActividadVisible, assertHistorial, sinHistorial, veListadoEmpresas, assertVisible, atiende, esDeposito, esDeSuEquipo, esMarketing, MARKETING_ASIGNA, marketingPuedeAsignar, marketingPuedeCambiar, esOperaciones, esSuyo, nombrePerfil, perfilesDe, puedeVer, restringido, soloLogistica, visibleSql } from './alcance';
@@ -608,12 +609,12 @@ const TODAS: Tool[] = [
           monto: d.props.amount ?? null, cierre: d.props.closedate ?? null, ultimo_contacto: d.props.notes_last_contacted ?? null };
       }));
       const tl = await timeline(db, row, { limit: 25, hiddenPipelines: hidden, user: ctx.user });
-      const COMPRAS = ['estado_cliente', 'grupo', 'estado_propio', 'fecha_ultima_compra', 'fecha_primera_compra', 'cantidad_de_compras', 'compra_12m_usd', 'compra_historica_usd',
+      const COMPRAS = ['estado_cliente', 'grupo', 'estado_propio', 'fecha_ultima_compra', 'fecha_primera_compra', 'cantidad_de_compras', 'compra_12m_usd', 'pedidos_12m', 'compra_historica_usd', 'mejor_ano_usd', 'por_recuperar_usd',
         'ticket_promedio_usd', 'cada_cuanto_compra', 'saldo_pendiente', 'saldo_vencido', 'vendedora_finnegans', 'unidad_finnegans'];
       return {
         cliente: { ...slim(base, rec, ['domain', 'owner_id', 'industry', 'city', 'cuit', 'razon_social', 'tipo_de_empresa_cotizacion', 'hs_ideal_customer_profile', 'notes_last_contacted']), tipo: row.object_type },
         // dias_desde_ultima_compra: lo mismo que muestra la columna «Última compra» de Empresas («hace 18 d · 3 dic»).
-        compras: row.object_type === 'company' && p.estado_cliente ? { ...Object.fromEntries(COMPRAS.map((k) => [k, p[k] ?? null])), dias_desde_ultima_compra: diasDesdeFecha(p.fecha_ultima_compra) }
+        compras: row.object_type === 'company' && p.estado_cliente ? { ...Object.fromEntries(COMPRAS.map((k) => [k, p[k] ?? null])), dias_desde_ultima_compra: diasDesdeFecha(p.fecha_ultima_compra), por_anio: await comprasPorAnio(db, row.id) }
           : 'Sin compras registradas en Finnegans para esta empresa (o la empresa todavía no cruza con un cliente de Finnegans).',
         contactos: assoc.contact.slice(0, 15).map((c) => ({ id: c.id, name: c.name, cargo: c.props.jobtitle ?? null, email: c.props.email ?? null, telefono: c.props.mobilephone ?? c.props.phone ?? null, url: link(base, 'contact', c.id) })),
         negocios_abiertos: deals.filter((d) => d.abierto),

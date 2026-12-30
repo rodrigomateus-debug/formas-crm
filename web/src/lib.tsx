@@ -474,6 +474,7 @@ export const fmtMoney = (v: unknown, currency?: string) => {
   const m = Math.abs(n) / 1_000_000;
   return `${n < 0 ? '-' : ''}${currency === 'USD' ? 'US$' : '$'}\u00a0${(m >= 100 ? millones0 : millones1).format(m)}\u00a0M`;
 };
+export const fmtPedidos = (n: unknown) => `${fmtNumber(n)} ${Number(n) === 1 ? 'pedido' : 'pedidos'}`;
 export const fmtNumber = (v: unknown) => (v == null || v === '' ? '' : number.format(Number(v)));
 
 // ¿El saldo pendiente del pedido es total o parcial? (pedido de Rodrigo del 13/11/2026: si ya pagó algo, el anticipo, o

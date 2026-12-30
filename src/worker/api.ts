@@ -50,6 +50,7 @@ import { cargarReferido, pipelineDe, referidosDeFicha } from './referidos';
 import { PROP_ANTERIORES, detallePropietarios, drenarCola, encolarDondeOwner } from './propietarios';
 import { asignarRazon, razonSocialDe, resolverEmpresa } from './razones';
 import { cambiarModo, empresaDeGrupo, empresaDeRazon, grupoIdDe, grupoPorId, listaGrupos, quitarRelacion, registrosDelGrupo, renombrar, vistaGrupo, type Modo } from './grupos';
+import { PROPS_COMPRAS } from './clientes';
 import { archivoDeJson, quitarAdjuntoEncargo, servirAdjuntoEncargo, subirAdjuntoEncargo } from './encargoAdjuntos';
 import { adjunto, bandeja, internos, borrarMensaje, conversacion, editarMensaje, escribir, marcarLeido, marcarNoLeido, quitarAdjunto, reaccionar, seguir, seVe, subirAdjunto } from './conversacion';
 import { marcarNotificaciones, notificaciones } from './notificaciones';
@@ -1034,6 +1035,16 @@ api.get('/grupos/empresa/:id', async (c) => {
   const id = Number(c.req.param('id'));
   await empresaVisible(c, id);
   return c.json(await vistaGrupo(c.env.DB, id, await hiddenPipelines(c.env.DB, c.get('ctx')), c.get('ctx').user));
+});
+
+// Historial de compras (docs/CLIENTES.md): los números de la empresa y año por año, y los de su grupo si se mide junto. Lo ve
+// quien ve la ficha entera; el resumen de una empresa ajena no lo trae.
+api.get('/records/company/:id/compras', async (c) => {
+  const rec = await empresaVisible(c, Number(c.req.param('id')));
+  const props = rowToRecord(rec).props as Record<string, unknown>;
+  const { grupo, anios } = await vistaGrupo(c.env.DB, rec.id, await hiddenPipelines(c.env.DB, c.get('ctx')), c.get('ctx').user);
+  return c.json({ empresa: { id: rec.id, name: rec.name }, compras: Object.fromEntries(PROPS_COMPRAS.map((k) => [k, props[k] ?? null])), anios,
+    grupo: grupo ? { id: grupo.id, nombre: grupo.nombre, compras: grupo.compras } : null });
 });
 
 api.get('/grupos/empresa/:id/registros', async (c) => {

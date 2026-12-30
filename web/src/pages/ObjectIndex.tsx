@@ -9,6 +9,7 @@ import {
   http, qs, useMeta, esVentas, esMarketing, esOperaciones, ladoComercial, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, fmtMoneyExact, fmtDate, fmtHaceDias, fmtFechaCorta, diasDesde, FECHAS_HACE_DIAS, recordUrl, Icon, Cargando, defaultPipeline, TagChips, vuelveALaLista,
   type Activity, type CrmRecord, type Filter, type ObjectType, unidadesDe, unidadDeEmpresa, origenUnidad, unidadDeEquipo, type UnidadKey,
   soloMira, SIN_CREAR_PEDIDOS,
+  fmtNumber,
 } from '../lib';
 import { MarcasRelacion } from '../relacionMarcas';
 import { ChipFiltro, opcionMenu } from '../botones';
@@ -36,7 +37,7 @@ const PIPE_KEY = 'crm.deals.pipeline';
 const UNIDAD = tieneSeccion('deals') ? ['__unidad'] : [];   // las unidades de negocio son de Formas
 const DEFAULT_COLUMNS: Record<ObjectType, string[]> = {
   contact: ['email', 'phone', '__company', 'owner_id', ...UNIDAD, 'lifecyclestage', 'notes_last_updated', 'createdate'],
-  company: ['domain', 'owner_id', ...UNIDAD, 'estado_cliente', 'fecha_ultima_compra', 'compra_12m_usd', 'saldo_vencido', 'notes_last_updated'],
+  company: ['domain', 'owner_id', ...UNIDAD, 'estado_cliente', 'fecha_ultima_compra', 'compra_12m_usd', 'compra_historica_usd', 'por_recuperar_usd', 'saldo_vencido', 'notes_last_updated'],
   deal: ['dealstage', 'amount', '__company', 'closedate', 'owner_id', '__unidad', 'notes_last_updated', 'createdate'],
   order: ['pdv_finnegans', 'fecha_pedido', 'hs_pipeline_stage', '__produccion', '__responsable', '__oc', 'unidad_de_negocio', 'hs_total_price', 'owner_id'],
 };
@@ -125,7 +126,7 @@ const urlLista = (type: ObjectType, q: string, groups: Filter[][], c: ViewConfig
 function loadLocal(t: ObjectType): ViewConfig {
   try {
     const v = JSON.parse(localStorage.getItem(storeKey(t)) ?? '');
-    if (v && Array.isArray(v.columns)) return withOwners(t === 'order' ? conColumnaFecha(conColumnaOc(columnasVentas(conColumnaProduccion(conFechaCreacion(t, v))))) : relacionConImpresores(t, v));
+    if (v && Array.isArray(v.columns)) return withOwners(t === 'order' ? conColumnaFecha(conColumnaOc(columnasVentas(conColumnaProduccion(conFechaCreacion(t, v))))) : t === 'company' ? conColumnasCompras(relacionConImpresores(t, v)) : relacionConImpresores(t, v));
   } catch { /* sin vista guardada */ }
   return { groups: [], columns: columnasPorDefecto(t), sort: 'hs_lastmodifieddate', dir: 'desc' };
 }
@@ -161,6 +162,11 @@ function conColumnaUnaVez(v: ViewConfig, col: string, clave: string, despuesDe: 
   columns.splice(i + 1, 0, col);
   return { ...v, columns };
 }
+// Empresas: lo que compró en total y lo que se puede recuperar (30/12/2026), una sola vez, al lado de lo que compró en 12 meses.
+const conColumnasCompras = (v: ViewConfig) => conColumnaUnaVez(conColumnaUnaVez(v, 'compra_historica_usd', 'crm.view.company.compra-total', ['compra_12m_usd', 'fecha_ultima_compra']),
+  'por_recuperar_usd', 'crm.view.company.por-recuperar', ['compra_historica_usd', 'fecha_ultima_compra']);
+// Importes de compras que llevan al lado cuántos pedidos son.
+const PEDIDOS_DE: Record<string, string> = { compra_12m_usd: 'pedidos_12m', compra_historica_usd: 'cantidad_de_compras' };
 // Las vendedoras que ya tenían sus columnas de Pedidos pasan una sola vez a las de su pantallazo: sin «PDV Finnegans» ni
 // «Unidad de negocio», y con «Cobro y papeles» al lado de «Producción». Lo que cambien después queda.
 const VENTAS_PASADA = 'crm.view.order.ventas';
@@ -761,7 +767,7 @@ function IndexFor({ type }: { type: ObjectType }) {
                 <th className="check nosort"><input type="checkbox" aria-label="Seleccionar todo" checked={allSel} onChange={() => setSelected(allSel ? new Set() : new Set(elegibles.map((r) => r.id)))} /></th>
                 <th className="namecol" onClick={() => sortBy('__name')}>Nombre{['name', OBJECTS[type].nameProp].includes(cfg.sort) && <span className="sort-ind">{cfg.dir === 'asc' ? '▲' : '▼'}</span>}{resize.handle('__name')}</th>
                 {columns.map((col, i) => (
-                  <th key={col} className={`${col.startsWith('__') ? 'nosort' : ''} has-menu${['number', 'currency'].includes(propOf(meta, type, col)?.type ?? '') ? ' numcol' : ''}`} onClick={() => !col.startsWith('__') && sortBy(col)}>
+                  <th key={col} className={`${col.startsWith('__') ? 'nosort' : ''} has-menu${['number', 'currency'].includes(propOf(meta, type, col)?.type ?? '') ? ' numcol' : ''}`} title={type === 'company' ? propOf(meta, type, col)?.description || undefined : undefined} onClick={() => !col.startsWith('__') && sortBy(col)}>
                     {label(col)}{cfg.sort === col && <span className="sort-ind">{cfg.dir === 'asc' ? '▲' : '▼'}</span>}
                     <ColMenu label={label(col)} sortable={!col.startsWith('__')} filterable={!col.startsWith('__')}
                       first={i === 0} last={i === columns.length - 1}
@@ -879,6 +885,8 @@ function EditCell({ type, record, col, onSaved, display, tip }: { type: ObjectTy
     // «Última compra»: los días que pasaron primero y la fecha abreviada al lado, en gris; la completa al pasar el mouse.
     : type === 'company' && FECHAS_HACE_DIAS.has(col) && diasDesde(record.props[col]) != null
       ? <span className="hace-dias"><span>{fmtHaceDias(record.props[col])}</span> <span className="muted">· {fmtFechaCorta(record.props[col])}</span></span>
+    : type === 'company' && PEDIDOS_DE[col] && record.props[col] != null && record.props[PEDIDOS_DE[col]] != null
+      ? <span className="hace-dias">{formatValue(meta, type, col, record.props[col], record.props)} <span className="muted">· {fmtNumber(record.props[PEDIDOS_DE[col]])} ped.</span></span>
     : prop?.type === 'owner' && record.props[col] ? <UserChip id={record.props[col]} />
     : type === 'company' && col === 'owner_id' ? <span className="muted">Sin asignar</span>
     : prop?.type === 'phone' && record.props[col] ? <WhatsAppLink phone={record.props[col]} />

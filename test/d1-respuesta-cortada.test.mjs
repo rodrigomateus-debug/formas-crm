@@ -30,3 +30,13 @@ test('un cambio cortado no se repite solo: sigue siendo un error', async () => {
   assert.equal((await r.json()).reintentar, undefined);
   assert.equal((await probar('D1 DB is overloaded', 'POST')).status, 429, 'con la base ocupada, como siempre');
 });
+
+// Guardia del 30/12/2026: mientras se saca el respaldo diario, D1 rechaza todo sin correrlo. El informe de solidez del 29/12 se
+// cortó ahí con un 500, y a quien estuviera usando el Hub en ese rato le pasaba lo mismo.
+test('mientras se saca el respaldo, una lectura y un cambio contestan 429 para que se reintenten solos', async () => {
+  for (const metodo of ['GET', 'POST']) {
+    const r = await probar('D1_ERROR: Currently processing a long-running export.', metodo);
+    assert.equal(r.status, 429, metodo);
+    assert.equal((await r.json()).reintentar, true, metodo);
+  }
+});

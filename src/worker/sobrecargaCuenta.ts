@@ -13,6 +13,8 @@ export type OrigenSobrecarga = 'pantalla' | 'token' | 'conector' | 'tarea' | 'in
 // No enviar el texto del error, consultas ni parámetros a Analytics Engine.
 export function motivoD1(error: unknown) {
   const mensaje = String((error as Error)?.message ?? error);
+  // El respaldo del día (scripts/base.mjs y vigia.mjs lo cuentan aparte: pasa todos los días y no es carga del Hub).
+  if (/long-running (export|import)/i.test(mensaje)) return 'Respaldo de la base';
   if (/exceeded its CPU time limit/i.test(mensaje)) return 'Límite de CPU';
   if (/overloaded|too many requests queued/i.test(mensaje)) return 'Cola saturada';
   if (/was reset|object to be reset/i.test(mensaje)) return 'Reinicio';

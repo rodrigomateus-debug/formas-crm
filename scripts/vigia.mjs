@@ -43,7 +43,7 @@ async function probarHealth() {
 
 async function baseOcupada() {
   if (!CF_TOKEN || !CF_CUENTA) return null;
-  const sql = "SELECT SUM(_sample_interval) AS n FROM formas_hub_sobrecargas WHERE timestamp > NOW() - INTERVAL '15' MINUTE";
+  const sql = "SELECT SUM(_sample_interval) AS n FROM formas_hub_sobrecargas WHERE timestamp > NOW() - INTERVAL '15' MINUTE AND blob4 != 'Respaldo de la base'";
   try {
     const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${CF_CUENTA}/analytics_engine/sql`, {
       method: 'POST', headers: { authorization: `Bearer ${CF_TOKEN}` }, body: sql, signal: AbortSignal.timeout(TIEMPO_MAX_MS),

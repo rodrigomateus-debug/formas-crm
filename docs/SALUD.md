@@ -137,7 +137,8 @@ carga») por una carga masiva del conector. Eligió hacerlo en tres PRs:
    corrida de las tareas programadas deja cuánto tardó y sus 5 pasos más lentos en `salud_corridas` (7 días).
 2. **«Base ocupada», Worker y tareas paradas** (PR A del plan unificado). Cada 429 por D1 se cuenta en Analytics Engine
    (`sobrecargaCuenta.ts`, dataset `formas_hub_sobrecargas`, no en D1) con su origen (pantalla, token, conector, tarea,
-   integración), dónde, quién y el motivo de D1 (cola, CPU, reinicio, conexión u otro problema). El límite de uso del
+   integración), dónde, quién y el motivo de D1 (cola, CPU, reinicio, conexión, respaldo u otro problema). Las del respaldo diario se
+   ven en los motivos y no suman al total ni al aviso de la vigía: mientras exporta, D1 rechaza todo lo demás, todos los días. El límite de uso del
    conector queda fuera del conteo. El informe diario lee los datos con la API SQL de Cloudflare. También lee del Worker los pedidos por
    estado (cortados por CPU o memoria, excepciones) y el CPU p50/p99, y el Hub avisa si las tareas programadas no
    corren hace 25 minutos.

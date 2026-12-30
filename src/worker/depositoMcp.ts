@@ -54,7 +54,7 @@ export const DEPOSITO_TOOLS: Tool[] = [
     description: 'Los rótulos de las cajas de una entrega, uno por bulto, para la impresora Zebra (100 × 100 mm). `tarjeta`: la `clave` de la tarjeta '
       + '(deposito_dia o deposito_buscar_pdv; solo las de tipo entrega). Devuelve el destinatario, la dirección, quién recibe, el expreso, los productos, '
       + 'los bultos anotados y en `avisos` lo que falta o no está confirmado; y en `imprimir`, el enlace a la hoja lista para imprimir (se abre con '
-      + 'la sesión del Hub). Si no hay bultos anotados, hay que pasar `bultos`. La cantidad se reparte sola en partes iguales entre los bultos (1.200 en 4: 300 en cada uno, y dice el total entre paréntesis); `repartir: false` deja solo el total. Con varios productos y sin saber en qué bultos van, el rótulo dice el contenido de toda la entrega: con `reparto` se dice a mano. Lo que se corrige acá (destinatario, dirección…) vale solo para esa '
+      + 'la sesión del Hub). Con varios destinos, elegí `destino` desde 0 y revisá `destinos[i].bultos`. Si falta, pedí la cantidad de ese lugar y pasala en `bultos`. La cantidad se reparte sola en partes iguales entre los bultos (1.200 en 4: 300 en cada uno, y dice el total entre paréntesis); `repartir: false` deja solo el total. Con varios productos y sin saber en qué bultos van, el rótulo dice el contenido de toda la entrega: con `reparto` se dice a mano. Lo que se corrige acá (destinatario, dirección…) vale solo para esa '
       + 'impresión: no cambia el pedido. En `cliente`: su orden de compra (`oc`), lo que pide sí o sí en el rótulo (`pide`; rige solo lo que dice `vale_aca: true`, lo demás es de otras direcciones) y, en cada producto, su `codigo` y su nombre (`en_cliente`; `recordado`: viene de otro pedido, conviene revisarlo). Si falta algo que pide, la hoja no sale: completalo con deposito_rotulo_cliente.',
     readOnly: true,
     ver: veDeposito,
@@ -215,7 +215,7 @@ export const DEPOSITO_TOOLS: Tool[] = [
     description: 'Anotar los bultos de una tarjeta de «Hoy en el depósito». Lo mejor: `renglones`, cada uno con cantidad, medida («40x30», «60x40» u '
       + '«otra», con `detalle` como «30x50») y `productos`: los de cada producto llevan su id (uno solo); el total a mano, cuando van '
       + 'combinados, va sin productos. Con `por_caja` (cuántos entran por bulto, en los de un producto) y sin `cantidad`, los bultos se calculan: 5.000 de a 300 son 17, 16 de 300 y 1 de 200, y así salen en los rótulos. En deposito_dia, `entran_antes` de cada producto dice cuántos entraron otras veces por caja: proponelo, no lo des por hecho. El total es el de los renglones a mano si hay, si no la suma de los productos; es la misma cuenta '
-      + 'que ven la Ruta y el Cronograma. Sin renglones, c40/c60/otros (borra el detalle). '
+      + 'que ven la Ruta y el Cronograma. Usá el id de cada fila según su `destino`. Para corregir, enviá todos los renglones de la tarjeta. Sin renglones, c40/c60/otros solo si no hay detalle. '
       + 'Una lista vacía saca los bultos.',
     ver: veDeposito,
     inputSchema: { type: 'object', properties: { tarjeta: { type: 'string' }, c40: { type: 'number' }, c60: { type: 'number' }, otros: { type: 'number' },

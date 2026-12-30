@@ -213,6 +213,8 @@ test('rótulos: entran enteros en el papel, a un solo color, con textos largos',
       await q.goto(`${CRM}/cronograma?semana=2026-11-16&vista=dia&dia=${DIA}`);
       const tarjeta = q.locator('.cr-tarjeta', { hasText: npdv }).filter({ has: q.getByRole('button', { name: 'Imprimir los rótulos' }) }).first();
       await tarjeta.hover();
+      await tarjeta.getByText(/Se edita en Depósito/).waitFor();
+      assert.equal(await tarjeta.locator('button.cr-bultos').count(), 0);
       await tarjeta.getByRole('button', { name: 'Imprimir los rótulos' }).click();
     } else {
       await q.route('**/api/deposito/dia', (x) => x.continue({ url: `${CRM}/api/deposito/dia?fecha=${DIA}` }));

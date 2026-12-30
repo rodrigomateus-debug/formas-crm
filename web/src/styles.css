@@ -2421,6 +2421,7 @@ button.cr-bultos { cursor: pointer; } button.cr-bultos:hover { border-color: var
 .cr-bultos.vacio { font-weight: 500; color: var(--text-3); background: transparent; border: 1px dashed color-mix(in srgb, var(--k, var(--ui-ink-3)) 45%, transparent); }
 .cr-bultos.vacio svg { color: var(--text-3); }
 .cr-bultos.solo { padding: 0; height: auto; background: none; color: var(--ui-ink-2); }
+.cr-bultos.solo.cr-bultos-mesa { flex-wrap: wrap; max-width: 100%; white-space: normal; }
 /* Al anotarlos: una cajita por medida (40×30, 60×40, otros) y, si no entran al lado, los botones abajo. */
 .en-linea.cr-bultos-form { flex: 1 1 100%; flex-wrap: wrap; gap: 6px; align-items: flex-end; }
 .cr-bultos-form .en-linea-campo { display: flex; gap: 6px; flex: 0 1 auto; min-width: 0; }

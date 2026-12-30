@@ -17,12 +17,20 @@ const api = async (method, path, body, headers = {}) => {
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Una tarjeta nueva con un producto, abierta en la pantalla. `lento`: cuánto tarda cada respuesta.
-async function abrir(i, cantidad = 5000, lento = 700) {
+async function abrir(i, cantidad = 5000, lento = 700, repartir = false) {
   const dep = await api('POST', '/users', { name: `Bultos ${RUN}${i}`, role: 'member', perfiles: ['deposito'] });
   const D = { 'x-dev-user': dep.email }, n = String(5000000 + ((Date.now() + i) % 900000)), t = `bul${RUN}${i}`;
   const { id } = await api('POST', '/records/order', { props: { hs_order_name: `PDV ${n} · Bultos` } });
-  enLaBase(`INSERT INTO produccion (task_id, record_id, pdv_task, es_pdv, nombre, npdv, cliente, estado) VALUES ('${t}', ${id}, '${t}', 1, 'PDV', '${n}', 'Bultos ${RUN}${i}', 'en produccion');
-    INSERT INTO produccion (task_id, record_id, pdv_task, es_pdv, nombre, cantidad, estado, entrega_real) VALUES ('${t}a', ${id}, '${t}', 0, 'Llavero ${RUN}${i}', ${cantidad}, 'listo para entregar', '${DIA}')`);
+  enLaBase(`INSERT INTO produccion (task_id, record_id, pdv_task, es_pdv, nombre, npdv, cliente, estado) VALUES ('${t}', ${id}, '${t}', 1, 'PDV', '${n}', '${repartir ? 'Cliente de prueba' : `Bultos ${RUN}${i}`}', 'en produccion');
+    INSERT INTO produccion (task_id, record_id, pdv_task, es_pdv, nombre, cantidad, estado, entrega_real) VALUES ('${t}a', ${id}, '${t}', 0, '${repartir ? 'Llavero de prueba' : `Llavero ${RUN}${i}`}', ${cantidad}, 'listo para entregar', '${DIA}')`);
+  if (repartir) {
+    enLaBase(`INSERT INTO line_items (record_id, position, code, name, quantity, source, status, clickup_task)
+      VALUES (${id}, 0, 'LLA', 'Llavero', 100, 'clickup', 'pdv', '${t}a')`);
+    await api('PUT', `/records/order/${id}/direcciones`, {
+      direcciones: [{ nombre: 'Norte', direccion: 'Calle Inventada 120, CABA' }, { nombre: 'Sur', direccion: 'Otra Inventada 230, CABA' }],
+      cantidades: [60, 40].map((cantidad, direccion) => ({ direccion, clave: 'LLA', cantidad })),
+    });
+  }
   const ctx = await navegador.newContext({ viewport: { width: 1366, height: 800 }, extraHTTPHeaders: D }), p = await ctx.newPage();
   p.setDefaultTimeout(15000);
   const red = { guardar: lento, leer: lento, falla: false };
@@ -95,6 +103,8 @@ test('bultos: un dato manda y el otro se lee; elegir cómo cargar no cambia nada
   await b.p.setViewportSize({ width, height: 800 });
   await b.p.addStyleTag({ content: letra ? `.dep-renglon-pie, .dep-renglon-pie * { font-size: ${letra}; }` : ' ' });
   await b.modo('Entran'); await b.entran.fill('1'); await b.entran.fill('');
+  // Medir con la misma letra de la tarjeta: si Poppins llega después cambia el alto aunque no se haya escrito nada.
+  await b.p.evaluate(() => document.fonts.ready);
   const a = await alto();
   // Lo escrito, y lo que tiene que decir abajo.
   for (const [modo, valor, dice] of [['Entran', '300', /^16 bultos de 300 y 1 de 200/], ['Entran', '', /^Poné cuántos entran/], ['Entran', '0', /^Poné cuántos entran/], ['Entran', '9000', /^1 bulto de 5\.000/],
@@ -144,4 +154,46 @@ test('bultos: corregir cuántos van en cada uno, y sale así en los rótulos', {
   await b.bultos.fill('2');
   assert.match(await b.pie(), /^2 bultos de 500/);
   await b.ctx.close();
+});
+
+test('bultos por destino: la mesa distingue las filas y al elegir otra parada cambia el rótulo', { skip: navegador ? false : motivo }, async () => {
+  const b = await abrir(6, 100, 0, true);
+  const p = b.p;
+  try {
+    for (const [lugar, cajas] of [['Norte', '4'], ['Sur', '2']]) {
+      const fila = p.locator('.dep-producto').filter({ has: p.getByText(lugar, { exact: true }) });
+      await fila.getByRole('button', { name: 'Bultos', exact: true }).click();
+      await fila.getByLabel(/^Cuántos bultos/).first().fill(cajas);
+    }
+    await b.quieto();
+    await p.getByText('Bultos totales: 6', { exact: true }).waitFor();
+    await p.getByText(/Norte · 4 bultos/).waitFor();
+    await p.getByText(/Sur · 2 bultos/).waitFor();
+    if (process.env.CAPTURAS) {
+      await p.setViewportSize({ width: 1800, height: 1600 });
+      await p.locator('.dep-detalle').evaluate((x) => { x.scrollTop = 0; });
+      // Solo las filas y su suma, sin los datos de la cuenta de prueba.
+      const filas = await p.locator('.dep-detalle .dep-productos').boundingBox();
+      const pie = await p.locator('.dep-detalle .dep-bultos-ctl').boundingBox();
+      await p.screenshot({ path: `${process.env.CAPTURAS}/mesa-destinos.png`, clip: { ...filas, height: pie.y + pie.height - filas.y } });
+    }
+    for (const [tema, width, height] of [['light', 1366, 800], ['dark', 390, 844], ['contrast', 1280, 600]]) {
+      await p.setViewportSize({ width, height });
+      await p.evaluate((tema) => document.documentElement.setAttribute('data-theme', tema), tema);
+      await p.getByRole('button', { name: 'Imprimir rótulos' }).click();
+      const modal = p.getByRole('dialog', { name: /Rótulos del PDV/ });
+      const selector = modal.getByRole('combobox').first();
+      const norte = (await selector.innerText()).includes('Norte');
+      const cantidad = modal.getByLabel('Bultos', { exact: true });
+      assert.equal(await cantidad.inputValue(), norte ? '4' : '2');
+      await selector.click();
+      await p.getByRole('option', { name: norte ? 'Sur' : 'Norte', exact: true }).click();
+      assert.equal(await cantidad.inputValue(), norte ? '2' : '4');
+      await modal.getByRole('button', { name: norte ? 'Imprimir 2 rótulos' : 'Imprimir 4 rótulos' }).waitFor();
+      await p.frameLocator('iframe').first().getByText(new RegExp(norte ? 'Sur' : 'Norte', 'i')).first().waitFor();
+      assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), tema);
+      if (process.env.CAPTURAS) await modal.screenshot({ path: `${process.env.CAPTURAS}/rotulos-destinos-${tema}.png` });
+      await modal.getByRole('button', { name: 'Cancelar', exact: true }).click();
+    }
+  } finally { await b.ctx.close(); }
 });

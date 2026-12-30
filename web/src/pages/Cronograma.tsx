@@ -54,6 +54,7 @@ export interface Mov {
   notas?: NotaLogistica[];    // las anotaciones de logística: las de este movimiento y las de siempre de ese lugar
   enviado?: { cantidad: number; motivo: string | null; por: string | null } | null;   // lo que realmente se mandó o llegó (demasía)
   despacho?: DespachoMov;     // si está listo para salir, qué falta y a quién le toca (despacho.ts)
+  bultos_detallados?: true;
   bultos?: Bultos | null;     // los bultos que anotó Logística, por medida; la tarjeta muestra la suma de los suyos (cronograma.ts, guardarBultos)
   bultos_pdv?: TotalBultosPdv;   // el total del PDV, de todas sus tarjetas: lo que sale y lo que entra (Rodrigo 16/12/2026)
   foto?: string | null;       // la foto del producto, la misma que en el pedido y en Producción
@@ -423,7 +424,8 @@ export default function CronogramaPage() {
     setDatos((d) => d && { ...d, movimientos: d.movimientos.map(conBultos), colgados: (d.colgados ?? []).map(conBultos),
       encargos: (d.encargos ?? []).map((e) => (claves.includes(`enc:${e.id}`) ? { ...e, bultos: b } : e)) });
     try {
-      await http('POST', '/cronograma/bultos', { claves, ...(b ?? SIN_BULTOS) });
+      const res = await http<{ conDetalle?: boolean }>('POST', '/cronograma/bultos', { claves, ...(b ?? SIN_BULTOS) });
+      if (res.conDetalle) void cargar();  // La mesa puede haber repartido el total entre varias paradas.
       toast(b ? `${que}: ${textoBultos(totalBultos(b))} (${desgloseBultos(b)}).` : `${que}: sin bultos anotados.`);
     } catch (e) { toast((e as Error).message, true); void cargar(); }
   }
@@ -973,7 +975,7 @@ function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando
               </Select>
             </div>
           ) : t.chofer && <div className="cr-t-chofer solo" title="Chofer"><Icon name="truck" size={12} />{t.chofer}</div>)}
-          {onBultos && <BultosTarjeta b={bultos} puede={puede} detalle={expandida} onGuardar={onBultos} />}
+          {onBultos && <BultosTarjeta b={bultos} enMesa={t.movs.some((m) => m.bultos_detallados)} puede={puede} detalle={expandida} onGuardar={onBultos} />}
           {pdvTotal && <span className="cr-bultos solo cr-bultos-pdv" title={`El PDV completo, sumando todas sus tarjetas (todos los proveedores): ${textoTotalPdv(t.movs[0].bultos_pdv, true)}`}>
             PDV: {pdvTotal}</span>}
           {puede && (
@@ -1402,13 +1404,14 @@ function MasTarjeta({ fecha, onMover, pasar, hora }: { fecha: string; onMover: (
 // los cambia y todo en 0 los saca. Quien solo mira los ve si están. El dibujo son cajas apiladas (la caja sola es
 // «mercadería en el depósito», en el checklist).
 const ICONO_BULTOS = <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M2.5 8.5h5v5h-5zM8.5 8.5h5v5h-5zM5.5 2.5h5v6h-5z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" /></svg>;
-function BultosTarjeta({ b, puede, detalle, onGuardar }: { b: Bultos; puede: boolean; detalle?: boolean; onGuardar: (b: Bultos | null) => void }) {
+function BultosTarjeta({ b, puede, detalle, enMesa, onGuardar }: { b: Bultos; puede: boolean; enMesa?: boolean; detalle?: boolean; onGuardar: (b: Bultos | null) => void }) {
   const [editando, setEditando] = useState(false);
   const [valor, setValor] = useState<Record<keyof Bultos, string>>({ c40: '', c60: '', otros: '' });
   const n = totalBultos(b);
   if (!n && !puede) return null;
   const desglose = desgloseBultos(b);
   const contenido = <>{ICONO_BULTOS}{n ? textoBultos(n) : '+ Bultos'}{detalle && n > 0 && <small className="cr-bultos-des">{desglose}</small>}</>;
+  if (enMesa && puede) return <span className="cr-bultos solo cr-bultos-mesa" title={`${desglose}. Se corrige en Hoy en el depósito.`}>{contenido} · Se edita en Depósito</span>;
   if (!puede) return <span className="cr-bultos solo" title={`Bultos: ${desglose}`}>{contenido}</span>;
   if (editando) {
     const leer = (k: keyof Bultos) => (valor[k].trim() === '' ? 0 : Number(valor[k]));

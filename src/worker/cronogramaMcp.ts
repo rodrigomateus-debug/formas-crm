@@ -23,7 +23,7 @@ const ACCIONES: Record<string, { metodo: 'POST' | 'PUT'; ruta: string; lleva: st
   hecho: { metodo: 'POST', ruta: '/cronograma/hecho', lleva: '{tipo, ids (o dirs), hecho: true|false}' },
   colgar: { metodo: 'POST', ruta: '/cronograma/colgar', lleva: '{tipo, ids (o dirs), motivo: por qué queda pendiente}. Si es una entrega, les avisa a los comerciales del pedido y su back office (campanita y mail), y cada 3 días hábiles mientras siga colgada' },
   enviado: { metodo: 'POST', ruta: '/cronograma/enviado', lleva: '{id, tipo (ingreso, retiro o egreso), cantidad, motivo}' },
-  bultos: { metodo: 'POST', ruta: '/cronograma/bultos', lleva: '{claves (de la tarjeta), c40, c60, otros}' },
+  bultos: { metodo: 'POST', ruta: '/cronograma/bultos', lleva: '{claves (de la tarjeta), c40, c60, otros}. Si hay bultos_detallados, corregir con deposito_bultos desde el detalle de deposito_dia.' },
   chofer: { metodo: 'PUT', ruta: '/cronograma/chofer', lleva: '{fecha, ids, chofer (nombre, o null para sacarlo)}' },
   hora: { metodo: 'PUT', ruta: '/cronograma/hora', lleva: '{fecha, clave (de la parada), modo (a_las, antes, desde, entre o null para sacarla), hora HH:MM, hasta HH:MM}' },
   expreso: { metodo: 'PUT', ruta: '/cronograma/expreso', lleva: '{clave (de la entrega), record_id, expreso (vacío lo saca), guia}. Sirve para las entregas al interior (interior en cronograma_ruta): con el expreso elegido pasan a ser una parada en ese expreso. Los de la libreta están en expresos_libreta' },

@@ -53,7 +53,11 @@ depósito» hay un enlace arriba. Los perfiles son los mismos que ven los rótul
 | PDV | el número de Finnegans, sin los ceros de adelante |
 
 Sin destinatario, dirección o cantidad de bultos **no se imprime**. Si la entrega va a varios lugares desde la misma tarjeta,
-se elige uno y se dice cuántos bultos van ahí.
+se elige uno. La ventana, el Rotulador y el conector traen los bultos de los productos de ese destino si el detalle alcanza
+para identificar las cajas y coincide con el total por medida. Al cambiar de destino cambia también la distribución por caja.
+Si hay un total general, bultos combinados sin reparto o falta el detalle de un producto de ese destino, hay que confirmar
+la cantidad de ese lugar. El número de unidades por sí solo no determina cuántas cajas lleva cada parada.
+[Ver cómo quedan los rótulos al elegir un destino](capturas/rotulos-por-destino.png).
 
 ## La orden de compra y los códigos del cliente
 

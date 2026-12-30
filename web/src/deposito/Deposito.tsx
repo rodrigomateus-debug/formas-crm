@@ -32,6 +32,7 @@ interface Control {
   verificado: 'ok' | 'devuelto' | null; verif_motivo: string | null; verif_quien: string | null; verif_at: string | null;
 }
 interface Producto {
+  dir?: number; destino?: string;
   id: string; ids: string[]; nombre: string; cantidad: number | null; talles: Array<{ id: string; talle: string; cantidad: number | null }> | null; foto: string | null;
   listo: boolean | null; hecho: boolean; control: Control | null; falta: string | null;
   piezas?: string[];             // un artículo desglosado sale armado: qué lleva (kits.ts)
@@ -762,6 +763,7 @@ function ProductoCtl({ t, p, motivos, verifica, controla, bul, onCambio }: { t: 
         <span className="dep-producto-txt">
           <span className="dep-producto-cant">{entra && <small>Esperan</small>}{p.cantidad != null ? num.format(p.cantidad) : '–'}</span>
           <span className="dep-producto-nombre">{lindo(p.nombre)}</span>
+          {p.destino && <strong>{p.destino}</strong>}
           {!!p.piezas?.length && <small className="muted">Con {p.piezas.map(lindo).join(p.piezas.length === 2 ? ' y ' : ', ')}</small>}
           {p.sin_logo && <ChipSinLogo grande />}
           {p.np && <span className="dep-np" title="NP del proveedor: el número de pedido que hay que pedir allá">NP proveedor <b>{p.np}</b></span>}
@@ -973,7 +975,7 @@ function Renglones({ bul, p, pie }: { bul: BultosEstado; p?: Producto; pie?: Rea
   // Los míos quedan en su lugar; uno nuevo va al final.
   const poner = (n: Renglon[]) => bul.cambiar([...bul.rs.flatMap((r, i) => { const k = mios.indexOf(i); return k < 0 ? [r] : n[k] ? [n[k]] : []; }), ...n.slice(mios.length)]);
   const editar = (k: number, c: Partial<Renglon>) => poner((p ? recalcular<Renglon> : (_: number | null, x: Renglon[]) => x)(total, ver.map((r, i) => (i === k ? { ...r, ...c } : r))));
-  const nombre = p ? ` de ${lindo(p.nombre)}` : '';
+  const nombre = p ? ` de ${lindo(p.nombre)}${p.destino ? ` para ${p.destino}` : ''}` : '';
   // Cuántos entraron otras veces en la caja elegida: se sugiere, y se usa con un toque.
   const antes = p?.cantidad && ver.every((r) => !r.cantidad && !r.por_caja)
     ? p.entran_antes?.find((a) => a.medida === ver[0].medida && (a.medida !== 'otra' || !ver[0].detalle || a.detalle === cajaPlana(ver[0].detalle))) : undefined;
@@ -1156,12 +1158,30 @@ function VisorBoceto({ b, onClose }: { b: Boceto; onClose: () => void }) {
   );
 }
 
+// Dos lugares pueden llamarse igual. La cuenta sigue a la dirección y espera a que estén todos sus productos.
+function resumenDestinos(productos: Producto[], rs: Renglon[]) {
+  if (!productos.some((p) => p.dir)) return '';
+  const porProducto = new Map<string, number>();
+  for (const r of rs) porProducto.set(r.productos[0], (porProducto.get(r.productos[0]) ?? 0) + (r.cantidad ?? 0));
+  const porLugar = new Map<number, { nombre: string; n: number; falta: boolean }>();
+  for (const p of productos) {
+    if (!p.dir || !p.destino) continue;
+    const lugar = porLugar.get(p.dir) ?? { nombre: p.destino, n: 0, falta: false };
+    const n = porProducto.get(p.id) ?? 0;
+    lugar.n += n;
+    if (!n) lugar.falta = true;
+    porLugar.set(p.dir, lugar);
+  }
+  return [...porLugar.values()].map(({ nombre, n, falta }) => `${nombre} · ${falta ? 'falta contar' : textoBultos(n)}`).join(' / ');
+}
+
 // Abajo: «Bultos totales». La suma de los productos; o a mano, cuando van combinados (un bulto con varios productos).
 function BultosCtl({ t, bul }: { t: Tarjeta; bul: BultosEstado }) {
   const manual = bul.rs.filter(esManual);
   const aMano = manual.length > 0;
   const cuentan = aMano ? manual : bul.rs;
   const total = cuentan.reduce((a, r) => a + (r.cantidad ?? 0), 0);
+  const reparto = aMano ? '' : resumenDestinos(t.productos, bul.rs);
   const deProductos = bul.rs.filter((r) => !esManual(r)).reduce((a, r) => a + (r.cantidad ?? 0), 0);
   const [editando, setEditando] = useState(false);
   const [rotulos, setRotulos] = useState(false);
@@ -1172,7 +1192,7 @@ function BultosCtl({ t, bul }: { t: Tarjeta; bul: BultosEstado }) {
         <span>{total ? textoRenglones(cuentan) : 'Todavía no se anotaron: van en cada producto'}</span>
         <span className="dep-bultos-estado" role="status">{bul.estado === 'guardando' ? 'Guardando…' : bul.estado === 'guardado' ? '✓ Guardado' : bul.sinGuardar ? 'Sin guardar…' : ''}</span></div>
       {!aMano && !editando && t.productos.length > 1 && <div className="dep-bultos-pie">
-        <span>{deProductos ? 'Es la suma de los productos.' : ''}</span>
+        <span>{reparto || (deProductos ? 'Es la suma de los productos.' : '')}</span>
         <button type="button" className="dep-b" onClick={() => setEditando(true)}>
           Poner el total a mano (van combinados)</button>
       </div>}

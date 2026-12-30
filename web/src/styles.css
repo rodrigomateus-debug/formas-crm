@@ -745,6 +745,15 @@ th.numcol > .th-orden { justify-content: flex-end; }
 .assoc-item .x { margin-left: auto; visibility: hidden; }
 .assoc-item:hover .x { visibility: visible; }
 @media (hover: none) { .assoc-item .x, .card .card-check { visibility: visible; display: block; } }
+/* Referidos (RecordPage.tsx): título de cada lista y el renglón que despliega, con los 16 px de costado de la tarjeta. */
+.ref-sub { padding: 12px 16px 0; font-size: 12px; color: var(--ui-ink-2); }
+.ref-nombre { min-width: 0; overflow-wrap: anywhere; }
+.ref-mas { padding: 6px 10px; }
+/* El renglón de arriba ya trae su línea; el que despliega, no. */
+.ref-mas + .ref-sub:not(.ref-nota) { border-top: 1px solid var(--ui-line); }
+.ref-nota { padding-top: 0; }
+.ref-fecha { white-space: nowrap; }
+.ref-mas .btn.mostrar { height: auto; min-height: 28px; white-space: normal; text-align: left; }
 .assoc-item.con-modo { flex-wrap: wrap; }
 .assoc-modo { flex-basis: 100%; min-width: 0; }
 

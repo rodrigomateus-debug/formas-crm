@@ -95,7 +95,7 @@ test('reintentar con la misma clave no duplica; el mismo teléfono usa el contac
   assert.match(sin.data.error, /teléfono o el mail/);
 });
 
-test('la ficha del cliente: a quién recomendó, y «Nos recomendó a…» desde el Hub', async () => {
+test('la ficha del cliente: a quién recomendó, y «Agregar referido» desde el Hub', async () => {
   const f = (await api('GET', `/records/company/${s.empresa}/referidos`)).data;
   assert.ok(f.recomendo.some((x) => x.negocio?.id === s.ref.negocio.id && x.contacto?.id === s.ref.contacto.id));
   const del = (await api('GET', `/records/contact/${s.ref.contacto.id}/referidos`)).data;
@@ -123,6 +123,32 @@ test('los referidos de antes (HubSpot) salen en la ficha de su negocio, con quie
   const nuevo = (await api('GET', `/records/deal/${s.ref.negocio.id}/referidos`)).data.lo_recomendo[0];
   assert.equal(nuevo?.origen, 'tablero');
   assert.equal(nuevo?.referidor.empresa?.name, `Distribuidora Andina ${RUN}`);
+});
+
+test('un negocio que solo dice origen «Referido» no figura como recomendado por nadie: va aparte', async () => {
+  const emp = await api('POST', '/records/company', { props: { name: `Comercial del Sur ${RUN}` } });
+  assert.equal(emp.status, 201, JSON.stringify(emp.data));
+  const nuevo = async (props) => {
+    const d = await api('POST', '/records/deal', { props, associations: [emp.data.id] });
+    assert.equal(d.status, 201, JSON.stringify(d.data));
+    return d.data.id;
+  };
+  // Como vinieron de HubSpot: el medio de origen «Referido» (se guarda «Ejecutiva de cuentas») y nada más.
+  const mudo = await nuevo({ dealname: `Agendas ${RUN}`, origen_del_negocio: 'Ejecutiva de cuentas' });
+  const dice = await nuevo({ dealname: `Bruno ${RUN} - Referido de Papelera Ejemplo`, tipo_de_origen: 'Referido' });
+  const f = (await api('GET', `/records/company/${emp.data.id}/referidos`)).data;
+  assert.deepEqual(f.lo_recomendo.map((x) => [x.negocio.id, x.referidor.nombre]), [[dice, 'Papelera Ejemplo']]);
+  assert.deepEqual(f.sin_dato.map((x) => x.negocio.id), [mudo]);
+  assert.deepEqual(f.recomendo, []);
+  const d = (await api('GET', `/records/deal/${mudo}/referidos`)).data;
+  assert.deepEqual([d.lo_recomendo.length, d.sin_dato.length], [0, 1]);
+  // Con un referido cargado en el Hub, los de antes siguen saliendo.
+  const r = await api('POST', '/referidos', { referidor_id: s.empresa, nombre: `Nadia ${RUN}`, empresa: `Comercial del Sur ${RUN}`, contacto: `nadia-${RUN}@example.com` });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  assert.equal(r.data.empresa?.id, emp.data.id);
+  const g = (await api('GET', `/records/company/${emp.data.id}/referidos`)).data;
+  assert.deepEqual(new Set(g.lo_recomendo.map((x) => x.negocio.id)), new Set([dice, r.data.negocio.id]));
+  assert.deepEqual(g.sin_dato.map((x) => x.negocio.id), [mudo]);
 });
 
 test('al ganar el negocio del referido, la tarea de agradecerle a quien lo recomendó (una sola vez)', async () => {

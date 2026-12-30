@@ -48,6 +48,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 | Usar un modelo de IA | Sea `MODELO` o `MODELO_RESUMEN`, que se controlan todos los días | [27](#27-un-modelo-de-ia-que-el-proveedor-dio-de-baja) |
 | Usar lo que pide un cliente en el rótulo | Pase por `vigentes`, que mira la dirección de la entrega | [28](#28-lo-que-pide-un-lugar-se-tomaba-en-todos-los-pedidos) |
 | Sumar números por día de otro sistema | No cuenten personas: la misma aparece en varios días. Pedí el período entero | [29](#29-personas-contadas-una-vez-por-día) |
+| Mostrar un dato que puede faltar | La lista sirva sin él: lo que no lo tiene va aparte o resumido, no como «Sin dato» repetido | [30](#30-nueve-renglones-de-lo-recomendó-sin-dato) |
 
 ## Base de datos (D1)
 
@@ -494,6 +495,15 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Qué cuidar.** Un número que cuenta personas distintas no se suma entre días, meses ni períodos. Compararlo con la fuente en más de un
   período antes de publicarlo.
 - **Pruebas.** `test/linkedin.test.mjs`.
+
+### 30. Nueve renglones de «Lo recomendó Sin dato»
+
+- **Qué pasó.** La tarjeta «Referidos» de una empresa repetía «Lo recomendó Sin dato · negocio» por cada negocio, sin decir cuál (30/12/2026).
+- **Por qué.** Se pensó para la ficha de un negocio, donde hay uno solo, y en una empresa trae todos los que tienen origen «Referido».
+  Casi todos los que vinieron de HubSpot tienen ese origen y no dicen quién recomendó. «Sin dato» no está guardado: lo escribía la pantalla.
+- **Cómo se arregló.** El servidor los manda aparte (`sin_dato`) y la tarjeta los resume en un renglón que se abre, con el nombre de cada negocio.
+- **Qué cuidar.** Probar las tarjetas con una ficha con muchos registros viejos, no solo con uno cargado en el Hub.
+- **Pruebas.** `test/referidos.test.mjs` y `test/pantalla-referidos.test.mjs`.
 
 ## Para sumar una entrada
 

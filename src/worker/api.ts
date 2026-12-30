@@ -46,7 +46,7 @@ import { cambiarTipo } from './servicios';
 import { numeroPdv, vincularNegocio } from './vinculos';
 import { pedidosParaNegocio } from './pdvNegocio';
 import { pedidosDuplicados } from './pedidosfin';
-import { cargarReferido, listarReferidos, pipelineDe } from './referidos';
+import { cargarReferido, pipelineDe, referidosDeFicha } from './referidos';
 import { PROP_ANTERIORES, detallePropietarios, drenarCola, encolarDondeOwner } from './propietarios';
 import { asignarRazon, razonSocialDe, resolverEmpresa } from './razones';
 import { cambiarModo, empresaDeGrupo, empresaDeRazon, grupoIdDe, grupoPorId, listaGrupos, quitarRelacion, registrosDelGrupo, renombrar, vistaGrupo, type Modo } from './grupos';
@@ -2239,16 +2239,12 @@ api.delete('/choferes/:id', async (c) => {
 // Referidos (referidos.ts): la tarjeta de la ficha y la carga desde la ficha del cliente.
 
 api.get('/records/:type/:id/referidos', async (c) => {
-  const type = assertType(c.req.param('type'));
+  assertType(c.req.param('type'));
   const rec = await registroVisible(c, Number(c.req.param('id')));
-  const user = c.get('ctx').user;
-  if (esOperaciones(user)) return c.json({ recomendo: [], lo_recomendo: [] });
-  const recomendo = type === 'company' || type === 'contact' ? (await listarReferidos(c.env.DB, user, { recomendo: rec.id })).referidos : [];
-  const loRecomendo = (await listarReferidos(c.env.DB, user, { de: rec.id })).referidos;
-  return c.json({ recomendo, lo_recomendo: loRecomendo });
+  return c.json(await referidosDeFicha(c.env.DB, c.get('ctx').user, rec));
 });
 
-// Desde la ficha de un cliente (empresa o contacto): «Nos recomendó a…». Queda a nombre de quien lo carga si es vendedora;
+// Desde la ficha de un cliente (empresa o contacto): «Agregar referido». Queda a nombre de quien lo carga si es vendedora;
 // si lo carga un administrador, de quien tiene al cliente (o de quien carga, si no tiene a nadie).
 api.post('/referidos', async (c) => {
   const ctx = c.get('ctx');

@@ -115,13 +115,15 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Cómo se arregló.** 429 con `reintentar` (`src/worker/sobrecarga.ts`). Las lecturas se repiten solas (#177, #242, #503); los
   cambios esperan en una fila del navegador con clave única, y el servidor no hace dos veces la misma (#408). Los scripts
   de GitHub Actions (totales, productos, clientes, fotos) no hacían caso al 429 y cortaban la corrida: ahora esperan
-  (`scripts/crm-reintentos.mjs`).
+  (`scripts/crm-reintentos.mjs`). El 29/12/2026 se sumó el respaldo diario: mientras D1 exporta la base rechaza todo lo demás
+  («Currently processing a long-running export»), eso contestaba 500 y no quedaba anotado, porque anotarlo también necesita la base.
 - **Qué cuidar.**
   - Un cambio que se cortó pudo haberse guardado: repetirlo sin clave lo duplica.
   - Todo webhook que da de alta algo tiene que aguantar que le llegue dos veces lo mismo.
   - Un script nuevo que mande algo al CRM usa `fetchCrm`, no `fetch`.
   - Un mensaje pasajero nuevo de D1 se suma en `sobrecarga.ts`, no en cada pantalla.
-- **Pruebas.** `test/d1-respuesta-cortada.test.mjs`, `test/guardar-base-ocupada.test.mjs`, `test/pantalla-guardar-ocupada.test.mjs`, `test/scripts-base-ocupada.test.mjs`.
+  - El respaldo frena el Hub mientras exporta: no dispararlo a mano en horario de trabajo.
+- **Pruebas.** `test/d1-respuesta-cortada.test.mjs`, `test/guardar-base-ocupada.test.mjs`, `test/pantalla-guardar-ocupada.test.mjs`, `test/scripts-base-ocupada.test.mjs`, `test/sobrecarga-cuenta.test.mjs`.
 
 ### 5. Recalcular o sincronizar de más
 

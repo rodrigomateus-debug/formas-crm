@@ -59,3 +59,11 @@ test('los scripts que mandan datos al CRM usan fetchCrm', () => {
     assert.doesNotMatch(src, /[^\w]fetch\(`\$\{base\}(?:\$\{path\}|\/hooks\/(?!ordenes-compra\/estado))/, `${f} llama al CRM con fetch`);
   }
 });
+
+// Guardia del 30/12/2026: el informe de solidez del 29/12 se cortó porque llegó mientras se sacaba el respaldo.
+test('el informe de solidez espera si la base está ocupada, y las del respaldo no cuentan como carga', () => {
+  const src = readFileSync(`${RAIZ}scripts/base.mjs`, 'utf8');
+  assert.match(src, /await fetchCrm\(`\$\{crm\}\/api\/salud\/base`/);
+  assert.match(src, /ocTotal = await ae\([^\n]*\$\{SIN_RESPALDO\}/);
+  assert.match(readFileSync(`${RAIZ}scripts/vigia.mjs`, 'utf8'), /formas_hub_sobrecargas WHERE [^"]*blob4 != 'Respaldo de la base'/);
+});

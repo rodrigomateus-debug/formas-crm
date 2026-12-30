@@ -51,6 +51,7 @@ import { BENEFICIOS_TOOLS } from './beneficiosMcp';
 import { BENEFICIO, esBeneficio, sinBeneficiosSql } from '../../web/src/beneficiosRegla';
 import { LINKEDIN_TOOLS } from './inboundMcp';
 import { INVESTIGACION_TOOLS } from './investigacionMcp';
+import { MARCAS_TOOLS } from './marcasMcp';
 import { anotarFalla, esFalla } from './errores';
 import { TAREAS_AUTO_TOOLS } from './tareasAutoMcp';
 import { BANDEJA_TOOLS } from './bandejaMcp';
@@ -408,14 +409,14 @@ const TODAS: Tool[] = [
   },
   {
     name: 'list_properties',
-    description: 'Propiedades de un tipo de objeto: nombre interno, etiqueta, tipo y opciones válidas (para enums). La etapa del pedido (hs_pipeline_stage) trae además `etapas_por_unidad`: Corporate no usa «$ Pendiente de Anticipo» y su paso del boceto se llama «Pendiente de boceto u OC» (mismo id que «Pendiente Boceto Digital»).',
+    description: 'Propiedades de un tipo de objeto: nombre interno, etiqueta, tipo, opciones válidas (para enums) y, si tiene, `description`: cuándo va cada una. La etapa del pedido (hs_pipeline_stage) trae además `etapas_por_unidad`: Corporate no usa «$ Pendiente de Anticipo» y su paso del boceto se llama «Pendiente de boceto u OC» (mismo id que «Pendiente Boceto Digital»).',
     readOnly: true,
     inputSchema: { type: 'object', properties: { object_type: OBJ, query: { type: 'string', description: 'Filtra por nombre o etiqueta.' } }, required: ['object_type'] },
     run: async (a, _ctx, env) => {
       const props = await new Meta(env.DB).properties(assertType(a.object_type));
       const q = (a.query ?? '').toLowerCase();
       return props.filter((p) => !q || p.name.includes(q) || p.label.toLowerCase().includes(q)).map((p) => ({
-        name: p.name, label: p.label, type: p.type, group: p.group_name, read_only: !!p.read_only, options: p.options.length ? p.options : undefined,
+        name: p.name, label: p.label, type: p.type, group: p.group_name, read_only: !!p.read_only, description: p.description || undefined, options: p.options.length ? p.options : undefined,
         ...(p.object_type === 'order' && p.name === 'hs_pipeline_stage' ? { etapas_por_unidad: etapasPorUnidad(p.options) } : {}),
       }));
     },
@@ -757,6 +758,7 @@ const TODAS: Tool[] = [
   // LinkedIn (inboundMcp.ts): el permiso de cada persona y cómo está la conexión con Inbound Tools.
   ...LINKEDIN_TOOLS,
   ...INVESTIGACION_TOOLS,
+  ...MARCAS_TOOLS,
   // Quién tiene el Hub abierto ahora (presenciaMcp.ts).
   ...PRESENCIA_TOOLS,
   // Charla semanal con la IA (charlasMcp.ts): agenda, transcripción y aprobar o descartar lo que propone.

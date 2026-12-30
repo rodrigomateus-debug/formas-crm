@@ -18,6 +18,7 @@ import { AvisoEliminado, type PedidoEliminado } from '../EliminadoFinnegans';
 import { Avatar, EditarEnLinea, alEsc, useCierreAlta, ChatDarwin, ChatWhatsApp, telDeDarwin, CreateRecord, Drawer, EstadoCliente, EtapaPedido, Modal, PropertyInput, QuienProduce, MultiPick, RecordPicker, StageSelect, toLocalInput, UserChip, userOption, ValorEditable, NombreEditable, WhatsAppLink, type PersonaProduccion } from '../components';
 import { StageProps } from './Board';
 import { LogosCard } from './Logos';
+import { MarcasEmpresa } from './Marcas';
 import { ComoTrabajaCard } from './ComoTrabaja';
 import { AvisoLimitada, EmpresaResumen, pedirFicha } from './EmpresaResumen';
 import { InformacionEmpresa } from './InformacionEmpresa';
@@ -170,18 +171,19 @@ function CentroConConversacion({ type, record, children }: { type: ObjectType; r
 
 // En las empresas: la actividad de siempre y lo que investigó el Claude de cada ejecutiva (InformacionEmpresa.tsx).
 function CentroConInformacion({ record, onChange, children }: { record: CrmRecord; onChange: () => void; children: ReactNode }) {
-  const [tab, setTabState] = useState<'actividad' | 'informacion'>(() => {
-    try { if (localStorage.getItem('crm:centro-company') === 'informacion') return 'informacion'; } catch { /* sin memoria */ }
+  const [tab, setTabState] = useState<'actividad' | 'informacion' | 'marcas'>(() => {
+    try { const t = localStorage.getItem('crm:centro-company'); if (t === 'informacion' || t === 'marcas') return t; } catch { /* sin memoria */ }
     return 'actividad';
   });
-  const setTab = (t: 'actividad' | 'informacion') => { setTabState(t); try { localStorage.setItem('crm:centro-company', t); } catch { /* sin memoria */ } };
+  const setTab = (t: typeof tab) => { setTabState(t); try { localStorage.setItem('crm:centro-company', t); } catch { /* sin memoria */ } };
   return (
     <>
       <div className="tabs centro-tabs">
         <button className={`tab ${tab === 'actividad' ? 'on' : ''}`} onClick={() => setTab('actividad')}><Icon name="history" size={14} />Actividad</button>
         <button className={`tab ${tab === 'informacion' ? 'on' : ''}`} onClick={() => setTab('informacion')}><Icon name="search" size={14} />Información</button>
+        <button className={`tab ${tab === 'marcas' ? 'on' : ''}`} onClick={() => setTab('marcas')}><Icon name="vector" size={14} />Marcas</button>
       </div>
-      {tab === 'informacion' ? <div className="panel"><InformacionEmpresa key={record.id} empresa={record} onChange={onChange} /></div> : children}
+      {tab === 'marcas' ? <div className="panel"><MarcasEmpresa key={record.id} empresa={record} onChange={onChange} /></div> : tab === 'informacion' ? <div className="panel"><InformacionEmpresa key={record.id} empresa={record} onChange={onChange} /></div> : children}
     </>
   );
 }
@@ -542,7 +544,7 @@ function StageBar({ record, onChange }: { record: CrmRecord; onChange: () => voi
 
 const FILTERS: Array<[string, string]> = [['', 'Actividad'], ['note', 'Notas'], ['email', 'Emails'], ['campana', 'Campañas'], ['call', 'Llamadas'], ['task', 'Tareas'], ['meeting', 'Reuniones'], ['whatsapp', 'WhatsApp'], ['linkedin', 'LinkedIn']];
 // De dónde vino un cambio, como se lee en el historial.
-const SOURCE_LABEL: Record<string, string> = { clickup: 'ClickUp', finnegans: 'Finnegans', mcp: 'Claude', hubspot: 'HubSpot', api: 'API', chofer: 'app del chofer', stp: 'formas.shop' };
+const SOURCE_LABEL: Record<string, string> = { clickup: 'ClickUp', finnegans: 'Finnegans', mcp: 'Claude', hubspot: 'HubSpot', api: 'API', chofer: 'app del chofer', stp: 'formas.shop', 'referido-0249': 'corrección del Hub' };
 const CHANGE_LABEL: Record<string, string> = { dealstage: 'Etapa', pipeline: 'Pipeline', owner_id: 'Propietario', lifecyclestage: 'Ciclo de vida', amount: 'Monto', archived: 'Borrado', merged: 'Combinado con', hs_pipeline_stage: 'Estado del pedido', factura_numero: 'Factura', oc_cliente: 'Orden de compra del cliente' };
 
 function Timeline({ type, record, associations, onChange }: { type: ObjectType; record: CrmRecord; associations: Assoc; onChange: () => void }) {

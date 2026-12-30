@@ -129,6 +129,7 @@ export const NO_PASA: Record<string, string> = {
   'activity_links.record_id': 'mergeRecords la copia a mano.',
   'logos.company_id': 'mergeRecords (logosAEmpresaSql): además decide cuál queda de principal.',
   'empresa_compras_anio.company_id': 'Se calcula cada mañana desde Finnegans: la que queda suma las razones sociales de las dos.',
+  'marcas_cliente.company_id': 'mergeRecords (marcasAEmpresaSql): además une las que se llaman igual, con sus logos.',
   'grupo_empresas.company_id': 'mergeRecords (grupoAEmpresa): además une los dos grupos.',
   'mk_estado.contact_id': 'mergeRecords: un permiso solo pasa si los dos contactos tienen la misma casilla.',
   'line_items.record_id': 'Se borran y se vuelven a leer de Finnegans en el que queda.',

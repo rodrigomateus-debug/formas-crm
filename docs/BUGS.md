@@ -50,6 +50,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 | Sumar números por día de otro sistema | No cuenten personas: la misma aparece en varios días. Pedí el período entero | [29](#29-personas-contadas-una-vez-por-día) |
 | Mostrar un dato que puede faltar | La lista sirva sin él: lo que no lo tiene va aparte o resumido, no como «Sin dato» repetido | [30](#30-nueve-renglones-de-lo-recomendó-sin-dato) |
 | Reconocer algo por cómo empieza su id | Los id al azar no puedan empezar igual | [31](#31-una-entrega-nueva-del-rotulador-aparecía-cerrada) |
+| Traer opciones de otro sistema | La etiqueta diga lo mismo que el valor guardado, y qué campos se copian solos | [32](#32-clientes-de-la-ejecutiva-contados-como-referidos) |
 
 ## Base de datos (D1)
 
@@ -513,6 +514,16 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Cómo se arregló.** Los id nuevos empiezan siempre con «n» (`web/rotulador/src/entregas.ts`).
 - **Qué cuidar.** Una prueba que falla cada tanto puede estar mostrando un error real: buscar la causa antes de volver a correrla.
 - **Pruebas.** `test/rotulador.test.mjs`, que ahora fuerza ese caso.
+
+### 32. Clientes de la ejecutiva contados como referidos
+
+- **Qué pasó.** Los reportes por origen contaban como «Referido» cientos de negocios que nadie había recomendado (30/12/2026).
+- **Por qué.** El valor `Ejecutiva de cuentas` tenía la etiqueta «Referido», traída así de HubSpot. En los que se revisaron, nadie lo
+  había elegido en el negocio: HubSpot lo copiaba del contacto.
+- **Cómo se arregló.** Son dos opciones: la etiqueta de ese valor pasó a ser «Ejecutiva de cuentas» y `Referido` es un valor propio
+  (`migrations/0249_referido_y_ejecutiva.sql`). Solo cambiaron de valor los que tenían otra señal de ser referidos.
+- **Qué cuidar.** Si el valor guardado y la etiqueta de una opción no dicen lo mismo, averiguar por qué antes de usarla para contar.
+- **Pruebas.** `test/referido-ejecutiva.test.mjs` y `test/referidos.test.mjs`.
 
 ## Para sumar una entrada
 

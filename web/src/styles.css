@@ -5196,3 +5196,26 @@ button.chip-sin-logo { cursor: pointer; }
 .emp-resumen .emp-nota { margin: 16px 0 0; }
 td.celda-reservada { color: var(--text-3); }
 td.celda-reservada svg { opacity: .55; vertical-align: middle; }
+
+/* Marcas del cliente (Marcas.tsx, docs/MARCAS.md) */
+.marcas { display: flex; flex-direction: column; gap: 20px; }
+.marcas > p { margin: 0; }
+.marcas-nueva { display: flex; align-items: center; gap: 8px; }
+.marcas-nueva .input { flex: 0 1 260px; min-width: 0; }
+.marca + .marca { padding-top: 20px; border-top: 1px solid var(--ui-line); }
+.marca-cab { display: flex; align-items: center; gap: 8px; min-height: 32px; margin-bottom: 8px; }
+.marca-cab h3 { margin: 0; min-width: 0; overflow-wrap: anywhere; display: flex; }
+.marca .logo-op-nuevo.marca-subir { min-height: 96px; }
+/* La imagen va siempre sobre blanco: casi todos los logos están hechos para eso. Los blancos, sobre oscuro (MarcaNombre.tsx). */
+.marca-img { display: inline-flex; align-items: center; vertical-align: middle; height: 28px; padding: 4px 8px; border-radius: var(--r-control); background: #fff; border: 1px solid var(--ui-line); }
+.marca-img.oscura { background: #22262b; }
+.marca-img img { display: block; height: 100%; max-width: 120px; object-fit: contain; }
+.marca-img.grande { height: 44px; padding: 6px 10px; }
+.marca-img.grande img { max-width: 200px; }
+.logos-marca { grid-column: 1 / -1; font-size: 12px; font-weight: 600; color: var(--ui-ink-2); }
+.assoc-card > .logos-marca { padding: 10px 14px 2px; }
+.marcas-confirmar h3 { margin: 0 0 8px; }
+.marcas-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px 16px; margin-bottom: 12px; }
+.marcas-lista label { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; min-width: 0; }
+.marcas-lista label > span { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.modal .marcas-confirmar + .marcas-confirmar { padding-top: 16px; border-top: 1px solid var(--ui-line); }

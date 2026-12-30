@@ -6,7 +6,7 @@ import { ChipSinLogo } from '../bocetoProduccion';
 import { Select } from '../Select';
 import { bocetosPorProducto, estadoArchivo, ultimoBoceto } from '../../../src/worker/bocetoRegla';
 import { subir as subirBoceto, useBocetos, type BocetosRes } from './Bocetos';
-import { subirLogo, useLogos, nombreLogo, type LogosRes } from './Logos';
+import { subirLogo, sugeridoDe, useLogos, nombreLogo, type LogosRes } from './Logos';
 import { productosParaElegir, type RenglonPedido } from '../talles';
 
 // Cargar en un producto un archivo de la conversación del pedido (pedido de Rodrigo del 19/11/2026): al equipo le resulta
@@ -46,7 +46,7 @@ export function estadoArchivos(p: Producto, productos: Producto[], bocetos: Boce
   const boceto = !bs.length ? 'falta' as const : estadoArchivo(ultimoBoceto(bs)!);
   const idElegido = logos?.elegidos.find((e) => p.claves.includes(e.producto))?.logo_id;
   const elegido = idElegido ? logos?.logos.find((l) => l.id === idElegido) ?? null : null;
-  const sugerido = logos ? logos.logos.find((l) => l.principal) ?? logos.logos[0] ?? null : null;
+  const sugerido = sugeridoDe(logos);
   const logo = elegido ?? sugerido;
   return { boceto, bocetos: bs.length, logo: elegido ? 'elegido' as const : logo ? 'sugerido' as const : 'falta' as const, logoNombre: logo ? nombreLogo(logo) : null, liso: false };
 }

@@ -512,7 +512,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Por qué.** El valor `Ejecutiva de cuentas` tenía la etiqueta «Referido», traída así de HubSpot. En los que se revisaron, nadie lo
   había elegido en el negocio: HubSpot lo copiaba del contacto.
 - **Cómo se arregló.** Son dos opciones: la etiqueta de ese valor pasó a ser «Ejecutiva de cuentas» y `Referido` es un valor propio
-  (`migrations/0247_referido_y_ejecutiva.sql`). Solo cambiaron de valor los que tenían otra señal de ser referidos.
+  (`migrations/0248_referido_y_ejecutiva.sql`). Solo cambiaron de valor los que tenían otra señal de ser referidos.
 - **Qué cuidar.** Si el valor guardado y la etiqueta de una opción no dicen lo mismo, averiguar por qué antes de usarla para contar.
 - **Pruebas.** `test/referido-ejecutiva.test.mjs` y `test/referidos.test.mjs`.
 

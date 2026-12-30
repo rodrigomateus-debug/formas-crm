@@ -23,18 +23,18 @@ WHERE ((object_type = 'deal' AND name = 'origen_del_negocio') OR (object_type = 
 -- Los referidos de verdad pasan a la opción nueva: los que tienen «Tipo de origen» Referido y, fuera de Corporate, los
 -- negocios de un contacto con ese tipo. Primero el historial: es también la lista para volver atrás.
 INSERT INTO changes (record_id, prop, old_value, new_value, source)
-SELECT r.id, 'origen_del_contacto', 'Ejecutiva de cuentas', 'Referido', 'referido-0247' FROM records r
+SELECT r.id, 'origen_del_contacto', 'Ejecutiva de cuentas', 'Referido', 'referido-0248' FROM records r
 WHERE r.object_type = 'contact' AND json_extract(r.props, '$.origen_del_contacto') = 'Ejecutiva de cuentas'
   AND json_extract(r.props, '$.tipo_de_origen') = 'Referido';
 
 INSERT INTO changes (record_id, prop, old_value, new_value, source)
-SELECT r.id, 'origen_del_negocio', 'Ejecutiva de cuentas', 'Referido', 'referido-0247' FROM records r
+SELECT r.id, 'origen_del_negocio', 'Ejecutiva de cuentas', 'Referido', 'referido-0248' FROM records r
 WHERE r.object_type = 'deal' AND json_extract(r.props, '$.origen_del_negocio') = 'Ejecutiva de cuentas'
   AND (json_extract(r.props, '$.tipo_de_origen') = 'Referido'
     OR (COALESCE(r.pipeline_id, '') <> '674405796' AND EXISTS (SELECT 1 FROM associations a JOIN records c ON c.id = a.to_id
       WHERE a.from_id = r.id AND a.to_type = 'contact' AND json_extract(c.props, '$.tipo_de_origen') = 'Referido')));
 
 UPDATE records SET props = json_set(props, '$.origen_del_contacto', 'Referido')
-WHERE id IN (SELECT record_id FROM changes WHERE source = 'referido-0247' AND prop = 'origen_del_contacto');
+WHERE id IN (SELECT record_id FROM changes WHERE source = 'referido-0248' AND prop = 'origen_del_contacto');
 UPDATE records SET props = json_set(props, '$.origen_del_negocio', 'Referido')
-WHERE id IN (SELECT record_id FROM changes WHERE source = 'referido-0247' AND prop = 'origen_del_negocio');
+WHERE id IN (SELECT record_id FROM changes WHERE source = 'referido-0248' AND prop = 'origen_del_negocio');

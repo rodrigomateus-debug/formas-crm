@@ -1,4 +1,4 @@
-// «Referido» separado de «Ejecutiva de cuentas» (migración 0247, 30/12/2026): solo los referidos de verdad cambian, el
+// «Referido» separado de «Ejecutiva de cuentas» (migración 0248, 30/12/2026): solo los referidos de verdad cambian, el
 // resto pasa a leerse «Ejecutiva de cuentas» sin tocar sus datos, y queda anotado cómo volver atrás. No necesita el servidor.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { readFileSync, readdirSync } from 'node:fs';
 
 const DIR = new URL('../migrations/', import.meta.url).pathname;
-const YO = '0247_referido_y_ejecutiva.sql';
+const YO = '0248_referido_y_ejecutiva.sql';
 const leer = (f) => readFileSync(DIR + f, 'utf8');
 const VIEJAS = [{ value: 'Contacto por Whatsapp', label: 'Whatsapp' }, { value: 'Ejecutiva de cuentas', label: 'Referido' }, { value: 'Propia', label: 'Agregada a mano' }];
 
@@ -50,7 +50,7 @@ test('los datos de antes: cambian los referidos de verdad, el resto no se toca, 
 
   // Repetirla no duplica nada, y con lo anotado se vuelve al valor de antes.
   db.exec(leer(YO));
-  const anotados = db.prepare("SELECT record_id AS id, prop, old_value AS v FROM changes WHERE source = 'referido-0247' ORDER BY 1").all();
+  const anotados = db.prepare("SELECT record_id AS id, prop, old_value AS v FROM changes WHERE source = 'referido-0248' ORDER BY 1").all();
   assert.deepEqual(anotados.map((x) => x.id), [2, 3, 20]);
   assert.equal(JSON.parse(db.prepare("SELECT options FROM properties WHERE name = 'origen_del_negocio'").get().options).length, 4);
   for (const x of anotados) db.prepare(`UPDATE records SET props = json_set(props, '$.${x.prop}', ?) WHERE id = ?`).run(x.v, x.id);

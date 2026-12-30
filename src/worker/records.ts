@@ -1045,7 +1045,7 @@ export async function buildWhere(meta: Meta, ctx: Ctx, type: ObjectType, params:
     if (/^\d+$/.test(q)) { parts.push('r.id = ?'); binds.push(Number(q)); }
     // Empresas: por CUIT, con o sin guiones (para saber de quién es la que se contacta).
     const cuit = type === 'company' ? q.replace(/[\s.-]/g, '') : '';
-    if (/^\d{7,11}$/.test(cuit)) { parts.push("replace(COALESCE(json_extract(r.props, '$.cuit'), ''), '-', '') LIKE ?"); binds.push(`%${cuit}%`); }
+    if (/^\d{7,11}$/.test(cuit)) { parts.push("replace(COALESCE(json_extract(r.props, '$.cuit'), ''), '-', '') LIKE ?"); binds.push(likeContiene(cuit)); }
     // Pedidos: también por el número de PDV («31644» o «PDV 31644»), aunque no esté en el nombre (los que vienen de
     // HubSpot se llaman como el negocio).
     const pdv = type === 'order' ? q.match(/^(?:pdv\s*)?(\d{3,})$/i)?.[1] : null;

@@ -2191,7 +2191,7 @@ export async function pedidosDeParada(env: Env, user: User, fecha: string, clave
   if (!p) return [];
   const ids = [...new Set([...p.movimientos.map((m) => m.record_id), ...p.encargos.map((e) => e.record_id)].filter((x): x is number => !!x))];
   if (!ids.length) return [];
-  const { results } = await env.DB.prepare("SELECT id FROM records WHERE object_type = 'order' AND id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(ids)).all<{ id: number }>();
+  const { results } = await env.DB.prepare("SELECT id FROM records WHERE +object_type = 'order' AND id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(ids)).all<{ id: number }>();
   const pedidos = new Set(results.map((x) => x.id));
   return ids.filter((id) => pedidos.has(id));
 }

@@ -67,6 +67,9 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   nombrar el bueno (`INDEXED BY records_email`). Y una fecha dentro de `COALESCE(CASE …)` no usa el índice de esa fecha:
   si el tipo ya se sabe, va la columna sola (`src/worker/actividadColumnas.ts`).
   Tampoco usa el índice del mail una comparación con `lower(trim(email))`: necesita uno sobre esa misma expresión (0229).
+  Lo mismo con una lista de ids: `id IN (SELECT value FROM json_each(?)) AND object_type = 'order'` va por el índice del tipo y
+  lee todos los pedidos para revisar cinco. Se escribe `+object_type = 'order'`, o se arranca por la lista
+  (`FROM json_each(?) j CROSS JOIN records r ON r.id = j.value`), sobre todo si después va `visibleSql` (30/12/2026).
 - **Qué cuidar.**
   - Mirá el plan de cada consulta nueva sobre tablas que crecen. Que ande rápido en local no dice nada: la base local está vacía.
   - La pantalla que da el error puede ser la víctima. Buscá qué corría antes o a la par

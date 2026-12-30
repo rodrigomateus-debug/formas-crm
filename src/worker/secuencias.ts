@@ -359,7 +359,7 @@ export async function sumarContactos(db: D1Database, ctx: Ctx, id: number, body:
   // Los de otra secuencia pueden ser los 2.000 que entran en una: copiarla no puede fallar por eso.
   if (ids.length > MAX_CONTACTOS * (body.de_secuencia ? 2 : 1)) throw new HttpError(400, `Son más de ${MAX_CONTACTOS} contactos: elegí menos o armá dos secuencias.`);
   const { results } = await db.prepare(`SELECT r.id, r.email, ${ctx.user.role === 'admin' ? '1' : suyoSql('r', ctx.user)} AS suyo FROM records r
-    WHERE r.object_type = 'contact' AND r.archived = 0 AND r.id IN (SELECT value FROM json_each(?)) ORDER BY r.id`).bind(JSON.stringify(ids)).all<{ id: number; email: string | null; suyo: number }>();
+    WHERE +r.object_type = 'contact' AND +r.archived = 0 AND r.id IN (SELECT value FROM json_each(?)) ORDER BY r.id`).bind(JSON.stringify(ids)).all<{ id: number; email: string | null; suyo: number }>();
   const suyos = results.filter((r) => r.suyo);
   const buenos = suyos.map((r) => ({ id: r.id, email: normEmail(r.email) })).filter((r) => emailValido(r.email));
   const antes = (await db.prepare('SELECT COUNT(*) AS n FROM sec_envios WHERE tanda_id = ?').bind(id).first<{ n: number }>())!.n;

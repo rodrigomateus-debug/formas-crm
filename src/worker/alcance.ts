@@ -304,7 +304,8 @@ export async function assertVisible(db: D1Database, meta: Meta, user: User, row:
 // De una lista de ids, los que la vendedora ve (para filtrar bandejas y listas armadas por otro lado).
 export async function idsVisibles(db: D1Database, user: User, ids: number[]) {
   if (!restringido(user) || !ids.length) return new Set(ids);
-  const { results } = await db.prepare(`SELECT r.id FROM records r WHERE r.id IN (SELECT value FROM json_each(?)) AND ${visibleSql('r', user)}`)
+  // CROSS JOIN: arranca por la lista. Con `r.id IN (…)`, SQLite elegía el índice por tipo y leía todas las fichas (guardia del 30/12/2026).
+  const { results } = await db.prepare(`SELECT r.id FROM json_each(?) j CROSS JOIN records r ON r.id = j.value WHERE ${visibleSql('r', user)}`)
     .bind(JSON.stringify(ids)).all<{ id: number }>();
   return new Set(results.map((r) => r.id));
 }

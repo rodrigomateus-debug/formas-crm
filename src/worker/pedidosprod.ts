@@ -155,7 +155,7 @@ function juntarTalles(arts: ArticuloArmado[]): ArticuloPedido[] {
 // (calcularEntrega), que va por los renglones del pedido; cada artículo se cruza con su renglón por la tarea de ClickUp.
 const ENTREGA_A_MEDIAS = ['parcial', 'diferencias', 'cerrada_con_faltante'];
 async function entregasParciales(db: D1Database, ids: number[], out: Record<number, ProduccionPedido>) {
-  const { results } = await db.prepare(`SELECT id FROM records WHERE id IN (SELECT value FROM json_each(?1)) AND object_type = 'order'
+  const { results } = await db.prepare(`SELECT id FROM records WHERE id IN (SELECT value FROM json_each(?1)) AND +object_type = 'order'
       AND (json_extract(props, '$.hs_pipeline_stage') = ?2 OR json_extract(props, '$.estado_entrega') IN (SELECT value FROM json_each(?3)))`)
     .bind(JSON.stringify(ids.filter((id) => out[id])), STAGE.parcial, JSON.stringify(ENTREGA_A_MEDIAS)).all<{ id: number }>();
   if (!results.length) return;

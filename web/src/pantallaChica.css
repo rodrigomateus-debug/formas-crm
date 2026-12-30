@@ -86,6 +86,8 @@
   .record .right .panel-head { padding: 9px 12px; flex-wrap: wrap; }
   .record .right .panel-body { padding: 10px 12px; }
   .record .right .assoc-item { padding-inline: 12px; }
+  .record .right .ref-sub { padding-inline: 12px; }
+  .record .right .ref-mas { padding-inline: 6px; }
 }
 
 @media (min-width: 861px) and (max-width: 1239px) { .barra-vista .bv-centro .pager > span:first-child { display: none; } .barra-vista .pager { gap: 6px; } }

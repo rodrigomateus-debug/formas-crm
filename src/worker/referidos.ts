@@ -284,8 +284,9 @@ export async function listarReferidos(db: D1Database, user: User, f: { owner?: n
   const out = results.map(vista);
 
   // Los negocios referidos de antes (cargados en HubSpot por el tablero o a mano, con origen «Referido»), que no tienen
-  // fila propia: salen en la ficha de su negocio y de su contacto, con quien los recomendó si se puede leer del texto.
-  if (!f.recomendo && (!f.de || !out.length)) {
+  // fila propia: salen en la ficha de su negocio, su contacto y su empresa, con quien los recomendó si se puede leer del
+  // texto. La mayoría solo trae el origen, sin quién: por eso la ficha los separa (referidosDeFicha).
+  if (!f.recomendo) {
     const w: string[] = [`d.object_type = 'deal' AND d.archived = 0`,
       `(json_extract(d.props, '$.tipo_de_origen') = '${TIPO_REFERIDO}' OR json_extract(d.props, '$.origen_del_negocio') = '${MEDIO_REFERIDO}')`,
       'd.id NOT IN (SELECT negocio_id FROM referidos WHERE negocio_id IS NOT NULL)'];
@@ -314,4 +315,15 @@ export async function listarReferidos(db: D1Database, user: User, f: { owner?: n
     out.sort((a, b) => b.fecha.localeCompare(a.fecha));
   }
   return { referidos: out };
+}
+
+// Lo que muestra la ficha (y la herramienta `referidos` del conector): a quién nos recomendó, quién lo recomendó y, aparte,
+// los negocios con origen «Referido» que no dicen quién. Un referido sin quién no es «Lo recomendó Sin dato».
+export async function referidosDeFicha(db: D1Database, user: User, rec: { id: number; object_type: string }) {
+  if (esOperaciones(user)) return { recomendo: [], lo_recomendo: [], sin_dato: [] };
+  const cliente = rec.object_type === 'company' || rec.object_type === 'contact';
+  const recomendo = cliente ? (await listarReferidos(db, user, { recomendo: rec.id })).referidos : [];
+  const de = (await listarReferidos(db, user, { de: rec.id })).referidos;
+  const dice = (r: ReferidoVista) => !!(r.referidor.empresa || r.referidor.contacto || r.referidor.nombre.trim());
+  return { recomendo, lo_recomendo: de.filter(dice), sin_dato: de.filter((r) => !dice(r)) };
 }

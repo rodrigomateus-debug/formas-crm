@@ -32,14 +32,15 @@ export const FICHA_TOOLS: Tool[] = [
   },
   {
     name: 'referidos',
-    description: 'Los referidos de una ficha: a quiénes nos recomendó (empresa o contacto) y quién lo recomendó a él.',
+    description: 'Los referidos de una ficha: `recomendo` (a quiénes nos recomendó, en una empresa o un contacto), `lo_recomendo` (quién lo recomendó a él, con su '
+      + 'negocio) y `sin_dato` (sus negocios que solo dicen origen «Referido», sin quién los recomendó: no hay que presentarlos como recomendados por alguien).',
     readOnly: true,
     inputSchema: { type: 'object', properties: { type: TIPO, id: ID }, required: ['type', 'id'] },
     run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', `/records/${tipoDe(a.type)}/${Number(a.id)}/referidos`),
   },
   {
     name: 'cargar_referido',
-    description: '«Nos recomendó a…» desde la ficha de un cliente: referidor_id (la empresa o contacto que recomienda), y del recomendado nombre, '
+    description: '«Agregar referido» desde la ficha de un cliente: referidor_id (la empresa o contacto que recomienda), y del recomendado nombre, '
       + 'empresa, contacto (mail o teléfono) y nota. Queda como negocio nuevo en el pipeline de quien lo tiene, como desde la pantalla.',
     inputSchema: {
       type: 'object',

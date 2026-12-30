@@ -11,7 +11,7 @@ import { LinkedinCard } from './Linkedin';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { http, qs, useMeta, SIN_CREAR_PEDIDOS, esVentas, esMarketing, esOperaciones, soloLogistica, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, recordUrl, stageOf, fmtDate, fmtHaceDias, fmtFechaCorta, fmtMoney, cobroPedido, facturacionPedido, Icon, ACTIVITY_LABEL, safeUrl, TagChips, type Activity, type CrmRecord, type ObjectType, type Property, missingFor, type Stage, whatsappUrl, Cargando, KEY_PROPS, keyPropsFor, soloMira, puedeIntentarBorrar, usaTipo } from '../lib';
 import { MarcasRelacion, esProveedor, marcasDe } from '../relacionMarcas';
-import { MostrarOcultar } from '../botones';
+import { BotonAgregar, MostrarOcultar } from '../botones';
 import { AnterioresFicha, PROP_ANTERIORES } from '../propietariosAnteriores';
 import { BotonSincronizar, UltimaSincro } from '../SincronizarPedido';
 import { AvisoEliminado, type PedidoEliminado } from '../EliminadoFinnegans';
@@ -1065,26 +1065,51 @@ function EstadoNegocio({ n }: { n: ReferidoVista['negocio'] }) {
   return <span className={`tag ${n.ganado ? 'ok' : n.abierto ? 'info' : 'bad'}`}>{n.ganado ? 'Ganado' : n.abierto ? n.etapa ?? 'En curso' : 'Perdido'}</span>;
 }
 
+// Quién lo recomendó: la empresa (con su contacto), el contacto o el nombre tal como vino. Los que no lo tienen no llegan acá.
 function QuienRecomendo({ r }: { r: ReferidoVista }) {
   const { empresa, contacto, nombre } = r.referidor;
-  const pdv = r.pdvs.length ? <span className="small muted"> · PDV {r.pdvs.join(', ')}</span> : null;
-  if (empresa) return <><Link to={recordUrl('company', empresa.id)}>{empresa.name}</Link>{contacto && <span className="small muted"> · <Link to={recordUrl('contact', contacto.id)}>{contacto.name}</Link></span>}{pdv}</>;
-  if (contacto) return <><Link to={recordUrl('contact', contacto.id)}>{contacto.name}</Link>{pdv}</>;
-  return nombre ? <><span>{nombre}</span>{pdv}</> : <span className="muted">Sin dato</span>;
+  if (empresa) return <><Link to={recordUrl('company', empresa.id)}>{empresa.name}</Link>{contacto && <span className="small muted"> · <Link to={recordUrl('contact', contacto.id)}>{contacto.name}</Link></span>}</>;
+  if (contacto) return <Link to={recordUrl('contact', contacto.id)}>{contacto.name}</Link>;
+  return <span>{nombre}</span>;
 }
 
-// Referidos (referidos.ts): en un cliente, a quién nos recomendó y «Nos recomendó a…» para cargarlo; en el contacto o el
-// negocio de un referido, quién lo recomendó.
+// Un negocio en la tarjeta: su nombre entero (hasta dos renglones) y cómo va, a la derecha.
+function NegocioReferido({ r }: { r: ReferidoVista }) {
+  if (!r.negocio) return null;
+  return (
+    <div className="assoc-item">
+      <Link to={recordUrl('deal', r.negocio.id)} className="grow clamp-2 ref-nombre" title={r.negocio.name}>{r.negocio.name}</Link>
+      <EstadoNegocio n={r.negocio} />
+    </div>
+  );
+}
+
+// Las primeras filas y el resto detrás de un botón, para que la tarjeta no ocupe toda la columna.
+const REFERIDOS_A_LA_VISTA = 5;
+function PrimerasFilas({ filas }: { filas: ReactNode[] }) {
+  const [todas, setTodas] = useState(false);
+  if (filas.length <= REFERIDOS_A_LA_VISTA) return <>{filas}</>;
+  return <>
+    {todas ? filas : filas.slice(0, REFERIDOS_A_LA_VISTA)}
+    <div className="ref-mas"><MostrarOcultar abierto={todas} onClick={() => setTodas(!todas)}>{todas ? 'Ocultar el resto' : `Mostrar los ${filas.length}`}</MostrarOcultar></div>
+  </>;
+}
+
+// Referidos (referidos.ts): en un cliente, a quién nos recomendó y «Agregar referido» para cargarlo; en el referido, quién
+// lo recomendó. Los negocios que solo dicen origen «Referido», sin quién, van resumidos en un renglón que se abre.
 function ReferidosCard({ type, record, onChange }: { type: ObjectType; record: CrmRecord; onChange: () => void }) {
   const { meta } = useMeta();
   const toast = useToast();
-  const res = useAsync(() => http<{ recomendo: ReferidoVista[]; lo_recomendo: ReferidoVista[] }>('GET', `/records/${type}/${record.id}/referidos`), [type, record.id]);
+  const res = useAsync(() => http<{ recomendo: ReferidoVista[]; lo_recomendo: ReferidoVista[]; sin_dato?: ReferidoVista[] }>('GET', `/records/${type}/${record.id}/referidos`), [type, record.id]);
   const [form, setForm] = useState<{ nombre: string; empresa: string; contacto: string; nota: string } | null>(null);
   const [guardando, setGuardando] = useState(false);
+  const [verSinDato, setVerSinDato] = useState(false);
   if (esOperaciones(meta.me) || !res.data) return null;
   const { recomendo, lo_recomendo: lo } = res.data;
+  // En la ficha del propio negocio no se repite: el origen ya está entre sus datos.
+  const sinDato = type === 'deal' ? [] : res.data.sin_dato ?? [];
   const cliente = type !== 'deal' && marcasDe(record.props).includes('cliente');
-  if (!lo.length && !(cliente)) return null;
+  if (!lo.length && !sinDato.length && !cliente) return null;
   const guardar = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form) return;
@@ -1100,16 +1125,12 @@ function ReferidosCard({ type, record, onChange }: { type: ObjectType; record: C
       <input className="input" value={form![k]} onChange={(e) => setForm({ ...form!, [k]: e.target.value })} {...extra} /></label>
   );
   return (
-    <div className="panel assoc-card">
-      <div className="panel-head"><h3>Referidos {recomendo.length > 0 && <span className="muted small">({recomendo.length})</span>}</h3>
-        {cliente && !form && <button className="btn ghost sm agregar" onClick={() => setForm({ nombre: '', empresa: '', contacto: '', nota: '' })}><Icon name="plus" size={14} />Nos recomendó a…</button>}</div>
-      {lo.map((r) => (
-        <div key={`lo-${r.id ?? r.negocio?.id}`} className="panel-body small">
-          <span className="muted">Lo recomendó </span><QuienRecomendo r={r} />{type !== 'deal' && r.negocio && <> · <Link to={recordUrl('deal', r.negocio.id)}>negocio</Link> <EstadoNegocio n={r.negocio} /></>}
-        </div>
-      ))}
+    <div className="panel assoc-card referidos-card">
+      <div className="panel-head"><h3>Referidos</h3>
+        {cliente && !form && <BotonAgregar onClick={() => setForm({ nombre: '', empresa: '', contacto: '', nota: '' })}>Agregar referido</BotonAgregar>}</div>
       {form && (
         <form className="panel-body stack" onSubmit={guardar} onKeyDown={alEsc(() => setForm(null))}>
+          <div className="small muted">¿A quién nos recomendó?</div>
           {campo('nombre', 'Nombre', { maxLength: 100, autoFocus: true })}
           {campo('empresa', 'Empresa', { maxLength: 100 })}
           {campo('contacto', 'Teléfono o mail', { maxLength: 160, required: true, placeholder: '11 5555 1234 o nombre@empresa.com' })}
@@ -1121,16 +1142,43 @@ function ReferidosCard({ type, record, onChange }: { type: ObjectType; record: C
           </div>
         </form>
       )}
-      {recomendo.map((r) => (
-        <div key={`r-${r.id ?? r.negocio?.id}`} className="assoc-item">
-          <div className="grow" style={{ minWidth: 0 }}>
-            {r.contacto ? <Link to={recordUrl('contact', r.contacto.id)} className="ellipsis" style={{ display: 'block' }}>{r.contacto.name}</Link> : <span>{r.negocio?.name}</span>}
-            <div className="small muted ellipsis">{[r.empresa?.name, fmtDate(r.fecha)].filter(Boolean).join(' · ')}</div>
+      {recomendo.length > 0 && <>
+        <div className="ref-sub">Nos recomendó a</div>
+        <PrimerasFilas filas={recomendo.map((r) => (
+          <div key={`r-${r.id ?? r.negocio?.id}`} className="assoc-item">
+            <div className="grow ref-nombre">
+              {r.contacto ? <Link to={recordUrl('contact', r.contacto.id)} className="clamp-2" title={r.contacto.name}>{r.contacto.name}</Link> : <span className="clamp-2">{r.negocio?.name ?? r.empresa?.name ?? 'Contacto borrado'}</span>}
+              <div className="small muted">{r.empresa && <>{r.empresa.name} · </>}<span className="ref-fecha">{fmtDate(r.fecha)}</span></div>
+            </div>
+            {r.negocio ? <Link to={recordUrl('deal', r.negocio.id)} title={r.negocio.name}><EstadoNegocio n={r.negocio} /></Link> : <EstadoNegocio n={null} />}
           </div>
-          {r.negocio ? <Link to={recordUrl('deal', r.negocio.id)} title={r.negocio.name}><EstadoNegocio n={r.negocio} /></Link> : <EstadoNegocio n={null} />}
+        ))} />
+      </>}
+      {lo.length > 0 && <>
+        <div className="ref-sub">{type === 'company' ? 'La recomendó' : 'Lo recomendó'}</div>
+        <PrimerasFilas filas={lo.map((r) => (
+          <div key={`lo-${r.id ?? r.negocio?.id}`} className="assoc-item">
+            <div className="grow ref-nombre">
+              <div><QuienRecomendo r={r} /></div>
+              {type !== 'deal' && r.negocio && <Link to={recordUrl('deal', r.negocio.id)} className="small clamp-2" title={r.negocio.name}>{r.negocio.name.replace(/ - Referido de .+$/, '')}</Link>}
+              <div className="small muted">{[r.pdvs.length ? `PDV ${r.pdvs.join(', ')}` : '', fmtDate(r.fecha)].filter(Boolean).join(' · ')}</div>
+            </div>
+            {type !== 'deal' && <EstadoNegocio n={r.negocio} />}
+          </div>
+        ))} />
+      </>}
+      {sinDato.length > 0 && <>
+        <div className="ref-mas">
+          <MostrarOcultar abierto={verSinDato} onClick={() => setVerSinDato(!verSinDato)}>
+            {`${sinDato.length} ${sinDato.length === 1 ? 'negocio' : 'negocios'} con origen «Referido»`}
+          </MostrarOcultar>
         </div>
-      ))}
-      {cliente && !recomendo.length && !form && <div className="panel-body muted small">Si te pasa un contacto, cargalo acá: queda quién lo recomendó, el negocio en Lead y la tarea de contactarlo.</div>}
+        {verSinDato && <>
+          <div className="ref-sub ref-nota">{sinDato.length === 1 ? 'No dice quién lo recomendó.' : 'No dicen quién los recomendó.'}</div>
+          <PrimerasFilas filas={sinDato.map((r) => <NegocioReferido key={`sd-${r.negocio?.id}`} r={r} />)} />
+        </>}
+      </>}
+      {cliente && !recomendo.length && !lo.length && !sinDato.length && !form && <div className="panel-body muted small">Todavía no nos recomendó a nadie.</div>}
     </div>
   );
 }

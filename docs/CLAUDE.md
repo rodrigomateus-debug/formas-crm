@@ -134,6 +134,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   `entregas_colgadas_avisar` (admin, 17/12/2026: revisa ya lo colgado y manda los recordatorios que tocan). Editan
   Logística, Producción y admin; Ventas mira la semana, anota en la entrega de sus pedidos y ve sus remitos de entrega;
   Marketing no lo tiene.
+- **Marcas del cliente** ([MARCAS.md](MARCAS.md), beta): `marcas_ver` (las de una empresa o lo que falta confirmar), `marcas_cambiar` (agregar, confirmar, descartar, proponer,
+  renombrar o quitar), `marcas_imagen` y `logo_cambiar` con `marca_id`.
 - **Información de las empresas** ([INFORMACION-EMPRESAS.md](INFORMACION-EMPRESAS.md), beta): `investigacion_empezar` (qué buscar y qué ya se sabe), `investigacion_guardar`, `investigacion_ver` e
   `investigacion_cambiar` (descartar, me sirvió, restaurar, aceptar una marca, anotar la tarea). La búsqueda diaria: `investigacion_hoy` (la llama la tarea
   programada de cada uno), `investigacion_diaria` (cómo viene) e `investigacion_diaria_cambiar` (prender, apagar, cuántas por día); Marketing no. Los perfiles comerciales y los administradores; cambia quien puede cambiar la empresa.

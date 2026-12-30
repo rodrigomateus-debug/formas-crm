@@ -5,6 +5,8 @@ import { bajarArchivo, subirArchivo } from './drive';
 import { normArchivo } from './adjuntosAsignados';
 import { tocarActividad } from './records';
 import { llevaLogo } from './sinLogo';
+import { claveMarca } from './marcasPropuestas';
+import { JUNTAS, juntas, marcaPara, marcasDe, unPrincipalSql, type Marca } from './marcas';
 
 // Logos del cliente (pedido de Rodrigo del 13/11/2026): el original «en curvas» (AI, EPS, CDR, SVG, PDF…) se sube una vez a
 // la empresa (Drive: <empresa>/Logos) y se usa en todos sus pedidos y negocios. En cada producto (y su boceto) se elige cuál
@@ -44,9 +46,9 @@ export const EXTENSIONES = Object.keys(FORMATOS);
 export interface Logo {
   id: number; company_id: number; etiqueta: string | null; nombre: string; formato: string; mime: string | null; size: number | null;
   vectorial: number; vista: 'pdf' | 'svg' | 'imagen' | null; curvas: Curvas; principal: number; drive_id: string; drive_link: string | null;
-  user_id: number | null; created_at: string;
+  user_id: number | null; created_at: string; marca_id: number | null;
 }
-const COLS = 'id, company_id, etiqueta, nombre, formato, mime, size, vectorial, vista, curvas, principal, drive_id, drive_link, user_id, created_at';
+const COLS = 'id, company_id, etiqueta, nombre, formato, mime, size, vectorial, vista, curvas, principal, drive_id, drive_link, user_id, created_at, marca_id';
 
 // ---------- Revisar el archivo ----------
 
@@ -90,6 +92,26 @@ export async function logosDe(db: D1Database, companyId: number) {
   return results;
 }
 
+// Los de la empresa y los de las que se miden junto (grupos.ts), que también se pueden usar. Primero los propios; en cada empresa, los
+// generales y después los de cada marca (marcas.ts). `de_empresa`: de cuál es, si no es de esta.
+export async function logosDelGrupo(db: D1Database, companyId: number) {
+  const { results } = await db.prepare(`SELECT l.${COLS.split(', ').join(', l.')}, CASE WHEN l.company_id != ?1 THEN r.name END AS de_empresa FROM logos l JOIN records r ON r.id = l.company_id AND r.archived = 0
+    WHERE l.company_id IN (${JUNTAS}) AND l.archived = 0 ORDER BY l.company_id != ?1, l.marca_id IS NOT NULL, l.principal DESC, l.created_at DESC`).bind(companyId).all<Logo & { de_empresa: string | null }>();
+  return results;
+}
+// Lo que necesita la pantalla: los logos, las marcas que los agrupan y cuál se sugiere en este pedido o negocio. Se sugiere el de la marca que
+// está escrita en su nombre; si no hay, el principal de la empresa. Nunca se aplica solo.
+export async function logosYMarcas(db: D1Database, companyId: number, nombre: string | null) {
+  const [logos, marcas] = await Promise.all([logosDelGrupo(db, companyId), marcasDe(db, companyId)]);
+  return { logos, marcas, sugerido_id: sugerido(logos, marcas, nombre)?.id ?? null };
+}
+function sugerido(logos: Logo[], marcas: Marca[], nombre: string | null) {
+  const texto = ` ${claveMarca(nombre)} `;
+  const nombradas = marcas.filter((m) => texto.includes(` ${m.clave} `)).sort((a, b) => b.clave.length - a.clave.length);
+  for (const m of nombradas) { const l = logos.find((x) => x.marca_id === m.id && x.principal) ?? logos.find((x) => x.marca_id === m.id); if (l) return l; }
+  return logos.find((l) => l.principal) ?? logos[0] ?? null;
+}
+
 export async function logoPorId(db: D1Database, id: number) {
   const l = await db.prepare(`SELECT ${COLS}, archived FROM logos WHERE id = ?`).bind(id).first<Logo & { archived: number }>();
   if (!l || l.archived) throw new HttpError(404, 'No existe el logo.');
@@ -122,36 +144,43 @@ async function elMismo(env: Env, companyId: number, nombre: string, bytes: Uint8
   return null;
 }
 
-export async function subirLogo(env: Env, ctx: Ctx, companyId: number, archivo: File, datos: { etiqueta?: string | null; curvas?: string | null; recordId?: number | null }) {
+export async function subirLogo(env: Env, ctx: Ctx, companyId: number, archivo: File, datos: { etiqueta?: string | null; curvas?: string | null; recordId?: number | null; marcaId?: number | null }) {
   if (archivo.size > MAX) throw new HttpError(400, 'El archivo es muy grande (máximo 50 MB).');
   const db = env.DB;
   const emp = await db.prepare("SELECT name FROM records WHERE id = ? AND object_type = 'company'").bind(companyId).first<{ name: string }>();
   if (!emp) throw new HttpError(404, 'No existe la empresa.');
+  const marca = datos.marcaId ? await marcaPara(db, companyId, datos.marcaId) : null;
   const bytes = new Uint8Array(await archivo.arrayBuffer());
   const r = revisar(archivo.name || 'logo', bytes, datos.curvas);
   // El mismo archivo ya cargado en la empresa (subirlo para tres productos dejaba tres copias): va el que está.
   const ya = await elMismo(env, companyId, archivo.name || `logo.${r.formato}`, bytes);
   if (ya) {
     await db.batch([tocarActividad(db, companyId), ...(datos.recordId ? [tocarActividad(db, datos.recordId)] : [])]);
-    return ya;
+    return marca && ya.marca_id == null ? actualizarLogo(db, ya.id, { marca_id: marca.id }) : ya;
   }
-  const f = await subirArchivo(env, [emp.name, 'Logos'], archivo.name || `logo.${r.formato}`, r.mime, bytes.buffer as ArrayBuffer);
-  // El primero de la empresa queda como principal.
-  const hay = await db.prepare('SELECT 1 FROM logos WHERE company_id = ? AND archived = 0 LIMIT 1').bind(companyId).first();
-  const row = await db.prepare(`INSERT INTO logos (company_id, etiqueta, nombre, formato, mime, size, vectorial, vista, curvas, principal, drive_id, drive_link, user_id, record_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`).bind(companyId, datos.etiqueta?.trim() || null, archivo.name || `logo.${r.formato}`, r.formato, r.mime,
-    archivo.size, r.vectorial ? 1 : 0, r.vista, r.curvas, hay ? 0 : 1, f.id, f.link, ctx.user.id, datos.recordId ?? null).first<{ id: number }>();
+  const f = await subirArchivo(env, [emp.name, 'Logos', ...(marca ? [marca.nombre.replace(/[\\/]/g, '-')] : [])], archivo.name || `logo.${r.formato}`, r.mime, bytes.buffer as ArrayBuffer);
+  // El primero de la empresa (o de la marca) queda como principal.
+  const hay = await db.prepare('SELECT 1 FROM logos WHERE company_id = ? AND marca_id IS ? AND archived = 0 LIMIT 1').bind(companyId, marca?.id ?? null).first();
+  const row = await db.prepare(`INSERT INTO logos (company_id, etiqueta, nombre, formato, mime, size, vectorial, vista, curvas, principal, drive_id, drive_link, user_id, record_id, marca_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`).bind(companyId, datos.etiqueta?.trim() || null, archivo.name || `logo.${r.formato}`, r.formato, r.mime,
+    archivo.size, r.vectorial ? 1 : 0, r.vista, r.curvas, hay ? 0 : 1, f.id, f.link, ctx.user.id, datos.recordId ?? null, marca?.id ?? null).first<{ id: number }>();
   // Subir un logo cuenta como actividad de la empresa y del pedido o negocio desde donde se subió.
   await db.batch([tocarActividad(db, companyId), ...(datos.recordId ? [tocarActividad(db, datos.recordId)] : [])]);
   return logoPorId(db, row!.id);
 }
 
-export async function actualizarLogo(db: D1Database, id: number, cambios: { etiqueta?: string | null; principal?: boolean }) {
-  const l = await logoPorId(db, id);
+export async function actualizarLogo(db: D1Database, id: number, cambios: { etiqueta?: string | null; principal?: boolean; marca_id?: number | null }) {
+  let l = await logoPorId(db, id);
   if (cambios.etiqueta !== undefined) await db.prepare('UPDATE logos SET etiqueta = ? WHERE id = ?').bind(cambios.etiqueta?.trim() || null, id).run();
+  // Pasarlo a una marca (o a los generales, con null): en los dos lados queda un principal.
+  const marca = cambios.marca_id === undefined ? undefined : cambios.marca_id === null ? null : (await marcaPara(db, l.company_id, Number(cambios.marca_id))).id;
+  if (marca !== undefined && marca !== l.marca_id) {
+    await db.batch([db.prepare('UPDATE logos SET marca_id = ?, principal = 0 WHERE id = ?').bind(marca, id), ...unPrincipalSql(`company_id = ${Number(l.company_id)}`).map((q) => db.prepare(q))]);
+    l = await logoPorId(db, id);
+  }
   if (cambios.principal) {
     await db.batch([
-      db.prepare('UPDATE logos SET principal = 0 WHERE company_id = ?').bind(l.company_id),
+      db.prepare('UPDATE logos SET principal = 0 WHERE company_id = ? AND marca_id IS ?').bind(l.company_id, l.marca_id),
       db.prepare('UPDATE logos SET principal = 1 WHERE id = ?').bind(id),
     ]);
   }
@@ -167,12 +196,12 @@ export async function quitarLogo(db: D1Database, id: number) {
     db.prepare('DELETE FROM producto_logos WHERE logo_id = ?').bind(id),
   ]);
   if (l.principal) {
-    await db.prepare(`UPDATE logos SET principal = 1 WHERE id = (SELECT id FROM logos WHERE company_id = ? AND archived = 0 ORDER BY created_at DESC LIMIT 1)`)
-      .bind(l.company_id).run();
+    await db.prepare(`UPDATE logos SET principal = 1 WHERE id = (SELECT id FROM logos WHERE company_id = ? AND marca_id IS ? AND archived = 0 ORDER BY created_at DESC LIMIT 1)`)
+      .bind(l.company_id, l.marca_id).run();
   }
 }
 
-// Elegir el logo de un producto del pedido o negocio (null: ninguno). Tiene que ser de la empresa del registro.
+// Elegir el logo de un producto del pedido o negocio (null: ninguno). Tiene que ser de la empresa del registro o de su grupo.
 // Si el boceto de ese producto ya está en ClickUp, el logo nuevo se manda también.
 export async function elegirLogo(db: D1Database, ctx: Ctx, rec: { id: number; object_type: string }, producto: string, logoId: number | null, nombre?: string | null) {
   if (!['order', 'deal'].includes(rec.object_type)) throw new HttpError(400, 'El logo se elige en los productos de un pedido o negocio.');
@@ -182,7 +211,8 @@ export async function elegirLogo(db: D1Database, ctx: Ctx, rec: { id: number; ob
     await db.prepare('DELETE FROM producto_logos WHERE record_id = ? AND producto = ?').bind(rec.id, p).run();
   } else {
     const l = await logoPorId(db, logoId);
-    if (l.company_id !== (await primaryCompanyId(db, rec.id))) throw new HttpError(400, 'Ese logo es de otra empresa.');
+    const emp = await primaryCompanyId(db, rec.id);
+    if (l.company_id !== emp && !(emp && (await juntas(db, emp)).includes(l.company_id))) throw new HttpError(400, 'Ese logo es de otra empresa.');
     await db.prepare(`INSERT INTO producto_logos (record_id, producto, logo_id, user_id, updated_at) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT (record_id, producto) DO UPDATE SET logo_id = excluded.logo_id, user_id = excluded.user_id, updated_at = excluded.updated_at`)
       .bind(rec.id, p, logoId, ctx.user.id, new Date().toISOString()).run();

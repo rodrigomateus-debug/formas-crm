@@ -1,7 +1,8 @@
 import type { Ctx, User } from './env';
 import { HttpError, now } from './env';
 import { esMarketing, esOperaciones, visibleSql } from './alcance';
-import { getRow, updateRecord } from './records';
+import { cambiarMarcas, marcasDe } from './marcas';
+import { claveMarca as plano } from './marcasPropuestas';
 import { TIPO_SQL } from './servicios';
 
 // «Información» en la ficha de la empresa (idea de Mili, pedido de Rodrigo del 29/12/2026; docs/INFORMACION-EMPRESAS.md).
@@ -44,7 +45,6 @@ interface Fila {
 interface Vuelta { id: number; user_id: number; quien: string | null; pedido: string | null; empezada_at: string; terminada_at: string | null; nuevos: number; sin_datos: string }
 
 const texto = (v: unknown, max: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
-const plano = (v: unknown) => texto(v, 300).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 // El día de hoy en Argentina, para comparar fechas sueltas.
 export const diaHub = (menos = 0, de?: string) => new Date((de ? Date.parse(de) : Date.now()) - 3 * 3600_000 - menos * 86_400_000).toISOString().slice(0, 10);
 const dia = diaHub;
@@ -129,15 +129,15 @@ const aDato = ({ clave: _c, company_id: _e, ...f }: Fila) => f;
 
 export async function informacionDe(db: D1Database, user: User, e: Empresa, ocultos: string[]) {
   const props = propsDe(e);
-  const [filas, vueltas, compra] = await Promise.all([filasDe(db, e.id), vueltasDe(db, e.id), comoCompra(db, user, e.id, props, ocultos)]);
-  const marcas = marcasDeTexto(props.marcas), tiene = new Set(marcas.map(plano));
+  const [filas, vueltas, compra, fichas] = await Promise.all([filasDe(db, e.id), vueltasDe(db, e.id), comoCompra(db, user, e.id, props, ocultos), marcasDe(db, e.id)]);
+  const marcas = fichas.map((m) => m.nombre), tiene = new Set(marcas.map(plano));
   const vivos = filas.filter((f) => f.estado === 'activo');
   const ultima = vueltas.find((v) => v.terminada_at), curso = enCursoDe(vueltas);
   return {
     disparadores: filas.filter((f) => f.tipo === 'disparador' && (f.estado === 'activo' || f.estado === 'tarea') && (!f.para_fecha || f.para_fecha >= dia())).map(aDato),
     novedades: vivos.filter((f) => f.tipo === 'novedad' && f.fecha! >= dia(DIAS_NOVEDAD)).map(aDato),
     base: Object.entries(CAMPOS).map(([campo, nombre]) => { const f = vivos.find((x) => x.campo === campo); return { campo, nombre, dato: f ? aDato(f) : null }; }),
-    marcas, marcas_propuestas: vivos.filter((f) => f.tipo === 'marca' && !tiene.has(plano(f.titulo))).map(aDato),
+    marcas, marcas_fichas: fichas.map((m) => ({ id: m.id, nombre: m.nombre, imagen: m.imagen })), marcas_propuestas: vivos.filter((f) => f.tipo === 'marca' && !tiene.has(plano(f.titulo))).map(aDato),
     extras: vivos.filter((f) => f.tipo === 'extra').map(aDato),
     compra,
     ultima: ultima ? { quien: ultima.quien, at: ultima.terminada_at, nuevos: ultima.nuevos, sin_datos: JSON.parse(ultima.sin_datos) as string[], vieja: ultima.terminada_at! < desde(DIAS_VIEJA * 86_400_000) } : null,
@@ -215,18 +215,19 @@ export async function cambiarDato(db: D1Database, ctx: Ctx, companyId: number, i
   if (!f) throw new HttpError(404, 'Ese dato ya no está.');
   let estado: string, tarea: number | null = f.tarea_id, voto: number | null = null;
   // Descartar y «No me sirvió» son lo mismo; una tarea vale como «Me sirvió».
-  if (b.accion === 'descartar') { estado = 'descartado'; voto = -1; }
+  if (b.accion === 'descartar') { estado = 'descartado'; voto = -1; if (f.tipo === 'marca') await cambiarMarcas(db, ctx, companyId, { descartar: [f.titulo] }); }
   else if (b.accion === 'sirve') { estado = f.estado; voto = 1; }
-  else if (b.accion === 'restaurar') estado = tarea ? 'tarea' : 'activo';
+  else if (b.accion === 'restaurar') {
+    estado = tarea ? 'tarea' : 'activo';
+    if (f.tipo === 'marca') await db.prepare("DELETE FROM marcas_cliente WHERE company_id = ? AND clave = ? AND estado = 'descartada' AND id NOT IN (SELECT marca_id FROM logos WHERE marca_id IS NOT NULL)").bind(companyId, plano(f.titulo)).run();
+  }
   else if (b.accion === 'tarea' && f.tipo === 'disparador') {
     tarea = Number(b.tarea_id);
     const t = await db.prepare(`SELECT a.id FROM activities a JOIN activity_links l ON l.activity_id = a.id AND l.record_id = ? WHERE a.id = ? AND a.type = 'task'`).bind(companyId, tarea || 0).first();
     if (!t) throw new HttpError(400, 'Esa tarea no es de esta empresa.');
     estado = 'tarea'; voto = 1;
   } else if (b.accion === 'agregar_marca' && f.tipo === 'marca') {
-    // Se vuelve a leer la ficha: otra persona pudo haber cambiado las marcas recién. Se suma al final, sin tocar lo que hay.
-    const marcas = marcasDeTexto(propsDe(await getRow(db, companyId, 'company')).marcas);
-    if (!marcas.some((m) => plano(m) === plano(f.titulo))) await updateRecord(db, ctx, 'company', companyId, { marcas: [...marcas, f.titulo].join(', ') });
+    await cambiarMarcas(db, ctx, companyId, { agregar: [f.titulo] });
     estado = 'agregado'; voto = 1;
   } else throw new HttpError(400, 'No se puede hacer eso con este dato.');
   await db.prepare('UPDATE empresa_info SET estado = ?, tarea_id = ?, voto = ?, estado_por = ?, estado_at = ? WHERE id = ?').bind(estado, tarea, voto, ctx.user.id, now(), id).run();

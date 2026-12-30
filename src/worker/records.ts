@@ -620,11 +620,32 @@ export async function restoreRecord(db: D1Database, ctx: Ctx, id: number) {
   ]);
 }
 
-// Los logos de la empresa `de` pasan a `a`. Si `a` ya tiene un principal, sigue siendo ese; si no, queda el que traía la otra.
+// Las marcas de `de` pasan a `a`. Las que se llaman igual quedan en una sola, con los logos de las dos.
+function marcasAEmpresaSql(db: D1Database, de: number, a: number) {
+  const par = 'JOIN marcas_cliente q ON q.company_id = ?2 AND q.clave = m.clave WHERE m.company_id = ?1';
+  return [
+    `UPDATE logos SET principal = 0, marca_id = (SELECT q.id FROM marcas_cliente m JOIN marcas_cliente q ON q.company_id = ?2 AND q.clave = m.clave WHERE m.id = logos.marca_id)
+      WHERE marca_id IN (SELECT m.id FROM marcas_cliente m ${par})`,
+    `UPDATE marcas_cliente AS x SET estado = 'activa' WHERE x.company_id = ?2 AND EXISTS (SELECT 1 FROM marcas_cliente m WHERE m.company_id = ?1 AND m.clave = x.clave AND m.estado = 'activa')`,
+    `UPDATE marcas_cliente AS x SET (imagen_key, imagen_mime, imagen_at) = (SELECT m.imagen_key, m.imagen_mime, m.imagen_at FROM marcas_cliente m WHERE m.company_id = ?1 AND m.clave = x.clave)
+      WHERE x.company_id = ?2 AND x.imagen_key IS NULL AND EXISTS (SELECT 1 FROM marcas_cliente m WHERE m.company_id = ?1 AND m.clave = x.clave AND m.imagen_key IS NOT NULL)`,
+    `DELETE FROM marcas_cliente WHERE id IN (SELECT m.id FROM marcas_cliente m ${par})`,
+    'UPDATE marcas_cliente SET company_id = ?2 WHERE company_id = ?1',
+  ].map((q) => db.prepare(q).bind(de, a));
+}
+
+// El campo «marcas» de la empresa, con las activas propias.
+export async function escribirMarcas(db: D1Database, ctx: Ctx, companyId: number) {
+  const { results } = await db.prepare("SELECT nombre FROM marcas_cliente WHERE company_id = ? AND estado = 'activa' ORDER BY id").bind(companyId).all<{ nombre: string }>();
+  await updateRecord(db, ctx, 'company', companyId, { marcas: results.map((x) => x.nombre).join(', ') || null }, { system: true, strict: false });
+}
+
+// Los logos de la empresa `de` pasan a `a`. Si `a` ya tiene un principal (en general o en esa marca), sigue siendo ese; si no, queda el que
+// traía la otra. Va después de unir las marcas (marcas.ts), que son de cada empresa.
 function logosAEmpresaSql(db: D1Database, de: number, a: number) {
   return [
     db.prepare(`UPDATE logos SET principal = 0 WHERE company_id = ?1 AND principal = 1
-      AND EXISTS (SELECT 1 FROM logos q WHERE q.company_id = ?2 AND q.principal = 1 AND q.archived = 0)`).bind(de, a),
+      AND EXISTS (SELECT 1 FROM logos q WHERE q.company_id = ?2 AND q.marca_id IS logos.marca_id AND q.principal = 1 AND q.archived = 0)`).bind(de, a),
     db.prepare('UPDATE logos SET company_id = ? WHERE company_id = ?').bind(a, de),
   ];
 }
@@ -667,7 +688,7 @@ export async function mergeRecords(db: D1Database, ctx: Ctx, type: ObjectType, p
     // Todo lo demás que apunta al registro, tabla por tabla (combinar.ts): conversación, producción, entrega, muestras…
     ...pasarSql(type, loserId, primaryId).map((q) => db.prepare(q.sql).bind(...q.binds)),
     // Los logos guardados en la empresa que se va: si no, dejaban de ofrecerse en la que queda y en sus pedidos (21/12/2026).
-    ...(type === 'company' ? logosAEmpresaSql(db, loserId, primaryId) : []),
+    ...(type === 'company' ? [...marcasAEmpresaSql(db, loserId, primaryId), ...logosAEmpresaSql(db, loserId, primaryId)] : []),
     // Al combinar contactos solo se puede trasladar un permiso a la misma casilla.
     db.prepare(`UPDATE OR IGNORE mk_estado SET contact_id = ?1 WHERE contact_id = ?2 AND
       (SELECT lower(trim(email)) FROM records WHERE id = ?1) = (SELECT lower(trim(email)) FROM records WHERE id = ?2)`).bind(primaryId, loserId),
@@ -691,6 +712,7 @@ export async function mergeRecords(db: D1Database, ctx: Ctx, type: ObjectType, p
     // de la otra en su grupo (grupos.ts).
     await nombresDeEmpresa(db);
     await grupoAEmpresa(db, ctx, loserId, primaryId);
+    if (lp.marcas) await escribirMarcas(db, ctx, primaryId);
   }
   await refreshActivityDates(db, [primaryId]);
   if (type === 'contact' || type === 'company') await recalcularPropietarios(db, [primaryId]);

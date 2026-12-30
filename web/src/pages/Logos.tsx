@@ -5,6 +5,8 @@ import { contarEnvio } from '../sinGuardar';
 import { Modal, teclasAlSalir } from '../components';
 import { MenuMas } from '../MenuMas';
 import { bajarArchivo, usePrimeraHoja } from '../miniatura';
+import { Select } from '../Select';
+import { MarcaNombre, type Marca } from './MarcaNombre';
 import { BotonArchivos, Casilla, CasillaVacia, SoltarBocetos, VistaPdf } from './Bocetos';
 
 // Logos del cliente (pedido de Rodrigo del 13/11/2026): el original «en curvas» (AI, EPS, CDR, SVG, PDF…) se guarda una vez
@@ -16,8 +18,9 @@ export type Curvas = 'ok' | 'textos' | 'sin_verificar' | 'no_vectorial';
 export interface Logo {
   id: number; company_id: number; etiqueta: string | null; nombre: string; formato: string; mime: string | null; size: number | null;
   vectorial: number; vista: 'pdf' | 'svg' | 'imagen' | null; curvas: Curvas; principal: number; drive_id: string; drive_link: string | null; created_at: string;
+  marca_id: number | null; de_empresa?: string | null;   // de qué marca es (Marcas.tsx) y, si es de otra empresa del grupo, de cuál
 }
-export interface LogosRes { company_id: number | null; empresa: string | null; logos: Logo[]; elegidos: Array<{ producto: string; logo_id: number }>; configurado: boolean }
+export interface LogosRes { marcas: Marca[]; sugerido_id: number | null; company_id: number | null; empresa: string | null; logos: Logo[]; elegidos: Array<{ producto: string; logo_id: number }>; configurado: boolean }
 
 export const ACEPTA_LOGOS = '.ai,.eps,.cdr,.svg,.pdf,.psd,.png,.jpg,.jpeg,.webp,.tif,.tiff,application/pdf,image/svg+xml,image/png,image/jpeg,image/webp';
 const urlLogo = (l: Logo, descargar = false) => `/api/logos/${l.id}/archivo${descargar ? '?descargar=1' : ''}`;
@@ -37,14 +40,22 @@ export function useLogos(type: ObjectType, id: number, empresas = '') {
   return useAsync(() => http<LogosRes>('GET', `/records/${type}/${id}/logos`), [type, id, empresas]);
 }
 
-// El logo elegido de un producto y, si no hay, el que se sugiere (el principal, o el primero de la lista). Lo sugerido no se
-// aplica solo.
+// El que se sugiere: el de la marca que nombra el pedido o negocio o, si no, el principal de la empresa (logos.ts). No se aplica solo.
+export const sugeridoDe = (res: LogosRes | null | undefined) => res?.logos.find((l) => l.id === res.sugerido_id) ?? null;
+// El logo elegido de un producto y, si no hay, el que se sugiere.
 export function logoDe(res: LogosRes | null | undefined, producto: string | null) {
   if (!res) return { logo: null as Logo | null, sugerido: null as Logo | null };
   const id = producto ? res.elegidos.find((e) => e.producto === producto)?.logo_id : undefined;
   const logo = id ? res.logos.find((l) => l.id === id) ?? null : null;
-  return { logo, sugerido: logo ? null : res.logos.find((l) => l.principal) ?? res.logos[0] ?? null };
+  return { logo, sugerido: logo ? null : sugeridoDe(res) };
 }
+// Los logos en el orden de la pantalla: los generales y después los de cada marca. Sin marcas, un solo grupo sin título.
+export function porMarca(logos: Logo[], marcas: Marca[] = []) {
+  const suyos = new Map(marcas.map((m) => [m.id, logos.filter((l) => l.marca_id === m.id)]));
+  const generales = logos.filter((l) => l.marca_id == null || !suyos.has(l.marca_id));
+  return [{ marca: null as Marca | null, logos: generales }, ...marcas.map((m) => ({ marca: m as Marca | null, logos: suyos.get(m.id)! }))].filter((g) => g.logos.length);
+}
+const TituloMarca = ({ marca }: { marca: Marca | null }) => <div className="logos-marca">{marca ? <MarcaNombre marca={marca} /> : 'Generales'}</div>;
 
 // ---------- Subir ----------
 
@@ -67,12 +78,13 @@ export async function curvasPdf(file: File): Promise<Curvas | null> {
   } catch { return null; }
 }
 
-export async function subirLogo(type: ObjectType, recordId: number, file: File, extra: { etiqueta?: string; producto?: string; productoNombre?: string } = {}) {
+export async function subirLogo(type: ObjectType, recordId: number, file: File, extra: { etiqueta?: string; producto?: string; productoNombre?: string; marcaId?: number } = {}) {
   const fd = new FormData();
   fd.append('archivo', file);
   const c = await curvasPdf(file);
   if (c) fd.append('curvas', c);
   if (extra.etiqueta) fd.append('etiqueta', extra.etiqueta);
+  if (extra.marcaId) fd.append('marca_id', String(extra.marcaId));
   if (extra.producto) fd.append('producto', extra.producto);
   if (extra.productoNombre) fd.append('producto_nombre', extra.productoNombre);
   const res = await contarEnvio(fetch(`/api/records/${type}/${recordId}/logos`, { method: 'POST', body: fd, credentials: 'same-origin', headers: cabecerasVerComo() }));
@@ -101,13 +113,26 @@ export function LogoMini({ logo, grande }: { logo: Logo; grande?: boolean }) {
   );
 }
 
-// El logo grande: verlo, ponerle nombre, hacerlo principal, descargarlo, abrirlo en Drive o quitarlo.
-export function LogoVisor({ logo, onClose, onCambio, puedeEditar }: { logo: Logo; onClose: () => void; onCambio: () => void; puedeEditar: boolean }) {
+// La tarjeta de un logo en la pestaña «Marcas».
+export function TarjetaLogo({ logo, onClick }: { logo: Logo; onClick: () => void }) {
+  return (
+    <div className="logo-op"><button type="button" className="logo-op-btn" onClick={onClick}>
+      <LogoMini logo={logo} grande />
+      <span className="logo-op-nombre ellipsis" title={logo.principal ? 'El principal: se sugiere primero' : undefined}>{nombreLogo(logo)}{logo.principal ? <Icon name="star" size={12} /> : null}</span>
+      <span className="row" style={{ gap: 4, justifyContent: 'center' }}><span className="small muted">{logo.formato.toUpperCase()}</span><EstadoCurvas curvas={logo.curvas} corto /></span>
+      {logo.de_empresa && <span className="small muted ellipsis">de {logo.de_empresa}</span>}
+    </button></div>
+  );
+}
+
+// El logo grande: verlo, ponerle nombre, decir de qué marca es, hacerlo principal, descargarlo, abrirlo en Drive o quitarlo.
+export function LogoVisor({ logo, marcas = [], onClose, onCambio, puedeEditar, onImagen }: { logo: Logo; marcas?: Marca[]; onImagen?: (m: Marca, l: Logo) => void; onClose: () => void; onCambio: () => void; puedeEditar: boolean }) {
   const toast = useToast();
   const [x, setX] = useState(logo);
-  const cambiar = async (cambios: { etiqueta?: string | null; principal?: boolean }, aviso: string) => {
+  const cambiar = async (cambios: { etiqueta?: string | null; principal?: boolean; marca_id?: number | null }, aviso: string) => {
     try { setX(await http<Logo>('PATCH', `/logos/${x.id}`, cambios)); toast(aviso); onCambio(); } catch (e) { toast((e as Error).message, true); }
   };
+  const marca = marcas.find((m) => m.id === x.marca_id);
   const quitar = async () => {
     if (!confirm('¿Quitar este logo? Deja de ofrecerse en los productos (el archivo queda en Drive).')) return;
     try { await http('DELETE', `/logos/${x.id}`); toast('Logo quitado'); onCambio(); onClose(); } catch (e) { toast((e as Error).message, true); }
@@ -132,14 +157,19 @@ export function LogoVisor({ logo, onClose, onCambio, puedeEditar }: { logo: Logo
               title="Se guarda al salir del campo o con Enter; Esc deshace" onKeyDown={teclasAlSalir(x.etiqueta ?? '')}
               onBlur={(e) => e.target.value !== (x.etiqueta ?? '') && cambiar({ etiqueta: e.target.value }, 'Nombre guardado')} />
           </label>
+          {(!!marcas.length) && <label className="field">Marca
+            <Select className="input sm" value={marca ? x.marca_id! : ''} disabled={!puedeEditar} onChange={(e) => void cambiar({ marca_id: e.target.value ? Number(e.target.value) : null }, 'Marca guardada')}>
+              <option value="">General de la empresa</option>{marcas.map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}</Select>
+          </label>}
           <div className="field">Curvas <span><EstadoCurvas curvas={x.curvas} /></span></div>
           <div className="small muted">{CURVAS[x.curvas].ayuda}</div>
           <div className="eyebrow">Archivo</div>
           <div className="small" style={{ overflowWrap: 'anywhere' }}>{x.nombre}</div>
           <div className="small muted">{x.formato.toUpperCase()}{x.size ? ` · ${tamano(x.size)}` : ''} · subido el {fmtDate(x.created_at)}</div>
           {x.principal
-            ? <div className="small"><Icon name="star" size={14} /> Es el principal: se sugiere primero en los pedidos y negocios.</div>
+            ? <div className="small"><Icon name="star" size={14} /> Es el principal{marca ? ` de ${marca.nombre}` : ''}: se sugiere primero en los pedidos y negocios.</div>
             : puedeEditar && <button className="btn sm" onClick={() => cambiar({ principal: true }, 'Ahora es el principal')}><Icon name="star" size={14} />Hacerlo principal</button>}
+          {onImagen && marca && x.vista === 'imagen' && <button className="btn sm" onClick={() => onImagen(marca, x)}><Icon name="eye" size={14} />Mostrarlo en lugar del nombre</button>}
         </div>
       </div>
     </Modal>, document.body);
@@ -174,18 +204,18 @@ export function LogosCard({ companyId }: { companyId: number }) {
         {puede && res.data?.configurado && <BotonArchivos accept={ACEPTA_LOGOS} onArchivos={subir} disabled={subiendo} title="AI, EPS, CDR, SVG o PDF (en curvas); también podés soltarlos encima"><Icon name="upload" size={14} />{subiendo ? 'Subiendo…' : 'Subir'}</BotonArchivos>}
       </div>
       {res.data && !res.data.configurado && <div className="panel-body small muted">Para subir logos falta elegir la carpeta de Drive (Configuración → Integraciones).</div>}
-      {lista.map((l) => (
+      {porMarca(lista, res.data?.marcas).flatMap((g) => [!!res.data?.marcas.length && <TituloMarca key={`m${g.marca?.id ?? 0}`} marca={g.marca} />, ...g.logos.map((l) => (
         <button key={l.id} type="button" className="assoc-item logo-item" onClick={() => setVer(l)}>
           <LogoMini logo={l} />
           <span className="grow" style={{ minWidth: 0, textAlign: 'left' }}>
             <span className="product-name ellipsis" style={{ display: 'block' }}>{nombreLogo(l)}{l.principal ? <Icon name="star" size={12} /> : null}</span>
-            <span className="small muted">{l.formato.toUpperCase()}</span>
+            <span className="small muted">{l.formato.toUpperCase()}{l.de_empresa ? ` · de ${l.de_empresa}` : ''}</span>
           </span>
           <EstadoCurvas curvas={l.curvas} corto />
         </button>
-      ))}
+      ))])}
       {res.data?.configurado && !lista.length && <div className="panel-body small muted">Subí el logo original en curvas (AI, EPS, CDR, SVG o PDF). Queda para todos los pedidos de esta empresa y se elige en cada producto.</div>}
-      {ver && <LogoVisor logo={ver} puedeEditar={puede} onClose={() => setVer(null)} onCambio={() => res.reload()} />}
+      {ver && <LogoVisor logo={ver} marcas={res.data?.marcas} puedeEditar={puede} onClose={() => setVer(null)} onCambio={() => res.reload()} />}
     </SoltarBocetos>
   );
 }
@@ -235,7 +265,7 @@ export function LogoProducto({ type, recordId, producto, productoNombre, res, on
           contenido: <Casilla titulo="Logo" mini={<LogoMini logo={logo} />} revisar={revisar}
             estado={{ ok: 'En curvas', textos: 'Sin curvas', sin_verificar: 'Cargado', no_vectorial: 'No vectorial' }[logo.curvas]} /> }} />
         {cuadro}
-        {ver && <LogoVisor logo={ver} puedeEditar={puede} onClose={() => setVer(null)} onCambio={onCambio} />}
+        {ver && <LogoVisor logo={ver} marcas={res.marcas} puedeEditar={puede} onClose={() => setVer(null)} onCambio={onCambio} />}
       </>
     );
   }
@@ -275,6 +305,8 @@ function ElegirLogo({ type, recordId, producto, productoNombre, res, onClose, on
   const [ver, setVer] = useState<Logo | null>(null);
   const puede = meta.me.role !== 'viewer' && !meta.real_user;
   const elegidoId = res.elegidos.find((e) => e.producto === producto)?.logo_id ?? null;
+  // Primero el grupo donde está el que se sugiere.
+  const ordenados = porMarca(res.logos, res.marcas).sort((a, b) => Number(b.logos.some((l) => l.id === res.sugerido_id)) - Number(a.logos.some((l) => l.id === res.sugerido_id)));
   const elegir = async (logoId: number | null) => {
     try {
       await http('PUT', `/records/${type}/${recordId}/logos/producto`, { producto, producto_nombre: productoNombre, logo_id: logoId });
@@ -311,7 +343,7 @@ function ElegirLogo({ type, recordId, producto, productoNombre, res, onClose, on
         {opcionSinLogo && <div className="logo-grilla">{opcionSinLogo}</div>}</> : <>
         <p className="small muted" style={{ margin: 0 }}>{res.logos.length ? 'Los que ya se usaron para esta empresa. Elegí cuál va en este producto.' : 'Esta empresa todavía no tiene logos: subí el original en curvas.'}</p>
         <SoltarBocetos className="logo-grilla soltar" onArchivos={(f) => puede && subir(f.slice(0, 1))} aviso="Soltá el logo acá">
-          {res.logos.map((l) => {
+          {ordenados.flatMap((g) => [!!res.marcas.length && <TituloMarca key={`m${g.marca?.id ?? 0}`} marca={g.marca} />, ...g.logos.map((l) => {
             const sel = elegidoId === l.id;
             return (
               <div key={l.id} className={`logo-op${sel ? ' sel' : ''}`}>
@@ -319,6 +351,7 @@ function ElegirLogo({ type, recordId, producto, productoNombre, res, onClose, on
                   <LogoMini logo={l} grande />
                   <span className="logo-op-nombre ellipsis">{nombreLogo(l)}{l.principal ? <Icon name="star" size={12} /> : null}</span>
                   <span className="row" style={{ gap: 4, justifyContent: 'center' }}><span className="small muted">{l.formato.toUpperCase()}</span><EstadoCurvas curvas={l.curvas} corto /></span>
+                  {l.de_empresa && <span className="small muted ellipsis">de {l.de_empresa}</span>}
                 </button>
                 <span className="logo-op-acciones">
                   <button type="button" className="btn ghost xs icon" onClick={() => setVer(l)} title="Ver grande" aria-label={`Ver ${nombreLogo(l)}`}><Icon name="eye" size={14} /></button>
@@ -326,7 +359,7 @@ function ElegirLogo({ type, recordId, producto, productoNombre, res, onClose, on
                 </span>
               </div>
             );
-          })}
+          })])}
           {puede && res.configurado && (
             <BotonArchivos className="logo-op logo-op-nuevo" accept={ACEPTA_LOGOS} multiple={false} onArchivos={subir} disabled={subiendo}
               title="AI, EPS, CDR, SVG o PDF en curvas. Queda guardado en la empresa y elegido para este producto.">
@@ -339,7 +372,7 @@ function ElegirLogo({ type, recordId, producto, productoNombre, res, onClose, on
         {!res.configurado && <p className="small muted" style={{ margin: 0 }}>Para subir logos falta elegir la carpeta de Drive (Configuración → Integraciones).</p>}
         {elegidoId && puede && <button className="btn sm ghost" style={{ alignSelf: 'flex-start' }} onClick={() => elegir(null)}>Sacar el logo elegido</button>}
       </>}
-      {ver && <LogoVisor logo={ver} puedeEditar={puede} onClose={() => setVer(null)} onCambio={onCambio} />}
+      {ver && <LogoVisor logo={ver} marcas={res.marcas} puedeEditar={puede} onClose={() => setVer(null)} onCambio={onCambio} />}
     </Modal>
   );
 }

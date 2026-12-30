@@ -155,7 +155,7 @@ export const FICHA_TOOLS: Tool[] = [
   },
   {
     name: 'logos',
-    description: 'Los logos de la empresa de una ficha y, en un negocio o pedido, cuál se eligió para cada producto. Se suben desde la pantalla.',
+    description: 'Los logos de la empresa de una ficha (y de las de su grupo que se miden junto), con la marca de cada uno (`marca_id`, en `marcas`) y, en un negocio o pedido, cuál se eligió para cada producto y cuál se sugiere. Se suben desde la pantalla.',
     readOnly: true,
     inputSchema: { type: 'object', properties: { type: TIPO, id: ID }, required: ['type', 'id'] },
     run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', `/records/${tipoDe(a.type)}/${Number(a.id)}/logos`),
@@ -200,16 +200,16 @@ export const FICHA_TOOLS: Tool[] = [
     name: 'logo_cambiar',
     description: 'Elegir el logo de un producto de un negocio o pedido (type, id, producto, logo_id; null = ninguno, queda pendiente), o decir que un producto de un pedido va sin logo '
       + '(sin_logo: true: se entrega liso al cliente, no lleva logo ni boceto; false: ahora lleva). Solo si la persona lo dijo: que falte el logo no alcanza. Si ya tiene un boceto cargado, hay que quitarlo antes. '
-      + 'producto: la clave de productos_logo_boceto; si dos productos la comparten (SKU genérico), también producto_nombre. O cambiar un logo de la empresa (logo_id con etiqueta o principal: true).',
+      + 'producto: la clave de productos_logo_boceto; si dos productos la comparten (SKU genérico), también producto_nombre. O cambiar un logo de la empresa (logo_id con etiqueta, principal: true, o marca_id para pasarlo a una marca; null = a los generales; las marcas las da marcas_ver).',
     inputSchema: {
       type: 'object',
-      properties: { type: TIPO, id: ID, producto: { type: 'string' }, producto_nombre: { type: 'string' }, sin_logo: { type: 'boolean' }, logo_id: { type: ['number', 'null'] }, etiqueta: { type: ['string', 'null'] }, principal: { type: 'boolean' } },
+      properties: { type: TIPO, id: ID, producto: { type: 'string' }, producto_nombre: { type: 'string' }, sin_logo: { type: 'boolean' }, logo_id: { type: ['number', 'null'] }, etiqueta: { type: ['string', 'null'] }, principal: { type: 'boolean' }, marca_id: { type: ['number', 'null'] } },
     },
     run: (a, ctx, env, _b, exec) => a.sin_logo !== undefined
       ? llamarApi(env, ctx, exec, 'PUT', `/records/${tipoDe(a.type)}/${Number(a.id)}/sin-logo`, { body: { producto: a.producto, producto_nombre: a.producto_nombre, sin_logo: a.sin_logo } })
       : a.producto
       ? llamarApi(env, ctx, exec, 'PUT', `/records/${tipoDe(a.type)}/${Number(a.id)}/logos/producto`, { body: { producto: a.producto, producto_nombre: a.producto_nombre, logo_id: a.logo_id ?? null } })
-      : llamarApi(env, ctx, exec, 'PATCH', `/logos/${Number(a.logo_id)}`, { body: { etiqueta: a.etiqueta, principal: a.principal } }),
+      : llamarApi(env, ctx, exec, 'PATCH', `/logos/${Number(a.logo_id)}`, { body: { etiqueta: a.etiqueta, principal: a.principal, marca_id: a.marca_id } }),
   },
   {
     name: 'notas_de_producto',
@@ -277,7 +277,7 @@ export const FICHA_TOOLS: Tool[] = [
 // y estadoArchivos): un producto por grupo de talles, sin servicios; el boceto o logo guardado en cualquiera de sus talles
 // es del producto.
 type Renglon = { code: string | null; name: string; tipo?: string | null; grupo?: string | null; image_url?: string | null; clickup_task?: string | null; sin_logo?: boolean };
-type LogoRes = { logos: Array<{ id: number; etiqueta: string | null; nombre: string; principal: number; curvas: string }>; elegidos: Array<{ producto: string; logo_id: number }> };
+type LogoRes = { sugerido_id?: number | null; logos: Array<{ id: number; etiqueta: string | null; nombre: string; principal: number; curvas: string }>; elegidos: Array<{ producto: string; logo_id: number }> };
 type BocetoRes = { bocetos: Array<{ id: number; producto: string | null; producto_nombre?: string | null; estado: string; cliente?: string | null; tipo: string; version: number }> };
 export function logoYBocetoPorProducto(prods: { items?: Renglon[]; grupos?: Record<string, { nombre: string }> | null }, bocetos: BocetoRes, logos: LogoRes) {
   const lista: Array<{ producto: string; nombre: string; foto: string | null; tarea: string | null; claves: string[]; liso: boolean }> = [];
@@ -293,7 +293,7 @@ export function logoYBocetoPorProducto(prods: { items?: Renglon[]; grupos?: Reco
     lista.push(p);
   }
   const nombre = (l: LogoRes['logos'][number]) => l.etiqueta || l.nombre.replace(/\.[a-z0-9]+$/i, '');
-  const sugerido = logos.logos.find((l) => l.principal) ?? logos.logos[0] ?? null;
+  const sugerido = logos.logos.find((l) => l.id === logos.sugerido_id) ?? logos.logos.find((l) => l.principal) ?? logos.logos[0] ?? null;
   const deCada = bocetosPorProducto(bocetos.bocetos, lista);
   return lista.map(({ claves, liso, ...p }, i) => {
     const bs = deCada[i];

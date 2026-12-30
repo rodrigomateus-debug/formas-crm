@@ -51,6 +51,7 @@ import { BENEFICIOS_TOOLS } from './beneficiosMcp';
 import { BENEFICIO, esBeneficio, sinBeneficiosSql } from '../../web/src/beneficiosRegla';
 import { LINKEDIN_TOOLS } from './inboundMcp';
 import { INVESTIGACION_TOOLS } from './investigacionMcp';
+import { MARCAS_TOOLS } from './marcasMcp';
 import { anotarFalla, esFalla } from './errores';
 import { TAREAS_AUTO_TOOLS } from './tareasAutoMcp';
 import { BANDEJA_TOOLS } from './bandejaMcp';
@@ -756,6 +757,7 @@ const TODAS: Tool[] = [
   // LinkedIn (inboundMcp.ts): el permiso de cada persona y cómo está la conexión con Inbound Tools.
   ...LINKEDIN_TOOLS,
   ...INVESTIGACION_TOOLS,
+  ...MARCAS_TOOLS,
   // Quién tiene el Hub abierto ahora (presenciaMcp.ts).
   ...PRESENCIA_TOOLS,
   // Charla semanal con la IA (charlasMcp.ts): agenda, transcripción y aprobar o descartar lo que propone.

@@ -1,6 +1,7 @@
 import { BENEFICIO, esBeneficio } from '../beneficiosRegla';
 import { ChipBeneficio } from '../components';
 import { Beta } from '../beta';
+import { MarcasPendientes } from './Marcas';
 import { tieneSeccion } from '../../../src/empresa';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -679,6 +680,7 @@ function IndexFor({ type }: { type: ObjectType }) {
             <button type="button" className={mode === 'board' ? 'on' : ''} aria-pressed={mode === 'board'} onClick={() => setMode('board')}><Icon name="board" size={14} />Tablero</button>
           </div>
         )}
+        {type === 'company' && <MarcasPendientes />}
         {type === 'deal' && <CotizacionesSinNegocio onChange={() => { list.reload(); setBoardKey((k) => k + 1); }} />}
         {/* Perfil Ventas: no importa ni exporta listas (cuida la base de clientes). Exportar está en la barra de abajo. */}
         {/* Perfil Marketing: importa contactos y empresas; crea también negocios (src/worker/alcance.ts). */}

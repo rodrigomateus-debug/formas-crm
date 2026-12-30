@@ -76,7 +76,8 @@ import { escribirSecuencia } from './secuenciasIa';
 import { porComercial } from './secuenciasResultados';
 import { escribirSeguimiento, listarSeguimientos, mandarSeguimiento, verSeguimiento as verSeguimientoSecuencia } from './secuenciasSeguir';
 import { cambiarMarketing, cambiarPermisoPorDefecto, darDeBaja, permisoPorDefecto, verPermisoPorDefecto, importarSupresion, listaSupresion, marketingDe, revisarEmails, temasConfig, BASES, TEXTO_CONFIRMACION, type CambioMarketing } from './marketing';
-import { actualizarLogo, elegidosDe, elegirLogo, empresaDe, logoPorId, logosDe, quitarLogo, subirLogo } from './logos';
+import { actualizarLogo, elegidosDe, elegirLogo, empresaDe, logoPorId, logosYMarcas, quitarLogo, subirLogo } from './logos';
+import { cambiarMarcas, imagenDeLogo, juntas, marcaPorId, marcasDe, pendientesDe, ponerImagen, proponerMarcas, propuestasDe, quitarMarca, renombrarMarca, servirImagen } from './marcas';
 import { usarDeAntes, verUsadosAntes } from './usadosAntes';
 import { anotarRespuesta, envioPorId, esperandoCliente, mandarAlCliente, paraElCliente } from './bocetosCliente';
 import { actualizarBoceto, bocetoDesdeAdjunto, bocetoPorId, buscarBocetos, bocetosDe, bocetosDeNegocios, datosDeBoceto, quitarBoceto, subirBoceto, usarEnPedido } from './bocetos';
@@ -2605,7 +2606,7 @@ api.get('/records/:type/:id/logos', async (c) => {
   const emp = company ? await db.prepare('SELECT name FROM records WHERE id = ?').bind(company).first<{ name: string }>() : null;
   return c.json({
     company_id: company, empresa: emp?.name ?? null,
-    logos: company ? await logosDe(db, company) : [],
+    ...(company ? await logosYMarcas(db, company, rec.object_type === 'company' ? null : rec.name) : { logos: [], marcas: [], sugerido_id: null }),
     elegidos: rec.object_type === 'company' ? [] : await elegidosDe(db, rec.id),
     configurado: !!(cfg.carpeta && cfg.usuario && c.env.GOOGLE_SA_JSON),
   });
@@ -2622,7 +2623,7 @@ api.post('/records/:type/:id/logos', async (c) => {
   const archivo = form.get('archivo');
   if (!(archivo instanceof File)) throw new HttpError(400, 'Falta el archivo del logo.');
   const s = (k: string) => (typeof form.get(k) === 'string' ? (form.get(k) as string) : null);
-  const logo = await subirLogo(c.env, ctx, company, archivo, { etiqueta: s('etiqueta'), curvas: s('curvas'), recordId: rec.object_type === 'company' ? null : rec.id });
+  const logo = await subirLogo(c.env, ctx, company, archivo, { etiqueta: s('etiqueta'), curvas: s('curvas'), recordId: rec.object_type === 'company' ? null : rec.id, marcaId: Number(s('marca_id')) || null });
   const producto = s('producto')?.trim();
   if (producto && rec.object_type !== 'company') {
     await elegirLogo(c.env.DB, ctx, rec, producto, logo.id, s('producto_nombre'));
@@ -2672,11 +2673,74 @@ api.delete('/logos/:id', async (c) => {
   await quitarLogo(c.env.DB, l.id);
   return c.json({ ok: true });
 });
+// Los logos y las marcas se comparten en el grupo: alcanza con ver una de sus empresas (Producción ve solo las de sus pedidos).
+const empresaOSuGrupo = async (c: Context<App>, companyId: number) => {
+  try { await registroVisible(c, companyId); } catch (e) {
+    if (!(e instanceof HttpError) || e.status !== 403) throw e;
+    const otras = (await juntas(c.env.DB, companyId)).filter((id) => id !== companyId);
+    if (!otras.length || !(await idsVisibles(c.env.DB, c.get('ctx').user, otras)).size) throw e;
+  }
+};
+// Marcas del cliente (marcas.ts, docs/MARCAS.md). Las ve quien ve la empresa; las crea y cambia quien la tiene asignada, su back office y los
+// administradores. Lo que falta confirmar lo ve solo quien lo puede confirmar.
+const dejaMarcas = async (c: Context<App>, rec: RecordRow) => !esOperaciones(c.get('ctx').user) && dejaCargarOc(c, rec);
+const cambiaMarcas = async (c: Context<App>, rec: RecordRow) => {
+  if (esOperaciones(c.get('ctx').user)) throw new HttpError(403, 'Las marcas de una empresa las cambia quien la tiene asignada, su back office o un administrador.');
+  await puedeOc(c, rec);
+};
+const verMarcas = async (c: Context<App>, rec: RecordRow) => {
+  const puede = await dejaMarcas(c, rec);
+  const [marcas, propuestas] = await Promise.all([marcasDe(c.env.DB, rec.id), puede ? propuestasDe(c.env.DB, rec.id) : []]);
+  return { empresa_id: rec.id, empresa: rec.name, marcas, propuestas, puede };
+};
+const marcaDeRuta = async (c: Context<App>) => {
+  const m = await marcaPorId(c.env.DB, Number(c.req.param('marca')));
+  const rec = await registroVisible(c, m.company_id, 'company');
+  await cambiaMarcas(c, rec);
+  return { m, rec };
+};
+api.get('/records/company/:id/marcas', async (c) => c.json(await verMarcas(c, await registroVisible(c, Number(c.req.param('id')), 'company'))));
+// { agregar?, descartar?, proponer? }: listas de nombres. «proponer» las deja para confirmar (el conector).
+api.post('/records/company/:id/marcas', async (c) => {
+  const rec = await registroVisible(c, Number(c.req.param('id')), 'company');
+  await cambiaMarcas(c, rec);
+  await cambiarMarcas(c.env.DB, c.get('ctx'), rec.id, await c.req.json());
+  return c.json(await verMarcas(c, rec));
+});
+api.get('/marcas/pendientes', async (c) => {
+  const user = c.get('ctx').user;
+  if (esOperaciones(user) || esMarketing(user) || user.role === 'viewer') return c.json({ empresas: [] });
+  return c.json(await pendientesDe(c.env.DB, user, c.req.query('todas') === '1'));
+});
+api.post('/marcas/buscar', async (c) => { requireRole(c.get('ctx'), 'admin'); return c.json(await proponerMarcas(c.env.DB, true)); });
+api.patch('/marcas/:marca', async (c) => {
+  const { m, rec } = await marcaDeRuta(c);
+  await renombrarMarca(c.env.DB, c.get('ctx'), m, (await c.req.json<{ nombre?: unknown }>()).nombre);
+  return c.json(await verMarcas(c, rec));
+});
+api.delete('/marcas/:marca', async (c) => {
+  const { m, rec } = await marcaDeRuta(c);
+  await quitarMarca(c.env.DB, c.get('ctx'), m);
+  return c.json(await verMarcas(c, rec));
+});
+// La imagen que se muestra en lugar del nombre: un formulario con «foto», o JSON con base64, url o logo_id (uno de los ya cargados).
+api.get('/marcas/:marca/imagen', async (c) => {
+  const m = await marcaPorId(c.env.DB, Number(c.req.param('marca')));
+  await empresaOSuGrupo(c, m.company_id);
+  return servirImagen(c.env, m);
+});
+api.on(['POST', 'DELETE'], '/marcas/:marca/imagen', async (c) => {
+  const { m, rec } = await marcaDeRuta(c);
+  const json = c.req.method === 'POST' && (c.req.header('content-type') ?? '').includes('json') ? await c.req.json<Record<string, unknown>>() : null;
+  if (json?.logo_id) await imagenDeLogo(c.env, m, await logoPorId(c.env.DB, Number(json.logo_id)));
+  else await ponerImagen(c.env, m, c.req.method === 'DELETE' ? null : await (json ? await imagenDeJson(json) : await fotoSubida(c)).arrayBuffer());
+  return c.json(await verMarcas(c, rec));
+});
 // El archivo, desde Drive. Lo que el CRM sabe mostrar va «inline» (el SVG, encerrado: sin scripts ni nada de afuera);
 // lo demás (AI, CDR, EPS…), siempre como descarga.
 api.get('/logos/:id/archivo', async (c) => {
   const l = await logoPorId(c.env.DB, Number(c.req.param('id')));
-  await registroVisible(c, l.company_id);
+  await empresaOSuGrupo(c, l.company_id);
   const res = await bajarArchivo(c.env, l.drive_id);
   const inline = !!l.vista && !c.req.query('descargar');
   const headers: Record<string, string> = {

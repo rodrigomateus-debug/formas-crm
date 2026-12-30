@@ -16,7 +16,7 @@ export async function pedirFicha<T extends object>(meta: Meta, type: ObjectType,
   }
 }
 
-const DATOS = ['razon_social', 'cuit', 'industry', 'city', 'state', 'grupo'];
+const DATOS = ['razon_social', 'marcas', 'cuit', 'industry', 'city', 'state', 'grupo'];
 export function EmpresaResumen({ r, as: H = 'h1' }: { r: Resumen; as?: 'h1' | 'h2' }) {
   const { meta } = useMeta();
   const { record, propietario } = r;

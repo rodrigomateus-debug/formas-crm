@@ -35,7 +35,7 @@ los contactos que pueden editar; Marketing las mira. Están en el menú, en Mark
 En Empresas, todos los usuarios de Formas ven **siempre el listado completo y quién tiene asignada cada una** («Sin asignar» si nadie), para saber
 enseguida a quién le corresponde una consulta. Vale en la lista, el tablero, el buscador de arriba, el celular y Claude.
 
-- **Las que no son de su perfil van en resumen**: nombre, dominio, razón social, CUIT, rubro, ubicación, grupo, unidad, relación, estado del cliente,
+- **Las que no son de su perfil van en resumen**: nombre, dominio, razón social, marcas, CUIT, rubro, ubicación, grupo, unidad, relación, estado del cliente,
   última compra y de quién es (`src/empresaResumen.ts`). Ni montos, ni saldos, ni teléfonos o mails, ni actividad. El servidor no manda el resto; en
   la lista esas columnas llevan un candado, y filtrar por ellas no trae empresas en resumen. No se seleccionan ni se editan.
 - **Actividad e historial**: entre las comerciales, los ve enteros solo quien la tiene asignada. Si una comercial tiene un negocio o un contacto propio en
@@ -730,6 +730,9 @@ Los pendientes de cada uno, para la app /prioridades y para Claude ([PRIORIDADES
   `bandeja_resolver`, `bandeja_negocio`, `bandeja_whatsapp_borrador`, `bandeja_whatsapp_mandar` y `bandeja_plata`, por las mismas rutas.
 
 ## Información de las empresas (pedido de Rodrigo del 29/12/2026)
+
+Las marcas del cliente ([MARCAS.md](MARCAS.md)): las ve quien ve la empresa; las crea, confirma y cambia quien la tiene asignada, su back office y
+los administradores. No dan ningún permiso nuevo.
 
 La pestaña «Información» de la empresa ([INFORMACION-EMPRESAS.md](INFORMACION-EMPRESAS.md)): la ve quien ve la empresa, menos Producción,
 Logística y Depósito, y menos las comerciales en una empresa asignada a otra. Investigar, descartar, crear la tarea y aceptar una marca son de quien puede cambiar esa empresa (la propietaria, su back

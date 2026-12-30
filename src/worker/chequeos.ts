@@ -177,14 +177,14 @@ export const CHEQUEOS: Chequeo[] = [
     arreglo: {
       texto: 'Pasarlos a la empresa que quedó después de combinar. Si ya tiene un logo principal, sigue siendo ese.',
       sql: [
-        // Dos pasadas por si hubo combinaciones encadenadas; al final, un solo principal por empresa.
+        // Dos pasadas por si hubo combinaciones encadenadas; al final, un solo principal por empresa y por marca.
         ...[0, 1].flatMap(() => [
           `UPDATE logos SET principal = 0 WHERE principal = 1 AND company_id IN (${COMBINADOS})
-            AND EXISTS (SELECT 1 FROM records r JOIN logos q ON q.company_id = r.merged_into WHERE r.id = logos.company_id AND q.principal = 1 AND q.archived = 0)`,
+            AND EXISTS (SELECT 1 FROM records r JOIN logos q ON q.company_id = r.merged_into WHERE r.id = logos.company_id AND q.marca_id IS logos.marca_id AND q.principal = 1 AND q.archived = 0)`,
           `UPDATE logos SET company_id = (SELECT merged_into FROM records WHERE id = logos.company_id) WHERE company_id IN (${COMBINADOS})`,
         ]),
         `UPDATE logos SET principal = 0 WHERE principal = 1
-          AND EXISTS (SELECT 1 FROM logos q WHERE q.company_id = logos.company_id AND q.principal = 1 AND q.archived = 0 AND q.id < logos.id)`,
+          AND EXISTS (SELECT 1 FROM logos q WHERE q.company_id = logos.company_id AND q.marca_id IS logos.marca_id AND q.principal = 1 AND q.archived = 0 AND q.id < logos.id)`,
       ],
     },
   },

@@ -4,12 +4,13 @@ import { Cargando, fmtDate, fmtFechaCorta, fmtRelative, http, Icon, useAsync, us
 import { Beta } from '../beta';
 import { useConectarClaude } from '../ConectarClaude';
 import { NuevaTarea } from '../TareaPanel';
+import { MarcaNombre } from './MarcaNombre';
 
 // «Información» de la empresa (docs/INFORMACION-EMPRESAS.md): lo que investiga el Claude de cada ejecutiva, con su suscripción. El botón
 // abre su Claude con el mensaje escrito; lo que encuentra lo guarda él por el conector y acá se ve, se descarta o pasa a una tarea.
 interface Dato { id: number; tipo: string; titulo: string; detalle: string | null; ofrecer: string | null; para_fecha: string | null; fecha: string | null; fuente: string | null; url: string | null; estado: string }
 interface Datos {
-  disparadores: Dato[]; novedades: Dato[]; base: Array<{ campo: string; nombre: string; dato: Dato | null }>; marcas: string[]; marcas_propuestas: Dato[]; extras: Dato[];
+  disparadores: Dato[]; novedades: Dato[]; base: Array<{ campo: string; nombre: string; dato: Dato | null }>; marcas_fichas: Array<{ id: number; nombre: string; imagen: string | null }>; marcas_propuestas: Dato[]; extras: Dato[];
   compra: { productos: Array<{ nombre: string; pedidos: number }>; cada_dias: number | null; ultima_compra: string | null; cotizaciones: number; ganadas: number };
   ultima: { quien: string | null; at: string; nuevos: number; sin_datos: string[]; vieja: boolean } | null;
   en_curso: { user_id: number; quien: string | null; at: string } | null; puede: boolean;
@@ -98,8 +99,8 @@ export function InformacionEmpresa({ empresa, onChange }: { empresa: CrmRecord; 
         <dl className="inv-dat">
           {d.base.map((b) => b.dato && <div key={b.campo}><dt>{b.nombre}</dt><dd>{b.dato.titulo} <Fuente d={b.dato} /></dd></div>)}
           <div><dt>Marcas</dt><dd className="inv-marcas">
-            {d.marcas.map((m) => <span key={m} className="chip">{m}</span>)}
-            {!d.marcas.length && !d.marcas_propuestas.length && <span className="muted">Sin cargar</span>}
+            {d.marcas_fichas.map((m) => <span key={m.id} className={m.imagen ? undefined : 'chip'}><MarcaNombre marca={m} /></span>)}
+            {!d.marcas_fichas.length && !d.marcas_propuestas.length && <span className="muted">Sin cargar</span>}
             {d.marcas_propuestas.map((m) => <span key={m.id} className="inv-propuesta">
               {d.puede ? <><button type="button" className="btn sm" disabled={ocupado === m.id} onClick={() => void cambiar(m, { accion: 'agregar_marca' }, `${m.titulo} quedó en las marcas`)}><Icon name="plus" size={12} />Agregar {m.titulo}</button>
                 <button type="button" className="btn ghost sm" disabled={ocupado === m.id} aria-label={`Descartar la marca ${m.titulo}`} onClick={() => void cambiar(m, { accion: 'descartar' })}>Descartar</button></>

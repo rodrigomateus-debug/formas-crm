@@ -20,7 +20,7 @@ Si no tiene su Claude conectado con el Hub, el botón abre «Conectar con Claude
 | Posibles pedidos | Fecha, fuente con link y qué ofrecerle. Si vence, sale solo de la ficha al pasar el día |
 | Novedades | De los últimos 90 días, con fecha y fuente. Después dejan de mostrarse |
 | Datos de la empresa | A qué se dedica, tamaño, sedes, fechas y eventos, qué área compra. Uno de cada uno: el nuevo reemplaza al anterior |
-| Marcas | Claude las propone y una persona las acepta. Recién ahí pasan al campo «Marcas», que también sirve para buscar |
+| Marcas | Claude las propone y una persona las acepta, acá o en la pestaña «Marcas» ([MARCAS.md](MARCAS.md)) |
 | Otros datos | Lo que ella le pida aparte |
 
 La lista y las reglas están en `src/worker/investigacion.ts` (`CHECKLIST` y `REGLAS`).

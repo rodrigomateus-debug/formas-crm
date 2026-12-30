@@ -38,6 +38,8 @@ const OTRA_COSA = new Set([
   // de afuera del Hub
   'hs_id', 'external_id', 'client_id', 'task_id', 'drive_id', 'datos_drive_id', 'foto_drive_id', 'place_id', 'transaccion_id', 'conversation_id',
   'oc_id', 'studio_id', 'stp_id', 'mov_id', 'message_id', 'gmail_id', 'inbound_id', 'chat_id',
+  // marca del cliente (marcas_cliente), que tiene su propia unión al combinar
+  'marca_id',
 ]);
 
 test('toda columna que apunta a un registro está en PASA o en NO_PASA', () => {

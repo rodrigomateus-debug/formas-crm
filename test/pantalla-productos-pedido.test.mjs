@@ -39,7 +39,7 @@ test('Productos del pedido agrupa talles, separa servicios y conserva los permis
   await p.route(ruta + 'products', (r) => { lecturas++; return r.fulfill({ json: datos }); });
   await p.route(ruta + 'bocetos', (r) => r.fulfill({ json: { configurado: true, bocetos: [], de_negocios: [] } }));
   await p.route(ruta + 'np', (r) => r.fulfill({ json: { puede_cargar: rol !== 'viewer', general: null, productos: {} } }));
-  await p.route(ruta + 'logos', (r) => r.fulfill({ json: { configurado: true, elegidos: [], logos: [{ id: 1, principal: 1, nombre: 'Marca de ejemplo.svg', curvas: 'ok', formato: 'svg' }] } }));
+  await p.route(ruta + 'logos', (r) => r.fulfill({ json: { configurado: true, marcas: [], sugerido_id: 1, elegidos: [], logos: [{ id: 1, principal: 1, nombre: 'Marca de ejemplo.svg', curvas: 'ok', formato: 'svg' }] } }));
   const abrir = async (width, role) => {
     rol = role;
     await p.setViewportSize({ width, height: 920 });
@@ -147,7 +147,7 @@ test('Logo y Boceto de cada producto: siempre a la vista, con su estado, y «+ B
   await p.route(ruta + 'products', (r) => r.fulfill({ json: { items, grupos: { rem: { nombre: 'Remera' } }, total: 450000, currency: 'ARS', source: 'finnegans', configured: true, pedido: '1' } }));
   await p.route(ruta + 'bocetos', (r) => r.fulfill({ json: { configurado, bocetos: items.length > 1 ? bocetos : [], de_negocios: [] } }));
   await p.route(ruta + 'np', (r) => r.fulfill({ json: { puede_cargar: rol !== 'viewer', general: null, productos: {} } }));
-  await p.route(ruta + 'logos', (r) => r.fulfill({ json: { configurado, company_id: 1, empresa: 'Empresa de ejemplo', elegidos: items.length > 1 ? [{ producto: 'TAZ', logo_id: 1 }, { producto: 'LAP', logo_id: 2 }, { producto: 'REM-M', logo_id: 1 }] : [], logos } }));
+  await p.route(ruta + 'logos', (r) => r.fulfill({ json: { configurado, marcas: [], sugerido_id: 1, company_id: 1, empresa: 'Empresa de ejemplo', elegidos: items.length > 1 ? [{ producto: 'TAZ', logo_id: 1 }, { producto: 'LAP', logo_id: 2 }, { producto: 'REM-M', logo_id: 1 }] : [], logos } }));
   // Dibujos inventados para las miniaturas.
   const svg = (c) => ({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 60"><circle cx="24" cy="30" r="16" fill="${c}"/><rect x="28" y="16" width="26" height="28" rx="5" fill="#12143a" opacity=".85"/></svg>` });
   const hoja = { contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 60"><rect x="8" y="3" width="44" height="54" fill="#fff" stroke="#aab"/><rect x="13" y="8" width="34" height="4" fill="#12143a"/><rect x="20" y="18" width="20" height="26" rx="4" fill="#cfd5e6"/><circle cx="30" cy="30" r="6" fill="#e4572e"/><path d="M13 49h34M13 53h22" stroke="#aab" stroke-width="2"/></svg>' };

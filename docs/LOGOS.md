@@ -28,6 +28,12 @@ textos convertidos a trazos) en el formato que sea.
   [PEDIDOS.md](PEDIDOS.md)): si falta, abre el cuadro para elegir o subir; si ya está, su menú trae ver, descargar el original y
   cambiar o sacar. La sugerencia de la empresa se ve al pasar el mouse y en el cuadro; se aplica recién al elegirla.
 
+## Por marca (Ro, 30/12/2026)
+
+Si el cliente tiene marcas ([MARCAS.md](MARCAS.md)), cada logo es de una marca (`logos.marca_id`) o general de la empresa. Hay **un principal por
+marca** y otro de los generales. Se sugiere el principal de la marca que nombra el pedido o negocio en su título; si no nombra ninguna, el
+principal de la empresa (`logosYMarcas`, `sugerido_id`). En un pedido también se pueden elegir los logos de las empresas que se miden junto.
+
 ## Va sin logo (Ro, 28/12/2026)
 
 El producto que se le entrega liso al cliente. Se dice siempre **«Va sin logo»**: «Sin logo» se leía como «todavía no se cargó».

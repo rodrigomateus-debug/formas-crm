@@ -1,4 +1,5 @@
 import { InformacionEmpresa } from '../pages/InformacionEmpresa';
+import { MarcasEmpresa } from '../pages/Marcas';
 import { AvisoLimitada, EmpresaResumen, pedirFicha } from '../pages/EmpresaResumen';
 import { useEffect, useState } from 'react';
 import { Link, NavLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -240,6 +241,10 @@ export function FichaCliente({ tipo }: { tipo: Tipo }) {
       {tipo === 'company' && !esOperaciones(meta.me) && !carga.datos.sin_historial && <section className="m-sec" aria-label="Información">
         <div className="m-sec-cab"><h2>Información</h2></div>
         <InformacionEmpresa key={r.id} empresa={r} onChange={cambio} />
+      </section>}
+      {tipo === 'company' && !esOperaciones(meta.me) && !carga.datos.sin_historial && <section className="m-sec" aria-label="Marcas">
+        <div className="m-sec-cab"><h2>Marcas</h2></div>
+        <MarcasEmpresa key={`m${r.id}`} empresa={r} onChange={cambio} />
       </section>}
 
       {carga.datos.sin_historial && <AvisoLimitada duenio={r.props.owner_id} />}

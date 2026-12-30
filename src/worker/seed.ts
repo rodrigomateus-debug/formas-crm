@@ -41,7 +41,7 @@ const LEAD_STATUS: Opt[] = [
 ];
 
 const CANAL: Opt[] = [
-  'Evento/ Exposicion', ['Llamada entrante', 'Llamada'], ['Contacto por Whatsapp', 'Whatsapp'], ['Ejecutiva de cuentas', 'Referido'],
+  'Evento/ Exposicion', ['Llamada entrante', 'Llamada'], ['Contacto por Whatsapp', 'Whatsapp'], 'Ejecutiva de cuentas', 'Referido',
   ['Contacto por email', 'Email'], 'Linkedin', 'Formulario MetaAds', 'Formulario LinkedInAds', 'Consulta formas.ar',
   'Instagram DM', 'Facebook Messenger', 'WebChat', 'MercadoLibre',
 ];
@@ -165,7 +165,7 @@ export const PROPERTIES: Record<string, PropDef[]> = {
     ['razon_social', 'Razón social', 'string', 'Facturación'],
     ['codigo_finnegans_nuevo', 'Código Finnegans', 'string', 'Facturación'],
     ['codigo_finnegans', 'Código Finnegans viejo', 'string', 'Facturación'],
-    ['origen_del_contacto', 'Canal de contacto', 'enum', 'Origen', CANAL, { ...FORM, required: true, description: 'Por dónde llegó. Obligatorio al cargar un contacto a mano; los que entran solos (Gmail, Darwin, LinkedIn) lo traen.' }],
+    ['origen_del_contacto', 'Canal de contacto', 'enum', 'Origen', CANAL, { ...FORM, required: true, description: 'Por dónde llegó. Obligatorio al cargar un contacto a mano; los que entran solos (Gmail, Darwin, LinkedIn) lo traen. «Referido» solo si alguien lo recomendó; si ya es cliente de la ejecutiva, «Ejecutiva de cuentas».' }],
     ['tipo_de_origen', 'Tipo de origen', 'enum', 'Origen', TIPO_ORIGEN],
     ['origen_de_la_conversacion', 'Origen de la conversación', 'enum', 'Origen', ['Darwin', ['Agente Humano', 'Humano directo']]],
     ['prospect_source', 'Plataforma de origen', 'string', 'Origen'],
@@ -261,7 +261,7 @@ export const PROPERTIES: Record<string, PropDef[]> = {
       'Contacto por email', 'Nueva base de datos', 'Contacto del cliente', 'Expo Rural', 'Expo Agro', 'Expo Red YPF', 'Otros',
       'Linkedin', `Contacto de ${EMPRESA.nombre}`, 'Facebook', 'HeyReach', 'Formulario MetaAds', 'Formulario LinkedInAds',
     ], FORM],
-    ['origen_del_negocio', 'Medio de origen', 'enum', 'Origen', CANAL],
+    ['origen_del_negocio', 'Medio de origen', 'enum', 'Origen', CANAL, { description: '«Referido» solo si alguien lo recomendó; si ya es cliente de la ejecutiva, «Ejecutiva de cuentas».' }],
     ['tipo_de_origen', 'Tipo de origen', 'enum', 'Origen', TIPO_ORIGEN],
     ['origen_del_prospecto', 'Origen del prospecto', 'string', 'Origen'],
     ['origen_de_la_campana', 'Origen de la campaña', 'string', 'Origen'],

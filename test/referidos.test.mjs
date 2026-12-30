@@ -53,7 +53,7 @@ test('el tablero carga un referido: contacto, negocio en Lead, nota en las dos p
   const c = (await api('GET', `/records/contact/${r.data.contacto.id}`)).data;
   assert.equal(c.record.props.mobilephone, `549114${NUM}`, 'el teléfono, listo para WhatsApp (sin 0 ni 15)');
   assert.equal(c.record.props.tipo_de_origen, 'Referido');
-  assert.equal(c.record.props.origen_del_contacto, 'Ejecutiva de cuentas');
+  assert.equal(c.record.props.origen_del_contacto, 'Referido');
   assert.equal(c.record.props.owner_id, s.me.id, 'a nombre de la vendedora aunque mande el mail con otro dominio de Formas');
   assert.ok(c.associations.company.some((x) => x.name === `Grupo Patagonia ${RUN}`), 'con su empresa');
 
@@ -62,7 +62,7 @@ test('el tablero carga un referido: contacto, negocio en Lead, nota en las dos p
   assert.equal(d.record.props.pipeline, 'default');
   assert.equal(d.record.props.dealstage, '1000604528', 'en Lead');
   assert.equal(d.record.props.tipo_de_origen, 'Referido');
-  assert.equal(d.record.props.origen_del_negocio, 'Ejecutiva de cuentas');
+  assert.equal(d.record.props.origen_del_negocio, 'Referido');
   assert.equal(d.record.props.owner_id, s.me.id);
   assert.match(d.record.props.description, new RegExp(`Referido de DISTRIBUIDORA ANDINA S.R.L. \\(PDV ${s.pdv}\\)\\. Lo cargó eli@formas.ar`));
   assert.deepEqual(d.associations.contact.map((x) => x.id), [r.data.contacto.id]);
@@ -133,8 +133,10 @@ test('un negocio que solo dice origen «Referido» no figura como recomendado po
     assert.equal(d.status, 201, JSON.stringify(d.data));
     return d.data.id;
   };
-  // Como vinieron de HubSpot: el medio de origen «Referido» (se guarda «Ejecutiva de cuentas») y nada más.
-  const mudo = await nuevo({ dealname: `Agendas ${RUN}`, origen_del_negocio: 'Ejecutiva de cuentas' });
+  // Solo el medio de origen, sin quién.
+  const mudo = await nuevo({ dealname: `Agendas ${RUN}`, origen_del_negocio: 'Referido' });
+  // El de un cliente que ya atiende la ejecutiva no es un referido: no sale en la tarjeta (30/12/2026).
+  await nuevo({ dealname: `Termos ${RUN}`, origen_del_negocio: 'Ejecutiva de cuentas' });
   const dice = await nuevo({ dealname: `Bruno ${RUN} - Referido de Papelera Ejemplo`, tipo_de_origen: 'Referido' });
   const f = (await api('GET', `/records/company/${emp.data.id}/referidos`)).data;
   assert.deepEqual(f.lo_recomendo.map((x) => [x.negocio.id, x.referidor.nombre]), [[dice, 'Papelera Ejemplo']]);

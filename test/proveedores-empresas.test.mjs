@@ -66,7 +66,8 @@ test('proveedores e impresores: cliente que provee, Empresas para Producción y 
   // Conector: lo mismo para Producción.
   const r = await mcpDe(await tokenDe(sole))('search_records', { object_type: 'company', query: RUN, limit: 50 });
   assert.ok(!r.isError, r.content?.[0]?.text);
-  const lista = JSON.parse(r.content[0].text).results.map((x) => x.name).sort();
+  // Trae todas con quién las tiene (empresas-de-quien.test.mjs); enteras, solo proveedores e impresores.
+  const lista = JSON.parse(r.content[0].text).results.filter((x) => !x.solo_resumen).map((x) => x.name).sort();
   assert.deepEqual(lista, [`Cliente Imprime ${RUN}`, `Proveedor Puro ${RUN}`]);
 });
 

@@ -56,7 +56,8 @@ import { TAREAS_AUTO_TOOLS } from './tareasAutoMcp';
 import { BANDEJA_TOOLS } from './bandejaMcp';
 import { COTIZACIONES_TOOLS } from './cotizacionesMcp';
 import { emitiendo, esperar, mailAgente, mensajeAgente, pendientesAgente, preguntar, proponer, resultado, tomar } from './facturacion';
-import { assertActividadVisible, assertVisible, atiende, esDeposito, esDeSuEquipo, esMarketing, MARKETING_ASIGNA, marketingPuedeAsignar, marketingPuedeCambiar, esOperaciones, esSuyo, nombrePerfil, perfilesDe, puedeVer, restringido, soloLogistica, visibleSql } from './alcance';
+import { empresaDeQuien, nombresDe, resumenEmpresa } from './empresasListado';
+import { assertActividadVisible, assertHistorial, sinHistorial, veListadoEmpresas, assertVisible, atiende, esDeposito, esDeSuEquipo, esMarketing, MARKETING_ASIGNA, marketingPuedeAsignar, marketingPuedeCambiar, esOperaciones, esSuyo, nombrePerfil, perfilesDe, puedeVer, restringido, soloLogistica, visibleSql } from './alcance';
 import { hayCupo, MENSAJE_FRENO } from './frenoConector';
 
 // Servidor MCP (Streamable HTTP, respuestas JSON) para que Claude y Cowork lean y actualicen el CRM.
@@ -114,7 +115,8 @@ const TODAS: Tool[] = [
       + '{ prop: "__relacion", values: ["proveedor", "impresor"] } trae las que tienen alguna de esas relaciones (aunque además sean clientes). '
       + 'Contactos y empresas tienen propietarios_anteriores (ids de usuarios separados por «;»: quienes lo tuvieron antes al menos un mes, calculado solo): '
       + 'para los que tuvo alguien antes, { prop: "propietarios_anteriores", op: "in", values: [id] }; no entra en los filtros de owner_id. Detalle con propietarios_anteriores. '
-      + 'Perfiles Producción y Logística: en empresas ven solo proveedores e impresores. '
+      + 'En empresas salen todas, con `asignada_a` (quién la tiene). Las que traen `solo_resumen: true` no son del perfil de quien pregunta: van los datos básicos, sin montos, teléfonos, mails ni '
+      + 'actividad, y no entran en los filtros por esos datos. Para las propias: { prop: "owner_id", op: "eq", value: "me" }. Para saber de quién es una sola, empresa_de_quien. '
       + 'Cada pedido trae `facturacion`: "sin_facturar" (Finnegans dice que falta facturarlo entero), "en_parte" (tiene factura y queda algo por facturar) o null '
       + '(facturado, anulado o sin dato de Finnegans). Para listar los que tienen algo sin facturar: { prop: "importe_por_facturar", op: "gt", value: 0 }. '
       + 'En pedidos, query busca también por lo que llevan: el nombre del producto, su SKU o la descripción («mochila», «mochila negra»), con todas las palabras en el mismo producto. '
@@ -138,14 +140,28 @@ const TODAS: Tool[] = [
     },
     run: async (a, ctx, env, base) => {
       const res = await searchRecords(env.DB, ctx, assertType(a.object_type), {
-        q: a.query, filters: a.filters, associatedWith: a.associated_with, sort: a.sort, dir: a.direction, limit: Math.min(a.limit ?? 20, 200), offset: a.offset, porProducto: true,
+        listado: true, q: a.query, filters: a.filters, associatedWith: a.associated_with, sort: a.sort, dir: a.direction, limit: Math.min(a.limit ?? 20, 200), offset: a.offset, porProducto: true,
       });
-      return { total: res.total, offset: res.offset, results: res.results.map((r) => ({ ...slim(base, r, a.properties), ...(r.coincide ? { productos_que_coinciden: r.coincide.productos } : {}) })) };
+      const duenias = a.object_type === 'company' ? await nombresDe(env.DB, res.results.map((r) => r.props.owner_id)) : null;
+      return { total: res.total, offset: res.offset, results: res.results.map((r) => ({ ...slim(base, r, a.properties),
+        ...(duenias ? { asignada_a: r.props.owner_id == null ? 'Sin asignar' : duenias.get(Number(r.props.owner_id)) ?? `Usuario ${r.props.owner_id}` } : {}), ...(r.ajeno ? { solo_resumen: true } : {}), ...(r.coincide ? { productos_que_coinciden: r.coincide.productos } : {}) })) };
+    },
+  },
+  {
+    name: 'empresa_de_quien',
+    description: 'De quién es una empresa: quién la tiene asignada en el Hub, o si está sin asignar. Usala cuando alguien se contacta y hay que saber a qué comercial le corresponde. Busca entre todas las empresas, '
+      + 'también las de otras comerciales, por nombre, razón social, dominio, mail, teléfono o CUIT.',
+    readOnly: true,
+    ver: (u) => !esDeposito(u),
+    inputSchema: { type: 'object', properties: { buscar: { type: 'string', description: 'Nombre, razón social, dominio, mail, teléfono o CUIT.' }, limit: { type: 'integer', description: 'Máximo 50 (default 10).' } }, required: ['buscar'] },
+    run: async (a, ctx, env, base) => {
+      const r = await empresaDeQuien(env.DB, ctx, String(a.buscar ?? ''), a.limit);
+      return { total: r.total, empresas: r.empresas.map((e) => ({ ...e, url: link(base, 'company', e.id) })) };
     },
   },
   {
     name: 'get_record',
-    description: 'Trae un registro por id con todas sus propiedades, sus asociaciones (contactos, empresas, negocios, pedidos) y la actividad reciente (notas, mails, llamadas, reuniones, WhatsApp, tareas). Los mails automáticos de campañas de marketing vienen aparte, en `campanas_recibidas` (campaña, asunto, fecha y si llegó, rebotó, lo abrió o hizo clic): no los escribió una comercial ni cuentan como contacto. En los pedidos, también sus productos (de Finnegans o, si no tiene renglones, los artículos del PDV de ClickUp).',
+    description: 'Una empresa que no es del perfil de quien pregunta viene en resumen (`solo_resumen`), con quién la tiene asignada y sin actividad. Trae un registro por id con todas sus propiedades, sus asociaciones (contactos, empresas, negocios, pedidos) y la actividad reciente (notas, mails, llamadas, reuniones, WhatsApp, tareas). Los mails automáticos de campañas de marketing vienen aparte, en `campanas_recibidas` (campaña, asunto, fecha y si llegó, rebotó, lo abrió o hizo clic): no los escribió una comercial ni cuentan como contacto. En los pedidos, también sus productos (de Finnegans o, si no tiene renglones, los artículos del PDV de ClickUp).',
     readOnly: true,
     inputSchema: {
       type: 'object',
@@ -155,6 +171,11 @@ const TODAS: Tool[] = [
     run: async (a, ctx, env, base) => {
       const row = await getRow(env.DB, Number(a.id));
       const meta = new Meta(env.DB);
+      if (row.object_type === 'company' && !row.archived && veListadoEmpresas(ctx.user) && !(await puedeVer(env.DB, ctx.user, row))) {
+        const r = await resumenEmpresa(env.DB, ctx, row.id);
+        if ('record' in r && r.record) return { ...slim(base, r.record), asignada_a: r.propietario ? r.propietario.nombre ?? `Usuario ${r.propietario.id}` : 'Sin asignar', solo_resumen: true,
+          nota: 'La actividad y el historial los ve quien la tiene asignada.' };
+      }
       await assertVisible(env.DB, meta, ctx.user, row);
       const visible = await visiblePipelineIds(meta, ctx.user);
       const hidden = visible ? (await meta.pipelines()).map((p) => p.id).filter((id) => !visible.includes(id)) : [];
@@ -170,6 +191,7 @@ const TODAS: Tool[] = [
           direction: x.direction, status: x.status, owner_id: x.owner_id,
         })),
         activity_counts: tl?.counts,
+        ...(sinHistorial(ctx.user, row) ? { nota: 'Está asignada a otra persona: la actividad trae solo lo que hizo quien pregunta o es de sus registros.' } : {}),
         ...(tl?.campanas.length ? { campanas_recibidas: campanasParaClaude(tl.campanas) } : {}),
         // El nombre de la etapa del pedido como lo ve su unidad (Corporate: «Pendiente de boceto u OC»; etapasPedido.ts).
         ...(row.object_type === 'order' ? { etapa_nombre: await (async () => {
@@ -497,7 +519,8 @@ const TODAS: Tool[] = [
     description: 'Historial de cambios de un registro (quién cambió qué, cuándo y desde dónde). Filtrable por propiedad.',
     readOnly: true,
     inputSchema: { type: 'object', properties: { id: { type: 'integer' }, property: { type: 'string' } }, required: ['id'] },
-    run: async (a, _ctx, env) => {
+    run: async (a, ctx, env) => {
+      await assertHistorial(env.DB, ctx.user, await getRow(env.DB, Number(a.id)));
       const { results } = await env.DB.prepare(
         `SELECT c.prop, c.old_value, c.new_value, c.changed_at, c.source, COALESCE(c.actor, u.name) AS user FROM changes c LEFT JOIN users u ON u.id = c.user_id
          WHERE c.record_id = ? ${a.property ? 'AND c.prop = ?' : ''} ORDER BY c.changed_at DESC LIMIT 200`,
@@ -955,7 +978,7 @@ export async function report(db: D1Database, ctx: Ctx, type: ObjectType, groupBy
 // Perfil Ventas (alcance.ts): con Claude, igual que en la pantalla, solo los registros que ve la vendedora. Las búsquedas,
 // las tareas y los reportes ya vienen recortados; acá se revisan los ids que recibe cada herramienta.
 const REGISTROS_DE: Record<string, (a: Record<string, any>) => unknown[]> = {
-  get_record: (a) => [a.id], update_record: (a) => [a.id], preparar_reunion: (a) => [a.id], property_history: (a) => [a.id],
+  update_record: (a) => [a.id], preparar_reunion: (a) => [a.id], property_history: (a) => [a.id],
   associate_records: (a) => [a.from_id, a.to_id], merge_records: (a) => [a.primary_id, a.secondary_id],
   create_record: (a) => a.associate_with ?? [], log_activity: (a) => a.record_ids ?? [], create_task: (a) => a.record_ids ?? [],
   update_activity: (a) => a.record_ids ?? [], list_tasks: (a) => (a.record_id != null ? [a.record_id] : []),
@@ -976,6 +999,7 @@ async function alcanceVentas(tool: string, a: Record<string, any>, ctx: Ctx, env
   }
   const meta = new Meta(env.DB);
   for (const id of REGISTROS_DE[tool]?.(a) ?? []) await assertVisible(env.DB, meta, ctx.user, await getRow(env.DB, Number(id)));
+  // get_record revisa solo: una empresa ajena la da en resumen.
   if (['get_activity', 'update_activity', 'get_task', 'comment_task'].includes(tool)) await assertActividadVisible(env.DB, ctx.user, Number(a.id));
 }
 
@@ -1065,6 +1089,7 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
           + 'Secuencias (un mail con catálogo a muchos contactos propios, desde la casilla de cada comercial): herramientas secuencia*; antes de programar, mostrá siempre el mail y a cuántos sale. Los interesados que no contestaron: secuencia_seguimientos. '
           + 'Bocetos: bocetos_buscar encuentra uno por cliente, PDV o producto; boceto_archivo lo muestra y da el link para bajarlo; boceto_mandar lo manda por mail con el archivo adjunto (primero el borrador, y sale solo si la persona lo confirma); usar_de_antes lo pone en la conversación. '
           + 'Salud del Hub (administradores): errores anotados del servidor, la pantalla, las tareas y el conector con salud_errores y salud_error_marcar; chequeos de datos con salud_chequeos (arreglar con salud_chequeo_arreglar, solo si el usuario lo pide); la prueba de humo con salud_humo; la solidez de la base (consultas pesadas, índices que faltan, tablas que crecen, tamaño, tareas que se pisan) con salud_base; todo junto y el riesgo de falla en 7 días con salud_resumen (empezar por ahí). '
+          + 'De quién es una empresa (quién la tiene asignada, entre todas): empresa_de_quien. '
           + 'Información de una empresa (novedades, posibles pedidos, marcas): investigacion_ver; para investigarla, investigacion_empezar. La búsqueda diaria de sus empresas: investigacion_diaria. '
           + 'Valen los mismos permisos de perfil que en la pantalla: si una herramienta contesta que algo no está en tu perfil, es así también en el Hub.',
       });

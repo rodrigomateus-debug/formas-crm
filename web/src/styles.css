@@ -5172,3 +5172,13 @@ button.chip-sin-logo { cursor: pointer; }
 .nov-cuantas { display: inline-flex; align-items: center; gap: 8px; }
 .nov-cuantas .input { width: 76px; }
 @media (max-width: 720px) { .nov li { grid-template-columns: 1fr; gap: 8px; } }
+
+/* De quién es cada empresa (EmpresaResumen.tsx): el resumen de una empresa ajena, el aviso y las celdas reservadas de la lista. */
+.emp-ficha { max-width: 640px; margin-top: 12px; }
+.emp-cab { display: flex; align-items: center; gap: 12px; }
+.emp-cab h1, .emp-cab h2 { margin: 0; font-size: 20px; overflow-wrap: anywhere; }
+.emp-duenio { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; }
+.emp-nota { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.emp-resumen .emp-nota { margin: 16px 0 0; }
+td.celda-reservada { color: var(--text-3); }
+td.celda-reservada svg { opacity: .55; vertical-align: middle; }

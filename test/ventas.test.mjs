@@ -95,11 +95,12 @@ test('perfil Ventas: lo suyo, lo sin dueño y lo asociado; nada de otra vendedor
   assert.equal(dup.status, 409);
   assert.match(dup.data.error, new RegExp(`de Olga ${RUN}`));
 
-  // El buscador avisa que ya existe (solo nombre y de quién es) sin dejarlo abrir.
+  // El buscador la trae en resumen, con de quién es (empresas-de-quien.test.mjs): sin contacto, montos ni actividad.
   const busqueda = (await call('GET', `/search?q=${encodeURIComponent(`Suelta Olga ${RUN}`)}`, undefined, V)).data;
   const marca = busqueda.company.find((r) => r.id === suelta.id);
   assert.equal(marca?.ajeno, true);
-  assert.deepEqual(marca.props, { owner_id: olga.id }, 'sin el dominio ni otros datos');
+  assert.equal(Number(marca.props.owner_id), olga.id);
+  assert.ok(!('phone' in marca.props) && !('notes_last_updated' in marca.props), 'solo el resumen');
   assert.ok(!busqueda.deal.length);
 
   // Inicio: sus números, no los del equipo.
@@ -153,7 +154,8 @@ test('perfil Ventas: lo suyo, lo sin dueño y lo asociado; nada de otra vendedor
   assert.equal((await mcp('get_record', { id: negVera.id })).isError, undefined);
   const encontrados = (await mcp('search_records', { object_type: 'company', query: RUN })).structuredContent;
   const lista = encontrados.results ?? encontrados.records ?? [];
-  assert.ok(!JSON.stringify(lista).includes(`Suelta Olga ${RUN}`), 'la búsqueda de Claude tampoco la trae');
+  const deOlga = lista.find((r) => r.name === `Suelta Olga ${RUN}`);
+  assert.deepEqual([deOlga?.solo_resumen, deOlga?.asignada_a], [true, `Olga ${RUN}`], 'Claude también dice de quién es');
   assert.equal((await mcp('upsert_bundle', { contact: { email: `carla.${RUN}@cliente.com` } })).isError, true);
   assert.equal((await mcp('get_activity', { id: nota.id })).isError, true);
   // Y la API compatible con HubSpot no la deja entrar.
@@ -192,7 +194,7 @@ test('perfil Producción: pedidos y proveedores; nada de la parte comercial', as
   assert.deepEqual((await call('GET', `/records/company/${cliente.id}`, undefined, P)).data.associations.deal, []);
   const busqueda = (await call('GET', `/search?q=${encodeURIComponent(`Prod ${R}`)}`, undefined, P)).data;
   assert.deepEqual([busqueda.deal.length, busqueda.order.length], [0, 1]);
-  assert.ok(!busqueda.company.some((c) => c.id === prospecto.id));
+  assert.equal(busqueda.company.find((c) => c.id === prospecto.id)?.ajeno, true, 'la empresa ajena, solo en resumen');
   // No crea negocios.
   assert.equal((await call('POST', '/records/deal', { props: { dealname: 'x', pipeline: 'default', dealstage: 'appointmentscheduled' } }, P)).status, 403);
   // Sus pantallas de trabajo siguen.

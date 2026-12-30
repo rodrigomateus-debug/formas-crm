@@ -48,7 +48,7 @@ export function GlobalSearch({ corto }: { corto?: boolean }) {
   }, []);
   const go = (t: ObjectType, id: number) => { setOpen(false); setQ(''); navigate(recordUrl(t, id)); };
   const all = res ? (Object.entries(res) as Array<[ObjectType, Encontrado[]]>).filter(([, l]) => l.length) : [];
-  const primero = all.flatMap(([t, l]) => l.filter((r) => !r.ajeno).map((r) => [t, r.id] as const))[0];
+  const primero = all.flatMap(([t, l]) => l.filter((r) => !r.ajeno || t === 'company').map((r) => [t, r.id] as const))[0];
   return (
     <div className="gsearch" ref={ref}>
       <div className="search"><Icon name="search" />
@@ -62,7 +62,7 @@ export function GlobalSearch({ corto }: { corto?: boolean }) {
           {all.map(([t, list]) => (
             <div key={t}>
               <div className="grp">{OBJECTS[t].plural}</div>
-              {list.map((r) => r.ajeno ? (
+              {list.map((r) => r.ajeno && t !== 'company' ? (
                 // Perfil Ventas: ya existe, pero es de otra vendedora. No se abre; sirve para no cargarlo de nuevo.
                 <div key={r.id} className="opt ajeno" aria-disabled="true" title="Ya existe y es de otra vendedora: pedile a un administrador que te lo pase.">
                   <Avatar name={r.name} type={t} />
@@ -73,7 +73,8 @@ export function GlobalSearch({ corto }: { corto?: boolean }) {
                 <div key={r.id} className="opt" onClick={() => go(t, r.id)}>
                   <Avatar name={r.name} type={t} />
                   <div className="grow"><div className="ellipsis">{r.name}{(t === 'company' || t === 'contact') && <MarcasRelacion props={r.props} small sinSoloCliente />}</div>
-                    <div className="small muted ellipsis">{telefonoQueCoincide(r, dq) ?? (r.props.email || r.props.domain || r.props.company || '')}</div></div>
+                    {/* Una empresa que no es de su perfil: de quién es; se abre su resumen. */}
+                    <div className="small muted ellipsis">{r.ajeno ? <span className="row" style={{ gap: 4 }}>{r.props.owner_id ? <>Asignada a <UserChip id={r.props.owner_id} size="xs" /></> : 'Sin asignar'}</span> : telefonoQueCoincide(r, dq) ?? (r.props.email || r.props.domain || r.props.company || '')}</div></div>
                 </div>
               ))}
             </div>

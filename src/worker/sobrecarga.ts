@@ -6,7 +6,9 @@ import { HttpError } from './env';
 // Los mensajes son los que documenta Cloudflare como reintentables (developers.cloudflare.com/d1/observability/debug-d1).
 // «exceeded its CPU time limit and was reset» (03/12/2026, al entrar con Google): otra consulta pesada hizo reiniciar la
 // base y se cayeron las que estaban en curso; vuelve a andar sola.
-const REINTENTABLE = /overloaded|exceeded its CPU time limit|was reset|too many requests queued|network connection lost|storage operation exceeded timeout|storage caused object to be reset|object to be reset|cannot resolve D1 DB due to transient issue|internal error in D1 DB storage/i;
+// «Currently processing a long-running export» (guardia del 30/12/2026): mientras se saca el respaldo diario, D1 rechaza todo lo
+// demás sin correrlo. Dura lo que tarda en exportar; repetir un cambio es tan seguro como con la cola llena.
+const REINTENTABLE = /overloaded|exceeded its CPU time limit|was reset|too many requests queued|network connection lost|storage operation exceeded timeout|storage caused object to be reset|object to be reset|cannot resolve D1 DB due to transient issue|internal error in D1 DB storage|currently processing a long-running (export|import)/i;
 
 export const esSobrecargaD1 = (e: unknown) => REINTENTABLE.test(String((e as Error)?.message ?? e));
 

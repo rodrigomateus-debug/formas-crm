@@ -166,3 +166,47 @@ test('la próxima actividad de las tarjetas del tablero arranca por las tarjetas
   assert.deepEqual(filas(sql, [301, 302, 303]), ['301 sin estado', '302 por venir', '301 abierta', '302 abierta']);
   for (const ids of [[301, 302, 303], [302], [303], []]) assert.deepEqual(filas(sql, ids).sort(), filas(antes, ids).sort(), String(ids));
 });
+
+// Guardia del 30/12/2026: para revisar unas pocas fichas por su id se leían todas las de ese tipo.
+const VISIBLES = {
+  operaciones: "(r.object_type = 'order' OR (r.object_type IN ('company', 'contact') AND EXISTS (SELECT 1 FROM associations pa WHERE pa.to_id = r.id AND pa.from_type = 'order')))",
+  marketing: "(r.object_type IN ('contact', 'company', 'deal'))",
+  deposito: "(r.object_type = 'order')",
+  comercial: "(r.owner_id IN (1) OR r.owner_id IS NULL OR r.id IN (SELECT va.to_id FROM associations va WHERE va.to_type != 'deal' AND va.from_id IN (SELECT vo.id FROM records vo WHERE vo.object_type IN ('contact', 'company', 'deal', 'order') AND vo.owner_id IN (1))))",
+};
+
+test('las fichas que ve cada perfil, de una lista de ids, se buscan por id y son las mismas', () => {
+  const cruda = sacar('alcance.ts', /export async function idsVisibles[\s\S]*?prepare\(`([\s\S]*?)`\)\s*\n\s*\.bind/);
+  for (const [id, tipo] of [[401, 'order'], [402, 'company'], [403, 'company'], [404, 'contact'], [405, 'deal']]) cargar.run(id, tipo, null, 0, '2026-01-01');
+  db.prepare("INSERT INTO users (id, email, name) VALUES (1, 'una@ejemplo.com', 'Una'), (2, 'otra@ejemplo.com', 'Otra') ON CONFLICT DO NOTHING").run();
+  db.prepare('UPDATE records SET owner_id = CASE WHEN id IN (401, 404) THEN 1 ELSE 2 END WHERE id BETWEEN 401 AND 405').run();
+  db.prepare("INSERT INTO associations (from_type, from_id, to_type, to_id) VALUES ('order', 401, 'company', 402), ('company', 402, 'order', 401)").run();
+  for (const [perfil, visible] of Object.entries(VISIBLES)) {
+    const sql = cruda.replace(/\$\{visibleSql\([^}]*\}/, visible);
+    assert.ok(!sql.includes('${'), sql);
+    const p = plan(sql);
+    assert.ok(p.some((d) => /^SEARCH r USING INTEGER PRIMARY KEY/.test(d)), `${perfil}\n${p.join('\n')}`);
+    assert.ok(!p.some((d) => / r USING (COVERING )?INDEX /.test(d)), `${perfil}\n${p.join('\n')}`);
+    const filas = (s, ids) => [...new Set(db.prepare(s).all(JSON.stringify(ids)).map((r) => r.id))].sort();
+    const antes = `SELECT r.id FROM records r WHERE r.id IN (SELECT value FROM json_each(?)) AND ${visible}`;
+    for (const ids of [[401, 402, 403, 404, 405, 999], [402, 402], []]) assert.deepEqual(filas(sql, ids), filas(antes, ids), `${perfil} ${ids}`);
+  }
+});
+
+test('ninguna consulta que pide fichas por una lista de ids recorre todas las de un tipo', () => {
+  // Al revés que las demás: en entregasFin.ts la lista es opcional (sin ella son todos los pedidos).
+  const SALVO = new Set(['entregasFin.ts']);
+  let vistas = 0;
+  for (const f of readdirSync(RAIZ + 'src/worker').filter((x) => x.endsWith('.ts') && !SALVO.has(x))) {
+    for (const m of fuente(f).matchAll(/(?:prepare\(\s*|const SQL_\w+ = )(['"`])((?:(?!\1)[\s\S])*?)\1/g)) {
+      // Las armadas con ${} no se pueden revisar enteras: el resto del texto alcanza si lo de adentro es una condición o una columna.
+      const sql = m[2].replace(/\\'/g, "'").replace(/\$\{[^{}]*\}/g, '1');
+      if (!/^\s*SELECT\b[\s\S]*\brecords\b/.test(sql) || !/\bid IN \(SELECT value FROM json_each/.test(sql)) continue;
+      let p;
+      try { p = plan(sql); } catch { continue; }
+      vistas++;
+      assert.ok(!p.some((d) => /INDEX records_(hs|owner|type_\w+) \(object_type=\?( AND archived=\?)?\)/.test(d)), `${f}: ${sql}\n${p.join('\n')}`);
+    }
+  }
+  assert.ok(vistas >= 30, `revisó ${vistas}`);
+});

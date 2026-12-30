@@ -17,6 +17,8 @@
 //      Sin CRM_URL/CRM_TOKEN (o con BASE_SOLO_MIRAR=1) solo imprime, no guarda nada en el Hub.
 //      Opcional: BASE_CORRIDA (link a la corrida de GitHub), D1_NOMBRE (por defecto formas-crm).
 
+import { fetchCrm } from './crm-reintentos.mjs';
+
 const acc = process.env.CLOUDFLARE_ACCOUNT_ID;
 const tok = process.env.CLOUDFLARE_API_TOKEN;
 if (!acc || !tok) { console.error('Faltan CLOUDFLARE_ACCOUNT_ID y CLOUDFLARE_API_TOKEN.'); process.exit(2); }
@@ -143,15 +145,17 @@ const tiemposApi = await ae('los tiempos de la API', `SELECT blob1 AS grupo, blo
   SUM(_sample_interval * double5) AS aciertos, SUM(_sample_interval * double6) AS cargas
   FROM formas_hub_tiempos_api WHERE timestamp > NOW() - INTERVAL '1' DAY GROUP BY grupo, ruta LIMIT 5000`);
 const T = 'formas_hub_sobrecargas';
+// Las del respaldo diario van solo en los motivos: pasan todos los días y no son carga del Hub (docs/BUGS.md, entrada 4).
+const SIN_RESPALDO = "AND blob4 != 'Respaldo de la base'";
 const ocPorDia = await ae('las «base ocupada» por día', `SELECT toDate(timestamp) AS dia, blob1 AS origen, SUM(_sample_interval * double1) AS n FROM ${T}
-  WHERE timestamp > NOW() - INTERVAL '8' DAY GROUP BY dia, origen ORDER BY dia`);
+  WHERE timestamp > NOW() - INTERVAL '8' DAY ${SIN_RESPALDO} GROUP BY dia, origen ORDER BY dia`);
 const ocDonde = await ae('dónde fueron las «base ocupada»', `SELECT blob1 AS origen, blob2 AS donde, blob3 AS usuario, SUM(_sample_interval * double1) AS n FROM ${T}
-  WHERE timestamp > NOW() - INTERVAL '1' DAY GROUP BY origen, donde, usuario ORDER BY n DESC LIMIT 20`);
-const ocTotal = await ae('el total de «base ocupada»', `SELECT SUM(_sample_interval * double1) AS n FROM ${T} WHERE timestamp > NOW() - INTERVAL '1' DAY`);
+  WHERE timestamp > NOW() - INTERVAL '1' DAY ${SIN_RESPALDO} GROUP BY origen, donde, usuario ORDER BY n DESC LIMIT 20`);
+const ocTotal = await ae('el total de «base ocupada»', `SELECT SUM(_sample_interval * double1) AS n FROM ${T} WHERE timestamp > NOW() - INTERVAL '1' DAY ${SIN_RESPALDO}`);
 const ocMotivos = await ae('el motivo de los avisos de D1', `SELECT blob4 AS motivo, SUM(_sample_interval * double1) AS n FROM ${T}
   WHERE timestamp > NOW() - INTERVAL '1' DAY GROUP BY motivo ORDER BY n DESC`);
 const ocMinutos = await ae('los minutos con más «base ocupada»', `SELECT toStartOfInterval(timestamp, INTERVAL '1' MINUTE) AS minuto, SUM(_sample_interval * double1) AS n FROM ${T}
-  WHERE timestamp > NOW() - INTERVAL '1' DAY GROUP BY minuto ORDER BY n DESC LIMIT 5`);
+  WHERE timestamp > NOW() - INTERVAL '1' DAY ${SIN_RESPALDO} GROUP BY minuto ORDER BY n DESC LIMIT 5`);
 const sobrecargas = {
   motivos: (ocMotivos ?? []).map((r) => ({ motivo: String(r.motivo || 'Sin clasificar'), n: Math.round(Number(r.n)) })),
   porDia: (ocPorDia ?? []).map((r) => ({ dia: String(r.dia).slice(0, 10), origen: String(r.origen), n: Math.round(Number(r.n)) })),
@@ -230,7 +234,8 @@ if (soloMirar) {
   console.log('\nSolo mirar: no se guardó nada en el Hub.');
   process.exit(0);
 }
-const r = await fetch(`${crm}/api/salud/base`, { method: 'POST', headers: { authorization: `Bearer ${crmToken}`, 'content-type': 'application/json' }, body: JSON.stringify(informe) });
+// Con la base ocupada (el respaldo sale casi a la misma hora) espera y lo vuelve a mandar: el del día se reemplaza entero.
+const r = await fetchCrm(`${crm}/api/salud/base`, { method: 'POST', headers: { authorization: `Bearer ${crmToken}`, 'content-type': 'application/json' }, body: JSON.stringify(informe) });
 const j = await r.json().catch(() => ({}));
 if (r.status !== 200) { console.log(`No se pudo guardar el informe en el Hub (${r.status}).`); process.exit(1); }
 console.log(`\nSemáforo: ${j.semaforo ?? '?'} (${(j.alertas ?? []).length} avisos). Riesgo de falla en 7 días: ${j.riesgo ?? '?'} %.`);

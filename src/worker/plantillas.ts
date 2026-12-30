@@ -715,7 +715,7 @@ const SQL_DATOS = `SELECT r.id, r.name, r.props, u.name AS comercial, u.email AS
       (SELECT y.name FROM associations a JOIN records y ON y.id = a.to_id AND y.archived = 0 WHERE a.from_id = r.id AND a.to_type = 'company'
         ORDER BY a.is_primary DESC, a.created_at LIMIT 1) AS empresa
     FROM records r LEFT JOIN users u ON u.id = r.owner_id LEFT JOIN mk_estado e ON e.contact_id = r.id
-    WHERE r.object_type = 'contact' AND r.id IN (SELECT value FROM json_each(?))`;
+    WHERE +r.object_type = 'contact' AND r.id IN (SELECT value FROM json_each(?))`;
 type FilaDatos = { id: number; name: string; props: string; comercial: string | null; comercial_email: string | null; comercial_whatsapp: string | null; base: string | null; empresa: string | null };
 function aDatos(r: FilaDatos): Datos {
   let props: Record<string, unknown> = {};

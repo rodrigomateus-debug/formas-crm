@@ -19,6 +19,7 @@ import { Avatar, EditarEnLinea, alEsc, useCierreAlta, ChatDarwin, ChatWhatsApp, 
 import { StageProps } from './Board';
 import { LogosCard } from './Logos';
 import { ComoTrabajaCard } from './ComoTrabaja';
+import { AvisoLimitada, EmpresaResumen, pedirFicha } from './EmpresaResumen';
 import { InformacionEmpresa } from './InformacionEmpresa';
 import { MarketingCard } from './EmailMarketing';
 import { BocetosNegocioCard, claveEmpresas } from './Bocetos';
@@ -41,6 +42,7 @@ import { CampanaActividad, conCampanas, type CampanaEnActividad } from '../Campa
 type Assoc = Record<ObjectType, Array<CrmRecord & { label: string | null; primary: boolean }>>;
 interface Loaded { record: CrmRecord; associations: Assoc; redirect?: number; produccion?: { asignados: PersonaProduccion[]; listos: number; total: number };
   eliminado?: PedidoEliminado;   // lo eliminaron en Finnegans, o reemplaza a uno eliminado (EliminadoFinnegans.tsx)
+  sin_historial?: boolean;   // empresa asignada a otra comercial: la actividad, solo lo propio (alcance.ts)
   solo_ver?: { de: string | null } }   // perfil Ventas: lo ve pero es de otra persona (no lo puede cambiar)
 
 const RELATED: Record<ObjectType, ObjectType[]> = {
@@ -54,7 +56,8 @@ export default function RecordPage() {
   const { objectPath = 'contacts', id = '0' } = useParams();
   const type = typeFromPath(objectPath);
   const navigate = useNavigate();
-  const data = useAsync(() => http<Loaded>('GET', `/records/${type}/${id}`), [type, id]);
+  const { meta: metaFicha } = useMeta();
+  const data = useAsync(() => pedirFicha<Loaded>(metaFicha, type, id), [type, id]);
   // Empresas: su grupo y las empresas relacionadas (grupos.ts), para la tarjeta Compras, la de Empresas del grupo y «Del grupo».
   const grupoRes = useAsync(() => (type === 'company' ? http<VistaGrupo>('GET', `/grupos/empresa/${id}`) : Promise.resolve(null)), [type, id],
     type === 'company' ? `/grupos/empresa/${id}` : undefined);
@@ -67,6 +70,7 @@ export default function RecordPage() {
   const facturaPendiente = useFacturaPendiente(type === 'order' ? Number(id) : null, data.data?.record?.props.factura_numero);
   useEffect(() => { if (data.data?.redirect) navigate(recordUrl(type, data.data.redirect), { replace: true }); }, [data.data, navigate, type]);
   if (data.error) return <div className="content"><div className="empty plain">{data.error} <Link to={`/${objectPath}`}>Volver</Link></div></div>;
+  if (data.data?.resumen?.record) return <div className="content"><div className="crumb"><Link to={`/${objectPath}`}>← Empresas</Link></div><div className="panel panel-body emp-ficha"><EmpresaResumen r={data.data.resumen} /></div></div>;
   if (!data.data?.record) return <div className="content"><Cargando /></div>;
   const { record, associations } = data.data;
   const refresh = () => { data.reload(); grupoRes.reload(); setTlKey((k) => k + 1); };
@@ -86,7 +90,7 @@ export default function RecordPage() {
             ? <CentroConConversacion type={type} record={record}>
               <Timeline key={tlKey} type={type} record={record} associations={associations} onChange={refresh} />
             </CentroConConversacion>
-            : type === 'company' && !operaciones
+            : type === 'company' && !operaciones && !data.data.sin_historial
               ? <CentroConInformacion record={record} onChange={refresh}>
                 <Timeline key={tlKey} type={type} record={record} associations={associations} onChange={refresh} />
               </CentroConInformacion>
@@ -551,7 +555,7 @@ function Timeline({ type, record, associations, onChange }: { type: ObjectType; 
   const [search, setSearch] = useState('');
   const dsearch = useDebounced(search, 300);
   const [owner, setOwner] = useState('');
-  const tl = useAsync(() => http<{ activities: Activity[]; campanas?: CampanaEnActividad[]; changes: Array<{ prop: string; old_value: string; new_value: string; changed_at: string; user_id: number | null; user_name: string; source: string }>; counts: Record<string, number> }>(
+  const tl = useAsync(() => http<{ limitada?: boolean; activities: Activity[]; campanas?: CampanaEnActividad[]; changes: Array<{ prop: string; old_value: string; new_value: string; changed_at: string; user_id: number | null; user_name: string; source: string }>; counts: Record<string, number> }>(
     'GET', `/records/${type}/${record.id}/timeline${qs({ types: filter || undefined, rollup: rollup ? undefined : 0, limit, q: dsearch || undefined, owner: owner || undefined })}`), [record.id, filter, rollup, limit, dsearch, owner]);
   useEffect(() => {
     const h = (e: Event) => setCompose((e as CustomEvent).detail);
@@ -595,6 +599,7 @@ function Timeline({ type, record, associations, onChange }: { type: ObjectType; 
           {(['note', 'email', 'call', 'task', 'meeting', 'whatsapp'] as const).map((t) => <button key={t} className="btn sm" onClick={() => setCompose(t)}><Icon name={t} size={14} />{ACTIVITY_LABEL[t]}</button>)}
         </div>
       )}
+      {tl.data?.limitada && <AvisoLimitada duenio={record.props.owner_id} />}
       {tl.loading && !tl.data && <Cargando chico texto="Cargando actividad…" />}
       {!tl.loading && !items.length && <div className="empty panel">{dsearch || owner ? 'Nada coincide con la búsqueda.' : 'Todavía no hay actividad registrada.'}</div>}
       {items.map((it) => {
@@ -1387,7 +1392,7 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
   const navigate = useNavigate();
   const [ask, setAsk] = useState<{ stage: Stage; missing: string[] } | null>(null);
   const toast = useToast();
-  const data = useAsync(() => http<Loaded>('GET', `/records/${type}/${id}`), [type, id]);
+  const data = useAsync(() => pedirFicha<Loaded>(meta, type, id), [type, id]);
   const tl = useAsync(() => http<{ activities: Activity[]; campanas?: CampanaEnActividad[] }>('GET', `/records/${type}/${id}/timeline${qs({ limit: 5 })}`), [type, id]);
   const [compose, setCompose] = useState<Activity['type'] | null>(composeIn ?? null);
   const [hist, setHist] = useState<string | null>(null);
@@ -1478,7 +1483,7 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
         {type === 'deal' && meta.me.role !== 'viewer' && <button className="btn" onClick={clone} title="Crea una copia con los mismos datos y asociaciones">Clonar</button>}
         <Link className="btn primary" style={{ flex: 1, justifyContent: 'center' }} to={recordUrl(type, id)}>Ver registro</Link>
       </>}>
-      {!record ? (data.error ? <div className="muted">{data.error}</div> : <Cargando />) : <>
+      {data.data?.resumen?.record ? <EmpresaResumen r={data.data.resumen} as="h2" /> : !record ? (data.error ? <div className="muted">{data.error}</div> : <Cargando />) : <>
         <div className="row" style={{ alignItems: 'flex-start' }}>
           <Avatar name={record.name} type={type} size="lg" domain={record.props.domain} email={record.props.email} />
           <div className="grow" style={{ minWidth: 0 }}>

@@ -47,6 +47,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 | Armar una redirección con algo que mandó el usuario | Sea una ruta interna: no alcanza con que empiece con barra, validá el destino | [22](#22-la-vuelta-del-login-tiene-que-ser-una-ruta-interna) |
 | Usar un modelo de IA | Sea `MODELO` o `MODELO_RESUMEN`, que se controlan todos los días | [27](#27-un-modelo-de-ia-que-el-proveedor-dio-de-baja) |
 | Usar lo que pide un cliente en el rótulo | Pase por `vigentes`, que mira la dirección de la entrega | [28](#28-lo-que-pide-un-lugar-se-tomaba-en-todos-los-pedidos) |
+| Sumar números por día de otro sistema | No cuenten personas: la misma aparece en varios días. Pedí el período entero | [29](#29-personas-contadas-una-vez-por-día) |
 
 ## Base de datos (D1)
 
@@ -67,6 +68,9 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   nombrar el bueno (`INDEXED BY records_email`). Y una fecha dentro de `COALESCE(CASE …)` no usa el índice de esa fecha:
   si el tipo ya se sabe, va la columna sola (`src/worker/actividadColumnas.ts`).
   Tampoco usa el índice del mail una comparación con `lower(trim(email))`: necesita uno sobre esa misma expresión (0229).
+  Lo mismo con una lista de ids: `id IN (SELECT value FROM json_each(?)) AND object_type = 'order'` va por el índice del tipo y
+  lee todos los pedidos para revisar cinco. Se escribe `+object_type = 'order'`, o se arranca por la lista
+  (`FROM json_each(?) j CROSS JOIN records r ON r.id = j.value`), sobre todo si después va `visibleSql` (30/12/2026).
 - **Qué cuidar.**
   - Mirá el plan de cada consulta nueva sobre tablas que crecen. Que ande rápido en local no dice nada: la base local está vacía.
   - La pantalla que da el error puede ser la víctima. Buscá qué corría antes o a la par
@@ -115,13 +119,15 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Cómo se arregló.** 429 con `reintentar` (`src/worker/sobrecarga.ts`). Las lecturas se repiten solas (#177, #242, #503); los
   cambios esperan en una fila del navegador con clave única, y el servidor no hace dos veces la misma (#408). Los scripts
   de GitHub Actions (totales, productos, clientes, fotos) no hacían caso al 429 y cortaban la corrida: ahora esperan
-  (`scripts/crm-reintentos.mjs`).
+  (`scripts/crm-reintentos.mjs`). El 29/12/2026 se sumó el respaldo diario: mientras D1 exporta la base rechaza todo lo demás
+  («Currently processing a long-running export»), eso contestaba 500 y no quedaba anotado, porque anotarlo también necesita la base.
 - **Qué cuidar.**
   - Un cambio que se cortó pudo haberse guardado: repetirlo sin clave lo duplica.
   - Todo webhook que da de alta algo tiene que aguantar que le llegue dos veces lo mismo.
   - Un script nuevo que mande algo al CRM usa `fetchCrm`, no `fetch`.
   - Un mensaje pasajero nuevo de D1 se suma en `sobrecarga.ts`, no en cada pantalla.
-- **Pruebas.** `test/d1-respuesta-cortada.test.mjs`, `test/guardar-base-ocupada.test.mjs`, `test/pantalla-guardar-ocupada.test.mjs`, `test/scripts-base-ocupada.test.mjs`.
+  - El respaldo frena el Hub mientras exporta: no dispararlo a mano en horario de trabajo.
+- **Pruebas.** `test/d1-respuesta-cortada.test.mjs`, `test/guardar-base-ocupada.test.mjs`, `test/pantalla-guardar-ocupada.test.mjs`, `test/scripts-base-ocupada.test.mjs`, `test/sobrecarga-cuenta.test.mjs`.
 
 ### 5. Recalcular o sincronizar de más
 
@@ -478,6 +484,16 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Cómo se arregló.** Se filtra con `vigentes` por la calle de cada entrega, y el conector dice en `vale_aca` cuáles rigen.
 - **Qué cuidar.** Nada usa `pide` sin pasar por `vigentes` (`web/src/rotuloPide.ts`).
 - **Pruebas.** `test/cliente-pide.test.mjs`.
+
+### 29. Personas contadas una vez por día
+
+- **Qué pasó.** En Analíticas → LinkedIn, «Contactadas» y «Respuestas» daban más del doble que en Inbound Tools (30/12/2026).
+- **Por qué.** El Hub guarda un renglón por día y sumaba. Inbound Tools cuenta personas distintas: a quien se le escribió tres días, tres veces.
+  Invitaciones, comentarios y reacciones sí se pueden sumar.
+- **Cómo se arregló.** Contactadas y respuestas se piden para el período entero (`linkedin_periodos`). Si no se pueden leer, va «—».
+- **Qué cuidar.** Un número que cuenta personas distintas no se suma entre días, meses ni períodos. Compararlo con la fuente en más de un
+  período antes de publicarlo.
+- **Pruebas.** `test/linkedin.test.mjs`.
 
 ## Para sumar una entrada
 

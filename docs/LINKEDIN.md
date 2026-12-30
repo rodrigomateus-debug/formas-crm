@@ -24,8 +24,8 @@ En Configuración → Integraciones un administrador toca **Conectar**, inicia s
 En Analíticas → LinkedIn cada comercial elige si el Hub puede leer lo suyo. Sin contestar vale como no. Ni un administrador lo cambia
 por otra persona; ve quién contestó qué.
 
-Además, para que se puedan leer sus conversaciones, cada una tiene que activar en Inbound Tools, en Inbox → engranaje, «Permitir que
-los admins accedan a mis conversaciones».
+Además, para que se puedan leer sus conversaciones, cada una tiene que activar en Inbound Tools, en Bandeja de entrada →
+engranaje que está al lado de las pestañas (no la Configuración del menú), «Permitir que los admins accedan a mis conversaciones».
 
 Si deja de permitirlo, sus números y la lista de sus conversaciones se borran. Los resúmenes ya escritos quedan en cada contacto.
 
@@ -39,8 +39,11 @@ renglón por comercial y día (`linkedin_dias`). Los administradores ven a todos
 - Se pide de a una persona, solo de quienes lo permiten. La única lectura con todo el equipo es la que trae los nombres para vincular, y
   de esa no se guarda ningún número.
 - Inbound Tools no manda el mail. Si el nombre es el mismo, se vincula sola; si no, la elige un administrador abajo de la tabla.
-- Las tasas que manda vienen siempre en 0, así que las calcula el Hub. «Contactadas» suma las personas de cada día: alguien a quien se le
-  escribió dos días cuenta dos veces.
+- Las tasas las calcula el Hub.
+- «Contactadas» y «Respuestas» no se suman por día: Inbound Tools cuenta a cada persona una vez por período. Al mirar un período se le
+  pide entero, de a una persona, y queda en `linkedin_periodos` (vale por el día, o para siempre si se leyó dos días después de
+  terminado). Va del primer al último día leído dentro de lo elegido, para no pedir nada anterior a los 30 días permitidos. Si no
+  contesta en 8 segundos va «—», nunca la suma.
 - El scoring no viene en lo que se lee.
 
 ## El resumen del día

@@ -47,6 +47,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 | Armar una redirección con algo que mandó el usuario | Sea una ruta interna: no alcanza con que empiece con barra, validá el destino | [22](#22-la-vuelta-del-login-tiene-que-ser-una-ruta-interna) |
 | Usar un modelo de IA | Sea `MODELO` o `MODELO_RESUMEN`, que se controlan todos los días | [27](#27-un-modelo-de-ia-que-el-proveedor-dio-de-baja) |
 | Usar lo que pide un cliente en el rótulo | Pase por `vigentes`, que mira la dirección de la entrega | [28](#28-lo-que-pide-un-lugar-se-tomaba-en-todos-los-pedidos) |
+| Sumar números por día de otro sistema | No cuenten personas: la misma aparece en varios días. Pedí el período entero | [29](#29-personas-contadas-una-vez-por-día) |
 
 ## Base de datos (D1)
 
@@ -483,6 +484,16 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Cómo se arregló.** Se filtra con `vigentes` por la calle de cada entrega, y el conector dice en `vale_aca` cuáles rigen.
 - **Qué cuidar.** Nada usa `pide` sin pasar por `vigentes` (`web/src/rotuloPide.ts`).
 - **Pruebas.** `test/cliente-pide.test.mjs`.
+
+### 29. Personas contadas una vez por día
+
+- **Qué pasó.** En Analíticas → LinkedIn, «Contactadas» y «Respuestas» daban más del doble que en Inbound Tools (30/12/2026).
+- **Por qué.** El Hub guarda un renglón por día y sumaba. Inbound Tools cuenta personas distintas: a quien se le escribió tres días, tres veces.
+  Invitaciones, comentarios y reacciones sí se pueden sumar.
+- **Cómo se arregló.** Contactadas y respuestas se piden para el período entero (`linkedin_periodos`). Si no se pueden leer, va «—».
+- **Qué cuidar.** Un número que cuenta personas distintas no se suma entre días, meses ni períodos. Compararlo con la fuente en más de un
+  período antes de publicarlo.
+- **Pruebas.** `test/linkedin.test.mjs`.
 
 ## Para sumar una entrada
 

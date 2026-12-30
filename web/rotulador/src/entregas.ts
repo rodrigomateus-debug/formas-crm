@@ -20,7 +20,8 @@ export interface Entrega extends Campos {
   calleHub: string;   // la dirección que trajo el Hub: si se cambió, el aviso de «no está confirmada» ya no va
 }
 
-export const nuevoId = () => Math.random().toString(36).slice(2, 10);
+// Con «n» adelante: los que empiezan con «h» son los de las entregas que vienen del Hub.
+export const nuevoId = () => `n${Math.random().toString(36).slice(2, 10)}`;
 export const aNumero = (s: string) => { const n = Number(s.replace(/\./g, '').replace(',', '.')); return s.trim() && Number.isFinite(n) ? n : null; };
 export const aTexto = (n: number | null) => (n == null ? '' : String(n).replace('.', ','));
 

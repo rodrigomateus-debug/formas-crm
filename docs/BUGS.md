@@ -49,6 +49,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 | Usar lo que pide un cliente en el rótulo | Pase por `vigentes`, que mira la dirección de la entrega | [28](#28-lo-que-pide-un-lugar-se-tomaba-en-todos-los-pedidos) |
 | Sumar números por día de otro sistema | No cuenten personas: la misma aparece en varios días. Pedí el período entero | [29](#29-personas-contadas-una-vez-por-día) |
 | Mostrar un dato que puede faltar | La lista sirva sin él: lo que no lo tiene va aparte o resumido, no como «Sin dato» repetido | [30](#30-nueve-renglones-de-lo-recomendó-sin-dato) |
+| Reconocer algo por cómo empieza su id | Los id al azar no puedan empezar igual | [31](#31-una-entrega-nueva-del-rotulador-aparecía-cerrada) |
 
 ## Base de datos (D1)
 
@@ -504,6 +505,14 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Cómo se arregló.** El servidor los manda aparte (`sin_dato`) y la tarjeta los resume en un renglón que se abre, con el nombre de cada negocio.
 - **Qué cuidar.** Probar las tarjetas con una ficha con muchos registros viejos, no solo con uno cargado en el Hub.
 - **Pruebas.** `test/referidos.test.mjs` y `test/pantalla-referidos.test.mjs`.
+
+### 31. Una entrega nueva del Rotulador aparecía cerrada
+
+- **Qué pasó.** Al dividir una entrega, a veces la nueva no mostraba los campos para cambiar la dirección. Lo encontró una prueba que fallaba cada tanto (30/12/2026).
+- **Por qué.** Las entregas que vienen del Hub se reconocen porque su id empieza con «h», y el de las nuevas era al azar: 1 de cada 36 también empezaba así.
+- **Cómo se arregló.** Los id nuevos empiezan siempre con «n» (`web/rotulador/src/entregas.ts`).
+- **Qué cuidar.** Una prueba que falla cada tanto puede estar mostrando un error real: buscar la causa antes de volver a correrla.
+- **Pruebas.** `test/rotulador.test.mjs`, que ahora fuerza ese caso.
 
 ## Para sumar una entrada
 

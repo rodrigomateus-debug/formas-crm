@@ -7,7 +7,7 @@ import type { Ctx, ObjectType } from './env';
 import { HttpError, now } from './env';
 import { Meta, type Property, type Tag } from './meta';
 import { emitDealEvent } from './events';
-import { assertBuscarPedidos, esMarketing, esOperaciones, ladoComercial, restringido, visibleSql } from './alcance';
+import { assertBuscarPedidos, EMPRESA_RESUMEN, empresaEnteraSql, esMarketing, esOperaciones, ladoComercial, restringido, veListadoEmpresas, visibleSql } from './alcance';
 import { checkCreate, checkMove, requireCompany, stageAutomation, visiblePipelineIds } from './pipelines';
 import { RELACIONES, esProveedorSql, propagarRelacion, relacionSola, tieneRelacionSql } from './relacion';
 import { PROP_ANTERIORES, recalcularPropietarios } from './propietarios';
@@ -718,6 +718,7 @@ export interface SearchParams {
   limit?: number;
   offset?: number;
   includeArchived?: boolean;
+  listado?: boolean;   // empresas: todas, con quién las tiene; las que no son de su perfil, en resumen (alcance.ts)
   porProducto?: boolean;   // pedidos: `q` también busca en los productos de cada uno (pedidosProducto.ts)
 }
 
@@ -734,11 +735,17 @@ export async function tagSql(meta: Meta, ctx: Ctx, tag: Tag, binds: unknown[]): 
   return `(${parts.join(' AND ')})`;
 }
 
-async function groupsSql(meta: Meta, ctx: Ctx, type: ObjectType, groups: Filter[][], binds: unknown[]) {
+// `entera`: en el listado completo de empresas, la condición de las que ve enteras. Un filtro por un dato que no está en el
+// resumen vale solo para esas: si no, filtrando por el saldo se sabría el de una empresa ajena.
+const FILTROS_RESUMEN = new Set<string>([...EMPRESA_RESUMEN, '__relacion', '__unidad', 'proveedor_de']);
+async function groupsSql(meta: Meta, ctx: Ctx, type: ObjectType, groups: Filter[][], binds: unknown[], entera?: string | null) {
   const ors: string[] = [];
   for (const g of groups) {
     const ands: string[] = [];
-    for (const f of g) ands.push(await filterSql(meta, ctx, type, f, binds));
+    for (const f of g) {
+      const cond = await filterSql(meta, ctx, type, f, binds, !!entera);
+      ands.push(entera && !FILTROS_RESUMEN.has(f.prop) ? `(${entera} AND ${cond})` : cond);
+    }
     if (ands.length) ors.push(`(${ands.join(' AND ')})`);
   }
   return ors.length ? `(${ors.join(' OR ')})` : null;
@@ -906,11 +913,11 @@ export async function unidadesDeContactos(db: D1Database, rows: Array<{ id: numb
 // Hasta cuántos valores de un filtro «es alguno de» van cada uno en su parámetro.
 const LISTA_MAX = 10;
 
-async function filterSql(meta: Meta, ctx: Ctx, type: ObjectType, f: Filter, binds: unknown[]): Promise<string> {
+async function filterSql(meta: Meta, ctx: Ctx, type: ObjectType, f: Filter, binds: unknown[], listado = false): Promise<string> {
   // Tipo de relación de contactos y empresas: vacío cuenta como «cliente» (relacion.ts).
   if (f.prop === '__relacion') {
-    // Producción y Logística ven en Empresas solo proveedores e impresores (buildWhere): el filtro de relación no aplica.
-    if (type === 'company' && esOperaciones(ctx.user)) return '1';
+    // Producción y Logística, fuera del listado completo, ven solo proveedores e impresores (buildWhere): el filtro no aplica.
+    if (type === 'company' && esOperaciones(ctx.user) && !listado) return '1';
     const want = (f.values ?? String(f.value ?? '').split(';')).map(String).filter((v) => (RELACIONES as readonly string[]).includes(v));
     if (!want.length) return '1';
     // Una empresa puede tener varias relaciones (relacion.ts): entra si tiene alguna de las elegidas.
@@ -1018,11 +1025,13 @@ export async function buildWhere(meta: Meta, ctx: Ctx, type: ObjectType, params:
     if (visible) { where.push('r.pipeline_id IN (SELECT value FROM json_each(?))'); binds.push(JSON.stringify(visible)); }
   }
   // Perfiles Ventas y Producción: lo que ve cada uno (alcance.ts).
-  if (restringido(ctx.user)) where.push(visibleSql('r', ctx.user));
+  // Empresas, listado completo: todas, sin recortar (las ajenas salen en resumen, searchRecords).
+  const entera = type === 'company' && params.listado && !params.associatedWith && veListadoEmpresas(ctx.user) ? empresaEnteraSql('r', ctx.user) : null;
+  if (restringido(ctx.user) && !entera) where.push(visibleSql('r', ctx.user));
   // Producción y Logística (sin perfil comercial), en Empresas: solo proveedores e impresores (pedido de Rodrigo del
   // 17/12/2026). Vale para la lista, el buscador, los reportes, exportar y el conector. El cliente de un pedido lo siguen
   // viendo desde el pedido.
-  if (type === 'company' && esOperaciones(ctx.user)) where.push(esProveedorSql('r'));
+  if (type === 'company' && esOperaciones(ctx.user) && !entera) where.push(esProveedorSql('r'));
   if (!params.includeArchived) where.push('r.archived = 0');
   if (params.q?.trim()) {
     const q = params.q.trim();
@@ -1034,6 +1043,9 @@ export async function buildWhere(meta: Meta, ctx: Ctx, type: ObjectType, params:
     const tel = telefonoBuscado(q);
     if (tel) { parts.push(tel.sql); binds.push(...tel.binds); }
     if (/^\d+$/.test(q)) { parts.push('r.id = ?'); binds.push(Number(q)); }
+    // Empresas: por CUIT, con o sin guiones (para saber de quién es la que se contacta).
+    const cuit = type === 'company' ? q.replace(/[\s.-]/g, '') : '';
+    if (/^\d{7,11}$/.test(cuit)) { parts.push("replace(COALESCE(json_extract(r.props, '$.cuit'), ''), '-', '') LIKE ?"); binds.push(likeContiene(cuit)); }
     // Pedidos: también por el número de PDV («31644» o «PDV 31644»), aunque no esté en el nombre (los que vienen de
     // HubSpot se llaman como el negocio).
     const pdv = type === 'order' ? q.match(/^(?:pdv\s*)?(\d{3,})$/i)?.[1] : null;
@@ -1048,9 +1060,9 @@ export async function buildWhere(meta: Meta, ctx: Ctx, type: ObjectType, params:
     binds.push(params.associatedWith);
   }
   const groups = params.groups?.length ? params.groups : params.filters?.length ? [params.filters] : [];
-  const g = await groupsSql(meta, ctx, type, groups, binds);
+  const g = await groupsSql(meta, ctx, type, groups, binds, entera);
   if (g) where.push(g);
-  return { whereSql: where.join(' AND '), binds, coincide };
+  return { whereSql: where.join(' AND '), binds, coincide, entera };
 }
 
 // Qué producto hizo aparecer a cada pedido, para mostrarlo en la lista, la tarjeta y el conector.
@@ -1059,17 +1071,28 @@ export const conCoincidencia = <T extends { id: number }>(r: T, coincide: Map<nu
   return c ? { ...r, coincide: c } : r;
 };
 
+// Una empresa que no es de su perfil, en el listado completo: solo el resumen y de quién es.
+export function resumenDeEmpresa(r: RecordRow): CrmRecord & { ajeno: true } {
+  const rec = rowToRecord(r);
+  return { ...rec, props: Object.fromEntries(EMPRESA_RESUMEN.filter((k) => rec.props[k] != null).map((k) => [k, rec.props[k]])) as CrmRecord['props'], ajeno: true };
+}
+
 export async function searchRecords(db: D1Database, ctx: Ctx, type: ObjectType, params: SearchParams & { noCount?: boolean }, meta = new Meta(db)) {
   // Solo Logística: buscar un pedido puntual sí, la lista no (alcance.ts, soloLogistica). Vale para la API y para Claude.
   if (type === 'order') assertBuscarPedidos(ctx.user, params);
-  const { whereSql, binds, coincide } = await buildWhere(meta, ctx, type, params);
-  const fila = (r: RecordRow) => conCoincidencia(rowToRecord(r), coincide);
+  const { whereSql, binds, coincide, entera } = await buildWhere(meta, ctx, type, params);
+  const fila = (r: RecordRow & { entera?: number }): CrmRecord & { ajeno?: true; coincide?: Coincidencia } => {
+    if (entera && !r.entera) return resumenDeEmpresa(r);
+    return conCoincidencia(rowToRecord(r), coincide);
+  };
   const sortProp = params.sort || 'hs_lastmodifieddate';
-  const { expr: sortExpr } = await sqlFor(meta, type, sortProp);
+  const sortBase = (await sqlFor(meta, type, sortProp)).expr;
+  // Ordenar por un dato que no está en el resumen: las ajenas van al final, sin decir cuánto tienen.
+  const sortExpr = entera && !FILTROS_RESUMEN.has(sortProp) ? `CASE WHEN ${entera} THEN ${sortBase} END` : sortBase;
   const dir = params.dir === 'asc' ? 'ASC' : 'DESC';
   const limit = Math.min(Math.max(Number(params.limit) || 50, 1), 500);
   const offset = Math.max(Number(params.offset) || 0, 0);
-  const listSql = db.prepare(`SELECT r.* FROM records r WHERE ${whereSql} ORDER BY ${sortExpr} IS NULL, ${sortExpr} ${dir}, r.id DESC LIMIT ${limit} OFFSET ${offset}`).bind(...binds);
+  const listSql = db.prepare(`SELECT r.*${entera ? `, ${entera} AS entera` : ''} FROM records r WHERE ${whereSql} ORDER BY ${sortExpr} IS NULL, ${sortExpr} ${dir}, r.id DESC LIMIT ${limit} OFFSET ${offset}`).bind(...binds);
   if (params.noCount) {
     const { results } = await listSql.all<RecordRow>();
     return { results: results.map(fila), total: results.length, offset, limit };

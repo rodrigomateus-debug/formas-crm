@@ -169,10 +169,10 @@ const PropCard = memo(function PropCard({ r, type, cardProps, dragging, on, sel,
   const subtitle = subtitleDe(type, r, conProductos);
   const titulo = <Link className="t" to={recordUrl(type, r.id)} draggable={false} onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) e.preventDefault(); }}>{r.name}</Link>;
   return (
-    <div className={`card${dragging ? ' dragging' : ''}${on ? ' on' : ''}${sel ? ' sel' : ''}`} draggable
-      onClick={(e) => (canSelect && (e.metaKey || e.ctrlKey || e.shiftKey || selecting) ? acciones.current.onSelect?.(r.id) : onOpen(r.id))}
+    <div className={`card${dragging ? ' dragging' : ''}${on ? ' on' : ''}${sel ? ' sel' : ''}`} draggable={!r.ajeno}
+      onClick={(e) => (canSelect && !r.ajeno && (e.metaKey || e.ctrlKey || e.shiftKey || selecting) ? acciones.current.onSelect?.(r.id) : onOpen(r.id))}
       onDragStart={(e) => { acciones.current.setDragId?.(r.id); e.dataTransfer.effectAllowed = 'move'; }} onDragEnd={() => acciones.current.setDragId?.(null)}>
-      {canSelect && <input type="checkbox" className="card-check" checked={sel} aria-label={`Seleccionar ${r.name}`} onClick={(e) => e.stopPropagation()} onChange={() => acciones.current.onSelect?.(r.id)} />}
+      {canSelect && !r.ajeno && <input type="checkbox" className="card-check" checked={sel} aria-label={`Seleccionar ${r.name}`} onClick={(e) => e.stopPropagation()} onChange={() => acciones.current.onSelect?.(r.id)} />}
       {/* Empresas: con su logo al lado del nombre (pedido de Rodrigo del 01/12/2026), el mismo de la lista (favicon del
           dominio, cacheado en el Worker, sin tocar D1); sin dominio o sin imagen, las iniciales. */}
       {type === 'company'
@@ -188,14 +188,14 @@ const PropCard = memo(function PropCard({ r, type, cardProps, dragging, on, sel,
         <span className="ellipsis grow" title={type === 'order' ? 'Comercial' : 'Propietario'}>{userName(meta, r.props.owner_id) || (type === 'order' ? 'Sin comercial' : 'Sin propietario')}</span>
       </div>
       {type === 'order' && <Produccion r={r} prod={prod} />}
-      <div className="card-actions">
+      {!r.ajeno && <div className="card-actions">
         <button className="btn ghost sm icon" title="Registrar una nota" aria-label={`Nota en ${r.name}`} onClick={(e) => act(e, 'note')}><Icon name="note" size={14} /></button>
         <button className="btn ghost sm icon" title="Crear una tarea" aria-label={`Tarea en ${r.name}`} onClick={(e) => act(e, 'task')}><Icon name="task" size={14} /></button>
         {type === 'order' && <Adjuntos r={r} />}
         <span className={`grow small${stale ? ' stale' : ' muted'}`} style={{ textAlign: 'right' }} title={`Última actividad${ultima ? `: ${fmtRelative(ultima)}` : ''}`}>
           {ultima ? fmtRelative(ultima, true) : ''}
         </span>
-      </div>
+      </div>}
       {/* Los productos, abajo de todo y en un solo bloque (pedido del 24/12/2026): «6 productos» con sus fotos y, al
           expandir, el detalle en ese mismo lugar. Sin el detalle (todavía no llegó, o son todos servicios), solo las fotos. */}
       {type === 'order' && (prod?.articulos.length
@@ -210,7 +210,7 @@ export function urlTableroProp(meta: Meta, type: ObjectType, propIn: string | un
   const groupable = propsOf(meta, type).filter((p) => ['enum', 'bool', 'owner'].includes(p.type) && !p.read_only);
   const prop = propIn && groupable.some((p) => p.name === propIn) ? propIn
     : groupable.some((p) => p.name === DEFAULT_BOARD_PROP[type]) ? DEFAULT_BOARD_PROP[type] : groupable[0]?.name ?? 'owner_id';
-  return { prop, groupable, url: `/board-prop/${type}${qs({ prop, q, por_producto: type === 'order' && q ? 1 : undefined, groups: groups?.length ? groups : undefined, sort, dir })}` };
+  return { prop, groupable, url: `/board-prop/${type}${qs({ prop, q, listado: type === 'company' ? 1 : undefined, por_producto: type === 'order' && q ? 1 : undefined, groups: groups?.length ? groups : undefined, sort, dir })}` };
 }
 
 // Por qué propiedad se agrupa cada tablero si la vista no dice otra cosa: los pedidos por su etapa, el resto por ciclo de vida.
@@ -230,7 +230,7 @@ export default function PropBoard({ type, prop: propIn, onProp, cardProps, onCar
   const { meta } = useMeta();
   const toast = useToast();
   const { prop, groupable, url } = urlTableroProp(meta, type, propIn, q, groups, sort, dir);
-  const params = { prop, q, por_producto: type === 'order' && q ? 1 : undefined, groups: groups?.length ? groups : undefined, sort, dir };
+  const params = { prop, q, listado: type === 'company' ? 1 : undefined, por_producto: type === 'order' && q ? 1 : undefined, groups: groups?.length ? groups : undefined, sort, dir };
   const board = useAsync(() => http<{ columns: Column[]; activos: number | null; activos_monto: number | null }>('GET', url), [type, prop, q, JSON.stringify(groups ?? []), sort, dir, reloadKey], url);
   const [cols, setCols] = useState<Column[]>([]);
   const [activos, setActivos] = useState<number | null>(null);

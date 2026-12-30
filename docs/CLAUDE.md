@@ -148,6 +148,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   Chat interno de los pedidos: `escribir_en_ficha` y `marcar_conversacion` con `interno`, y `chat_interno_pedidos`
   (los pedidos con chat interno y cuántos sin leer). Solo Producción, Logística, Depósito (por `deposito_chat`) y admin: al Claude de un comercial o de
   Back office no le llega nada de eso (las mismas rutas lo filtran).
+- **De quién es una empresa**: `empresa_de_quien` busca entre todas (nombre, razón social, dominio, mail, teléfono, CUIT) y dice quién la tiene asignada. Las que no son del
+  perfil de quien pregunta vienen en resumen ([PERFILES.md](PERFILES.md#de-quién-es-cada-empresa-pedido-del-30122026)).
 - **Pedidos por producto**: `search_records` de pedidos con `query` «mochila» o un SKU trae los que lo llevan, con el producto en
   `productos_que_coinciden` ([PEDIDOS.md](PEDIDOS.md#buscar-por-producto-28122026)).
 - **Pedidos y Facturación** (`pedidosMcp.ts`): `pedido_detalle` (productos, razón social, direcciones, archivos y el

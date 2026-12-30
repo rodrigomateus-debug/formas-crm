@@ -17,7 +17,7 @@ import { requireRole, canWrite, esDeFormas, esSuperadmin, firmaCodigo, mailInter
 import { Meta, catalogoInicio, type Property } from './meta';
 import {
   archiveRecords, buildWhere, conCoincidencia, createRecord, getRow, mergeRecords, ORDER_ANULADO, restoreRecord, rowToRecord, searchRecords, sqlFor, tagsFor, tagSql, updateRecord,
-  type CrmRecord, type Filter, type RecordRow, type SearchParams, UNIDADES, unidadesDeContactos, ORDER_READY } from './records';
+  resumenDeEmpresa, type CrmRecord, type Filter, type RecordRow, type SearchParams, UNIDADES, unidadesDeContactos, ORDER_READY } from './records';
 import { associate, associationsOf, dissociate } from './associations';
 import { createActivity, getActivity, listTasks, timeline, unlinkActivity, updateActivity, type ActivityInput } from './activities';
 import { autoAssociateCompany } from './upsert';
@@ -110,7 +110,8 @@ import { direccionesDe, guardarDirecciones, mapsConfigurado, sugerencias, type G
 import { adjuntosDePedidos, produccionDePedidos } from './pedidosprod';
 import { festejosDePedidos } from './festejos';
 import { cierresPendientes, siguienteCierre, terminarCierre } from './festejosCierres';
-import { assertActividadVisible, assertVisible, atiende, profileDeLista, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, esVentas, gerenciaDe, idsVisibles, ladoComercial, ladoOperaciones, nombrePerfil, perfilesDe, propietariosPedidos, restringido, soloLogistica, sinVentas, VE, esDeposito } from './alcance';
+import { empresaDeQuien, resumenEmpresa } from './empresasListado';
+import { assertHistorial, EMPRESA_RESUMEN, sinHistorial, veListadoEmpresas, assertActividadVisible, assertVisible, atiende, profileDeLista, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, esVentas, gerenciaDe, idsVisibles, ladoComercial, ladoOperaciones, nombrePerfil, perfilesDe, propietariosPedidos, restringido, soloLogistica, sinVentas, VE, esDeposito } from './alcance';
 import { origenDePedido } from './sobrecargaCuenta';
 import { anotarLectura, type OrigenLectura } from './lecturaFichas';
 import { datosRotulos, hojaRotulos } from './rotulos';
@@ -408,6 +409,8 @@ api.get('/meta', async (c) => {
     presencia: await presenciaPara(c.env, c.get('ctx')),
     // Los pedidos vienen de Finnegans (pedidosAMano.ts): sin la llave nadie ve «Crear pedido».
     crea_pedidos: permiteCrearPedidos(modoPedidos(prefs.pedidos), c.get('ctx')),
+    // Empresas: ve todas y de quién es cada una, y las que no son de su perfil, en resumen (alcance.ts).
+    listado_empresas: veListadoEmpresas(me),
     // Los Hubs de las otras empresas del grupo, para pasar de uno a otro.
     otros_hubs: otrosHubs(c.env, me),
   });
@@ -481,9 +484,9 @@ api.get('/avatar/:email', async (c) => {
 api.get('/records/:type', async (c) => {
   const type = assertType(c.req.param('type'));
   const meta = new Meta(c.env.DB);
-  const found = await searchRecords(c.env.DB, c.get('ctx'), type, parseSearch(c.req.query()), meta);
-  // Etiquetas de color de cada registro (si el objeto tiene).
-  const tagMap = await tagsFor(c.env.DB, c.get('ctx'), type, found.results.map((r) => r.id), meta);
+  const found = await searchRecords(c.env.DB, c.get('ctx'), type, { ...parseSearch(c.req.query()), listado: c.req.query('listado') === '1' }, meta);
+  // Etiquetas de color de cada registro (si el objeto tiene). Las empresas en resumen, sin etiquetas: salen de sus otros datos.
+  const tagMap = await tagsFor(c.env.DB, c.get('ctx'), type, found.results.filter((r) => !r.ajeno).map((r) => r.id), meta);
   let res = { ...found, results: found.results.map((r) => (tagMap.size ? { ...r, tags: tagMap.get(r.id) ?? [] } : r)) };
   // Unidad de negocio de los contactos: la de su empresa principal (la de las empresas se calcula con sus propios datos).
   if (type === 'contact' && res.results.length) {
@@ -576,7 +579,16 @@ api.post('/records/:type', async (c) => {
   return c.json(rowToRecord(await getRow(c.env.DB, row.id)), 201);
 });
 
-// Los ids de todo lo que coincide con un filtro, para «Seleccionar los N» (hasta 10.000).
+// Empresas: el resumen de una que no es del perfil de quien mira y de quién es, y «¿de quién es esta empresa?» (empresasListado.ts).
+api.get('/empresas/de-quien', async (c) => c.json(await empresaDeQuien(c.env.DB, c.get('ctx'), c.req.query('q') ?? '', num(c.req.query('limit')))));
+api.get('/empresas/:id/resumen', async (c) => {
+  const id = Number(c.req.param('id'));
+  if (!Number.isInteger(id)) throw new HttpError(404, 'No existe la empresa.');
+  return c.json(await resumenEmpresa(c.env.DB, c.get('ctx'), id));
+});
+
+// Los ids de todo lo que coincide con un filtro, para «Seleccionar los N» (hasta 10.000). De las empresas, solo las que ve
+// enteras: las que están en resumen no se seleccionan.
 api.get('/records/:type/ids', async (c) => {
   const type = assertType(c.req.param('type'));
   const meta = new Meta(c.env.DB);
@@ -615,7 +627,8 @@ api.get('/records/:type/:id', async (c) => {
     || (esMarketing(user) && row.owner_id != null && Number(row.owner_id) !== user.id))
     ? { de: (await c.env.DB.prepare('SELECT name FROM users WHERE id = ?').bind(row.owner_id).first<{ name: string }>())?.name ?? null } : null;
   return c.json({ record: { ...rowToRecord(row), tags }, associations: await associationsOf(c.env.DB, row.id, await hiddenPipelines(c.env.DB, c.get('ctx'), meta), c.get('ctx').user),
-    ...(produccion ? { produccion } : {}), ...(eliminado ? { eliminado } : {}), ...(soloVer ? { solo_ver: soloVer } : {}) });
+    ...(produccion ? { produccion } : {}), ...(eliminado ? { eliminado } : {}), ...(soloVer ? { solo_ver: soloVer } : {}),
+    ...(sinHistorial(user, row) ? { sin_historial: true } : {}) });
 });
 
 // Anular pedidos desde la pantalla (pedido de Rodrigo del 20/11/2026): antes de hacerlo se pide confirmación, con lo que
@@ -814,6 +827,7 @@ api.post('/records/:type/:id/merge', async (c) => {
 
 api.get('/records/:type/:id/history', async (c) => {
   const id = Number(c.req.param('id'));
+  await assertHistorial(c.env.DB, c.get('ctx').user, await registroVisible(c, id));
   const prop = c.req.query('prop');
   const { results } = await c.env.DB.prepare(
     `SELECT c.*, COALESCE(c.actor, u.name) AS user_name FROM changes c LEFT JOIN users u ON u.id = c.user_id WHERE c.record_id = ? ${prop ? 'AND c.prop = ?' : ''}
@@ -851,6 +865,7 @@ api.get('/records/:type/:id/timeline', async (c) => {
 
 api.get('/records/:type/:id/conversacion', async (c) => {
   const rec = await registroVisible(c, Number(c.req.param('id')));
+  await assertHistorial(c.env.DB, c.get('ctx').user, rec);
   const conv = await conversacion(c.env.DB, c.get('ctx'), rec.id, { desde: c.req.query('desde'), limite: num(c.req.query('limite')) });
   // Si puede marcar un archivo como la orden de compra del cliente: solo al abrirla, no en cada lectura de lo nuevo.
   if (rec.object_type !== 'order' || c.req.query('desde')) return c.json(conv);
@@ -859,6 +874,7 @@ api.get('/records/:type/:id/conversacion', async (c) => {
 api.post('/records/:type/:id/conversacion', async (c) => {
   canWrite(c.get('ctx'));
   const rec = await registroVisible(c, Number(c.req.param('id')));
+  await assertHistorial(c.env.DB, c.get('ctx').user, rec);
   const b = await c.req.json<{ body?: string; responde_a?: number | null; adjuntos?: number[]; interno?: boolean }>();
   return c.json(await escribir(c.env.DB, c.get('ctx'), rec.id, { body: b.body, responde_a: b.responde_a, adjuntos: b.adjuntos, interno: b.interno }), 201);
 });
@@ -945,9 +961,15 @@ api.get('/search', async (c) => {
   OBJECT_TYPES.forEach((t, i) => { out[t] = found[i].results; });
   // Perfil Ventas: los contactos y empresas que ya existen pero son de otra vendedora aparecen igual, sin abrirse y sin
   // sus datos (solo el nombre y de quién es), para que no los carguen de nuevo.
+  // Las empresas, con su resumen y quién la tiene (el listado completo, alcance.ts), también para Producción y Logística.
+  if (veListadoEmpresas(ctx.user)) {
+    const ya = new Set((out.company as CrmRecord[]).map((r) => r.id));
+    const todas = await searchRecords(c.env.DB, ctx, 'company', { q, limit: 20, noCount: true, listado: true, sort: 'name', dir: 'asc' });
+    out.company = [...(out.company as CrmRecord[]), ...todas.results.filter((r) => r.ajeno && !ya.has(r.id)).slice(0, 6)];
+  }
   if (ladoComercial(ctx.user)) {
     const admin: Ctx = { ...ctx, user: { ...ctx.user, profile: 'admin' as const, perfiles: null } };
-    for (const t of ['contact', 'company'] as const) {
+    for (const t of (veListadoEmpresas(ctx.user) ? ['contact'] : ['contact', 'company']) as Array<'contact' | 'company'>) {
       const todos = await searchRecords(c.env.DB, admin, t, { q, limit: 6, noCount: true });
       const propios = new Set((out[t] as CrmRecord[]).map((r) => r.id));
       const ajenos = todos.results.filter((r) => !propios.has(r.id)).slice(0, 3)
@@ -1435,15 +1457,21 @@ api.get('/board-prop/:type', async (c) => {
   const filters: Filter[] = [...(extra.filters ?? [])];
   if (q.owner) filters.push({ prop: 'owner_id', op: q.owner === 'none' ? 'unknown' : 'eq', value: q.owner });
   const groups = extra.groups?.length ? extra.groups.map((g) => [...g, ...filters]) : undefined;
-  const { whereSql, binds, coincide } = await buildWhere(meta, ctx, type, { q: extra.q, filters, groups, porProducto: extra.porProducto });
+  // Empresas: el tablero muestra el listado completo, como la lista, si se agrupa por algo que está en el resumen.
+  const listado = q.listado === '1' && (EMPRESA_RESUMEN as readonly string[]).includes(propName);
+  const { whereSql, binds, coincide, entera } = await buildWhere(meta, ctx, type, { q: extra.q, filters, groups, porProducto: extra.porProducto, listado });
   const { expr } = await sqlFor(meta, type, propName);
+  const cols = `r.*${entera ? `, ${entera} AS entera` : ''}`;
+  const tarjeta = (r: RecordRow & { entera?: number }) => (entera && !r.entera ? resumenDeEmpresa(r) : rowToRecord(r));
   const perColumn = Math.min(Number(q.per_column) || 40, 200);
-  const order = await boardOrder(meta, type, q);
+  const orden = await boardOrder(meta, type, q);
+  // Con el listado completo, primero las que ve enteras (así el orden no dice nada de las que están en resumen).
+  const order = entera ? `${entera} DESC, CASE WHEN ${entera} THEN 0 ELSE r.name END, ${orden}` : orden;
   // «Cargar más» de una columna: las siguientes tarjetas con ese valor ('' es «Sin dato»).
   if (q.value !== undefined) {
-    const { results } = await db.prepare(`SELECT r.* FROM records r WHERE ${whereSql} AND COALESCE(CAST(${expr} AS TEXT), '') = ?
+    const { results } = await db.prepare(`SELECT ${cols} FROM records r WHERE ${whereSql} AND COALESCE(CAST(${expr} AS TEXT), '') = ?
       ORDER BY ${order} LIMIT ? OFFSET ?`).bind(...binds, q.value, perColumn, Math.max(0, Number(q.offset) || 0)).all();
-    return c.json({ records: await conFotos(db, type, (results as unknown as RecordRow[]).map((r) => conCoincidencia(rowToRecord(r), coincide))) });
+    return c.json({ records: await conFotos(db, type, (results as unknown as RecordRow[]).map((r) => conCoincidencia(tarjeta(r), coincide))) });
   }
   // Pedidos: cuántos siguen activos (ni entregados ni anulados) y cuánto suman sin IVA, agrupe por lo que agrupe el tablero.
   const porEtapa = type === 'order' && propName === 'hs_pipeline_stage';
@@ -1452,7 +1480,7 @@ api.get('/board-prop/:type', async (c) => {
     : db.prepare('SELECT NULL AS n, NULL AS amount');
   // Todo en un solo viaje a la base: las tarjetas, los totales por columna, los activos, las miniaturas de los pedidos y,
   // si se agrupa por propietario, los usuarios.
-  const cardsSql = `SELECT * FROM (SELECT r.*, CAST(${expr} AS TEXT) AS board_value, ROW_NUMBER() OVER (PARTITION BY ${expr} ORDER BY ${order}) AS rn
+  const cardsSql = `SELECT * FROM (SELECT ${cols}, CAST(${expr} AS TEXT) AS board_value, ROW_NUMBER() OVER (PARTITION BY ${expr} ORDER BY ${order}) AS rn
       FROM records r WHERE ${whereSql}) WHERE rn <= ${perColumn}`;
   const [cards, totals, activos, ...resto] = await db.batch([
     db.prepare(cardsSql).bind(...binds),
@@ -1477,7 +1505,7 @@ api.get('/board-prop/:type', async (c) => {
   const known = new Set(options.map((o) => o.value));
   const others = [...counts.keys()].filter((v) => v && !known.has(v)).map((v) => ({ value: v, label: v }));
   const rows = cards.results as unknown as Array<RecordRow & { board_value: string | null }>;
-  const recs = rows.map(rowToRecord).map((r) => (type === 'order' ? conCoincidencia(sumarExtras(r, fotos, adjuntos), coincide) : r));
+  const recs = rows.map(tarjeta).map((r) => (type === 'order' ? conCoincidencia(sumarExtras(r, fotos, adjuntos), coincide) : r));
   const valueOf = new Map(rows.map((r) => [r.id, r.board_value ?? '']));
   // Pedidos por etapa (pedido de Rodrigo del 17/12/2026): si todos los que se ven son de Corporate, no va la columna del
   // anticipo (salvo que tenga pedidos) y la del boceto se llama «Pendiente de boceto u OC»; si se mezclan, «… / OC».
@@ -3119,6 +3147,7 @@ api.delete('/records/company/:id/codigos/:codigo', async (c) => {
 const empresaInfo = async (c: Context<App>, cambia = true) => {
   exigirInformacion(c.get('ctx').user);
   const rec = await registroVisible(c, Number(c.req.param('id')), 'company');
+  await assertHistorial(c.env.DB, c.get('ctx').user, rec);
   if (cambia) await puedeOc(c, rec);
   return rec;
 };

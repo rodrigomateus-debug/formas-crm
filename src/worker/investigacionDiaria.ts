@@ -1,6 +1,6 @@
 import type { Ctx, User } from './env';
 import { HttpError, now } from './env';
-import { atiende, esMarketing, esOperaciones, visibleSql } from './alcance';
+import { atiende, conHistorialSql, esMarketing, esOperaciones } from './alcance';
 import { diaHub as dia } from './investigacion';
 import { esHabil, feriados, habilesEntre } from './ncPlazos';
 import { reconocer, type Persona } from '../../web/src/beneficiosRegla';
@@ -158,7 +158,7 @@ export async function diariaDe(db: D1Database, ctx: Ctx) {
     estadoDe(db, c), delDia(db, user.id, dia()),
     db.prepare(`SELECT i.id, i.tipo, i.titulo, i.detalle, i.ofrecer, i.fecha, i.fuente, i.url, i.estado, d.motivo, r.id AS empresa_id, r.name AS empresa
       FROM investigacion_dia d JOIN empresa_info i ON i.company_id = d.company_id AND i.user_id = d.user_id AND i.created_at >= d.dia JOIN records r ON r.id = d.company_id AND r.archived = 0
-      WHERE d.user_id = ?1 AND d.dia >= ?2 AND i.tipo IN ('disparador', 'novedad') AND i.estado = 'activo' AND i.voto IS NULL AND ${visibleSql('r', user)}
+      WHERE d.user_id = ?1 AND d.dia >= ?2 AND i.tipo IN ('disparador', 'novedad') AND i.estado = 'activo' AND i.voto IS NULL AND ${conHistorialSql('r', user)}
       GROUP BY i.id ORDER BY i.tipo = 'disparador' DESC, i.id DESC LIMIT 30`).bind(user.id, desde).all<Record<string, unknown>>(),
     user.role === 'admin' ? db.prepare(`SELECT u.name AS persona, c.activa, c.por_dia, c.activada_at, c.ultima_at FROM investigacion_diaria c JOIN users u ON u.id = c.user_id AND u.active = 1
       ORDER BY u.name`).all<Config & { persona: string }>() : null,

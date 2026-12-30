@@ -60,7 +60,7 @@ La búsqueda diaria es de cada uno: nadie prende la de otro. No la tienen Produc
 activar. Los administradores ven desde Claude a quién le está corriendo (`investigacion_diaria`).
 
 
-Lo ve quien ve la empresa, menos Producción, Logística y Depósito. Investiga, descarta y acepta marcas quien puede cambiar la empresa. Desde
+Lo ve quien ve la empresa, menos Producción, Logística y Depósito, y menos las comerciales en una empresa asignada a otra (PERFILES.md). Investiga, descarta y acepta marcas quien puede cambiar la empresa. Desde
 Claude vale lo mismo: `investigacion_empezar`, `investigacion_guardar`, `investigacion_ver` e `investigacion_cambiar` usan las mismas rutas.
 
 Pruebas: `test/informacion-empresas.test.mjs` y `test/busqueda-diaria.test.mjs`.

@@ -22,12 +22,12 @@ const como = (u) => ({ 'x-dev-user': u.email });
 // Inbound Tools simulado: registra, da tokens que se renuevan (el de renovar cambia cada vez) y contesta por SSE.
 const claude = { pedidos: [], responder: null };
 let anthropic;
-const it = { accede: [], chats: [], mensajes: {}, equipo: [], llamadas: [], registros: [], tokens: [], metodos: [], revocados: [], vale: null, renovar: null, n: 0, renovarFalla: false, herramientas: ['get_logged_in_user', 'get_team_activity_by_user', 'list_inbox_chats', 'get_chat_messages', 'send_message'] };
+const it = { cae: false, accede: [], chats: [], mensajes: {}, equipo: [], llamadas: [], registros: [], tokens: [], metodos: [], revocados: [], vale: null, renovar: null, n: 0, renovarFalla: false, herramientas: ['get_logged_in_user', 'get_team_activity_by_user', 'list_inbox_chats', 'get_chat_messages', 'send_message'] };
 let server;
 const contestar = ({ name, arguments: a }) => (name === 'get_logged_in_user' ? { id: 'yo', organizationId: 'org-1', accessibleUsers: it.accede.map((userId) => ({ userId })) }
   : name === 'list_inbox_chats' ? { items: /Z$/.test(a.dateFrom) ? it.chats : null, pagination: { page: 1, hasMore: false } }
   : name === 'get_chat_messages' ? it.mensajes[a.chatId]
-  : { success: true, data: it.equipo.filter((p) => !a.userId || p.userId === a.userId).map((p) => ({ ...p, messagesSent: 10, responses: 4, responseRate: 0, invitesSent: 20, connections: 5, acceptanceRate: 0, comments: 1, reactions: 2, profileVisits: 3 })) });
+  : { success: true, data: it.equipo.filter((p) => !a.userId || p.userId === a.userId).map((p) => ({ ...p, ...(a.startDate === a.endDate ? { messagesSent: 10, responses: 4 } : { messagesSent: 37, responses: 7 }), responseRate: 0, invitesSent: 20, connections: 5, acceptanceRate: 0, comments: 1, reactions: 2, profileVisits: 3 })) });
 before(async () => {
   server = http.createServer(async (req, res) => {
     let b = ''; for await (const c of req) b += c;
@@ -45,6 +45,7 @@ before(async () => {
       const m = JSON.parse(b); it.metodos.push(m.method);
       if (m.id == null) { res.writeHead(202); return res.end(); }
       if (m.method === 'tools/call') it.llamadas.push(m.params);
+      if (it.cae && m.method === 'tools/call') return json(500, {});
       const result = m.method === 'tools/call' ? { content: [{ type: 'text', text: JSON.stringify(contestar(m.params)) }] } : m.method === 'initialize' ? { protocolVersion: '2025-06-18', capabilities: {}, serverInfo: { name: 'x', version: '1' } } : { tools: it.herramientas.map((name) => ({ name })) };
       res.writeHead(200, { 'content-type': 'text/event-stream', 'mcp-session-id': 's1' });
       return res.end(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: m.id, result })}\n\n`);
@@ -171,7 +172,7 @@ test('desde Claude: el permiso propio y, para administradores, el estado; conect
 
 test('la actividad: solo de quien lo permite, vincula por nombre o a mano, no repite y se borra al dejar de permitir', async () => {
   const [ana, eva, noe] = await Promise.all([usuario('Ana Actividad'.replace(' ', '-act-')), usuario('eva-act'), usuario('noe-act')]);
-  sql('UPDATE users SET linkedin_permiso = NULL'); sql('DELETE FROM inbound_personas'); sql('DELETE FROM linkedin_dias');
+  sql('UPDATE users SET linkedin_permiso = NULL'); sql('DELETE FROM inbound_personas'); sql('DELETE FROM linkedin_dias'); sql('DELETE FROM linkedin_periodos');
   it.equipo = [{ userId: 'ib-ana', name: ana.name.toUpperCase() }, { userId: 'ib-eva', name: 'Otro Nombre' }, { userId: 'ib-noe', name: noe.name }];
   assert.equal((await call('POST', '/linkedin/actualizar', {})).status, 409, 'sin conectar');
   assert.match((await conectar()).fin, /inbound=ok/);
@@ -187,7 +188,30 @@ test('la actividad: solo de quien lo permite, vincula por nombre o a mano, no re
   assert.ok(pedidas.every((a) => a.startDate === a.endDate && a.utcOffset === '-03:00' && a.organizationId === 'org-1'));
 
   const de = async (u, h) => (await ok('GET', '/linkedin/actividad', undefined, h)).filas.find((f) => f.id === u.id);
-  assert.deepEqual((await de(ana)).numeros, { invitaciones: 600, aceptadas: 150, contactadas: 300, respuestas: 120, comentarios: 30, reacciones: 60, visitas: 90 });
+  // Contactadas y respuestas: las del período entero (37 y 7), no la suma de los días (300 y 120). Se piden una vez.
+  const entero = { invitaciones: 600, aceptadas: 150, contactadas: 37, respuestas: 7, comentarios: 30, reacciones: 60, visitas: 90 };
+  it.llamadas.length = 0;
+  assert.deepEqual((await de(ana)).numeros, entero);
+  const hace = (d) => new Date(Date.now() - 3 * 3600_000 - d * 86_400_000).toISOString().slice(0, 10);
+  assert.deepEqual(it.llamadas.filter((l) => l.name === 'get_team_activity_by_user').map((l) => l.arguments), [{ organizationId: 'org-1', startDate: hace(30), endDate: hace(1), utcOffset: '-03:00', userId: 'ib-ana' }]);
+  it.llamadas.length = 0;
+  assert.deepEqual((await de(ana)).numeros, entero);
+  assert.equal(it.llamadas.length, 0, 'ya leído hoy: sale de la base');
+  const en = async (desde, hasta) => (await ok('GET', `/linkedin/actividad?desde=${desde}&hasta=${hasta}`, undefined, como(ana))).filas[0].numeros;
+  // Más atrás de lo permitido no se pide; un solo día no necesita pedirse.
+  await en(hace(300), hace(0));
+  assert.deepEqual([(await en(hace(4), hace(4))).contactadas, it.llamadas.length], [10, 0]);
+  // Leído antes de que se completara el período: se pide otra vez. Si Inbound Tools no contesta, va vacío y lo demás se ve igual.
+  await en(hace(9), hace(5));
+  sql(`UPDATE linkedin_periodos SET leido_at = '${hace(4)}T15:00:00Z' WHERE user_id = ${ana.id} AND hasta = '${hace(5)}'`);
+  it.cae = true;
+  assert.deepEqual(await en(hace(9), hace(5)), { invitaciones: 100, aceptadas: 25, contactadas: null, respuestas: null, comentarios: 5, reacciones: 10, visitas: 15 });
+  it.cae = false;
+  assert.equal((await en(hace(9), hace(5))).contactadas, 37);
+  sql(`UPDATE linkedin_periodos SET leido_at = '${hace(3)}T15:00:00Z' WHERE user_id = ${ana.id} AND hasta = '${hace(5)}'`);
+  it.llamadas.length = 0;
+  await en(hace(9), hace(5));
+  assert.equal(it.llamadas.length, 0, 'leído con el período ya completo: vale para siempre');
   assert.deepEqual([(await de(eva)).numeros, (await de(eva)).vinculada, (await de(noe)).permite], [null, false, null]);
   assert.deepEqual((await ok('GET', '/linkedin/actividad', undefined, como(ana))).filas.map((f) => f.id), [ana.id], 'cada una, lo suyo');
 
@@ -208,13 +232,13 @@ test('la actividad: solo de quien lo permite, vincula por nombre o a mano, no re
   assert.equal((await ok('POST', '/linkedin/actualizar', {})).leidos, 1);
 
   await ok('PUT', '/linkedin/permiso', { permite: false }, como(ana));
-  assert.equal(sql(`SELECT * FROM linkedin_dias WHERE user_id = ${ana.id}`).length, 0);
+  for (const t of ['linkedin_dias', 'linkedin_periodos']) assert.equal(sql(`SELECT * FROM ${t} WHERE user_id = ${ana.id}`).length, 0);
   assert.equal((await de(ana)).numeros, null);
 });
 
 test('el resumen del día: solo de contactos, solo si hubo algo, sin guardar mensajes, y la sugerencia la confirma una persona', async () => {
   const bea = await usuario('bea-chat');
-  sql('UPDATE users SET linkedin_permiso = NULL'); for (const t of ['inbound_personas', 'linkedin_dias', 'linkedin_chats', 'linkedin_resumenes', 'linkedin_bandejas']) sql(`DELETE FROM ${t}`);
+  sql('UPDATE users SET linkedin_permiso = NULL'); for (const t of ['inbound_personas', 'linkedin_dias', 'linkedin_periodos', 'linkedin_chats', 'linkedin_resumenes', 'linkedin_bandejas']) sql(`DELETE FROM ${t}`);
   assert.match((await conectar()).fin, /inbound=ok/);
   const contacto = async (n, props = {}) => (await ok('POST', '/records/contact', { props: { firstname: n, lastname: RUN, owner_id: bea.id, origen_del_contacto: 'Ejecutiva de cuentas', ...props } }));
   const empresa = await ok('POST', '/records/company', { props: { name: `Empresa ${RUN}`, owner_id: bea.id } });

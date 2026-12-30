@@ -9,7 +9,7 @@ Un referido se carga desde dos lugares:
 
 - **El Workspace de Formas Shop**, en «PARA HACER URGENTE»: al marcar la tarjeta como hecha con el referido, con
   «+ Referido» en el historial (si lo pasó después) o con «+ Cargar un referido» (de cualquier cliente).
-- **La ficha del cliente en el Hub** (empresa o contacto), tarjeta **Referidos** → **«+ Nos recomendó a…»**: nombre,
+- **La ficha del cliente en el Hub** (empresa o contacto), tarjeta **Referidos** → **«+ Agregar referido»**: nombre,
   empresa, teléfono o mail y una nota.
 
 Con eso el Hub crea:
@@ -27,7 +27,10 @@ Dónde se ve, en la tarjeta **Referidos** de la ficha (no hay una pantalla apart
 - en el **cliente** (empresa o contacto): a quién nos recomendó y cómo va cada negocio;
 - en el **referido** (contacto o negocio): quién lo recomendó.
 - Los referidos de antes (cargados en HubSpot desde el tablero entre el 15/10 y el 17/11/2026, o a mano con origen
-  Referido) salen en la ficha de su negocio y de su contacto, con quien los recomendó si se puede leer del negocio.
+  Referido) salen en la ficha de su negocio, su contacto y su empresa, con quien los recomendó si se puede leer del negocio.
+- Los negocios que dicen origen Referido y **no dicen quién** van aparte, en un
+  renglón que se abre: «9 negocios con origen «Referido»». En la ficha del propio negocio no se muestra nada.
+- Cada lista muestra las primeras cinco y el resto con «Mostrar los N».
 - Para listarlos todos alcanza con filtrar Negocios por «Tipo de origen» = Referido.
 
 ## Cómo está hecho (`src/worker/referidos.ts`)
@@ -43,9 +46,17 @@ Dónde se ve, en la tarjeta **Referidos** de la ficha (no hay una pantalla apart
   (`ya_estaba: true`). Sin teléfono ni mail, o sin nombre ni empresa, contesta 400. Queda en el registro de entradas.
 - **`POST /api/referidos`** (la ficha): `{ referidor_id, nombre, empresa, contacto, nota }`. A nombre de la vendedora
   que lo carga; si lo carga un administrador, de quien tiene al cliente.
-- **`GET /api/records/:type/:id/referidos`** (la tarjeta de la ficha).
+- **`GET /api/records/:type/:id/referidos`** (la tarjeta de la ficha y la herramienta `referidos` del conector):
+  `{ recomendo, lo_recomendo, sin_dato }`. `sin_dato` son los negocios con origen Referido sin quién los recomendó.
 - Al ganarse el negocio (`records.ts`, junto a los datos para facturar), `agradecerReferido` deja la tarea una sola vez.
-- Prueba: `test/referidos.test.mjs`.
+- Un negocio cuenta como referido si «Medio de origen» o «Tipo de origen» dicen `Referido`.
+- **«Referido» y «Ejecutiva de cuentas» son dos opciones distintas** (30/12/2026). «Referido» es solo cuando alguien lo
+  recomendó, y «Agregar referido» la pone sola. Si ya es cliente de la ejecutiva, va «Ejecutiva de cuentas». Hasta ese día el
+  valor `Ejecutiva de cuentas` se leía «Referido» (así vino de HubSpot, que además lo copiaba del contacto al negocio).
+- Volver atrás: la migración 0249 anotó cada registro que cambió en `changes`, con `source = 'referido-0249'` y el valor
+  anterior. Se les devuelve ese valor, se saca la opción `Referido` y se vuelve a la etiqueta anterior de `Ejecutiva de
+  cuentas` en Configuración → Propiedades, y se revierte el PR.
+- Pruebas: `test/referidos.test.mjs` y `test/pantalla-referidos.test.mjs`.
 
 ## Puesta en marcha
 

@@ -6,6 +6,7 @@ import { Meta } from './meta';
 import { assertDealVisible, canSee } from './pipelines';
 import { UNIDADES } from './records';
 import { esProveedorSql } from './relacion';
+import { EMPRESA } from '../empresa';
 
 // Perfil Ventas (perfil «comercial» que no es administrador). Pedido de Rodrigo del 12/11/2026: qué ve una vendedora.
 //
@@ -235,6 +236,38 @@ export function visibleSql(al: string, user: User): string {
       AND va.from_id IN (SELECT vo.id FROM records vo WHERE vo.object_type IN ('contact', 'company', 'deal', 'order') AND vo.owner_id IN ${mios})))`;
 }
 
+// ---------- De quién es cada empresa (30/12/2026, docs/PERFILES.md «De quién es cada empresa») ----------
+//
+// Todos los usuarios de Formas ven en Empresas el listado completo y quién tiene asignada cada una. Las que no son de su
+// perfil van en resumen (EMPRESA_RESUMEN): ni montos, ni teléfonos o mails, ni actividad. `visibleSql` no cambia: la ficha,
+// los reportes, exportar y todo lo demás siguen con la regla de siempre.
+//
+// Quedan afuera los invitados de otro dominio, el Hub de Soutex y Depósito (no tiene Empresas). Administradores, Marketing y
+// quien ve «Lo de todos» ya las ven enteras.
+export { EMPRESA_RESUMEN } from '../empresaResumen';
+const deLaCasa = (u: Pick<User, 'email'>) => /\.invalid$/i.test(u.email.trim()) || EMPRESA.dominiosInternos.includes(u.email.trim().toLowerCase().split('@')[1] ?? '');
+export const veListadoEmpresas = (u: User) => EMPRESA.clave === 'formas' && (ladoComercial(u) || ladoOperaciones(u)) && !veTodo(u) && deLaCasa(u);
+// Las que en ese listado van enteras: lo de siempre (Producción y Logística, los proveedores e impresores).
+export const empresaEnteraSql = (al: string, user: User) => (esOperaciones(user) ? esProveedorSql(al) : visibleSql(al, user));
+
+// El historial de una empresa (actividad, cambios, conversación e «Información») lo ve entero la comercial que la tiene
+// asignada. Si la empresa es de otra y la ve porque tiene ahí un negocio o un contacto suyo, sigue viendo la ficha y lo que
+// hizo ella. Sin asignar, la ven entera todas (para tomarla). No cambia para gerencia, Back office ni quien ve lo de esa
+// persona («Qué ve»).
+const historialPorDuenia = (u: User) => EMPRESA.clave === 'formas' && esVentas(u) && !esBackoffice(u) && gerenciaDe(u) == null && !veTodo(u);
+export const sinHistorial = (user: User, row: Pick<RecordRow, 'object_type' | 'owner_id'>) => row.object_type === 'company' && row.owner_id != null
+  && historialPorDuenia(user) && Number(row.owner_id) !== Number(user.id) && !veUsuarios(user).includes(Number(row.owner_id));
+export async function assertHistorial(db: D1Database, user: User, row: Pick<RecordRow, 'object_type' | 'owner_id'>) {
+  if (!sinHistorial(user, row)) return;
+  throw new HttpError(403, `El historial de esta empresa lo ve quien la tiene asignada${await duenio(db, row.owner_id).then((n) => (n ? `: ${n}` : ''))}.`, { sin_historial: true });
+}
+// «El registro `al` lo ve y su historial también» (avisos, conversaciones y actividades).
+export const conHistorialSql = (al: string, user: User) => (historialPorDuenia(user)
+  ? `(${visibleSql(al, user)} AND NOT (${al}.object_type = 'company' AND ${al}.owner_id IS NOT NULL AND ${al}.owner_id NOT IN ${vistos(user)}))` : visibleSql(al, user));
+// De la actividad de una empresa sin historial, lo que es suyo: lo que hizo o tiene asignado, y lo de sus propios registros.
+export const actividadPropiaSql = (al: string, user: User) => `(${al}.owner_id IN ${vistos(user)} OR ${al}.created_by IN ${vistos(user)}
+    OR EXISTS (SELECT 1 FROM activity_links pl JOIN records pr ON pr.id = pl.record_id WHERE pl.activity_id = ${al}.id AND pr.owner_id IN ${vistos(user)}))`;
+
 // Lo mismo para una actividad (nota, mail, tarea…) `al`: la ve si es suya (la tiene asignada o la cargó ella) o si está en
 // algún registro que ve.
 // Los mails, además, solo si son de alguien cuyo trabajo ve (`mailVisibleSql`).
@@ -245,7 +278,7 @@ export function actividadVisibleSql(al: string, user: User) {
   const deOtros = veDeOtros(user) ? ` OR ${al}.owner_id IN ${vistos(user)}` : '';
   return `((${al}.owner_id = ${id}${deOtros} OR ${al}.created_by = ${id} OR EXISTS (SELECT 1 FROM tarea_colaboradores vc WHERE vc.activity_id = ${al}.id AND vc.user_id = ${id})
     OR EXISTS (SELECT 1 FROM activity_links vl
-    JOIN records vr ON vr.id = vl.record_id WHERE vl.activity_id = ${al}.id AND ${visibleSql('vr', user)})) AND ${mailVisibleSql(al, user)})`;
+    JOIN records vr ON vr.id = vl.record_id WHERE vl.activity_id = ${al}.id AND ${conHistorialSql('vr', user)})) AND ${mailVisibleSql(al, user)})`;
 }
 
 // Mails según permisos (pedido de Rodrigo del 09/12/2026: «si Martín le manda un mail a un cliente de Andrea, Andrea no
@@ -304,7 +337,8 @@ export async function assertVisible(db: D1Database, meta: Meta, user: User, row:
 // De una lista de ids, los que la vendedora ve (para filtrar bandejas y listas armadas por otro lado).
 export async function idsVisibles(db: D1Database, user: User, ids: number[]) {
   if (!restringido(user) || !ids.length) return new Set(ids);
-  const { results } = await db.prepare(`SELECT r.id FROM records r WHERE r.id IN (SELECT value FROM json_each(?)) AND ${visibleSql('r', user)}`)
+  // CROSS JOIN: arranca por la lista. Con `r.id IN (…)`, SQLite elegía el índice por tipo y leía todas las fichas (guardia del 30/12/2026).
+  const { results } = await db.prepare(`SELECT r.id FROM json_each(?) j CROSS JOIN records r ON r.id = j.value WHERE ${visibleSql('r', user)}`)
     .bind(JSON.stringify(ids)).all<{ id: number }>();
   return new Set(results.map((r) => r.id));
 }

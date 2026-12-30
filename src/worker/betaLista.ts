@@ -203,6 +203,7 @@ export const BETA: FuncionBeta[] = [
       { texto: 'Personas que investigaron 3 empresas o más',
         sql: `SELECT COUNT(*) AS n FROM (SELECT v.user_id FROM empresa_investigaciones v JOIN users u ON u.id = v.user_id
           WHERE v.terminada_at IS NOT NULL AND u.role <> 'admin' GROUP BY v.user_id HAVING COUNT(DISTINCT v.company_id) >= 3)`, meta: 2 },
+      { texto: 'Personas a las que les corrió la búsqueda diaria esta semana', sql: "SELECT COUNT(*) AS n FROM investigacion_diaria WHERE activa = 1 AND ultima_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days')", meta: 3 },
       { texto: 'Posibles pedidos que terminaron en una tarea', sql: 'SELECT COUNT(*) AS n FROM empresa_info WHERE tarea_id IS NOT NULL', meta: 5 },
       // Si descartan mucho, la lista de lo que hay que buscar está mal. Con menos de 20 datos no dice nada.
       { texto: 'Posibles pedidos y novedades descartados', pct: true, maximo: true, meta: 30,
@@ -210,6 +211,19 @@ export const BETA: FuncionBeta[] = [
       dias('2026-12-29', 14),
       sinErrores('/informacion'),
       { ...sinErrores('investigacion_'), texto: 'Errores desde Claude en los últimos días' },
+    ],
+  },
+  {
+    clave: 'marcas-cliente', nombre: 'Marcas del cliente', desde: '2026-12-30',
+    criterios: [
+      { texto: 'Empresas con dos marcas o más', sql: "SELECT COUNT(*) AS n FROM (SELECT company_id FROM marcas_cliente WHERE estado = 'activa' GROUP BY company_id HAVING COUNT(*) >= 2)", meta: 10 },
+      { texto: 'Logos ordenados por marca', sql: 'SELECT COUNT(*) AS n FROM logos WHERE marca_id IS NOT NULL AND archived = 0', meta: 20 },
+      // De lo que propuso el Hub y alguien revisó: si descartan casi todo, la búsqueda no sirve. Con menos de 20 no dice nada.
+      { texto: 'Marcas propuestas que se confirmaron', pct: true, meta: 50,
+        sql: "SELECT CASE WHEN COUNT(*) >= 20 THEN CAST(100.0 * SUM(estado = 'activa') / COUNT(*) AS INTEGER) END AS n FROM marcas_cliente WHERE origen IS NOT NULL AND estado != 'propuesta'" },
+      { texto: 'La marca en negocios, contactos y pedidos', hecho: false },
+      dias('2026-12-30', 14),
+      sinErrores('marcas'),
     ],
   },
 ];

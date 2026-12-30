@@ -4,8 +4,8 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { saludoDe, http, qs, useMeta, useToast, Icon, Cargando, fmtDate, fmtRelative, userOf, recordUrl, type CrmRecord } from '../lib';
 import { Avatar } from '../components';
 import {
-  CARRILES, carrilDe, cantidad, diaCorto, diaLargo, lindo, lunesDe, sumar, tarjetas, NuevoTransportista,
-  type Mov, type Tarjeta, type Tipo, type Vista,
+  CARRILES, carrilDe, cantidad, diaCorto, diaLargo, lindo, lunesDe, sumar, tarjetas, repartirListos, porDia, deListos, NuevoTransportista,
+  type Mov, type Tarjeta, type TarjetaListo, type Tipo, type Vista,
   idsYLugares,
 } from '../pages/Cronograma';
 import { MOTIVO, hechaParada, type Datos as Ruta, type Parada } from '../pages/CronogramaRuta';
@@ -141,10 +141,13 @@ export function HoyLogistica() {
 
   const v = semana.datos;
   const atrasadas = useMemo(() => tarjetas((v?.movimientos ?? []).filter((m) => m.fecha < hoy && !m.hecho)), [v, hoy]);
+  // Listos sin fecha o con la fecha pasada de hace más de una semana (lo de la última semana ya está en «atrasados»).
+  // De un pedido que ya está en «atrasados» no se cuenta otra vez.
+  const listos = repartirListos(deListos(v?.listos ?? []), atrasadas).barra.filter((t) => !t.fecha || t.fecha < hoy);
   const sinChofer = (v?.encargos ?? []).filter((e) => e.fecha >= hoy && e.estado === 'pendiente' && !e.chofer);
   const sinFoto = ruta.datos ? ruta.datos.paradas.filter((p) => hechaParada(p) && !p.fotos) : [];
   const fecha = new Date().toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
-  const pendientesResolver = (remitos.datos ?? 0) + sinFoto.length + sinChofer.length + atrasadas.length + (v?.sin_fecha.length ?? 0);
+  const pendientesResolver = (remitos.datos ?? 0) + sinFoto.length + sinChofer.length + atrasadas.length + listos.length;
   return (
     <div className="m-pag">
       <div className="m-saludo"><h1>Hola, {saludoDe(meta.me)}</h1><p className="muted">{fecha.charAt(0).toUpperCase() + fecha.slice(1)}</p></div>
@@ -186,8 +189,8 @@ export function HoyLogistica() {
             <div className="m-item-txt"><b>{sinChofer.length} encargo{sinChofer.length === 1 ? '' : 's'} sin chofer</b><small className="muted">{sinChofer.slice(0, 3).map((e) => `${lindo(e.destino)} (${diaCorto(e.fecha)})`).join(', ')}</small></div><Icon name="chevron" size={16} /></Link>}
           {atrasadas.length > 0 && <Link to={`/cronograma?dia=${atrasadas[0].fecha}&pendientes=1`} className="m-item m-item-link"><span className="m-resolver-ico mal"><Icon name="alert" size={18} /></span>
             <div className="m-item-txt"><b>{atrasadas.length} movimiento{atrasadas.length === 1 ? '' : 's'} atrasado{atrasadas.length === 1 ? '' : 's'}</b><small className="muted">De la última semana, sin marcar hechos</small></div><Icon name="chevron" size={16} /></Link>}
-          {(v?.sin_fecha.length ?? 0) > 0 && <Link to="/cronograma?vista=sinfecha" className="m-item m-item-link"><span className="m-resolver-ico"><Icon name="calendar" size={18} /></span>
-            <div className="m-item-txt"><b>{v!.sin_fecha.length} listo{v!.sin_fecha.length === 1 ? '' : 's'} para entregar sin fecha</b><small className="muted">Falta ponerles día</small></div><Icon name="chevron" size={16} /></Link>}
+          {listos.length > 0 && <Link to="/cronograma?vista=sinfecha" className="m-item m-item-link"><span className="m-resolver-ico"><Icon name="calendar" size={18} /></span>
+            <div className="m-item-txt"><b>{listos.length} listo{listos.length === 1 ? '' : 's'} para entregar sin salir</b><small className="muted">Sin fecha o con la fecha vencida</small></div><Icon name="chevron" size={16} /></Link>}
         </section>
       )}
 
@@ -252,13 +255,14 @@ export function DiaMovil() {
       </div>
       <div className="m-dia-tit"><h1>{dia === hoy ? 'Hoy' : diaLargo(dia)}</h1>{v?.feriados[dia] && <span className="m-pill aviso">Feriado: {v.feriados[dia]}</span>}
         <span className="grow" />{dia !== hoy && <button type="button" className="m-link" onClick={() => ir({ dia: null })}>Ir a hoy</button>}</div>
-      <div className="m-seg" role="tablist" aria-label="Qué ver">
+      <div className="m-seg m-seg-3" role="tablist" aria-label="Qué ver">
         <button type="button" role="tab" aria-selected={vista === 'mov'} className={`m-seg-op${vista === 'mov' ? ' active' : ''}`} onClick={() => ir({ vista: null })}>Movimientos</button>
         <button type="button" role="tab" aria-selected={vista === 'ruta'} className={`m-seg-op${vista === 'ruta' ? ' active' : ''}`} onClick={() => ir({ vista: 'ruta' })}>Ruta</button>
+        <button type="button" role="tab" aria-selected={vista === 'sinfecha'} className={`m-seg-op${vista === 'sinfecha' ? ' active' : ''}`} onClick={() => ir({ vista: 'sinfecha' })}>Listos</button>
       </div>
       {semana.error && <Fallo error={semana.error} onReintentar={semana.recargar} />}
       {vista === 'ruta' ? <RutaDia dia={dia} recorrido={Number(sp.get('r')) || null} onRecorrido={(n) => ir({ r: String(n) })} onCambio={semana.recargar} />
-        : vista === 'sinfecha' ? <SinFecha v={v} onCambio={semana.recargar} />
+        : vista === 'sinfecha' ? <ListosMovil v={v} onCambio={semana.recargar} />
         : <MovimientosDia v={v} dia={dia} pendientes={sp.get('pendientes') === '1'} onPendientes={(x) => ir({ pendientes: x ? '1' : null })} recargar={semana.recargar} />}
     </div>
   );
@@ -275,6 +279,8 @@ function MovimientosDia({ v, dia, pendientes, onPendientes, recargar }: { v: Vis
   const texto = q.trim().toLowerCase();
   const movs = v.movimientos.filter((m) => m.fecha === dia && (!pendientes || !m.hecho) && (!texto || [m.npdv, m.cliente, m.articulo, m.lugar].some((x) => (x ?? '').toLowerCase().includes(texto))));
   const ts = tarjetas(movs);
+  // Lo demás listo de un pedido que ya tiene su entrega esta semana: en esa tarjeta, y no otra vez en «Listos».
+  const { ademas } = repartirListos(deListos(v.listos ?? []), tarjetas(v.movimientos));
   const encs = (v.encargos ?? []).filter((e) => e.fecha === dia && (!pendientes || e.estado !== 'hecho') && (!texto || [e.destino, e.quien, e.notas].some((x) => (x ?? '').toLowerCase().includes(texto))));
   const notas = v.notas.filter((n) => n.fecha === dia);
   const vacio = !ts.length && !encs.length;
@@ -305,6 +311,9 @@ function MovimientosDia({ v, dia, pendientes, onPendientes, recargar }: { v: Vis
                   {(() => { const ls = lineasMovs(t.movs.filter((m) => m.articulo)); return (
                     <div className="m-mov-arts">{ls.slice(0, 3).map((l) => <span key={l.key}>{l.texto}</span>)}{ls.length > 3 && <span className="muted">y {ls.length - 3} más</span>}</div>
                   ); })()}
+                  {ademas.has(t.key) && <div className="m-ademas"><b>Falta entregar, ya listo</b>{porDia(ademas.get(t.key)!).map((d) => (
+                    <div key={d.fecha || 'sin'}><span>{d.texto} · {d.fecha ? diaCorto(d.fecha) : 'Sin fecha'}</span>
+                      {puede && <button type="button" className="btn sm ghost" onClick={() => setHoja({ dia: { ...t, movs: d.movs, fecha: d.fecha } })}><Icon name="calendar" size={14} />{d.fecha ? 'Cambiar día' : 'Poner día'}</button>}</div>))}</div>}
                   {(t.avisos.length > 0 || t.evento || t.beneficio || t.retira_en) && (
                     <div className="m-mov-avisos">{t.evento && <span className="m-pill aviso">Evento</span>}{t.beneficio && <span className="m-pill">Beneficio</span>}{t.retira_en && <span className="m-pill">Retira en {t.retira_en}</span>}
                       {t.avisos.map((a) => <span key={a} className="m-pill aviso">{a}</span>)}</div>
@@ -361,33 +370,44 @@ function MovimientosDia({ v, dia, pendientes, onPendientes, recargar }: { v: Vis
   );
 }
 
-// Lo que está listo para entregar y todavía no tiene día: se le pone uno.
-function SinFecha({ v, onCambio }: { v: Vista | null; onCambio: () => void }) {
+// Lo que está listo para entregar y no está en la semana que se mira: sin fecha o de otra semana, en ese orden (como la barra
+// «Listos para entregar» de la compu). Se le pone un día o se lo cambia.
+function ListosMovil({ v, onCambio }: { v: Vista | null; onCambio: () => void }) {
   const toast = useToast();
-  // Una prenda en varios talles es un producto: un renglón y un «Poner día» para todos sus talles (talles.ts).
-  const [elegir, setElegir] = useState<Vista['sin_fecha'] | null>(null);
+  const [elegir, setElegir] = useState<Tarjeta | null>(null);
   if (!v) return <Cargando />;
-  const poner = async (ids: string[], fecha: string, pdv: string) => {
-    try { await http('POST', '/cronograma/mover', { ids, tipo: 'entrega', fecha }); toast(`PDV ${pdv}: entrega el ${diaCorto(fecha)}. Ya está en ClickUp.`); }
+  // Acá no hay columna de Colgados: solo se saca lo que ya se ve en los días de la semana.
+  const ts = repartirListos(deListos(v.listos ?? []), tarjetas(v.movimientos)).barra;
+  const sin = ts.filter((t) => !t.fecha), con = ts.filter((t) => t.fecha);
+  const poner = async (t: Tarjeta, fecha: string) => {
+    const { ids, dirs } = idsYLugares(t.movs);
+    try { for (let i = 0; i < ids.length; i += 25) await http('POST', '/cronograma/mover', { ids: ids.slice(i, i + 25), dirs: dirs.slice(i, i + 25), tipo: 'entrega', fecha }); toast(`${t.pdv}: entrega el ${diaCorto(fecha)}.`); }
     catch (e) { toast((e as Error).message, true); }
     onCambio();
   };
-  return (
-    <section className="m-sec" aria-label="Listos para entregar sin fecha">
-      <div className="m-sec-cab"><h2>Listos para entregar, sin fecha</h2></div>
-      {!v.sin_fecha.length && <div className="m-vacio">No hay nada listo sin fecha.</div>}
-      {juntarTalles(v.sin_fecha).map((e) => {
-        const ss = e.k === 'uno' ? [e.x] : e.xs, s = ss[0];
-        const que = e.k === 'uno' ? cantidad(s) : `${cantidad({ cantidad: ss.reduce((n, x) => n + (x.cantidad ?? 0), 0), articulo: s.producto || s.articulo })} (${textoTalles(ss)})`;
+  const fila = (t: TarjetaListo) => {
+        const tarde = !!t.fecha && t.fecha < v.hoy;
+        // Una prenda en varios talles es un producto (talles.ts).
+        const que = juntarTalles(t.movs, (x) => `${x.grupo}|${x.dir ?? ''}`).map((e) => (e.k === 'uno' ? cantidad(e.x)
+          : `${cantidad({ cantidad: e.xs.reduce((n, x) => n + (x.cantidad ?? 0), 0), articulo: e.xs[0].producto || e.xs[0].articulo })} (${textoTalles(e.xs)})`)).filter(Boolean).join(' · ');
         return (
-          <div key={s.task_id} className="m-item">
-            <div className="m-item-txt"><b>{lindo(s.cliente) || `PDV ${s.npdv}`}</b><small className="muted">PDV {s.npdv ?? '—'} · {que}</small></div>
-            {v.puede_editar && <button type="button" className="btn sm" onClick={() => setElegir(ss)}><Icon name="calendar" size={14} />Poner día</button>}
+          <div key={t.key} className="m-item">
+            <div className="m-item-txt"><b>{t.titulo}</b><small className="muted">{t.pdv}{t.fecha ? ' · ' : ''}<span className={tarde ? 'overdue' : undefined}>{t.fecha ? `${diaCorto(t.fecha)}${tarde ? ' · atrasado' : ''}` : ''}</span>{(t.movs[0].partes ?? 1) > 1 && ` · Entrega ${t.movs[0].parte} de ${t.movs[0].partes}`}</small>
+              {que && <small className="muted">{que}</small>}
+              {t.ademas.length > 0 && <small className="muted">Otra parte: {porDia(t.ademas).map((d) => `${diaCorto(d.fecha)} (${d.texto})`).join(' · ')}</small>}</div>
+            {v.puede_editar && <button type="button" className="btn sm" onClick={() => setElegir(t)}><Icon name="calendar" size={14} />{t.fecha ? 'Cambiar día' : 'Poner día'}</button>}
           </div>
         );
-      })}
-      {elegir && <HojaDia desde={hoyIso()} actual="" onClose={() => setElegir(null)} onElegir={(f) => void poner(elegir.map((x) => x.task_id), f, elegir[0].npdv ?? '—')} />}
-    </section>
+      };
+  return (
+    <>
+      {!ts.length && <section className="m-sec" aria-label="Listos para entregar"><div className="m-vacio">No hay nada listo fuera de esta semana.</div></section>}
+      {sin.length > 0 && <section className="m-sec m-sin-fecha" aria-label="Listos sin fecha">
+        <div className="m-sec-cab"><h2>Sin fecha</h2><span className="muted small">{sin.length}</span></div>{sin.map(fila)}</section>}
+      {con.length > 0 && <section className="m-sec" aria-label="Listos con fecha de otra semana">
+        <div className="m-sec-cab"><h2>Con fecha de otra semana</h2><span className="muted small">{con.length}</span></div>{con.map(fila)}</section>}
+      {elegir && <HojaDia desde={hoyIso()} actual={elegir.fecha} onClose={() => setElegir(null)} onElegir={(f) => void poner(elegir, f)} />}
+    </>
   );
 }
 

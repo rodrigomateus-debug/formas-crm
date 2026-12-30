@@ -1,6 +1,7 @@
 import { BENEFICIO, esBeneficio } from '../beneficiosRegla';
 import { ChipBeneficio } from '../components';
 import { Beta } from '../beta';
+import { MarcasPendientes } from './Marcas';
 import { tieneSeccion } from '../../../src/empresa';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -9,6 +10,7 @@ import {
   http, qs, useMeta, esVentas, esMarketing, esOperaciones, ladoComercial, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, fmtMoneyExact, fmtDate, fmtHaceDias, fmtFechaCorta, diasDesde, FECHAS_HACE_DIAS, recordUrl, Icon, Cargando, defaultPipeline, TagChips, vuelveALaLista,
   type Activity, type CrmRecord, type Filter, type ObjectType, unidadesDe, unidadDeEmpresa, origenUnidad, unidadDeEquipo, type UnidadKey,
   soloMira, SIN_CREAR_PEDIDOS,
+  fmtNumber,
 } from '../lib';
 import { MarcasRelacion } from '../relacionMarcas';
 import { ChipFiltro, opcionMenu } from '../botones';
@@ -28,6 +30,7 @@ import { AnterioresCelda, AnterioresFilter, PROP_ANTERIORES, anterioresDe, conAn
 import { Select } from '../Select';
 import { BotonColapsar, hayAbiertos } from '../vistaControles';
 import { siFestejaPedido } from '../Chispin';
+import { EMPRESA_RESUMEN } from '../../../src/empresaResumen';
 import { BarraVista, MenuFija, PestanaNombre, ViewMenu, nombreFija, useDefectoFijas, type CrearVista } from '../vistas';
 import { type AdjuntosPedido, type ProduccionPedido, CeldaOc, CeldaProduccion, CeldaResponsable, FilasProductos, FlechaPedido, PREF_PRODUCTOS, productosCerradosAca, recordarProductosAca, useEsperaCorta, useProduccionPedidos, useProductosAbiertos } from './PedidosProductos';
 
@@ -36,7 +39,7 @@ const PIPE_KEY = 'crm.deals.pipeline';
 const UNIDAD = tieneSeccion('deals') ? ['__unidad'] : [];   // las unidades de negocio son de Formas
 const DEFAULT_COLUMNS: Record<ObjectType, string[]> = {
   contact: ['email', 'phone', '__company', 'owner_id', ...UNIDAD, 'lifecyclestage', 'notes_last_updated', 'createdate'],
-  company: ['domain', 'owner_id', ...UNIDAD, 'estado_cliente', 'fecha_ultima_compra', 'compra_12m_usd', 'saldo_vencido', 'notes_last_updated'],
+  company: ['owner_id', 'estado_cliente', 'fecha_ultima_compra', 'compra_12m_usd', 'compra_historica_usd', 'por_recuperar_usd', 'saldo_vencido', ...UNIDAD, 'domain', 'notes_last_updated'],
   deal: ['dealstage', 'amount', '__company', 'closedate', 'owner_id', '__unidad', 'notes_last_updated', 'createdate'],
   order: ['pdv_finnegans', 'fecha_pedido', 'hs_pipeline_stage', '__produccion', '__responsable', '__oc', 'unidad_de_negocio', 'hs_total_price', 'owner_id'],
 };
@@ -55,7 +58,7 @@ const conFechaCreacion = (t: ObjectType, v: ViewConfig): ViewConfig => {
   return columns === v.columns ? v : { ...v, columns };
 };
 // El perfil de quien mira (lo pone IndexFor al dibujarse): las columnas por defecto de Pedidos dependen de él.
-const perfil = { ventas: false };
+const perfil = { ventas: false, listado: false };
 const columnasPorDefecto = (t: ObjectType) => (t === 'order' && perfil.ventas ? PEDIDOS_VENTAS : DEFAULT_COLUMNS[t]);
 
 // `owner` es de las vistas viejas (un solo propietario); ahora van `owners` (varios) y `dates` (filtros rápidos de fecha).
@@ -120,12 +123,12 @@ export function gruposDeVista(v: ViewConfig, type: ObjectType) {
 // Pedidos: el buscador también mira los productos de cada pedido (idea de Lara, 23/12/2026).
 const porProducto = (type: ObjectType, q: string) => (type === 'order' && q ? 1 : undefined);
 const urlLista = (type: ObjectType, q: string, groups: Filter[][], c: ViewConfig, limit: number, offset: number) => `/records/${type}${qs({
-  q, por_producto: porProducto(type, q), groups: groups.length ? groups : undefined, sort: c.sort, dir: c.dir, limit, offset, with: c.columns.includes('__company') ? 'company' : undefined,
+  q, por_producto: porProducto(type, q), groups: groups.length ? groups : undefined, sort: c.sort, dir: c.dir, limit, offset, listado: type === 'company' ? 1 : undefined, with: c.columns.includes('__company') ? 'company' : undefined,
 })}`;
 function loadLocal(t: ObjectType): ViewConfig {
   try {
     const v = JSON.parse(localStorage.getItem(storeKey(t)) ?? '');
-    if (v && Array.isArray(v.columns)) return withOwners(t === 'order' ? conColumnaFecha(conColumnaOc(columnasVentas(conColumnaProduccion(conFechaCreacion(t, v))))) : relacionConImpresores(t, v));
+    if (v && Array.isArray(v.columns)) return withOwners(t === 'order' ? conColumnaFecha(conColumnaOc(columnasVentas(conColumnaProduccion(conFechaCreacion(t, v))))) : t === 'company' ? conColumnasCompras(relacionConImpresores(t, v)) : relacionConImpresores(t, v));
   } catch { /* sin vista guardada */ }
   return { groups: [], columns: columnasPorDefecto(t), sort: 'hs_lastmodifieddate', dir: 'desc' };
 }
@@ -149,7 +152,7 @@ function conColumnaOc(v: ViewConfig): ViewConfig {
 }
 // «Fecha de creación» (18/12/2026): se suma una sola vez, después del PDV (o primera), en «Todos» y «Míos» de este navegador.
 const conColumnaFecha = (v: ViewConfig) => conColumnaUnaVez(v, 'fecha_pedido', 'crm.view.order.fecha-creacion', ['pdv_finnegans']);
-// Una columna nueva de Pedidos se suma una sola vez en «Todos» y «Míos» de este navegador, después de la primera de
+// Una columna nueva se suma una sola vez en «Todos» y «Míos» de este navegador, después de la primera de
 // `despuesDe` que esté. Si después la quitan, no vuelve.
 function conColumnaUnaVez(v: ViewConfig, col: string, clave: string, despuesDe: string[]): ViewConfig {
   try {
@@ -161,6 +164,16 @@ function conColumnaUnaVez(v: ViewConfig, col: string, clave: string, despuesDe: 
   columns.splice(i + 1, 0, col);
   return { ...v, columns };
 }
+// Empresas: lo que compró en total y lo que se puede recuperar (30/12/2026), una sola vez, al lado de lo que compró en 12 meses.
+// Se guarda en el navegador, así siguen estando la próxima vez. «Todos» y «Míos» guardadas por cada uno, en la migración 0248.
+function conColumnasCompras(v: ViewConfig): ViewConfig {
+  const n = conColumnaUnaVez(conColumnaUnaVez(v, 'compra_historica_usd', 'crm.view.company.compra-total', ['compra_12m_usd', 'fecha_ultima_compra']),
+    'por_recuperar_usd', 'crm.view.company.por-recuperar', ['compra_historica_usd', 'fecha_ultima_compra']);
+  if (n !== v) try { localStorage.setItem(storeKey('company'), JSON.stringify(n)); } catch { /* sin almacenamiento */ }
+  return n;
+}
+// Importes de compras que llevan al lado cuántos pedidos son.
+const PEDIDOS_DE: Record<string, string> = { compra_12m_usd: 'pedidos_12m', compra_historica_usd: 'cantidad_de_compras' };
 // Las vendedoras que ya tenían sus columnas de Pedidos pasan una sola vez a las de su pantallazo: sin «PDV Finnegans» ni
 // «Unidad de negocio», y con «Cobro y papeles» al lado de «Producción». Lo que cambien después queda.
 const VENTAS_PASADA = 'crm.view.order.ventas';
@@ -191,7 +204,9 @@ function conColumnaProduccion(v: ViewConfig): ViewConfig {
   return { ...v, columns };
 }
 // «Todos» o «Míos» recién abiertas: sus columnas y orden, sin filtros (Míos, con el propietario «yo»).
-const limpia = (t: ObjectType, k: string): ViewConfig => ({ ...loadLocal(t), q: undefined, ...SIN_FILTROS, owners: k === 'mine' ? ['me'] : [], productos: undefined });
+// «Todos» de Empresas, para quien ve el listado completo (alcance.ts): todas de verdad, también proveedores y las demás.
+const relacionFija = (t: ObjectType, k: string) => (t === 'company' && k === 'all' && perfil.listado ? { relacion: [] as string[] } : {});
+const limpia = (t: ObjectType, k: string): ViewConfig => ({ ...loadLocal(t), q: undefined, ...SIN_FILTROS, ...relacionFija(t, k), owners: k === 'mine' ? ['me'] : [], productos: undefined });
 // Una vista guardada; lo que no tenga guardado (anchos, por ejemplo) sale de «Todos».
 const deVista = (t: ObjectType, v: SavedView): ViewConfig => conFechaCreacion(t, withOwners({ ...loadLocal(t), q: undefined, ...SIN_FILTROS, ...v.config }));
 
@@ -217,6 +232,7 @@ function IndexFor({ type }: { type: ObjectType }) {
   const sinCrearPedidos = type === 'order' && !meta.crea_pedidos;   // los pedidos vienen de Finnegans (pedidosAMano.ts)
   const soloMiraEmpresas = esOperaciones(meta.me);   // Producción y Logística en Empresas: solo proveedores e impresores, para mirar
   perfil.ventas = esVentas(meta.me);
+  const listado = perfil.listado = type === 'company' && !!meta.listado_empresas;   // ve todas las empresas y de quién es cada una
   const toast = useToast();
   const [params, setParams] = useSearchParams();
   // Las vistas guardadas quedan también en este navegador (de cada usuario): al entrar se abre enseguida la primera pestaña
@@ -234,7 +250,7 @@ function IndexFor({ type }: { type: ObjectType }) {
   const views = { ...viewsRes, data: viewsRes.data ?? vistasAca };
   // «Todos» y «Míos» como los guardó cada uno («Guardar» parado en esas pestañas); sin nada guardado, limpias.
   const defectos = useDefectoFijas<ViewConfig>(type);
-  const deFija = (k: string): ViewConfig => { const d = defectos.leer(k); return d ? conFechaCreacion(type, withOwners({ ...loadLocal(type), q: undefined, ...SIN_FILTROS, ...d })) : limpia(type, k); };
+  const deFija = (k: string): ViewConfig => { const d = defectos.leer(k); return d ? conFechaCreacion(type, withOwners({ ...loadLocal(type), q: undefined, ...SIN_FILTROS, ...relacionFija(type, k), ...d })) : limpia(type, k); };
   // Orden de las pestañas: el de cada usuario (viene en /meta) o, recién arrastradas, el nuevo.
   const [ordenGuardado, setOrdenGuardado] = useState<string[] | null>(() => ordenNuevo.get(type) ?? meta.orden_vistas?.[type]?.map(String) ?? null);
   const comercial = ladoComercial(meta.me);
@@ -411,6 +427,8 @@ function IndexFor({ type }: { type: ObjectType }) {
   const productos = useProductosAbiertos(PREF_PRODUCTOS.table, { cerrados: cfg.productos ? cfg.productos === 'cerrados' : prodAca[mode], todos: todosProductos });
   const columns = useMemo(() => {
     const base = type === 'deal' && pipelineSel === 'all' && !cfg.columns.includes('pipeline') ? ['pipeline', ...cfg.columns] : cfg.columns;
+    // Empresas: de quién es cada una se ve siempre, aunque la vista guardada no tenga la columna (Ro, 30/12/2026).
+    if (listado && !base.includes('owner_id')) return ['owner_id', ...base];
     if (type !== 'order' || mode !== 'table' || productos.cerrados) return base;
     const cols = [...base];
     const poner = (col: string, despuesDe: string[]) => {
@@ -422,7 +440,7 @@ function IndexFor({ type }: { type: ObjectType }) {
     poner('__responsable', ['__produccion', 'hs_pipeline_stage']);
     poner('__oc', ['__responsable']);
     return cols;
-  }, [type, pipelineSel, cfg.columns, mode, productos.cerrados]);
+  }, [type, pipelineSel, cfg.columns, mode, productos.cerrados, listado]);
 
   type ListRes = { results: RegistroLista[]; total: number };
   // Pedir solo la pestaña elegida. useAsync recuerda las que se visitaron para volver al instante,
@@ -433,6 +451,12 @@ function IndexFor({ type }: { type: ObjectType }) {
   const sinLista = mode === 'board' || sinVista;
   const list = useAsync(() => (sinLista ? Promise.resolve(undefined as unknown as ListRes) : http<ListRes>('GET', listUrl)),
     [type, dq, JSON.stringify(groups), cfg.sort, cfg.dir, page, pageSize, cfg.columns.includes('__company'), sinLista], sinLista ? undefined : listUrl);
+
+  // Parada en «Míos» (o con un filtro) y buscando: si la empresa está en el listado completo y no acá, se avisa, para que no
+  // parezca que no existe.
+  const soloMias = listado && (cfg.owners ?? []).length > 0;
+  const recortada = listado && (viewGroups.length > 0 || soloMias);
+  const enTotal = useAsync(() => (recortada && dq.trim().length > 1 ? http<ListRes>('GET', `/records/company${qs({ q: dq, listado: 1, limit: 1 })}`) : Promise.resolve(undefined as unknown as ListRes)), [recortada, dq]);
 
   const [, startTransition] = useTransition();
   // Al tocar una pestaña se marca enseguida; el resto (filtros, link, tablero o tabla) va después, sin trabar la pantalla.
@@ -546,7 +570,9 @@ function IndexFor({ type }: { type: ObjectType }) {
   // Los pedidos de la página que tienen productos: de ellos sale si el botón dice «Colapsar» o «Expandir».
   const conProds = esPedidos ? rows.filter((r) => prod[r.id]?.articulos.length) : [];
   const prodsAbiertos = hayAbiertos(conProds, productos.abierto, !productos.cerrados);
-  const allSel = rows.length > 0 && rows.every((r) => selected.has(r.id));
+  // Las empresas en resumen no se seleccionan: no se pueden editar.
+  const elegibles = rows.filter((r) => !r.ajeno);
+  const allSel = elegibles.length > 0 && elegibles.every((r) => selected.has(r.id));
 
   const resize = useColumnResize(cfg.widths, (widths) => setCfg((c) => ({ ...c, widths })));
   // Pedidos sin negocio, para control (un pedido va en un solo negocio): es un filtro común sobre «Negocios asociados», así
@@ -615,7 +641,7 @@ function IndexFor({ type }: { type: ObjectType }) {
     <QuickFilterBar type={type} propios={propios} terminados={terminados} owners={cfg.owners ?? []} dates={cfg.dates ?? {}} tags={cfg.tags ?? []} unidades={cfg.unidades ?? []} relacion={cfg.relacion} extra={cfg.groups.length > 0}
       onOwners={(owners) => setCfg((c) => ({ ...c, owners }))} onDates={(dates) => setCfg((c) => ({ ...c, dates }))} onTags={(tags) => setCfg((c) => ({ ...c, tags }))}
       onUnidades={(unidades) => setCfg((c) => ({ ...c, unidades }))} onRelacion={(relacion) => setCfg((c) => ({ ...c, relacion }))}
-      onClear={() => setCfg((c) => ({ ...c, owners: [], dates: {}, tags: [], unidades: [], groups: [], relacion: undefined, cerrados: undefined }))}
+      onClear={() => setCfg((c) => ({ ...c, owners: [], dates: {}, tags: [], unidades: [], groups: [], relacion: listado ? [] : undefined, cerrados: undefined }))}
       filtros={<button className={`btn qf-btn${nFilters ? ' on' : ''}`} onClick={() => setShow('filters')}><Icon name="filter" size={16} />Filtros{nFilters ? ` (${nFilters})` : ''}</button>}
       chips={cfg.groups.flatMap((g, gi) => g.map((f, fi) => (
         <span key={`${gi}-${fi}`} className="chip on">{gi > 0 && fi === 0 ? 'o ' : ''}{describeFilter(meta, type, f)}
@@ -630,6 +656,7 @@ function IndexFor({ type }: { type: ObjectType }) {
   const nombrar = { tipo: type, abierta: activeSaved, actual: current, onCerrar: () => setCrear(''),
     onCreada: (id: number) => { views.reload(); setActiveView(String(id)); setCfgDe(String(id)); setParams((p) => { p.set('v', String(id)); return p; }, { replace: true }); }, onRenombrada: () => views.reload() };
   const nTotal = mode === 'board' ? boardTotal ?? null : list.data?.total ?? null;
+  const masEnTotal = nTotal == null || !enTotal.data ? 0 : enTotal.data.total - nTotal;
   const pager = (
     <div className="pager">
       <span>Por página</span>
@@ -665,6 +692,7 @@ function IndexFor({ type }: { type: ObjectType }) {
             <button type="button" className={mode === 'board' ? 'on' : ''} aria-pressed={mode === 'board'} onClick={() => setMode('board')}><Icon name="board" size={14} />Tablero</button>
           </div>
         )}
+        {type === 'company' && <MarcasPendientes />}
         {type === 'deal' && <CotizacionesSinNegocio onChange={() => { list.reload(); setBoardKey((k) => k + 1); }} />}
         {/* Perfil Ventas: no importa ni exporta listas (cuida la base de clientes). Exportar está en la barra de abajo. */}
         {/* Perfil Marketing: importa contactos y empresas; crea también negocios (src/worker/alcance.ts). */}
@@ -710,11 +738,16 @@ function IndexFor({ type }: { type: ObjectType }) {
           : <button className="tab add" onClick={() => setCrear('nueva')}>+ Agregar vista</button>}
       </div>
 
+      {listado && soloMias && !dq && activeView === 'mine' && <p className="muted small emp-nota">Estás viendo solo tus empresas. <button type="button" className="link-btn" onClick={() => applyView('all')}>Ver todas y de quién es cada una</button></p>}
+      {listado && !!dq && masEnTotal > 0 && <p className="small emp-nota" role="status">
+        {masEnTotal === 1 ? 'Hay 1 empresa más' : `Hay ${masEnTotal.toLocaleString('es-AR')} empresas más`} con «{dq}» fuera de esta vista.
+        <button type="button" className="link-btn" onClick={() => { applyView('all'); startTransition(() => { setCfg({ ...limpia(type, 'all') }); setQ(dq); }); }}>Buscar en todas</button></p>}
+
       {/* Siempre montada: el resultado de una operación en lote queda a la vista aunque se limpie la selección. */}
       {(
         <BulkBar type={type} sel={{ ids: selected, all: selAll }} total={mode === 'board' ? boardTotal : list.data?.total}
           query={mode === 'board' ? { q: dq, groups: viewGroups, ...(type === 'deal' ? { pipeline: boardPipeline, closed_days: closedDays } : {}) } : { q: dq, groups }}
-          onSelectAll={() => setSelAll(true)} onClear={() => setSelected(new Set())}
+          onSelectAll={listado ? undefined : () => setSelAll(true)} onClear={() => setSelected(new Set())}
           onDone={() => { setSelected(new Set()); list.reload(); setBoardKey((k) => k + 1); }} />
       )}
       {sinVista ? <Cargando /> : mode === 'board' && type === 'deal' ? <Board closedDays={closedDays} vacias={!!cfg.vacias} onVacias={(vacias) => setCfg((c) => ({ ...c, vacias }))} pipelineId={boardPipeline} openId={preview?.id} onOpen={setPreview} selected={selected} onSelect={toggleSel} onTotal={setBoardTotal} onResumen={setBoardResumen} onCreate={createIn} reloadKey={boardKey} q={dq} groups={viewGroups}
@@ -739,10 +772,10 @@ function IndexFor({ type }: { type: ObjectType }) {
           <table className="grid grid-list">
             <thead>
               <tr>
-                <th className="check nosort"><input type="checkbox" aria-label="Seleccionar todo" checked={allSel} onChange={() => setSelected(allSel ? new Set() : new Set(rows.map((r) => r.id)))} /></th>
+                <th className="check nosort"><input type="checkbox" aria-label="Seleccionar todo" checked={allSel} onChange={() => setSelected(allSel ? new Set() : new Set(elegibles.map((r) => r.id)))} /></th>
                 <th className="namecol" onClick={() => sortBy('__name')}>Nombre{['name', OBJECTS[type].nameProp].includes(cfg.sort) && <span className="sort-ind">{cfg.dir === 'asc' ? '▲' : '▼'}</span>}{resize.handle('__name')}</th>
                 {columns.map((col, i) => (
-                  <th key={col} className={`${col.startsWith('__') ? 'nosort' : ''} has-menu${['number', 'currency'].includes(propOf(meta, type, col)?.type ?? '') ? ' numcol' : ''}`} onClick={() => !col.startsWith('__') && sortBy(col)}>
+                  <th key={col} className={`${col.startsWith('__') ? 'nosort' : ''} has-menu${['number', 'currency'].includes(propOf(meta, type, col)?.type ?? '') ? ' numcol' : ''}`} title={type === 'company' ? propOf(meta, type, col)?.description || undefined : undefined} onClick={() => !col.startsWith('__') && sortBy(col)}>
                     {label(col)}{cfg.sort === col && <span className="sort-ind">{cfg.dir === 'asc' ? '▲' : '▼'}</span>}
                     <ColMenu label={label(col)} sortable={!col.startsWith('__')} filterable={!col.startsWith('__')}
                       first={i === 0} last={i === columns.length - 1}
@@ -803,7 +836,7 @@ const FilaLista = memo(function FilaLista({ type, r, columns, seleccionada, enVi
   return (
     <>
       <tr className={`${seleccionada ? 'sel' : ''}${abierto ? ' ped-con-arts' : ''}`}>
-        <td className="check"><input type="checkbox" aria-label={`Seleccionar ${r.name}`} checked={seleccionada} onChange={() => toggleSel(r.id)} /></td>
+        <td className="check">{!r.ajeno && <input type="checkbox" aria-label={`Seleccionar ${r.name}`} checked={seleccionada} onChange={() => toggleSel(r.id)} />}</td>
         <td className="name">{type === 'company' || type === 'contact'
           ? <Link to={recordUrl(type, r.id)} className="with-logo" title={r.name}><Avatar name={r.name} type={type} domain={r.props.domain} email={r.props.email} /><span className="ellipsis">{r.name}</span><MarcasRelacion props={r.props} small sinSoloCliente />
             {/* Intermediario de compra (intermediarios.ts): compra a nombre de marcas, su venta es de ellas. */}
@@ -812,7 +845,9 @@ const FilaLista = memo(function FilaLista({ type, r, columns, seleccionada, enVi
           : <Link to={recordUrl(type, r.id)} title={r.name}>{r.name}</Link>}
           <button className="btn sm peek" onClick={() => setPreview(r.id)}>Vista previa</button>
           {esPedidos && <LlevaProducto r={r} aLaVista={abierto ? p?.articulos.map((a) => a.nombre) : undefined} />}</td>
-        {columns.map((col) => (col === '__company'
+        {columns.map((col) => (r.ajeno && col !== '__unidad' && !(EMPRESA_RESUMEN as readonly string[]).includes(col)
+          ? <td key={col} className={`celda-reservada${['number', 'currency'].includes(propOf(meta, type, col)?.type ?? '') ? ' numcell' : ''}`} title="Lo ve quien tiene asignada la empresa"><Icon name="lock" size={13} /></td>
+          : col === '__company'
           ? <td key={col}>{r.company ? <Link to={recordUrl('company', r.company.id)}>{r.company.name}</Link> : <span className="muted">—</span>}</td>
           : col === '__tags' ? <td key={col}><TagChips meta={meta} ids={r.tags} small />{!r.tags?.length && <span className="muted">—</span>}</td>
           : col === '__unidad' ? <UnidadCell key={col} type={type} record={r} onSaved={(nr) => guardarCelda(r.id, nr)} />
@@ -860,7 +895,10 @@ function EditCell({ type, record, col, onSaved, display, tip }: { type: ObjectTy
     // «Última compra»: los días que pasaron primero y la fecha abreviada al lado, en gris; la completa al pasar el mouse.
     : type === 'company' && FECHAS_HACE_DIAS.has(col) && diasDesde(record.props[col]) != null
       ? <span className="hace-dias"><span>{fmtHaceDias(record.props[col])}</span> <span className="muted">· {fmtFechaCorta(record.props[col])}</span></span>
+    : type === 'company' && PEDIDOS_DE[col] && record.props[col] != null && record.props[PEDIDOS_DE[col]] != null
+      ? <span className="hace-dias">{formatValue(meta, type, col, record.props[col], record.props)} <span className="muted">· {fmtNumber(record.props[PEDIDOS_DE[col]])} ped.</span></span>
     : prop?.type === 'owner' && record.props[col] ? <UserChip id={record.props[col]} />
+    : type === 'company' && col === 'owner_id' ? <span className="muted">Sin asignar</span>
     : prop?.type === 'phone' && record.props[col] ? <WhatsAppLink phone={record.props[col]} />
     : formatValue(meta, type, col, record.props[col], record.props) || <span className="muted">—</span>;
   // Montos abreviados en la celda; la cifra exacta, al pasar el mouse.
@@ -871,7 +909,7 @@ function EditCell({ type, record, col, onSaved, display, tip }: { type: ObjectTy
   if (col === 'estado_entrega' && record.props[col]) return <td title={record.props.falta_entregar ? `Falta: ${record.props.falta_entregar}` : undefined}><EstadoEntrega value={record.props[col]} /></td>;
   // Números y montos alineados a la derecha, como en la tabla del Design System.
   const numeric = !!prop && ['number', 'currency'].includes(prop.type);
-  if (soloMira(meta) || !prop || prop.read_only || col === 'pipeline') return <td title={exact} className={numeric ? 'numcell' : undefined}>{shown}</td>;
+  if (record.ajeno || soloMira(meta) || !prop || prop.read_only || col === 'pipeline') return <td title={exact} className={numeric ? 'numcell' : undefined}>{shown}</td>;
   const instant = ['owner', 'enum', 'bool'].includes(prop.type) || col === 'dealstage';
   const open = (e: React.MouseEvent) => { setVal(record.props[col]); setAt((e.currentTarget.closest('td') as HTMLElement).getBoundingClientRect()); };
   const save = async (v: unknown) => {

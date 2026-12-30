@@ -17,7 +17,7 @@ import { requireRole, canWrite, esDeFormas, esSuperadmin, firmaCodigo, mailInter
 import { Meta, catalogoInicio, type Property } from './meta';
 import {
   archiveRecords, buildWhere, conCoincidencia, createRecord, getRow, mergeRecords, ORDER_ANULADO, restoreRecord, rowToRecord, searchRecords, sqlFor, tagsFor, tagSql, updateRecord,
-  type CrmRecord, type Filter, type RecordRow, type SearchParams, UNIDADES, unidadesDeContactos, ORDER_READY } from './records';
+  resumenDeEmpresa, type CrmRecord, type Filter, type RecordRow, type SearchParams, UNIDADES, unidadesDeContactos, ORDER_READY } from './records';
 import { associate, associationsOf, dissociate } from './associations';
 import { createActivity, getActivity, listTasks, timeline, unlinkActivity, updateActivity, type ActivityInput } from './activities';
 import { autoAssociateCompany } from './upsert';
@@ -46,11 +46,12 @@ import { cambiarTipo } from './servicios';
 import { numeroPdv, vincularNegocio } from './vinculos';
 import { pedidosParaNegocio } from './pdvNegocio';
 import { pedidosDuplicados } from './pedidosfin';
-import { cargarReferido, listarReferidos, pipelineDe } from './referidos';
+import { cargarReferido, pipelineDe, referidosDeFicha } from './referidos';
 import { PROP_ANTERIORES, detallePropietarios, drenarCola, encolarDondeOwner } from './propietarios';
 import { asignarRazon, razonSocialDe, resolverEmpresa } from './razones';
 import { cambiarClienteFinalNegocio, cambiarClienteFinalPedido, intermediarioDe, listaIntermediarios, pedidoDelHub, soloNumero, vistaEmpresa as vistaIntermediarios, vistaNegocio as vistaClienteFinalNegocio, vistaPedido as vistaClienteFinalPedido } from './intermediarios';
 import { cambiarModo, empresaDeGrupo, empresaDeRazon, grupoIdDe, grupoPorId, listaGrupos, quitarRelacion, registrosDelGrupo, renombrar, vistaGrupo, type Modo } from './grupos';
+import { PROPS_COMPRAS } from './clientes';
 import { archivoDeJson, quitarAdjuntoEncargo, servirAdjuntoEncargo, subirAdjuntoEncargo } from './encargoAdjuntos';
 import { adjunto, bandeja, internos, borrarMensaje, conversacion, editarMensaje, escribir, marcarLeido, marcarNoLeido, quitarAdjunto, reaccionar, seguir, seVe, subirAdjunto } from './conversacion';
 import { marcarNotificaciones, notificaciones } from './notificaciones';
@@ -77,7 +78,8 @@ import { escribirSecuencia } from './secuenciasIa';
 import { porComercial } from './secuenciasResultados';
 import { escribirSeguimiento, listarSeguimientos, mandarSeguimiento, verSeguimiento as verSeguimientoSecuencia } from './secuenciasSeguir';
 import { cambiarMarketing, cambiarPermisoPorDefecto, darDeBaja, permisoPorDefecto, verPermisoPorDefecto, importarSupresion, listaSupresion, marketingDe, revisarEmails, temasConfig, BASES, TEXTO_CONFIRMACION, type CambioMarketing } from './marketing';
-import { actualizarLogo, elegidosDe, elegirLogo, empresaDe, logoPorId, logosDe, quitarLogo, subirLogo } from './logos';
+import { actualizarLogo, elegidosDe, elegirLogo, empresaDe, logoPorId, logosYMarcas, quitarLogo, subirLogo } from './logos';
+import { cambiarMarcas, imagenDeLogo, juntas, marcaPorId, marcasDe, pendientesDe, ponerImagen, proponerMarcas, propuestasDe, quitarMarca, renombrarMarca, servirImagen } from './marcas';
 import { usarDeAntes, verUsadosAntes } from './usadosAntes';
 import { anotarRespuesta, envioPorId, esperandoCliente, mandarAlCliente, paraElCliente } from './bocetosCliente';
 import { actualizarBoceto, bocetoDesdeAdjunto, bocetoPorId, buscarBocetos, bocetosDe, bocetosDeNegocios, datosDeBoceto, quitarBoceto, subirBoceto, usarEnPedido } from './bocetos';
@@ -111,7 +113,8 @@ import { direccionesDe, guardarDirecciones, mapsConfigurado, sugerencias, type G
 import { adjuntosDePedidos, produccionDePedidos } from './pedidosprod';
 import { festejosDePedidos } from './festejos';
 import { cierresPendientes, siguienteCierre, terminarCierre } from './festejosCierres';
-import { assertActividadVisible, assertVisible, atiende, profileDeLista, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, esVentas, gerenciaDe, idsVisibles, ladoComercial, ladoOperaciones, nombrePerfil, perfilesDe, propietariosPedidos, restringido, soloLogistica, sinVentas, VE, esDeposito } from './alcance';
+import { empresaDeQuien, resumenEmpresa } from './empresasListado';
+import { assertHistorial, EMPRESA_RESUMEN, sinHistorial, veListadoEmpresas, assertActividadVisible, assertVisible, atiende, profileDeLista, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, esVentas, gerenciaDe, idsVisibles, ladoComercial, ladoOperaciones, nombrePerfil, perfilesDe, propietariosPedidos, restringido, soloLogistica, sinVentas, VE, esDeposito } from './alcance';
 import { origenDePedido } from './sobrecargaCuenta';
 import { anotarLectura, type OrigenLectura } from './lecturaFichas';
 import { datosRotulos, hojaRotulos } from './rotulos';
@@ -119,12 +122,14 @@ import { agregarAEmpresa, agregarDesdeRotulo, filaPide, guardarDeRotulo, olvidar
 import { aprendeDeEmpresa, contestarDeEmpresa, contestarDeRotulo, filaRespuesta, quitarRespuesta, sabeDePedido } from './clienteAprende';
 import { leerCodigos } from './clienteLee';
 import { cambiarDato, empezar as empezarInvestigacion, exigirInformacion, guardar as guardarInformacion, informacionDe } from './investigacion';
+import { cambiarDiaria, diariaDe, exigirDiaria, queTocaHoy } from './investigacionDiaria';
 import { buscarParaRotular, direccionesRotulador, direccionRotulador, expresosRotulador, hojaRotulador, nuevoExpreso, pdvParaRotular } from './rotulador';
 import { adjuntoDeposito, bocetoDeLaMesa, bultosDeposito, buscarPdv, chatDeposito, controlar, diaDeposito, fotoReal, escribirDeposito, leidoDeposito, MOTIVOS, paraVerificar, veDeposito, verAdjuntoDeposito, verificar } from './deposito';
 import { numeroWhatsapp } from './documentos';
 import { agenda, buscarDestinos, crearEncargo, diasDelDestino, editarEncargo, encargoPorId, guardarDestino, guardarRecorridosConfig, importarHistorial, listarEncargos,
   numerarRemito, recorridosConfig, remitoEgreso, remitoEgresoHtml, remitoHtml, sugerencias as sugerenciasRecorrido } from './recorridos';
 import { cotizacionesApi } from './cotizaciones';
+import { cotizadosApi, cotizadosDe } from './cotizados';
 import { stpConfigApi } from './stp';
 import { guardarNp, npDelPedido, puedeCargarNp } from './npproveedor';
 import { cargarOc, filaOc, numerarOc, ocsDelPedido, quitarOc, servirOc } from './ocCliente';
@@ -287,6 +292,7 @@ api.route('/', saludBaseApi);   // solidez de la base (saludBase.ts)
 api.route('/', inboundApi);   // LinkedIn: Inbound Tools y el permiso de cada persona (inbound.ts)
 api.route('/', linkedinChatsApi);   // las conversaciones de LinkedIn en la ficha y las sugeridas (linkedinResumen.ts)
 api.route('/', linkedinApi);   // la actividad de LinkedIn por comercial (linkedin.ts); después de inboundApi, que controla el perfil
+api.route('/', cotizadosApi);      // productos cotizados del negocio (cotizados.ts)
 api.route('/', cotizacionesApi);   // cotizaciones de formas.shop (cotizaciones.ts)
 api.route('/', stpConfigApi);   // la conexión con STP: claves y mails (stp.ts)
 api.route('/', bandejaApi);   // Prioridades: la bandeja de cada uno (bandeja.ts)
@@ -406,6 +412,8 @@ api.get('/meta', async (c) => {
     presencia: await presenciaPara(c.env, c.get('ctx')),
     // Los pedidos vienen de Finnegans (pedidosAMano.ts): sin la llave nadie ve «Crear pedido».
     crea_pedidos: permiteCrearPedidos(modoPedidos(prefs.pedidos), c.get('ctx')),
+    // Empresas: ve todas y de quién es cada una, y las que no son de su perfil, en resumen (alcance.ts).
+    listado_empresas: veListadoEmpresas(me),
     // Los Hubs de las otras empresas del grupo, para pasar de uno a otro.
     otros_hubs: otrosHubs(c.env, me),
   });
@@ -479,9 +487,9 @@ api.get('/avatar/:email', async (c) => {
 api.get('/records/:type', async (c) => {
   const type = assertType(c.req.param('type'));
   const meta = new Meta(c.env.DB);
-  const found = await searchRecords(c.env.DB, c.get('ctx'), type, parseSearch(c.req.query()), meta);
-  // Etiquetas de color de cada registro (si el objeto tiene).
-  const tagMap = await tagsFor(c.env.DB, c.get('ctx'), type, found.results.map((r) => r.id), meta);
+  const found = await searchRecords(c.env.DB, c.get('ctx'), type, { ...parseSearch(c.req.query()), listado: c.req.query('listado') === '1' }, meta);
+  // Etiquetas de color de cada registro (si el objeto tiene). Las empresas en resumen, sin etiquetas: salen de sus otros datos.
+  const tagMap = await tagsFor(c.env.DB, c.get('ctx'), type, found.results.filter((r) => !r.ajeno).map((r) => r.id), meta);
   let res = { ...found, results: found.results.map((r) => (tagMap.size ? { ...r, tags: tagMap.get(r.id) ?? [] } : r)) };
   // Unidad de negocio de los contactos: la de su empresa principal (la de las empresas se calcula con sus propios datos).
   if (type === 'contact' && res.results.length) {
@@ -574,7 +582,16 @@ api.post('/records/:type', async (c) => {
   return c.json(rowToRecord(await getRow(c.env.DB, row.id)), 201);
 });
 
-// Los ids de todo lo que coincide con un filtro, para «Seleccionar los N» (hasta 10.000).
+// Empresas: el resumen de una que no es del perfil de quien mira y de quién es, y «¿de quién es esta empresa?» (empresasListado.ts).
+api.get('/empresas/de-quien', async (c) => c.json(await empresaDeQuien(c.env.DB, c.get('ctx'), c.req.query('q') ?? '', num(c.req.query('limit')))));
+api.get('/empresas/:id/resumen', async (c) => {
+  const id = Number(c.req.param('id'));
+  if (!Number.isInteger(id)) throw new HttpError(404, 'No existe la empresa.');
+  return c.json(await resumenEmpresa(c.env.DB, c.get('ctx'), id));
+});
+
+// Los ids de todo lo que coincide con un filtro, para «Seleccionar los N» (hasta 10.000). De las empresas, solo las que ve
+// enteras: las que están en resumen no se seleccionan.
 api.get('/records/:type/ids', async (c) => {
   const type = assertType(c.req.param('type'));
   const meta = new Meta(c.env.DB);
@@ -613,7 +630,8 @@ api.get('/records/:type/:id', async (c) => {
     || (esMarketing(user) && row.owner_id != null && Number(row.owner_id) !== user.id))
     ? { de: (await c.env.DB.prepare('SELECT name FROM users WHERE id = ?').bind(row.owner_id).first<{ name: string }>())?.name ?? null } : null;
   return c.json({ record: { ...rowToRecord(row), tags }, associations: await associationsOf(c.env.DB, row.id, await hiddenPipelines(c.env.DB, c.get('ctx'), meta), c.get('ctx').user),
-    ...(produccion ? { produccion } : {}), ...(eliminado ? { eliminado } : {}), ...(soloVer ? { solo_ver: soloVer } : {}) });
+    ...(produccion ? { produccion } : {}), ...(eliminado ? { eliminado } : {}), ...(soloVer ? { solo_ver: soloVer } : {}),
+    ...(sinHistorial(user, row) ? { sin_historial: true } : {}) });
 });
 
 // Anular pedidos desde la pantalla (pedido de Rodrigo del 20/11/2026): antes de hacerlo se pide confirmación, con lo que
@@ -625,7 +643,7 @@ async function confirmarAnulacion(c: { env: Env; req: { header: (k: string) => s
   if (ctx.source !== 'crm' || ctx.user.role !== 'admin' || props?.hs_pipeline_stage !== ORDER_ANULADO || c.req.header('x-confirmar') === 'anular' || !ids.length) return;
   const db = c.env.DB;
   const pedidos = (await db.prepare(`SELECT id, name, json_extract(props, '$.pedido_finnegans') AS fin, json_extract(props, '$.url_clickup') AS cu FROM records
-    WHERE object_type = 'order' AND id IN (SELECT value FROM json_each(?)) AND COALESCE(json_extract(props, '$.hs_pipeline_stage'), '') != ?`)
+    WHERE +object_type = 'order' AND id IN (SELECT value FROM json_each(?)) AND COALESCE(json_extract(props, '$.hs_pipeline_stage'), '') != ?`)
     .bind(JSON.stringify(ids), ORDER_ANULADO).all<{ id: number; name: string; fin: string | null; cu: string | null }>()).results;
   if (!pedidos.length) return;
   const arts = (await db.prepare(`SELECT estado, COUNT(*) AS n FROM produccion WHERE es_pdv = 0 AND record_id IN (SELECT value FROM json_each(?)) GROUP BY estado`)
@@ -812,6 +830,7 @@ api.post('/records/:type/:id/merge', async (c) => {
 
 api.get('/records/:type/:id/history', async (c) => {
   const id = Number(c.req.param('id'));
+  await assertHistorial(c.env.DB, c.get('ctx').user, await registroVisible(c, id));
   const prop = c.req.query('prop');
   const { results } = await c.env.DB.prepare(
     `SELECT c.*, COALESCE(c.actor, u.name) AS user_name FROM changes c LEFT JOIN users u ON u.id = c.user_id WHERE c.record_id = ? ${prop ? 'AND c.prop = ?' : ''}
@@ -849,6 +868,7 @@ api.get('/records/:type/:id/timeline', async (c) => {
 
 api.get('/records/:type/:id/conversacion', async (c) => {
   const rec = await registroVisible(c, Number(c.req.param('id')));
+  await assertHistorial(c.env.DB, c.get('ctx').user, rec);
   const conv = await conversacion(c.env.DB, c.get('ctx'), rec.id, { desde: c.req.query('desde'), limite: num(c.req.query('limite')) });
   // Si puede marcar un archivo como la orden de compra del cliente: solo al abrirla, no en cada lectura de lo nuevo.
   if (rec.object_type !== 'order' || c.req.query('desde')) return c.json(conv);
@@ -857,6 +877,7 @@ api.get('/records/:type/:id/conversacion', async (c) => {
 api.post('/records/:type/:id/conversacion', async (c) => {
   canWrite(c.get('ctx'));
   const rec = await registroVisible(c, Number(c.req.param('id')));
+  await assertHistorial(c.env.DB, c.get('ctx').user, rec);
   const b = await c.req.json<{ body?: string; responde_a?: number | null; adjuntos?: number[]; interno?: boolean }>();
   return c.json(await escribir(c.env.DB, c.get('ctx'), rec.id, { body: b.body, responde_a: b.responde_a, adjuntos: b.adjuntos, interno: b.interno }), 201);
 });
@@ -943,9 +964,15 @@ api.get('/search', async (c) => {
   OBJECT_TYPES.forEach((t, i) => { out[t] = found[i].results; });
   // Perfil Ventas: los contactos y empresas que ya existen pero son de otra vendedora aparecen igual, sin abrirse y sin
   // sus datos (solo el nombre y de quién es), para que no los carguen de nuevo.
+  // Las empresas, con su resumen y quién la tiene (el listado completo, alcance.ts), también para Producción y Logística.
+  if (veListadoEmpresas(ctx.user)) {
+    const ya = new Set((out.company as CrmRecord[]).map((r) => r.id));
+    const todas = await searchRecords(c.env.DB, ctx, 'company', { q, limit: 20, noCount: true, listado: true, sort: 'name', dir: 'asc' });
+    out.company = [...(out.company as CrmRecord[]), ...todas.results.filter((r) => r.ajeno && !ya.has(r.id)).slice(0, 6)];
+  }
   if (ladoComercial(ctx.user)) {
     const admin: Ctx = { ...ctx, user: { ...ctx.user, profile: 'admin' as const, perfiles: null } };
-    for (const t of ['contact', 'company'] as const) {
+    for (const t of (veListadoEmpresas(ctx.user) ? ['contact'] : ['contact', 'company']) as Array<'contact' | 'company'>) {
       const todos = await searchRecords(c.env.DB, admin, t, { q, limit: 6, noCount: true });
       const propios = new Set((out[t] as CrmRecord[]).map((r) => r.id));
       const ajenos = todos.results.filter((r) => !propios.has(r.id)).slice(0, 3)
@@ -1010,6 +1037,16 @@ api.get('/grupos/empresa/:id', async (c) => {
   const id = Number(c.req.param('id'));
   await empresaVisible(c, id);
   return c.json(await vistaGrupo(c.env.DB, id, await hiddenPipelines(c.env.DB, c.get('ctx')), c.get('ctx').user));
+});
+
+// Historial de compras (docs/CLIENTES.md): los números de la empresa y año por año, y los de su grupo si se mide junto. Lo ve
+// quien ve la ficha entera; el resumen de una empresa ajena no lo trae.
+api.get('/records/company/:id/compras', async (c) => {
+  const rec = await empresaVisible(c, Number(c.req.param('id')));
+  const props = rowToRecord(rec).props as Record<string, unknown>;
+  const { grupo, anios } = await vistaGrupo(c.env.DB, rec.id, await hiddenPipelines(c.env.DB, c.get('ctx')), c.get('ctx').user);
+  return c.json({ empresa: { id: rec.id, name: rec.name }, compras: Object.fromEntries(PROPS_COMPRAS.map((k) => [k, props[k] ?? null])), anios,
+    grupo: grupo ? { id: grupo.id, nombre: grupo.nombre, compras: grupo.compras } : null });
 });
 
 api.get('/grupos/empresa/:id/registros', async (c) => {
@@ -1435,8 +1472,9 @@ api.get('/board', async (c) => {
     return c.json({ ids: results.map((r) => r.id) });
   }
   const withInfo = async (rows: RecordRow[]) => {
-    const [info, tags] = await Promise.all([cardInfo(db, rows.map((r) => r.id)), tagsFor(db, ctx, 'deal', rows.map((r) => r.id), meta)]);
-    return rows.map((r) => ({ ...rowToRecord(r), card: info.get(r.id), tags: tags.get(r.id) ?? [] }));
+    const ids = rows.map((r) => r.id);
+    const [info, tags, cotizados] = await Promise.all([cardInfo(db, ids), tagsFor(db, ctx, 'deal', ids, meta), cotizadosDe(db, ids)]);
+    return rows.map((r) => ({ ...rowToRecord(r), card: info.get(r.id), tags: tags.get(r.id) ?? [], cotizados: cotizados.get(r.id)?.productos }));
   };
   // «Cargar más» de una columna: las siguientes tarjetas de esa etapa.
   if (q.stage) {
@@ -1495,15 +1533,21 @@ api.get('/board-prop/:type', async (c) => {
   const filters: Filter[] = [...(extra.filters ?? [])];
   if (q.owner) filters.push({ prop: 'owner_id', op: q.owner === 'none' ? 'unknown' : 'eq', value: q.owner });
   const groups = extra.groups?.length ? extra.groups.map((g) => [...g, ...filters]) : undefined;
-  const { whereSql, binds, coincide } = await buildWhere(meta, ctx, type, { q: extra.q, filters, groups, porProducto: extra.porProducto });
+  // Empresas: el tablero muestra el listado completo, como la lista, si se agrupa por algo que está en el resumen.
+  const listado = q.listado === '1' && (EMPRESA_RESUMEN as readonly string[]).includes(propName);
+  const { whereSql, binds, coincide, entera } = await buildWhere(meta, ctx, type, { q: extra.q, filters, groups, porProducto: extra.porProducto, listado });
   const { expr } = await sqlFor(meta, type, propName);
+  const cols = `r.*${entera ? `, ${entera} AS entera` : ''}`;
+  const tarjeta = (r: RecordRow & { entera?: number }) => (entera && !r.entera ? resumenDeEmpresa(r) : rowToRecord(r));
   const perColumn = Math.min(Number(q.per_column) || 40, 200);
-  const order = await boardOrder(meta, type, q);
+  const orden = await boardOrder(meta, type, q);
+  // Con el listado completo, primero las que ve enteras (así el orden no dice nada de las que están en resumen).
+  const order = entera ? `${entera} DESC, CASE WHEN ${entera} THEN 0 ELSE r.name END, ${orden}` : orden;
   // «Cargar más» de una columna: las siguientes tarjetas con ese valor ('' es «Sin dato»).
   if (q.value !== undefined) {
-    const { results } = await db.prepare(`SELECT r.* FROM records r WHERE ${whereSql} AND COALESCE(CAST(${expr} AS TEXT), '') = ?
+    const { results } = await db.prepare(`SELECT ${cols} FROM records r WHERE ${whereSql} AND COALESCE(CAST(${expr} AS TEXT), '') = ?
       ORDER BY ${order} LIMIT ? OFFSET ?`).bind(...binds, q.value, perColumn, Math.max(0, Number(q.offset) || 0)).all();
-    return c.json({ records: await conFotos(db, type, (results as unknown as RecordRow[]).map((r) => conCoincidencia(rowToRecord(r), coincide))) });
+    return c.json({ records: await conFotos(db, type, (results as unknown as RecordRow[]).map((r) => conCoincidencia(tarjeta(r), coincide))) });
   }
   // Pedidos: cuántos siguen activos (ni entregados ni anulados) y cuánto suman sin IVA, agrupe por lo que agrupe el tablero.
   const porEtapa = type === 'order' && propName === 'hs_pipeline_stage';
@@ -1512,7 +1556,7 @@ api.get('/board-prop/:type', async (c) => {
     : db.prepare('SELECT NULL AS n, NULL AS amount');
   // Todo en un solo viaje a la base: las tarjetas, los totales por columna, los activos, las miniaturas de los pedidos y,
   // si se agrupa por propietario, los usuarios.
-  const cardsSql = `SELECT * FROM (SELECT r.*, CAST(${expr} AS TEXT) AS board_value, ROW_NUMBER() OVER (PARTITION BY ${expr} ORDER BY ${order}) AS rn
+  const cardsSql = `SELECT * FROM (SELECT ${cols}, CAST(${expr} AS TEXT) AS board_value, ROW_NUMBER() OVER (PARTITION BY ${expr} ORDER BY ${order}) AS rn
       FROM records r WHERE ${whereSql}) WHERE rn <= ${perColumn}`;
   const [cards, totals, activos, ...resto] = await db.batch([
     db.prepare(cardsSql).bind(...binds),
@@ -1537,7 +1581,7 @@ api.get('/board-prop/:type', async (c) => {
   const known = new Set(options.map((o) => o.value));
   const others = [...counts.keys()].filter((v) => v && !known.has(v)).map((v) => ({ value: v, label: v }));
   const rows = cards.results as unknown as Array<RecordRow & { board_value: string | null }>;
-  const recs = rows.map(rowToRecord).map((r) => (type === 'order' ? conCoincidencia(sumarExtras(r, fotos, adjuntos), coincide) : r));
+  const recs = rows.map(tarjeta).map((r) => (type === 'order' ? conCoincidencia(sumarExtras(r, fotos, adjuntos), coincide) : r));
   const valueOf = new Map(rows.map((r) => [r.id, r.board_value ?? '']));
   // Pedidos por etapa (pedido de Rodrigo del 17/12/2026): si todos los que se ven son de Corporate, no va la columna del
   // anticipo (salvo que tenga pedidos) y la del boceto se llama «Pendiente de boceto u OC»; si se mezclan, «… / OC».
@@ -2271,16 +2315,12 @@ api.delete('/choferes/:id', async (c) => {
 // Referidos (referidos.ts): la tarjeta de la ficha y la carga desde la ficha del cliente.
 
 api.get('/records/:type/:id/referidos', async (c) => {
-  const type = assertType(c.req.param('type'));
+  assertType(c.req.param('type'));
   const rec = await registroVisible(c, Number(c.req.param('id')));
-  const user = c.get('ctx').user;
-  if (esOperaciones(user)) return c.json({ recomendo: [], lo_recomendo: [] });
-  const recomendo = type === 'company' || type === 'contact' ? (await listarReferidos(c.env.DB, user, { recomendo: rec.id })).referidos : [];
-  const loRecomendo = (await listarReferidos(c.env.DB, user, { de: rec.id })).referidos;
-  return c.json({ recomendo, lo_recomendo: loRecomendo });
+  return c.json(await referidosDeFicha(c.env.DB, c.get('ctx').user, rec));
 });
 
-// Desde la ficha de un cliente (empresa o contacto): «Nos recomendó a…». Queda a nombre de quien lo carga si es vendedora;
+// Desde la ficha de un cliente (empresa o contacto): «Agregar referido». Queda a nombre de quien lo carga si es vendedora;
 // si lo carga un administrador, de quien tiene al cliente (o de quien carga, si no tiene a nadie).
 api.post('/referidos', async (c) => {
   const ctx = c.get('ctx');
@@ -2641,7 +2681,7 @@ api.get('/records/:type/:id/logos', async (c) => {
   const emp = company ? await db.prepare('SELECT name FROM records WHERE id = ?').bind(company).first<{ name: string }>() : null;
   return c.json({
     company_id: company, empresa: emp?.name ?? null,
-    logos: company ? await logosDe(db, company) : [],
+    ...(company ? await logosYMarcas(db, company, rec.object_type === 'company' ? null : rec.name) : { logos: [], marcas: [], sugerido_id: null }),
     elegidos: rec.object_type === 'company' ? [] : await elegidosDe(db, rec.id),
     configurado: !!(cfg.carpeta && cfg.usuario && c.env.GOOGLE_SA_JSON),
   });
@@ -2658,7 +2698,7 @@ api.post('/records/:type/:id/logos', async (c) => {
   const archivo = form.get('archivo');
   if (!(archivo instanceof File)) throw new HttpError(400, 'Falta el archivo del logo.');
   const s = (k: string) => (typeof form.get(k) === 'string' ? (form.get(k) as string) : null);
-  const logo = await subirLogo(c.env, ctx, company, archivo, { etiqueta: s('etiqueta'), curvas: s('curvas'), recordId: rec.object_type === 'company' ? null : rec.id });
+  const logo = await subirLogo(c.env, ctx, company, archivo, { etiqueta: s('etiqueta'), curvas: s('curvas'), recordId: rec.object_type === 'company' ? null : rec.id, marcaId: Number(s('marca_id')) || null });
   const producto = s('producto')?.trim();
   if (producto && rec.object_type !== 'company') {
     await elegirLogo(c.env.DB, ctx, rec, producto, logo.id, s('producto_nombre'));
@@ -2708,11 +2748,74 @@ api.delete('/logos/:id', async (c) => {
   await quitarLogo(c.env.DB, l.id);
   return c.json({ ok: true });
 });
+// Los logos y las marcas se comparten en el grupo: alcanza con ver una de sus empresas (Producción ve solo las de sus pedidos).
+const empresaOSuGrupo = async (c: Context<App>, companyId: number) => {
+  try { await registroVisible(c, companyId); } catch (e) {
+    if (!(e instanceof HttpError) || e.status !== 403) throw e;
+    const otras = (await juntas(c.env.DB, companyId)).filter((id) => id !== companyId);
+    if (!otras.length || !(await idsVisibles(c.env.DB, c.get('ctx').user, otras)).size) throw e;
+  }
+};
+// Marcas del cliente (marcas.ts, docs/MARCAS.md). Las ve quien ve la empresa; las crea y cambia quien la tiene asignada, su back office y los
+// administradores. Lo que falta confirmar lo ve solo quien lo puede confirmar.
+const dejaMarcas = async (c: Context<App>, rec: RecordRow) => !esOperaciones(c.get('ctx').user) && dejaCargarOc(c, rec);
+const cambiaMarcas = async (c: Context<App>, rec: RecordRow) => {
+  if (esOperaciones(c.get('ctx').user)) throw new HttpError(403, 'Las marcas de una empresa las cambia quien la tiene asignada, su back office o un administrador.');
+  await puedeOc(c, rec);
+};
+const verMarcas = async (c: Context<App>, rec: RecordRow) => {
+  const puede = await dejaMarcas(c, rec);
+  const [marcas, propuestas] = await Promise.all([marcasDe(c.env.DB, rec.id), puede ? propuestasDe(c.env.DB, rec.id) : []]);
+  return { empresa_id: rec.id, empresa: rec.name, marcas, propuestas, puede };
+};
+const marcaDeRuta = async (c: Context<App>) => {
+  const m = await marcaPorId(c.env.DB, Number(c.req.param('marca')));
+  const rec = await registroVisible(c, m.company_id, 'company');
+  await cambiaMarcas(c, rec);
+  return { m, rec };
+};
+api.get('/records/company/:id/marcas', async (c) => c.json(await verMarcas(c, await registroVisible(c, Number(c.req.param('id')), 'company'))));
+// { agregar?, descartar?, proponer? }: listas de nombres. «proponer» las deja para confirmar (el conector).
+api.post('/records/company/:id/marcas', async (c) => {
+  const rec = await registroVisible(c, Number(c.req.param('id')), 'company');
+  await cambiaMarcas(c, rec);
+  await cambiarMarcas(c.env.DB, c.get('ctx'), rec.id, await c.req.json());
+  return c.json(await verMarcas(c, rec));
+});
+api.get('/marcas/pendientes', async (c) => {
+  const user = c.get('ctx').user;
+  if (esOperaciones(user) || esMarketing(user) || user.role === 'viewer') return c.json({ empresas: [] });
+  return c.json(await pendientesDe(c.env.DB, user, c.req.query('todas') === '1'));
+});
+api.post('/marcas/buscar', async (c) => { requireRole(c.get('ctx'), 'admin'); return c.json(await proponerMarcas(c.env.DB, true)); });
+api.patch('/marcas/:marca', async (c) => {
+  const { m, rec } = await marcaDeRuta(c);
+  await renombrarMarca(c.env.DB, c.get('ctx'), m, (await c.req.json<{ nombre?: unknown }>()).nombre);
+  return c.json(await verMarcas(c, rec));
+});
+api.delete('/marcas/:marca', async (c) => {
+  const { m, rec } = await marcaDeRuta(c);
+  await quitarMarca(c.env.DB, c.get('ctx'), m);
+  return c.json(await verMarcas(c, rec));
+});
+// La imagen que se muestra en lugar del nombre: un formulario con «foto», o JSON con base64, url o logo_id (uno de los ya cargados).
+api.get('/marcas/:marca/imagen', async (c) => {
+  const m = await marcaPorId(c.env.DB, Number(c.req.param('marca')));
+  await empresaOSuGrupo(c, m.company_id);
+  return servirImagen(c.env, m);
+});
+api.on(['POST', 'DELETE'], '/marcas/:marca/imagen', async (c) => {
+  const { m, rec } = await marcaDeRuta(c);
+  const json = c.req.method === 'POST' && (c.req.header('content-type') ?? '').includes('json') ? await c.req.json<Record<string, unknown>>() : null;
+  if (json?.logo_id) await imagenDeLogo(c.env, m, await logoPorId(c.env.DB, Number(json.logo_id)));
+  else await ponerImagen(c.env, m, c.req.method === 'DELETE' ? null : await (json ? await imagenDeJson(json) : await fotoSubida(c)).arrayBuffer());
+  return c.json(await verMarcas(c, rec));
+});
 // El archivo, desde Drive. Lo que el CRM sabe mostrar va «inline» (el SVG, encerrado: sin scripts ni nada de afuera);
 // lo demás (AI, CDR, EPS…), siempre como descarga.
 api.get('/logos/:id/archivo', async (c) => {
   const l = await logoPorId(c.env.DB, Number(c.req.param('id')));
-  await registroVisible(c, l.company_id);
+  await empresaOSuGrupo(c, l.company_id);
   const res = await bajarArchivo(c.env, l.drive_id);
   const inline = !!l.vista && !c.req.query('descargar');
   const headers: Record<string, string> = {
@@ -3179,6 +3282,7 @@ api.delete('/records/company/:id/codigos/:codigo', async (c) => {
 const empresaInfo = async (c: Context<App>, cambia = true) => {
   exigirInformacion(c.get('ctx').user);
   const rec = await registroVisible(c, Number(c.req.param('id')), 'company');
+  await assertHistorial(c.env.DB, c.get('ctx').user, rec);
   if (cambia) await puedeOc(c, rec);
   return rec;
 };
@@ -3197,6 +3301,15 @@ api.post('/records/company/:id/informacion/:dato', async (c) => {
   await cambiarDato(c.env.DB, c.get('ctx'), rec.id, Number(c.req.param('dato')), await c.req.json());
   return c.json(await verInformacion(c, await getRow(c.env.DB, rec.id, 'company')));
 });
+// La búsqueda diaria (investigacionDiaria.ts): cada uno la suya. «hoy» la llama la tarea programada de su Claude.
+api.get('/investigacion/diaria', async (c) => { exigirDiaria(c.get('ctx').user); return c.json(await diariaDe(c.env.DB, c.get('ctx'))); });
+api.put('/investigacion/diaria', async (c) => {
+  const ctx = c.get('ctx');
+  canWrite(ctx); exigirDiaria(ctx.user);
+  await cambiarDiaria(c.env.DB, ctx, await c.req.json());
+  return c.json(await diariaDe(c.env.DB, ctx));
+});
+api.post('/investigacion/diaria/hoy', async (c) => { const ctx = c.get('ctx'); canWrite(ctx); exigirDiaria(ctx.user); return c.json(await queTocaHoy(c.env.DB, ctx)); });
 // Parte 2: el control de la mesa por producto y los bultos de la tarjeta. Parte 3: la verificación de Logística (deposito.ts).
 // El Rotulador (web/rotulador, rotulador.ts): los PDV para elegir, las entregas de uno con todo cargado y la hoja para imprimir.
 api.get('/deposito/rotulador', async (c) => c.json(await buscarParaRotular(c.env.DB, c.get('ctx').user, c.req.query('q'))));

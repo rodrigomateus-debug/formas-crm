@@ -86,6 +86,8 @@
   .record .right .panel-head { padding: 9px 12px; flex-wrap: wrap; }
   .record .right .panel-body { padding: 10px 12px; }
   .record .right .assoc-item { padding-inline: 12px; }
+  .record .right .ref-sub { padding-inline: 12px; }
+  .record .right .ref-mas { padding-inline: 6px; }
 }
 
 @media (min-width: 861px) and (max-width: 1239px) { .barra-vista .bv-centro .pager > span:first-child { display: none; } .barra-vista .pager { gap: 6px; } }
@@ -127,6 +129,8 @@
   .conv.en-ficha { height: calc(100vh - 112px); min-height: 300px; }
   /* Si igual no entra (zoom muy grande), la página se desplaza: antes el pie de las columnas y la barra quedaban cortados. */
   .content:has(> .board), .content.list-fixed { overflow-y: auto; padding-bottom: 6px; }
+  .content.cr-page:has(> .cr-scroll) { overflow-y: auto; }
+  .cr-listos { margin-top: 6px; } .cr-listos-cab { min-height: 32px; padding-block: 4px; }
 }
 /* Angosta y baja a la vez: para que el buscador entre en la fila de la vista. */
 @media (min-width: 861px) and (max-width: 1239px) and (max-height: 820px) {

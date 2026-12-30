@@ -3,7 +3,7 @@ import { HttpError, now } from './env';
 import { bajarArchivo } from './drive';
 import { estadosPec } from './produccion';
 import { colorVisible, LISTO_PRODUCCION } from './estadoVentas';
-import { equipoInterno, equipoInternoSql, mailVisibleSql, puedeVer, visibleSql } from './alcance';
+import { conHistorialSql, equipoInterno, equipoInternoSql, mailVisibleSql, puedeVer, visibleSql } from './alcance';
 import { asignacionesDe, type Asignacion, type BocetoBase, type LogoElegidoBase, type RenglonBase } from './adjuntosAsignados';
 import { adjuntosOc } from './ocCliente';
 import { compararTalles, nombreSinTalle, talleCanonico } from './talles';
@@ -457,7 +457,7 @@ export async function bandeja(db: D1Database, ctx: Ctx, opts: { noLeidas?: boole
       (SELECT MAX(m.id) FROM mensajes m WHERE m.record_id = p.record_id AND ${ve} AND m.borrado_at IS NULL) AS ultimo_id,
       (SELECT MAX(m.id) FROM mensajes m WHERE m.record_id = p.record_id AND ${ve} AND m.borrado_at IS NULL AND COALESCE(m.user_id, 0) != p.user_id) AS ajeno_id
     FROM conversacion_participantes p JOIN records r ON r.id = p.record_id AND r.archived = 0
-    WHERE p.user_id = ? AND p.siguiendo = 1 AND ${visibleSql('r', ctx.user)}) WHERE ultimo_id IS NOT NULL ${opts.noLeidas ? 'AND no_leidos > 0' : ''}
+    WHERE p.user_id = ? AND p.siguiendo = 1 AND ${conHistorialSql('r', ctx.user)}) WHERE ultimo_id IS NOT NULL ${opts.noLeidas ? 'AND no_leidos > 0' : ''}
     ORDER BY ultimo_id DESC LIMIT ?`).bind(ctx.user.id, lim)
     .all<{ record_id: number; object_type: string; name: string; leido_hasta: number; no_leidos: number; internos_no_leidos: number; menciones: number; ultimo_id: number; ajeno_id: number | null }>();
   // Lo que se muestra: el último mensaje; con algo sin leer, el último de otra persona (lo que falta leer, no lo mío).

@@ -189,11 +189,19 @@ const mostrar = (c: Fila, versiones: Version[] = [], pdfs: Pdf[] = []) => {
   };
 };
 
-async function negocioVisible(db: D1Database, user: User, id: number) {
+export async function negocioVisible(db: D1Database, user: User, id: number) {
   if (esOperaciones(user)) throw new HttpError(403, 'Los negocios no están en tu perfil.');
   const meta = new Meta(db), deal = await getRow(db, id, 'deal');
   await assertDealVisible(meta, user, deal.pipeline_id);
   await assertVisible(db, meta, user, deal);
+}
+
+// Cambiar algo de las cotizaciones de un negocio: un administrador, o la comercial en uno suyo.
+export async function puedeEnNegocio(db: D1Database, user: User, id: number) {
+  sinAcceso(user);
+  const deal = user.role === 'admin' ? await getRow(db, id, 'deal') : await negocioDe(db, user, id);
+  if (!deal || deal.archived) throw new HttpError(404, 'Ese negocio no existe o no es tuyo.');
+  if (user.role !== 'admin') await assertDealVisible(new Meta(db), user, deal.pipeline_id);
 }
 
 function sinAcceso(u: User) {

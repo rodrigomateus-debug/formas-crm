@@ -30,6 +30,28 @@ cualquier cambio. La pantalla lo esconde en vez de dejarlo tocar:
 **Secuencias** (22/12/2026, [SECUENCIAS.md](SECUENCIAS.md#quién)): Comercial, Back office y Admin mandan desde su propia casilla a
 los contactos que pueden editar; Marketing las mira. Están en el menú, en Marketing → Secuencias. Cada uno ve los resultados de las secuencias que puede ver. El mail de seguimiento a los interesados lo manda solo quien mandó la secuencia. Las prende y habilita a cada persona un administrador.
 
+## De quién es cada empresa (pedido del 30/12/2026)
+
+En Empresas, todos los usuarios de Formas ven **siempre el listado completo y quién tiene asignada cada una** («Sin asignar» si nadie), para saber
+enseguida a quién le corresponde una consulta. Vale en la lista, el tablero, el buscador de arriba, el celular y Claude.
+
+- **Las que no son de su perfil van en resumen**: nombre, dominio, razón social, marcas, CUIT, rubro, ubicación, grupo, unidad, relación, estado del cliente,
+  última compra y de quién es (`src/empresaResumen.ts`). Ni montos ni cuántos pedidos hizo, ni saldos, ni teléfonos o mails, ni actividad. El servidor no manda el resto; en
+  la lista esas columnas llevan un candado, y filtrar por ellas no trae empresas en resumen. No se seleccionan ni se editan.
+- **Actividad e historial**: entre las comerciales, los ve enteros solo quien la tiene asignada. Si una comercial tiene un negocio o un contacto propio en
+  la empresa de otra, abre la ficha y ve lo que hizo ella y lo de sus registros; no los cambios, la conversación ni «Información».
+- **Sin asignar**: la ven entera todas las comerciales, para poder tomarla. Ser del mismo grupo o haberla tenido antes no da permiso.
+- **Igual que siempre**: administradores, gerencia, Marketing, Back office (lo de quienes atiende) y «Qué ve». Producción y Logística siguen viendo enteros
+  a los proveedores e impresores.
+- **Quedan afuera**: Depósito (no tiene Empresas), los invitados de otro dominio y el Hub de Soutex.
+- La lista sigue abriendo en «Míos»; avisa que hay más y lleva a «Todos», que trae todas las relaciones. Al buscar en una vista con filtros, dice cuántas
+  coinciden afuera.
+- Elegir una empresa para asociarla, exportar, los reportes y los cambios en lote siguen con la regla de cada perfil.
+- **Claude**: `empresa_de_quien`; `search_records` y `get_record` dicen `asignada_a` y marcan `solo_resumen`.
+
+Reglas en `src/worker/alcance.ts` (`veListadoEmpresas`, `sinHistorial`). Pruebas: `test/empresas-de-quien.test.mjs` y
+`test/pantalla-empresas-de-quien.test.mjs`.
+
 ## Perfil Ventas (pedido de Rodrigo del 12/11/2026)
 
 Una vendedora (perfil Comercial que no es administradora) ve:
@@ -45,7 +67,8 @@ Una vendedora (perfil Comercial que no es administradora) ve:
   - Encima de esto siguen valiendo los pipelines por equipo (Configuración → Pipelines → Quién lo ve).
   - **Propietarios anteriores** (17/12/2026, [PROPIETARIOS_ANTERIORES.md](PROPIETARIOS_ANTERIORES.md)): haber tenido un
     contacto o empresa antes no da permiso para verlo; la propiedad se ve en lo que ya ve y nadie la edita.
-- **Tareas, actividad y conversaciones**: las suyas y las de los registros que ve (aunque las haya cargado otra persona).
+- **Tareas, actividad y conversaciones**: las suyas y las de los registros que ve (aunque las haya cargado otra persona), menos el
+  historial de las empresas asignadas a otra ([De quién es cada empresa](#de-quién-es-cada-empresa-pedido-del-30122026)).
   En la ficha de una empresa no se suma la actividad de los negocios que no son suyos. Los **mails**, no: ver
   [Mails según permisos](#mails-según-permisos-pedido-de-rodrigo-del-09122026).
 - **Saldo y deuda del cliente** (Finnegans), en la empresa y en el pedido.
@@ -77,7 +100,8 @@ No ve ni hace:
   Producción, el estado de cada producto y la fecha real, en la lista de Pedidos y en la ficha (pedido de Rodrigo del
   17/11/2026, [PEDIDOS.md](PEDIDOS.md#los-productos-de-cada-pedido-en-la-lista)).
 - **Importar** ni **exportar** listas (cuida la base de clientes; si necesita una lista, se la baja un administrador).
-- Abrir lo de otra vendedora: si lo busca, el buscador le muestra los **contactos y empresas** que ya existen con
+- Abrir lo de otra vendedora. Las empresas, en resumen ([De quién es cada empresa](#de-quién-es-cada-empresa-pedido-del-30122026)). Si busca un
+  **contacto** que ya existe, el buscador le muestra
   «Ya existe · es de Fulana» (solo el nombre y de quién es) para que no los cargue de nuevo; abrirlos le dice de quién es y
   que se lo pida a un administrador. Si intenta crear uno con el mismo mail o dominio, el aviso también dice de quién es.
 
@@ -181,6 +205,9 @@ que ya tenía Claude para todos. Prueba: `test/ventas-lo-suyo.test.mjs`.
 | Marketing y «Solo mira» | Las de los negocios que ve | Mirar |
 | Producción, Logística y Depósito | No | No |
 
+Los productos cotizados se ven con el negocio (tarjeta, ficha, vista previa y celular), con los mismos permisos. Si se vendieron o
+no cuando el pedido no alcanza para saberlo, lo contestan un administrador y la comercial (o quien la atiende) en un negocio suyo.
+
 El PDF lo abre quien ve el negocio; sin negocio, su comercial y los administradores. En la tienda, cada comercial elige entre
 sus propios negocios: ni la gerencia ni el back office ven ahí los de otros (en el Hub, sí).
 
@@ -228,7 +255,7 @@ Producción trabaja con los pedidos, no con la parte comercial:
 
 - **Pedidos**: todos. **Producción**, **Entregas** y **Cronograma**, como siempre.
 - **Negocios**: ninguno (no los ve, no los busca, no los crea).
-- **Empresas** (desde el 17/12/2026): está en el menú y la lista, el buscador, los reportes y el conector muestran solo
+- **Empresas** (desde el 17/12/2026): está en el menú. Ve todas con quién las tiene, en resumen ([De quién es cada empresa](#de-quién-es-cada-empresa-pedido-del-30122026)); enteras, y en los reportes, solo
   los **proveedores e impresores**: «Relación» con Proveedor o Impresor, aunque la empresa también
   sea cliente. No crea ni importa empresas desde ahí (un proveedor o impresor nuevo se agrega en
   Producción con «+ Agregar»). El cliente de un pedido lo sigue abriendo desde el pedido.
@@ -271,8 +298,8 @@ Pruebas: `test/ventas.test.mjs`.
 ## Perfil Logística (pedido de Rodrigo del 16/11/2026)
 
 Logística trabaja con lo de operaciones: **Producción**, **Entregas**, **Recorridos** y **Cronograma** (los pedidos, desde ahí). Para
-el resto vale lo mismo que en el perfil Producción: pedidos, todos; negocios, ninguno; Empresas en el menú con solo los proveedores
-e impresores; contactos, sin su lista, y solo los de proveedores e impresores y los que están en algún pedido; Inicio con sus tareas, sin los
+el resto vale lo mismo que en el perfil Producción: pedidos, todos; negocios, ninguno; Empresas en el menú, enteras solo los proveedores
+e impresores (las demás, en resumen); contactos, sin su lista, y solo los de proveedores e impresores y los que están en algún pedido; Inicio con sus tareas, sin los
 números de ventas; crear, solo pedidos. Lo que edita no cambia: revisa los remitos y cierra las entregas, arma el
 cronograma y la ruta del día y organiza los encargos de Recorridos. La pantalla Producción la mira (la edita Producción).
 En la barra lateral tiene además **Choferes** (el código de cada chofer para su app; pedido de Rodrigo del 16/11/2026),
@@ -704,6 +731,12 @@ Los pendientes de cada uno, para la app /prioridades y para Claude ([PRIORIDADES
 
 ## Información de las empresas (pedido de Rodrigo del 29/12/2026)
 
+Las marcas del cliente ([MARCAS.md](MARCAS.md)): las ve quien ve la empresa; las crea, confirma y cambia quien la tiene asignada, su back office y
+los administradores. No dan ningún permiso nuevo.
+
 La pestaña «Información» de la empresa ([INFORMACION-EMPRESAS.md](INFORMACION-EMPRESAS.md)): la ve quien ve la empresa, menos Producción,
-Logística y Depósito. Investigar, descartar, crear la tarea y aceptar una marca son de quien puede cambiar esa empresa (la propietaria, su back
+Logística y Depósito, y menos las comerciales en una empresa asignada a otra. Investigar, descartar, crear la tarea y aceptar una marca son de quien puede cambiar esa empresa (la propietaria, su back
 office, su gerenta y los administradores; si no tiene propietario, cualquiera del lado comercial). «Solo mira» no cambia nada. Desde Claude, lo mismo.
+
+«Novedades de tus empresas» en el Inicio, con la búsqueda diaria: los perfiles comerciales y los administradores, cada uno la suya. Producción,
+Logística, Depósito y Marketing no la tienen, y «Solo mira» no la puede activar. Los administradores ven, desde Claude, a quién le está corriendo.

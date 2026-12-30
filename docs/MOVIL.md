@@ -13,7 +13,7 @@ con cuántos remitos hay para revisar).
 
 - **Hoy**: el recorrido de hoy, chofer por chofer (paradas hechas sobre el total, con barra, «sin foto» y «no se pudo»);
   **Para resolver**: remitos para revisar, paradas hechas sin foto del remito, encargos sin chofer, movimientos atrasados de
-  la última semana y lo listo para entregar sin fecha (cada uno lleva adonde se resuelve); sus tareas y «Te escribieron».
+  la última semana y lo listo para entregar sin fecha o atrasado (cada uno lleva adonde se resuelve); sus tareas y «Te escribieron».
 - **Día** (el Cronograma del teléfono): la semana en una tira, con lo pendiente de cada día (en rojo si hay atrasos).
   - **Movimientos**: Entregas, Ingresos, Retiros, Egresos y Encargos del día. Cada tarjeta se marca **hecha** (el artículo
     cambia de estado en ClickUp, como en la compu), se le elige el **chofer** (pasa toda la parada; también «Agregar
@@ -21,7 +21,7 @@ con cuántos remitos hay para revisar).
   - **Ruta**: un recorrido por chofer, con su avance; las paradas en su orden (el que arma el servidor), con lo que hay
     que hacer, horario o hora fijada, «no se pudo» con el motivo y si tiene la foto del remito. **Hecha**, **Llamar** (el
     teléfono de la libreta), **Cómo llegar** y **Otro chofer**. Abajo, lo que llega al depósito y lo que retiran en Formas.
-  - «Listos para entregar sin fecha», para ponerles día.
+  - **Listos**: lo listo para entregar sin fecha o de otra semana, en dos grupos y sin repetir pedidos, como en la compu, para ponerle día o cambiarlo.
 - **Entregas**: los remitos para revisar con la foto grande (se abre con «Ver el remito»), lo leído y por qué hay que
   revisarlo; **Es de {pedido}** (los posibles), **Es de otro pedido** (buscador), **Leer de nuevo** y **Descartar**. La
   pestaña **Revisados** muestra qué se decidió y quién.

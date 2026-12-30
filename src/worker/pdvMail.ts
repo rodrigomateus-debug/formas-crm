@@ -28,7 +28,7 @@ export async function pdvsParaAvisos(db: D1Database, recordIds: Iterable<number 
   const lista = JSON.stringify(ids);
   const [tandas, sinLogo] = await Promise.all([db.batch([
     db.prepare(`SELECT id, json_extract(props, '$.pdv_finnegans') AS npdv, json_extract(props, '$.hs_pipeline_stage') AS etapa FROM records
-      WHERE id IN (SELECT value FROM json_each(?)) AND object_type = 'order' AND archived = 0`).bind(lista),
+      WHERE id IN (SELECT value FROM json_each(?)) AND +object_type = 'order' AND +archived = 0`).bind(lista),
     db.prepare(`SELECT p.record_id, p.npdv, a.task_id, a.nombre, a.cantidad, a.estado, a.talle, a.grupo_talle, a.kit_task, a.quitado_fin
       FROM produccion p JOIN produccion a ON a.pdv_task = p.task_id AND a.es_pdv = 0
       WHERE p.es_pdv = 1 AND p.record_id IN (SELECT value FROM json_each(?)) ORDER BY p.npdv, a.orden, a.task_id`).bind(lista),

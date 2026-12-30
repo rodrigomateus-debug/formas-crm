@@ -747,6 +747,15 @@ th.numcol > .th-orden { justify-content: flex-end; }
 .assoc-item .x { margin-left: auto; visibility: hidden; }
 .assoc-item:hover .x { visibility: visible; }
 @media (hover: none) { .assoc-item .x, .card .card-check { visibility: visible; display: block; } }
+/* Referidos (RecordPage.tsx): título de cada lista y el renglón que despliega, con los 16 px de costado de la tarjeta. */
+.ref-sub { padding: 12px 16px 0; font-size: 12px; color: var(--ui-ink-2); }
+.ref-nombre { min-width: 0; overflow-wrap: anywhere; }
+.ref-mas { padding: 6px 10px; }
+/* El renglón de arriba ya trae su línea; el que despliega, no. */
+.ref-mas + .ref-sub:not(.ref-nota) { border-top: 1px solid var(--ui-line); }
+.ref-nota { padding-top: 0; }
+.ref-fecha { white-space: nowrap; }
+.ref-mas .btn.mostrar { height: auto; min-height: 28px; white-space: normal; text-align: left; }
 .assoc-item.con-modo { flex-wrap: wrap; }
 .assoc-modo { flex-basis: 100%; min-width: 0; }
 
@@ -961,6 +970,11 @@ table.grid th .col-menu:hover { background: var(--ui-line); color: var(--accent-
 .ec-perdido { background: var(--ui-negative-soft); color: var(--ui-negative-ink); --dot: var(--ui-negative); }
 .ec-dormido { background: var(--ui-surface-sunken); color: var(--ui-ink-2); --dot: var(--ui-ink-3); }
 .compras { display: grid; gap: 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.compras-anios { margin-top: 2px; padding-top: 8px; border-top: 1px solid var(--line); }
+.compras-anios table { width: 100%; border-collapse: collapse; }
+.compras-anios th { font-size: 12px; font-weight: 500; color: var(--muted); text-align: right; padding: 0 0 4px; }
+.compras-anios td { text-align: right; padding: 3px 0; }
+.compras-anios th:first-child, .compras-anios td:first-child { text-align: left; }
 .compras-row { display: flex; justify-content: space-between; gap: 12px; }
 .compras-row.bad { color: var(--bad); font-weight: 600; }
 .compras-sub { display: grid; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
@@ -2420,9 +2434,35 @@ button.cr-bultos { cursor: pointer; } button.cr-bultos:hover { border-color: var
 .cr-agregar:hover { background: var(--ui-surface-sunken); color: var(--ui-ink); }
 .cr-agregar.feriado { padding: 0; font-size: 11px; opacity: 0; } .cr-dia-cab:hover .cr-agregar.feriado, .cr-diax-cab:hover .cr-agregar.feriado, .cr-agregar.feriado:focus-visible { opacity: 1; }
 .cr-nota-form { display: flex; gap: 6px; } .cr-nota-form .input { flex: 1; min-width: 0; }
-.cr-bandeja { margin-top: 12px; background: var(--ui-surface); border: 1px solid var(--ui-line); border-radius: var(--r-panel); padding: 12px 14px; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
-.cr-bandeja-tit { flex: 0 0 200px; }
-.cr-bandeja .cr-tarjeta { flex: 0 1 230px; }
+/* «Listos para entregar»: la barra de abajo de la semana, en un renglón que se corre para los costados y se puede cerrar. */
+.cr-listos { margin-top: 10px; background: var(--ui-surface); border: 1px solid var(--ui-line); border-radius: var(--r-panel); min-width: 0; overflow: hidden; }
+.cr-listos-cab { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; width: 100%; min-height: 36px; padding: 6px 12px; border: 0; background: none; font: inherit; font-size: 12.5px; color: var(--ui-ink); text-align: left; cursor: pointer; }
+.cr-listos-cab:hover { background: var(--ui-surface-sunken); } .cr-listos-cab:focus-visible { outline: none; box-shadow: inset var(--ui-focus-ring); }
+.cr-listos-cab b { font-weight: 600; } .cr-listos-cab > .num, .cr-listos-ayuda { color: var(--text-3); }
+.cr-listos-res { color: var(--ui-ink-2); margin-left: 6px; } .cr-listos-res > span + span::before { content: ' · '; color: var(--text-3); white-space: pre; }
+.cr-listos-ayuda { margin-left: auto; font-size: 12px; }
+.cr-listos-grupos { display: flex; align-items: stretch; min-width: 0; border-top: 1px solid var(--ui-line); }
+.cr-listos-grupo { min-width: 0; display: flex; flex-direction: column; padding-top: 6px; } .cr-listos-grupo.con, .cr-listos-grupo.solo { flex: 1 1 0; }
+.cr-listos-grupo.sin:not(.solo) { flex: 0 1 auto; max-width: 42%; border-right: 1px solid var(--ui-line-strong); }
+.cr-listos-grupo h3 { display: flex; align-items: center; gap: 6px; margin: 0; padding: 0 12px 4px; font-size: 12px; font-weight: 600; color: var(--ui-ink); }
+.cr-listos-grupo h3 .num { color: var(--text-3); font-weight: 500; } .cr-listos-grupo h3 .overdue { color: var(--bad); font-weight: 500; }
+.cr-listos-fila { flex: 1; display: flex; align-items: stretch; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; padding: 2px 12px 10px; }
+.cr-listos-grupo.con .cr-listos-fila::after, .cr-listos-grupo.solo .cr-listos-fila::after { content: ''; flex: 0 0 64px; }   /* al final, lugar para que Chispín no tape la última */
+.cr-listos-grupo.sin .cr-tarjeta { background: var(--ui-surface); border: 1.5px dashed var(--ui-line-strong); }
+.cr-listos-grupo.con .cr-listos-dia { font-size: 12px; }
+.cr-listos-otras { color: var(--ui-ink-2); font-weight: 500; }
+.cr-ademas { flex: 1 1 100%; display: flex; flex-direction: column; gap: 2px; margin-top: 4px; padding: 5px 7px; border-radius: var(--r-control); background: var(--ui-surface); font-size: 11px; color: var(--ui-ink-2); text-decoration: none; cursor: default; }
+.cr-ademas > b { font-weight: 600; color: var(--ui-ink); } .cr-ademas > div { display: flex; align-items: center; gap: 6px; } .cr-ademas > div > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cr-ademas .cr-mini { opacity: 1; }
+.cr-tarjeta.compacta:has(.cr-ademas) { flex-wrap: wrap; height: auto; }
+.cr-tarjeta.hecho:has(.cr-ademas) { opacity: 1; } .cr-tarjeta.compacta:has(.cr-ademas) > :not(.cr-ademas) { opacity: .7; }   /* lo que falta se lee entero, aunque esa parte ya salió */
+.cr-listos .cr-tarjeta { flex: 0 0 232px; }
+.cr-listos .cr-t-quien { padding-right: 24px; } .cr-listos .cr-t-quien > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cr-listos .cr-t-item { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cr-listos .cr-mini { opacity: 1; }
+.cr-listos-dia { border: 0; background: none; padding: 0; font: inherit; font-size: 11px; font-weight: 600; color: var(--ui-ink-2); white-space: nowrap; } button.cr-listos-dia { cursor: pointer; } button.cr-listos-dia:hover { text-decoration: underline; }
+.cr-listos-dia.overdue { color: var(--bad); }
+.cr-listos-parte { font-weight: 600; color: var(--ui-ink); }
 
 /* La ruta del día */
 .cr-ruta { display: flex; flex-direction: column; gap: 12px; }
@@ -2580,7 +2620,10 @@ a.cr-tag.exp { text-decoration: none; } a.cr-tag.exp:hover { text-decoration: un
 @media (max-width: 980px) {
   .cr-ruta-cuerpo { grid-template-columns: minmax(0, 1fr); }
   .cr-ruta-lado { position: static; order: -1; } .cr-mapa { height: 36vh; }
-  .cr-bandeja-tit { flex-basis: 100%; }
+  .cr-listos-ayuda { display: none; }
+}
+@media (max-width: 760px) {
+  .cr-listos-grupos { flex-direction: column; } .cr-listos-grupo.sin:not(.solo) { max-width: none; border-right: 0; border-bottom: 1px solid var(--ui-line-strong); }
 }
 @media (prefers-reduced-motion: reduce) { .cr-pin, .cr-tarjeta, .cr-dia { transition: none; } }
 
@@ -5084,6 +5127,23 @@ button.chip-sin-logo { cursor: pointer; }
 .como-trabaja-grupo { display: flex; align-items: center; gap: 8px; }
 .como-trabaja-botones { display: flex; justify-content: flex-end; gap: 8px; }
 
+/* Productos cotizados en el negocio (Cotizados.tsx). */
+.cotizado { display: grid; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--ui-line); font-size: 13px; }
+.cotizado:last-child { border-bottom: 0; }
+.cotizado-fila { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.cotizado-fila > .grow { min-width: 0; }
+.cotizado-fila > :first-child { flex: none; }
+.cotizado-linea { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; min-height: 22px; }
+.cotizado-linea > .tag, .cotizado-linea > .btn { flex: none; }
+.cotizado-linea > .btn { margin: -4px -8px -4px 0; }
+.cotizado-nombre { font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; }
+.cotizado-duda { display: grid; gap: 8px; padding-left: 50px; overflow-wrap: anywhere; }
+.cotizado-pie { padding: 10px 16px; overflow-wrap: anywhere; }
+.cotizado-pie + .cotizado-pie { padding-top: 0; }
+.ped-hijos .cotizado-fila { align-items: flex-start; gap: 8px; }
+.ped-hijos .cotizado-fila .tag { margin-top: 4px; }
+.cot-movil .cotizado { padding-inline: 14px; font-size: 14px; }
+
 /* «Información» de la empresa (InformacionEmpresa.tsx) */
 .inv-cab { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .inv-cab .input { flex: 1 1 220px; min-width: 0; }
@@ -5109,3 +5169,55 @@ button.chip-sin-logo { cursor: pointer; }
   .inv-acc { grid-column: 2; margin-top: 6px; }
   .inv-dat > div { grid-template-columns: 1fr; gap: 0; }
 }
+
+/* «Novedades de tus empresas» en el Inicio (NovedadesEmpresas.tsx) */
+.nov { margin-bottom: 16px; }
+.nov .panel-body > :first-child { margin-top: 0; }
+.nov p { margin: 0 0 12px; }
+.nov ul { list-style: none; margin: 0 0 4px; padding: 0; }
+.nov li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--ui-line); }
+.nov li:last-child { border-bottom: 0; }
+.nov .panel-body > :last-child { margin-bottom: 0; }
+.nov ul:first-child li:first-child { padding-top: 0; }
+.nov ul:last-child li:last-child { padding-bottom: 0; }
+.nov li b { display: block; font-weight: 600; margin-top: 2px; }
+.nov li p { margin: 2px 0 0; color: var(--ui-ink-2); overflow-wrap: anywhere; }
+.nov-acc { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.nov li .nov-acc { gap: 4px; }
+.nov-ajustes { margin-bottom: 12px; }
+.nov-cuantas { display: inline-flex; align-items: center; gap: 8px; }
+.nov-cuantas .input { width: 76px; }
+@media (max-width: 720px) { .nov li { grid-template-columns: 1fr; gap: 8px; } }
+
+/* De quién es cada empresa (EmpresaResumen.tsx): el resumen de una empresa ajena, el aviso y las celdas reservadas de la lista. */
+.emp-ficha { max-width: 640px; margin-top: 12px; }
+.emp-cab { display: flex; align-items: center; gap: 12px; }
+.emp-cab h1, .emp-cab h2 { margin: 0; font-size: 20px; overflow-wrap: anywhere; }
+.emp-duenio { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; }
+.emp-nota { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.emp-resumen .emp-nota { margin: 16px 0 0; }
+td.celda-reservada { color: var(--text-3); }
+td.celda-reservada svg { opacity: .55; vertical-align: middle; }
+
+/* Marcas del cliente (Marcas.tsx, docs/MARCAS.md) */
+.marcas { display: flex; flex-direction: column; gap: 20px; }
+.marcas > p { margin: 0; }
+.marcas-nueva { display: flex; align-items: center; gap: 8px; }
+.marcas-nueva .input { flex: 0 1 260px; min-width: 0; }
+.marca + .marca { padding-top: 20px; border-top: 1px solid var(--ui-line); }
+.marca-cab { display: flex; align-items: center; gap: 8px; min-height: 32px; margin-bottom: 8px; }
+.marca-cab h3 { margin: 0; min-width: 0; overflow-wrap: anywhere; display: flex; }
+.marca .logo-op-nuevo.marca-subir { min-height: 96px; }
+/* La imagen va siempre sobre blanco: casi todos los logos están hechos para eso. Los blancos, sobre oscuro (MarcaNombre.tsx). */
+.marca-img { display: inline-flex; align-items: center; vertical-align: middle; height: 28px; padding: 4px 8px; border-radius: var(--r-control); background: #fff; border: 1px solid var(--ui-line); }
+.marca-img.oscura { background: #22262b; }
+.marca-img img { display: block; height: 100%; max-width: 120px; object-fit: contain; }
+.marca-img.grande { height: 44px; padding: 6px 10px; }
+.marca-img.grande img { max-width: 200px; }
+.logos-marca { grid-column: 1 / -1; font-size: 12px; font-weight: 600; color: var(--ui-ink-2); }
+.assoc-card > .logos-marca { padding: 10px 14px 2px; }
+.marcas-confirmar h3 { margin: 0 0 8px; }
+.marcas-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px 16px; margin-bottom: 12px; }
+.marcas-lista label { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; min-width: 0; }
+.marcas-lista label > span { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.modal .marcas-confirmar + .marcas-confirmar { padding-top: 16px; border-top: 1px solid var(--ui-line); }

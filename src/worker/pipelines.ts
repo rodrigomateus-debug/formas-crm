@@ -63,8 +63,8 @@ export async function checkMove(meta: Meta, ctx: Ctx, pipeline: Pipeline, from: 
 export async function companiesFor(db: D1Database, ids: number[]) {
   if (!ids.length) return [] as number[];
   const { results } = await db.prepare(
-    `SELECT id FROM records WHERE id IN (SELECT value FROM json_each(?1)) AND object_type = 'company'
-     UNION SELECT a.to_id FROM associations a JOIN records r ON r.id = a.from_id AND r.object_type = 'contact'
+    `SELECT id FROM records WHERE id IN (SELECT value FROM json_each(?1)) AND +object_type = 'company'
+     UNION SELECT a.to_id FROM associations a CROSS JOIN records r ON r.id = a.from_id AND r.object_type = 'contact'
        WHERE a.from_id IN (SELECT value FROM json_each(?1)) AND a.to_type = 'company' AND a.is_primary = 1`,
   ).bind(JSON.stringify(ids)).all<{ id: number }>();
   return results.map((r) => r.id);

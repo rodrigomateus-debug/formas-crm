@@ -1,6 +1,6 @@
 import type { Ctx } from './env';
 import { now } from './env';
-import { equipoInterno, visibleSql } from './alcance';
+import { conHistorialSql, equipoInterno } from './alcance';
 import { textoPlano } from './conversacion';
 import { primeros } from './itemsEntrega';
 import { pdvsParaAvisos, type ProductoPdv } from './pdvMail';
@@ -23,7 +23,7 @@ export interface Notificacion {
 
 // Lo que se puede mostrar: de registros que todavía existen y que la persona ve; las menciones y respuestas de mensajes
 // borrados, no.
-const FILTRO = (user: Ctx['user']) => `v.user_id = ?1 AND (v.record_id IS NULL OR (r.id IS NOT NULL AND r.archived = 0 AND ${visibleSql('r', user)}))
+const FILTRO = (user: Ctx['user']) => `v.user_id = ?1 AND (v.record_id IS NULL OR (r.id IS NOT NULL AND r.archived = 0 AND ${conHistorialSql('r', user)}))
   AND NOT (v.kind IN ('mencion', 'respuesta') AND (m.id IS NULL OR m.borrado_at IS NOT NULL))${equipoInterno(user) ? '' : `
   AND COALESCE(m.interno, 0) = 0`}
   AND NOT (v.kind IN ('tarea', 'tarea_mencion', 'tarea_comentario') AND (a.id IS NULL OR a.archived = 1))

@@ -1,7 +1,8 @@
 import type { Ctx, User } from './env';
 import { HttpError, now } from './env';
 import { esMarketing, esOperaciones, visibleSql } from './alcance';
-import { getRow, updateRecord } from './records';
+import { cambiarMarcas, marcasDe } from './marcas';
+import { claveMarca as plano } from './marcasPropuestas';
 import { TIPO_SQL } from './servicios';
 
 // «Información» en la ficha de la empresa (idea de Mili, pedido de Rodrigo del 29/12/2026; docs/INFORMACION-EMPRESAS.md).
@@ -44,9 +45,9 @@ interface Fila {
 interface Vuelta { id: number; user_id: number; quien: string | null; pedido: string | null; empezada_at: string; terminada_at: string | null; nuevos: number; sin_datos: string }
 
 const texto = (v: unknown, max: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
-const plano = (v: unknown) => texto(v, 300).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 // El día de hoy en Argentina, para comparar fechas sueltas.
-const dia = (menos = 0) => new Date(Date.now() - 3 * 3600_000 - menos * 86_400_000).toISOString().slice(0, 10);
+export const diaHub = (menos = 0, de?: string) => new Date((de ? Date.parse(de) : Date.now()) - 3 * 3600_000 - menos * 86_400_000).toISOString().slice(0, 10);
+const dia = diaHub;
 const desde = (ms: number) => new Date(Date.now() - ms).toISOString();
 
 function fechaDe(v: unknown, que: string): string | null {
@@ -128,15 +129,15 @@ const aDato = ({ clave: _c, company_id: _e, ...f }: Fila) => f;
 
 export async function informacionDe(db: D1Database, user: User, e: Empresa, ocultos: string[]) {
   const props = propsDe(e);
-  const [filas, vueltas, compra] = await Promise.all([filasDe(db, e.id), vueltasDe(db, e.id), comoCompra(db, user, e.id, props, ocultos)]);
-  const marcas = marcasDeTexto(props.marcas), tiene = new Set(marcas.map(plano));
+  const [filas, vueltas, compra, fichas] = await Promise.all([filasDe(db, e.id), vueltasDe(db, e.id), comoCompra(db, user, e.id, props, ocultos), marcasDe(db, e.id)]);
+  const marcas = fichas.map((m) => m.nombre), tiene = new Set(marcas.map(plano));
   const vivos = filas.filter((f) => f.estado === 'activo');
   const ultima = vueltas.find((v) => v.terminada_at), curso = enCursoDe(vueltas);
   return {
     disparadores: filas.filter((f) => f.tipo === 'disparador' && (f.estado === 'activo' || f.estado === 'tarea') && (!f.para_fecha || f.para_fecha >= dia())).map(aDato),
     novedades: vivos.filter((f) => f.tipo === 'novedad' && f.fecha! >= dia(DIAS_NOVEDAD)).map(aDato),
     base: Object.entries(CAMPOS).map(([campo, nombre]) => { const f = vivos.find((x) => x.campo === campo); return { campo, nombre, dato: f ? aDato(f) : null }; }),
-    marcas, marcas_propuestas: vivos.filter((f) => f.tipo === 'marca' && !tiene.has(plano(f.titulo))).map(aDato),
+    marcas, marcas_fichas: fichas.map((m) => ({ id: m.id, nombre: m.nombre, imagen: m.imagen })), marcas_propuestas: vivos.filter((f) => f.tipo === 'marca' && !tiene.has(plano(f.titulo))).map(aDato),
     extras: vivos.filter((f) => f.tipo === 'extra').map(aDato),
     compra,
     ultima: ultima ? { quien: ultima.quien, at: ultima.terminada_at, nuevos: ultima.nuevos, sin_datos: JSON.parse(ultima.sin_datos) as string[], vieja: ultima.terminada_at! < desde(DIAS_VIEJA * 86_400_000) } : null,
@@ -155,9 +156,11 @@ export async function empezar(db: D1Database, ctx: Ctx, e: Empresa, ocultos: str
   if (curso?.user_id === ctx.user.id) await db.prepare('UPDATE empresa_investigaciones SET empezada_at = ?, pedido = COALESCE(?, pedido) WHERE id = ?').bind(at, pedido, curso.id).run();
   else await db.prepare('INSERT INTO empresa_investigaciones (company_id, user_id, pedido, empezada_at) VALUES (?, ?, ?, ?)').bind(e.id, ctx.user.id, pedido, at).run();
   const [props, filas] = [propsDe(e), await filasDe(db, e.id)];
+  // Con los datos fijos completos y de este año, se busca solo lo nuevo: la pasada de todos los días sale corta.
+  const completa = Object.keys(CAMPOS).filter((k) => filas.some((f) => f.campo === k && f.updated_at > desde(365 * 86_400_000))).length >= 3;
   return {
     empresa: { id: e.id, nombre: e.name, razon_social: props.razon_social ?? null, sitio: props.website ?? props.domain ?? null, ciudad: props.city ?? null, pais: props.country ?? null, industria: props.industry ?? null },
-    hoy: dia(), pedido: pedido ?? (curso?.user_id === ctx.user.id ? curso.pedido : null), buscar: CHECKLIST, reglas: REGLAS,
+    hoy: dia(), pedido: pedido ?? (curso?.user_id === ctx.user.id ? curso.pedido : null), buscar: completa ? [...CHECKLIST.slice(0, 2), 'Los datos de la empresa y las marcas ya están: cargalos de nuevo solo si te cruzás con un cambio.'] : CHECKLIST, reglas: REGLAS,
     como_compra: await comoCompra(db, ctx.user, e.id, props, ocultos), marcas: marcasDeTexto(props.marcas),
     ya_guardado: filas.slice(0, 150).map((f) => ({ tipo: f.tipo, campo: f.campo ?? undefined, titulo: f.titulo, fecha: f.fecha ?? undefined, url: f.url ?? undefined, descartado: f.estado === 'descartado' || undefined })),
   };
@@ -201,6 +204,7 @@ export async function guardar(db: D1Database, ctx: Ctx, e: Empresa, b: Record<st
   stmts.push(vuelta
     ? db.prepare(`UPDATE empresa_investigaciones SET nuevos = nuevos + ?, terminada_at = ?, sin_datos = CASE WHEN ? = '[]' THEN sin_datos ELSE ? END WHERE id = ?`).bind(nuevos, fin, sin, sin, vuelta.id)
     : db.prepare('INSERT INTO empresa_investigaciones (company_id, user_id, empezada_at, terminada_at, nuevos, sin_datos) VALUES (?, ?, ?, ?, ?, ?)').bind(e.id, ctx.user.id, at, at, nuevos, sin));
+  if (fin || !vuelta) stmts.push(db.prepare('UPDATE investigacion_dia SET hecha_at = ? WHERE dia = ? AND company_id = ? AND user_id = ?').bind(at, dia(), e.id, ctx.user.id));
   await db.batch(stmts);
   return { guardados: nuevos, actualizados, no_entraron, terminada: !!fin || !vuelta };
 }
@@ -209,19 +213,22 @@ export async function guardar(db: D1Database, ctx: Ctx, e: Empresa, b: Record<st
 export async function cambiarDato(db: D1Database, ctx: Ctx, companyId: number, id: number, b: Record<string, unknown>) {
   const f = await db.prepare('SELECT * FROM empresa_info WHERE id = ? AND company_id = ?').bind(id, companyId).first<Fila>();
   if (!f) throw new HttpError(404, 'Ese dato ya no está.');
-  let estado: string, tarea: number | null = f.tarea_id;
-  if (b.accion === 'descartar') estado = 'descartado';
-  else if (b.accion === 'restaurar') estado = tarea ? 'tarea' : 'activo';
+  let estado: string, tarea: number | null = f.tarea_id, voto: number | null = null;
+  // Descartar y «No me sirvió» son lo mismo; una tarea vale como «Me sirvió».
+  if (b.accion === 'descartar') { estado = 'descartado'; voto = -1; if (f.tipo === 'marca') await cambiarMarcas(db, ctx, companyId, { descartar: [f.titulo] }); }
+  else if (b.accion === 'sirve') { estado = f.estado; voto = 1; }
+  else if (b.accion === 'restaurar') {
+    estado = tarea ? 'tarea' : 'activo';
+    if (f.tipo === 'marca') await db.prepare("DELETE FROM marcas_cliente WHERE company_id = ? AND clave = ? AND estado = 'descartada' AND id NOT IN (SELECT marca_id FROM logos WHERE marca_id IS NOT NULL)").bind(companyId, plano(f.titulo)).run();
+  }
   else if (b.accion === 'tarea' && f.tipo === 'disparador') {
     tarea = Number(b.tarea_id);
     const t = await db.prepare(`SELECT a.id FROM activities a JOIN activity_links l ON l.activity_id = a.id AND l.record_id = ? WHERE a.id = ? AND a.type = 'task'`).bind(companyId, tarea || 0).first();
     if (!t) throw new HttpError(400, 'Esa tarea no es de esta empresa.');
-    estado = 'tarea';
+    estado = 'tarea'; voto = 1;
   } else if (b.accion === 'agregar_marca' && f.tipo === 'marca') {
-    // Se vuelve a leer la ficha: otra persona pudo haber cambiado las marcas recién. Se suma al final, sin tocar lo que hay.
-    const marcas = marcasDeTexto(propsDe(await getRow(db, companyId, 'company')).marcas);
-    if (!marcas.some((m) => plano(m) === plano(f.titulo))) await updateRecord(db, ctx, 'company', companyId, { marcas: [...marcas, f.titulo].join(', ') });
-    estado = 'agregado';
+    await cambiarMarcas(db, ctx, companyId, { agregar: [f.titulo] });
+    estado = 'agregado'; voto = 1;
   } else throw new HttpError(400, 'No se puede hacer eso con este dato.');
-  await db.prepare('UPDATE empresa_info SET estado = ?, tarea_id = ?, estado_por = ?, estado_at = ? WHERE id = ?').bind(estado, tarea, ctx.user.id, now(), id).run();
+  await db.prepare('UPDATE empresa_info SET estado = ?, tarea_id = ?, voto = ?, estado_por = ?, estado_at = ? WHERE id = ?').bind(estado, tarea, voto, ctx.user.id, now(), id).run();
 }

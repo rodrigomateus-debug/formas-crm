@@ -100,6 +100,7 @@ export interface Meta {
   // El menú lateral a gusto de cada uno (MenuLateral.tsx): orden y secciones ocultas por grupo.
   menu?: Record<string, { orden: string[]; ocultos: string[] }>;
   // Los pedidos vienen de Finnegans (src/worker/pedidosAMano.ts): solo con la llave de Configuración, y solo administradores.
+  listado_empresas?: boolean;   // Empresas: ve todas y de quién son; las que no son de su perfil, en resumen
   crea_pedidos?: boolean;
   // Los Hubs de las otras empresas del grupo (src/worker/otrosHubs.ts).
   otros_hubs?: Array<{ clave: string; empresa: string; nombre: string; icono: string; url: string }>;
@@ -110,7 +111,7 @@ export interface Meta {
 // Por qué no hay «Crear pedido» (el mismo texto que devuelve el servidor).
 export const SIN_CREAR_PEDIDOS = 'Los pedidos vienen de Finnegans: no se crean a mano en el Hub. Cargalo en Finnegans y entra solo (en Producción, «Traer pedidos nuevos» lo trae ya). Acá se pueden mover y editar.';
 // unidad: la unidad de negocio de un contacto (la de su empresa), que manda el servidor en las listas.
-export interface CrmRecord { id: number; type: ObjectType; name: string; props: Record<string, any>; created_at: string; updated_at: string; archived: boolean; created_by?: number | null; tags?: number[]; unidad?: UnidadCalculada;
+export interface CrmRecord { id: number; type: ObjectType; name: string; props: Record<string, any>; created_at: string; updated_at: string; archived: boolean; created_by?: number | null; ajeno?: boolean; tags?: number[]; unidad?: UnidadCalculada;
   coincide?: { palabras: string[]; productos: Array<{ nombre: string; detalle: string | null }> } }   // pedidos: qué producto coincidió con lo buscado (productoBuscado.tsx)
 export interface Activity {
   id: number; type: 'note' | 'email' | 'call' | 'meeting' | 'task' | 'whatsapp'; occurred_at: string; owner_id: number | null; subject: string; body: string;
@@ -473,6 +474,7 @@ export const fmtMoney = (v: unknown, currency?: string) => {
   const m = Math.abs(n) / 1_000_000;
   return `${n < 0 ? '-' : ''}${currency === 'USD' ? 'US$' : '$'}\u00a0${(m >= 100 ? millones0 : millones1).format(m)}\u00a0M`;
 };
+export const fmtPedidos = (n: unknown) => `${fmtNumber(n)} ${Number(n) === 1 ? 'pedido' : 'pedidos'}`;
 export const fmtNumber = (v: unknown) => (v == null || v === '' ? '' : number.format(Number(v)));
 
 // ¿El saldo pendiente del pedido es total o parcial? (pedido de Rodrigo del 13/11/2026: si ya pagó algo, el anticipo, o

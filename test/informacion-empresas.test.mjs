@@ -71,10 +71,10 @@ test('desde Claude: empieza, guarda con fuente y fecha, no repite y lo ve el equ
 });
 
 test('la marca se suma sin pisar las que hay, y el buscador encuentra la empresa por ella', async () => {
-  await api('PATCH', `/records/company/${E.id}`, { props: { marcas: 'Tosilén' } }, como(carla));
+  await api('POST', `/records/company/${E.id}/marcas`, { agregar: ['Tosilén'] }, como(carla));
   const m = (await api('GET', info, undefined, como(carla))).marcas_propuestas[0];
   const d = await api('POST', `${info}/${m.id}`, { accion: 'agregar_marca' }, como(carla));
-  assert.deepEqual([d.marcas, d.marcas_propuestas], [['Tosilén', 'Solárea'], []]);
+  assert.deepEqual([d.marcas, d.marcas_propuestas], [['Solárea', 'Tosilén'], []]);
   for (const q of ['tosilen', 'solarea']) {
     const r = await api('GET', `/records/company?q=${q}`, undefined, como(carla));
     assert.ok((r.results ?? r.records).some((x) => x.id === E.id), q);

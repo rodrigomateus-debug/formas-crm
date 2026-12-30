@@ -232,6 +232,7 @@ inboundApi.put('/linkedin/permiso', async (c) => {
     c.env.DB.prepare('UPDATE users SET linkedin_permiso = ?, linkedin_permiso_at = ? WHERE id = ?').bind(b.permite ? 1 : 0, at, yo),
     ...(b.permite ? [] : [
       c.env.DB.prepare('DELETE FROM linkedin_dias WHERE user_id = ?').bind(yo),
+      c.env.DB.prepare('DELETE FROM linkedin_periodos WHERE user_id = ?').bind(yo),
       c.env.DB.prepare('DELETE FROM linkedin_resumenes WHERE chat_id IN (SELECT chat_id FROM linkedin_chats WHERE user_id = ?)').bind(yo),
       c.env.DB.prepare('DELETE FROM linkedin_chats WHERE user_id = ?').bind(yo),
       c.env.DB.prepare('DELETE FROM linkedin_bandejas WHERE user_id = ?').bind(yo),

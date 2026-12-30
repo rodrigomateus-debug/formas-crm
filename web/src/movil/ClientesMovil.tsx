@@ -1,11 +1,13 @@
 import { InformacionEmpresa } from '../pages/InformacionEmpresa';
+import { MarcasEmpresa } from '../pages/Marcas';
+import { AvisoLimitada, EmpresaResumen, pedirFicha } from '../pages/EmpresaResumen';
 import { useEffect, useState } from 'react';
 import { Link, NavLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   http, qs, useMeta, useToast, useDebounced, Icon, Cargando, fmtRelative, fmtMoney, formatValue, propOf, recordUrl, stageOf, whatsappUrl, ACTIVITY_LABEL, keyPropsFor, userOf, esOperaciones,
   type Activity, type CrmRecord, type ObjectType, type Property,
 } from '../lib';
-import { Avatar, PropertyInput } from '../components';
+import { Avatar, PropertyInput, UserChip } from '../components';
 import { siFestejaPedido } from '../Chispin';
 import { conCampanas, EstadoEnvio, RotuloCampana, type CampanaEnActividad } from '../CampanaActividad';
 import type { DestinoOpcion } from '../pages/Recorridos';
@@ -72,9 +74,11 @@ export function ClientesLista({ tipo }: { tipo: Tipo }) {
   const [hasta, setHasta] = useState(PAGINA);
   const [alta, setAlta] = useState(false);
   useEffect(() => { setHasta(PAGINA); }, [tipo, q, mios]);
+  // Empresas: «Todas» son todas las del Hub, con quién tiene cada una (alcance.ts, veListadoEmpresas).
+  const todas = tipo === 'company' && !mios && !!meta.listado_empresas;
   const carga = useCarga(() => {
-    const filters = [{ prop: '__relacion', op: 'in', values: ['cliente'] }, ...(mios ? [{ prop: 'owner_id', op: 'eq', value: meta.me.id }] : [])];
-    return http<{ results: Con[]; total: number }>('GET', `/records/${tipo}${qs({ q: q || undefined, filters, sort: 'notes_last_updated', dir: 'desc', limit: hasta, with: tipo === 'contact' ? 'company' : undefined })}`);
+    const filters = [...(todas ? [] : [{ prop: '__relacion', op: 'in', values: ['cliente'] }]), ...(mios ? [{ prop: 'owner_id', op: 'eq', value: meta.me.id }] : [])];
+    return http<{ results: Con[]; total: number }>('GET', `/records/${tipo}${qs({ q: q || undefined, filters: filters.length ? filters : undefined, listado: tipo === 'company' ? 1 : undefined, sort: 'notes_last_updated', dir: 'desc', limit: hasta, with: tipo === 'contact' ? 'company' : undefined })}`);
   }, [tipo, q, mios, hasta, meta.me.id]);
   const lista = carga.datos?.results ?? null;
   const total = carga.datos?.total ?? 0;
@@ -91,12 +95,13 @@ export function ClientesLista({ tipo }: { tipo: Tipo }) {
       </div>
       <div className="m-fila">
         <div className="m-chips" role="group" aria-label="De quién">
-          <button type="button" className={`chip${mios ? ' on' : ''}`} aria-pressed={mios} onClick={() => cambiar('todos', null)}>Míos</button>
-          <button type="button" className={`chip${!mios ? ' on' : ''}`} aria-pressed={!mios} onClick={() => cambiar('todos', '1')}>Todos los que veo</button>
+          <button type="button" className={`chip${mios ? ' on' : ''}`} aria-pressed={mios} onClick={() => cambiar('todos', null)}>{tipo === 'company' && meta.listado_empresas ? 'Las mías' : 'Míos'}</button>
+          <button type="button" className={`chip${!mios ? ' on' : ''}`} aria-pressed={!mios} onClick={() => cambiar('todos', '1')}>{tipo === 'company' && meta.listado_empresas ? 'Todas' : 'Todos los que veo'}</button>
         </div>
         <span className="grow" />
         {puede && <button type="button" className="m-link" onClick={() => setAlta(true)}><Icon name="plus" size={14} />{tipo === 'company' ? 'Empresa' : 'Contacto'}</button>}
       </div>
+      {mios && !!q && tipo === 'company' && meta.listado_empresas && <button type="button" className="m-ver" onClick={() => cambiar('todos', '1')}>Buscar «{q}» en todas las empresas</button>}
       {carga.error && <Fallo error={carga.error} onReintentar={carga.recargar} />}
       {!lista && !carga.error && <Cargando />}
       {lista && !lista.length && <div className="m-vacio m-vacio-solo">{q ? `No hay ${palabra} con «${q}».` : mios ? `Todavía no tenés ${palabra} a tu nombre.` : `No hay ${palabra}.`}</div>}
@@ -122,7 +127,8 @@ export function TarjetaCliente({ tipo, r }: { tipo: Tipo; r: Con }) {
     <div className="m-item">
       <Link to={recordUrl(tipo, r.id)} className="m-item-cuerpo">
         <Avatar name={r.name} type={tipo} domain={r.props.domain} email={r.props.email} />
-        <div className="m-item-txt"><b>{r.name}</b><small className="muted">{sub || (r.props.notes_last_updated ? `Actividad ${fmtRelative(r.props.notes_last_updated)}` : 'Sin datos')}</small></div>
+        <div className="m-item-txt"><b>{r.name}</b><small className="muted">{sub || (r.props.notes_last_updated ? `Actividad ${fmtRelative(r.props.notes_last_updated)}` : r.ajeno ? '' : 'Sin datos')}</small>
+          {tipo === 'company' && meta.listado_empresas && <small className="muted">{r.props.owner_id ? <UserChip id={r.props.owner_id} size="xs" /> : 'Sin asignar'}</small>}</div>
       </Link>
       {fono && whatsappUrl(fono) && <a className="m-ico-btn wa" href={whatsappUrl(fono)} target="_blank" rel="noreferrer" aria-label={`WhatsApp a ${r.name}`} onClick={() => marcarContacto(ref, 'whatsapp')}><Icon name="whatsapp" size={18} /></a>}
       {fono && tel(fono) && <a className="m-ico-btn" href={tel(fono)} aria-label={`Llamar a ${r.name}`} onClick={() => marcarContacto(ref, 'call')}><Icon name="call" size={18} /></a>}
@@ -137,7 +143,7 @@ export function FichaCliente({ tipo }: { tipo: Tipo }) {
   const { meta } = useMeta();
   const navigate = useNavigate();
   const puede = usePuedeEscribir();
-  const carga = useCarga(() => http<{ record: CrmRecord; associations: Assoc; redirect?: number }>('GET', `/records/${tipo}/${id}`), [tipo, id]);
+  const carga = useCarga(() => pedirFicha<{ record: CrmRecord; associations: Assoc; redirect?: number; sin_historial?: boolean }>(meta, tipo, id), [tipo, id]);
   const [hoja, setHoja] = useState<null | 'registrar' | 'tarea' | 'contacto' | 'negocio' | { editar: Property }>(null);
   const [todos, setTodos] = useState(false);
   const [version, setVersion] = useState(0);
@@ -147,6 +153,7 @@ export function FichaCliente({ tipo }: { tipo: Tipo }) {
   useEffect(() => { if (carga.datos?.redirect) navigate(recordUrl(tipo, carga.datos.redirect), { replace: true }); }, [carga.datos, navigate, tipo]);
 
   if (carga.error) return <div className="m-pag"><Fallo error={carga.error} onReintentar={carga.recargar} /></div>;
+  if (carga.datos?.resumen?.record) return <div className="m-pag"><EmpresaResumen r={carga.datos.resumen} /></div>;
   if (!carga.datos?.record) return <div className="m-pag"><Cargando /></div>;
   const { record: r, associations: a } = carga.datos;
   const ref = { id: r.id, name: r.name };
@@ -231,11 +238,16 @@ export function FichaCliente({ tipo }: { tipo: Tipo }) {
 
       <Datos tipo={tipo} record={r} claves={keyPropsFor(meta, tipo)} todos={todos} onTodos={() => setTodos(!todos)} onEditar={(p) => setHoja({ editar: p })} onCambio={cambio} />
 
-      {tipo === 'company' && !esOperaciones(meta.me) && <section className="m-sec" aria-label="Información">
+      {tipo === 'company' && !esOperaciones(meta.me) && !carga.datos.sin_historial && <section className="m-sec" aria-label="Información">
         <div className="m-sec-cab"><h2>Información</h2></div>
         <InformacionEmpresa key={r.id} empresa={r} onChange={cambio} />
       </section>}
+      {tipo === 'company' && !esOperaciones(meta.me) && !carga.datos.sin_historial && <section className="m-sec" aria-label="Marcas">
+        <div className="m-sec-cab"><h2>Marcas</h2></div>
+        <MarcasEmpresa key={`m${r.id}`} empresa={r} onChange={cambio} />
+      </section>}
 
+      {carga.datos.sin_historial && <AvisoLimitada duenio={r.props.owner_id} />}
       <Actividad tipo={tipo} id={r.id} version={version} />
 
       {hoja === 'registrar' && <Registrar record={ref} onClose={() => setHoja(null)} onListo={cambio} />}

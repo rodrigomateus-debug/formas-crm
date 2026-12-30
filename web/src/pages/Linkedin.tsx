@@ -12,7 +12,7 @@ import { BarraPie } from '../vistas';
 // Inbound Tools y la actividad por comercial (src/worker/linkedin.ts); en Configuración → Integraciones, la conexión.
 
 interface Permiso { permite: boolean | null; desde: string | null }
-interface Numeros { invitaciones: number; aceptadas: number; contactadas: number; respuestas: number; comentarios: number; reacciones: number; visitas: number }
+interface Numeros { invitaciones: number; aceptadas: number; contactadas: number | null; respuestas: number | null; comentarios: number; reacciones: number; visitas: number }
 interface Fila { id: number; nombre: string; equipo: string | null; permite: boolean | null; contesto: string | null; vinculada: boolean; conversaciones: boolean | null; numeros: Numeros | null }
 const respuesta = (p: boolean | null) => (p == null ? 'Sin contestar' : p ? 'Sí' : 'No');
 
@@ -58,7 +58,7 @@ function MiPermiso({ onCambio }: { onCambio: () => void }) {
           <li>Un resumen del día, hecho con IA, en los contactos del Hub con los que hablaste, solo si hubo algo relevante. Lo ve quien ya ve ese contacto.</li>
         </ul>
         <p className="muted" style={{ margin: 0 }}>El texto de los mensajes no se guarda. Podés cambiarlo cuando quieras; si dejás de permitirlo, tus números se borran y no se hacen más resúmenes. Los ya escritos quedan.</p>
-        {d.permite && <p style={{ margin: 0 }}>Falta un paso en Inbound Tools: en Inbox, tocá el engranaje y activá «Permitir que los admins accedan a mis conversaciones». Mientras esté
+        {d.permite && <p style={{ margin: 0 }}>Falta un paso en Inbound Tools: en la Bandeja de entrada, tocá el engranaje que está al lado de las pestañas y activá «Permitir que los admins accedan a mis conversaciones». Mientras esté
           activado, los administradores de Inbound Tools pueden leer ahí tus conversaciones completas.</p>}
         {!mira && <div className="row wrap">
           {d.permite !== true && <button className="btn primary" disabled={busy} onClick={() => elegir(true)}>Permitir</button>}
@@ -69,8 +69,8 @@ function MiPermiso({ onCambio }: { onCambio: () => void }) {
   );
 }
 
-const n = (v: number) => v.toLocaleString('es-AR');
-const pct = (a: number, b: number) => (b ? ` (${Math.round((a / b) * 100)} %)` : '');
+const n = (v: number | null) => (v == null ? '—' : v.toLocaleString('es-AR'));
+const pct = (a: number | null, b: number | null) => (a != null && b ? ` (${Math.round((a / b) * 100)} %)` : '');
 const PERIODOS = ['semana', 'semana_pasada', 'mes', 'mes_pasado', 'ultimos90', 'anio'];
 
 // Los administradores ven a todo el equipo comercial, con lo que contestó cada persona; una comercial, su renglón.
@@ -103,7 +103,9 @@ function Actividad({ vez }: { vez: number }) {
       res.reload();
     } catch (e) { toast((e as Error).message, true); } finally { setBusy(false); }
   };
-  const suma = (k: keyof Numeros) => n(visibles.reduce((t, f) => t + (f.numeros?.[k] ?? 0), 0));
+  // Si falta el de alguien, el total no se muestra: sería menos de lo que es.
+  const suma = (k: keyof Numeros) => n(visibles.some((f) => f.numeros && f.numeros[k] == null) ? null : visibles.reduce((t, f) => t + (f.numeros?.[k] ?? 0), 0));
+  const SIN_LEER = 'Inbound Tools no contestó. Probá de nuevo en un rato.';
   // Por qué no hay números, para no confundirlo con un cero.
   const falta = (f: Fila) => (!f.permite ? '' : !f.vinculada ? 'Falta decir quién es en Inbound Tools' : 'Sin datos en este período');
   return (
@@ -120,7 +122,7 @@ function Actividad({ vez }: { vez: number }) {
           <ThCol col="permite" orden={orden} onOrden={setOrden} titulo="Si permite que el Hub lea su LinkedIn. Tocá para ordenar.">Permite</ThCol></>}
           <ThCol col="invitaciones" orden={orden} onOrden={setOrden} num>Invitaciones</ThCol>
           <ThCol col="aceptadas" orden={orden} onOrden={setOrden} num titulo="Invitaciones aceptadas, sobre las enviadas en el período. Tocá para ordenar.">Aceptadas</ThCol>
-          <ThCol col="contactadas" orden={orden} onOrden={setOrden} num titulo="Personas a las que les escribió cada día. Tocá para ordenar.">Contactadas</ThCol>
+          <ThCol col="contactadas" orden={orden} onOrden={setOrden} num titulo="Personas a las que les escribió en el período, cada una una sola vez. Tocá para ordenar.">Contactadas</ThCol>
           <ThCol col="respuestas" orden={orden} onOrden={setOrden} num titulo="Respuestas, sobre las personas contactadas en el período. Tocá para ordenar.">Respuestas</ThCol>
           <ThCol col="interacciones" orden={orden} onOrden={setOrden} num titulo="Comentarios y reacciones en publicaciones. Tocá para ordenar.">Interacciones</ThCol>
           <ThCol col="visitas" orden={orden} onOrden={setOrden} num titulo="Perfiles que visitó. Tocá para ordenar.">Visitas</ThCol>
@@ -129,12 +131,12 @@ function Actividad({ vez }: { vez: number }) {
           {!filas.length && <tr><td colSpan={9} className="vacio-tabla muted">{q.trim() ? `Nadie con «${q.trim()}».` : 'Todavía no hay comerciales.'}</td></tr>}
           {filas.map((f) => <tr key={f.id}>
             <td><b>{f.nombre}</b></td>
-            {admin && <><td>{f.equipo ?? '—'}</td><td><span className={`tag${f.permite ? ' ok' : ''}`} title={f.contesto ? `Contestó el ${fmtDate(f.contesto)}` : undefined}>{respuesta(f.permite)}</span>{f.permite && f.conversaciones === false && <span className="muted small" title="Le falta activar «Permitir que los admins accedan a mis conversaciones» en Inbound Tools, en Inbox, engranaje"> sin conversaciones</span>}</td></>}
+            {admin && <><td>{f.equipo ?? '—'}</td><td><span className={`tag${f.permite ? ' ok' : ''}`} title={f.contesto ? `Contestó el ${fmtDate(f.contesto)}` : undefined}>{respuesta(f.permite)}</span>{f.permite && f.conversaciones === false && <span className="muted small" title="Le falta activar «Permitir que los admins accedan a mis conversaciones» en Inbound Tools: Bandeja de entrada, engranaje al lado de las pestañas"> sin conversaciones</span>}</td></>}
             {f.numeros ? <>
               <td className="der">{n(f.numeros.invitaciones)}</td>
               <td className="der">{n(f.numeros.aceptadas)}<span className="muted small">{pct(f.numeros.aceptadas, f.numeros.invitaciones)}</span></td>
-              <td className="der">{n(f.numeros.contactadas)}</td>
-              <td className="der">{n(f.numeros.respuestas)}<span className="muted small">{pct(f.numeros.respuestas, f.numeros.contactadas)}</span></td>
+              <td className="der" title={f.numeros.contactadas == null ? SIN_LEER : undefined}>{n(f.numeros.contactadas)}</td>
+              <td className="der" title={f.numeros.respuestas == null ? SIN_LEER : undefined}>{n(f.numeros.respuestas)}<span className="muted small">{pct(f.numeros.respuestas, f.numeros.contactadas)}</span></td>
               <td className="der" title={`${n(f.numeros.comentarios)} comentarios y ${n(f.numeros.reacciones)} reacciones`}>{n(f.numeros.comentarios + f.numeros.reacciones)}</td><td className="der">{n(f.numeros.visitas)}</td>
             </> : <td colSpan={6} className="muted small">{falta(f)}</td>}
           </tr>)}

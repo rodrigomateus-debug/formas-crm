@@ -5,6 +5,7 @@ import { asignacionesDe, normArchivo, type BocetoBase, type LogoElegidoBase, typ
 import { idsUltimaVersion, sinVersion } from './bocetos';
 import { escribir } from './conversacion';
 import { empresaDe } from './logos';
+import { JUNTAS } from './marcas';
 
 // «Usados antes» (Ro, 21/12/2026): en un pedido o negocio, los logos y bocetos que ya se hicieron para esa empresa, del más
 // nuevo al más viejo. Son sugerencias: no se aplican solos. Al elegir uno entra a la conversación como un adjunto más (apunta
@@ -44,7 +45,7 @@ async function filas(db: D1Database, ctx: Ctx, rec: { id: number }, company: num
       FROM logos l
       LEFT JOIN producto_logos u ON u.rowid = (SELECT p.rowid FROM producto_logos p WHERE p.logo_id = l.id ORDER BY p.updated_at DESC LIMIT 1)
       LEFT JOIN records r ON r.id = COALESCE(u.record_id, l.record_id) AND r.archived = 0
-      WHERE l.company_id = ?1 AND l.archived = 0 ORDER BY fecha DESC LIMIT ${POR_FUENTE}`).bind(company),
+      WHERE l.company_id IN (${JUNTAS}) AND l.archived = 0 ORDER BY fecha DESC LIMIT ${POR_FUENTE}`).bind(company),
     db.prepare(`SELECT b.id, b.nombre AS archivo, b.mime, b.size, b.drive_id, b.producto AS codigo, b.producto_nombre, b.estado, b.cliente AS con_cliente, b.version, b.created_at AS fecha,
         r.id AS de_id, r.object_type AS de_type, r.name AS de_nombre
       FROM bocetos b JOIN records r ON r.id = b.record_id AND r.archived = 0

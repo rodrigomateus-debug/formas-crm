@@ -64,7 +64,7 @@ test('cotizaciones de formas.shop en la pantalla', browser ? {} : { skip: 'sin C
   const m = await abrir(mail);
   await m.setViewportSize({ width: 390, height: 844 });
   await m.goto(`${CRM}/deals/${neg.id}`);
-  const cm = m.locator('.cot-movil');
+  const cm = m.locator('.cot-movil', { hasText: 'N° 2481' });
   await cm.getByText('N° 2481').waitFor();
   await cm.getByRole('button', { name: 'Mostrar opciones' }).click();
   await cm.getByRole('checkbox', { name: /^200 u\./ }).check();

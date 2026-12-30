@@ -46,6 +46,11 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 | Sumar o listar artículos de Producción | Un artículo desglosado y sus piezas no se cuenten los dos (`src/worker/kits.ts`) | [26](#26-el-artículo-desglosado-se-contaba-dos-veces) |
 | Armar una redirección con algo que mandó el usuario | Sea una ruta interna: no alcanza con que empiece con barra, validá el destino | [22](#22-la-vuelta-del-login-tiene-que-ser-una-ruta-interna) |
 | Usar un modelo de IA | Sea `MODELO` o `MODELO_RESUMEN`, que se controlan todos los días | [27](#27-un-modelo-de-ia-que-el-proveedor-dio-de-baja) |
+| Usar lo que pide un cliente en el rótulo | Pase por `vigentes`, que mira la dirección de la entrega | [28](#28-lo-que-pide-un-lugar-se-tomaba-en-todos-los-pedidos) |
+| Sumar números por día de otro sistema | No cuenten personas: la misma aparece en varios días. Pedí el período entero | [29](#29-personas-contadas-una-vez-por-día) |
+| Mostrar un dato que puede faltar | La lista sirva sin él: lo que no lo tiene va aparte o resumido, no como «Sin dato» repetido | [30](#30-nueve-renglones-de-lo-recomendó-sin-dato) |
+| Reconocer algo por cómo empieza su id | Los id al azar no puedan empezar igual | [31](#31-una-entrega-nueva-del-rotulador-aparecía-cerrada) |
+| Traer opciones de otro sistema | La etiqueta diga lo mismo que el valor guardado, y qué campos se copian solos | [32](#32-clientes-de-la-ejecutiva-contados-como-referidos) |
 
 ## Base de datos (D1)
 
@@ -66,6 +71,9 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   nombrar el bueno (`INDEXED BY records_email`). Y una fecha dentro de `COALESCE(CASE …)` no usa el índice de esa fecha:
   si el tipo ya se sabe, va la columna sola (`src/worker/actividadColumnas.ts`).
   Tampoco usa el índice del mail una comparación con `lower(trim(email))`: necesita uno sobre esa misma expresión (0229).
+  Lo mismo con una lista de ids: `id IN (SELECT value FROM json_each(?)) AND object_type = 'order'` va por el índice del tipo y
+  lee todos los pedidos para revisar cinco. Se escribe `+object_type = 'order'`, o se arranca por la lista
+  (`FROM json_each(?) j CROSS JOIN records r ON r.id = j.value`), sobre todo si después va `visibleSql` (30/12/2026).
 - **Qué cuidar.**
   - Mirá el plan de cada consulta nueva sobre tablas que crecen. Que ande rápido en local no dice nada: la base local está vacía.
   - La pantalla que da el error puede ser la víctima. Buscá qué corría antes o a la par
@@ -114,13 +122,15 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Cómo se arregló.** 429 con `reintentar` (`src/worker/sobrecarga.ts`). Las lecturas se repiten solas (#177, #242, #503); los
   cambios esperan en una fila del navegador con clave única, y el servidor no hace dos veces la misma (#408). Los scripts
   de GitHub Actions (totales, productos, clientes, fotos) no hacían caso al 429 y cortaban la corrida: ahora esperan
-  (`scripts/crm-reintentos.mjs`).
+  (`scripts/crm-reintentos.mjs`). El 29/12/2026 se sumó el respaldo diario: mientras D1 exporta la base rechaza todo lo demás
+  («Currently processing a long-running export»), eso contestaba 500 y no quedaba anotado, porque anotarlo también necesita la base.
 - **Qué cuidar.**
   - Un cambio que se cortó pudo haberse guardado: repetirlo sin clave lo duplica.
   - Todo webhook que da de alta algo tiene que aguantar que le llegue dos veces lo mismo.
   - Un script nuevo que mande algo al CRM usa `fetchCrm`, no `fetch`.
   - Un mensaje pasajero nuevo de D1 se suma en `sobrecarga.ts`, no en cada pantalla.
-- **Pruebas.** `test/d1-respuesta-cortada.test.mjs`, `test/guardar-base-ocupada.test.mjs`, `test/pantalla-guardar-ocupada.test.mjs`, `test/scripts-base-ocupada.test.mjs`.
+  - El respaldo frena el Hub mientras exporta: no dispararlo a mano en horario de trabajo.
+- **Pruebas.** `test/d1-respuesta-cortada.test.mjs`, `test/guardar-base-ocupada.test.mjs`, `test/pantalla-guardar-ocupada.test.mjs`, `test/scripts-base-ocupada.test.mjs`, `test/sobrecarga-cuenta.test.mjs`.
 
 ### 5. Recalcular o sincronizar de más
 
@@ -468,6 +478,52 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Qué cuidar.** Un modelo nuevo en el Hub usa `MODELO` (remitos.ts) o `MODELO_RESUMEN` (darwin.ts), que son los que se controlan. Reintentar con
   otro modelo solo si el error es del modelo: por saldo, límite o contenido se gasta dos veces. El error del proveedor nunca va a la pantalla.
 - **Pruebas.** `test/modelos-ia.test.mjs`.
+
+### 28. Lo que pide un lugar se tomaba en todos los pedidos
+
+- **Qué pasó.** Con un lugar de entrega que pide la orden de compra, el Hub le preguntaba a Finnegans por el rótulo de cualquier pedido, fuera
+  donde fuera (29/12/2026). No frenaba ninguna impresión, pero sumaba consultas y hasta 4 segundos de espera.
+- **Por qué.** Las reglas de los lugares vienen en todos los pedidos y ese paso miraba si había alguna, sin mirar la dirección.
+- **Cómo se arregló.** Se filtra con `vigentes` por la calle de cada entrega, y el conector dice en `vale_aca` cuáles rigen.
+- **Qué cuidar.** Nada usa `pide` sin pasar por `vigentes` (`web/src/rotuloPide.ts`).
+- **Pruebas.** `test/cliente-pide.test.mjs`.
+
+### 29. Personas contadas una vez por día
+
+- **Qué pasó.** En Analíticas → LinkedIn, «Contactadas» y «Respuestas» daban más del doble que en Inbound Tools (30/12/2026).
+- **Por qué.** El Hub guarda un renglón por día y sumaba. Inbound Tools cuenta personas distintas: a quien se le escribió tres días, tres veces.
+  Invitaciones, comentarios y reacciones sí se pueden sumar.
+- **Cómo se arregló.** Contactadas y respuestas se piden para el período entero (`linkedin_periodos`). Si no se pueden leer, va «—».
+- **Qué cuidar.** Un número que cuenta personas distintas no se suma entre días, meses ni períodos. Compararlo con la fuente en más de un
+  período antes de publicarlo.
+- **Pruebas.** `test/linkedin.test.mjs`.
+
+### 30. Nueve renglones de «Lo recomendó Sin dato»
+
+- **Qué pasó.** La tarjeta «Referidos» de una empresa repetía «Lo recomendó Sin dato · negocio» por cada negocio, sin decir cuál (30/12/2026).
+- **Por qué.** Se pensó para la ficha de un negocio, donde hay uno solo, y en una empresa trae todos los que tienen origen «Referido».
+  Casi todos los que vinieron de HubSpot tienen ese origen y no dicen quién recomendó. «Sin dato» no está guardado: lo escribía la pantalla.
+- **Cómo se arregló.** El servidor los manda aparte (`sin_dato`) y la tarjeta los resume en un renglón que se abre, con el nombre de cada negocio.
+- **Qué cuidar.** Probar las tarjetas con una ficha con muchos registros viejos, no solo con uno cargado en el Hub.
+- **Pruebas.** `test/referidos.test.mjs` y `test/pantalla-referidos.test.mjs`.
+
+### 31. Una entrega nueva del Rotulador aparecía cerrada
+
+- **Qué pasó.** Al dividir una entrega, a veces la nueva no mostraba los campos para cambiar la dirección. Lo encontró una prueba que fallaba cada tanto (30/12/2026).
+- **Por qué.** Las entregas que vienen del Hub se reconocen porque su id empieza con «h», y el de las nuevas era al azar: 1 de cada 36 también empezaba así.
+- **Cómo se arregló.** Los id nuevos empiezan siempre con «n» (`web/rotulador/src/entregas.ts`).
+- **Qué cuidar.** Una prueba que falla cada tanto puede estar mostrando un error real: buscar la causa antes de volver a correrla.
+- **Pruebas.** `test/rotulador.test.mjs`, que ahora fuerza ese caso.
+
+### 32. Clientes de la ejecutiva contados como referidos
+
+- **Qué pasó.** Los reportes por origen contaban como «Referido» cientos de negocios que nadie había recomendado (30/12/2026).
+- **Por qué.** El valor `Ejecutiva de cuentas` tenía la etiqueta «Referido», traída así de HubSpot. En los que se revisaron, nadie lo
+  había elegido en el negocio: HubSpot lo copiaba del contacto.
+- **Cómo se arregló.** Son dos opciones: la etiqueta de ese valor pasó a ser «Ejecutiva de cuentas» y `Referido` es un valor propio
+  (`migrations/0249_referido_y_ejecutiva.sql`). Solo cambiaron de valor los que tenían otra señal de ser referidos.
+- **Qué cuidar.** Si el valor guardado y la etiqueta de una opción no dicen lo mismo, averiguar por qué antes de usarla para contar.
+- **Pruebas.** `test/referido-ejecutiva.test.mjs` y `test/referidos.test.mjs`.
 
 ## Para sumar una entrada
 

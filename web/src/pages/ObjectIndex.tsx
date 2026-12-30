@@ -37,7 +37,7 @@ const PIPE_KEY = 'crm.deals.pipeline';
 const UNIDAD = tieneSeccion('deals') ? ['__unidad'] : [];   // las unidades de negocio son de Formas
 const DEFAULT_COLUMNS: Record<ObjectType, string[]> = {
   contact: ['email', 'phone', '__company', 'owner_id', ...UNIDAD, 'lifecyclestage', 'notes_last_updated', 'createdate'],
-  company: ['domain', 'owner_id', ...UNIDAD, 'estado_cliente', 'fecha_ultima_compra', 'compra_12m_usd', 'compra_historica_usd', 'por_recuperar_usd', 'saldo_vencido', 'notes_last_updated'],
+  company: ['owner_id', 'estado_cliente', 'fecha_ultima_compra', 'compra_12m_usd', 'compra_historica_usd', 'por_recuperar_usd', 'saldo_vencido', ...UNIDAD, 'domain', 'notes_last_updated'],
   deal: ['dealstage', 'amount', '__company', 'closedate', 'owner_id', '__unidad', 'notes_last_updated', 'createdate'],
   order: ['pdv_finnegans', 'fecha_pedido', 'hs_pipeline_stage', '__produccion', '__responsable', '__oc', 'unidad_de_negocio', 'hs_total_price', 'owner_id'],
 };
@@ -150,7 +150,7 @@ function conColumnaOc(v: ViewConfig): ViewConfig {
 }
 // «Fecha de creación» (18/12/2026): se suma una sola vez, después del PDV (o primera), en «Todos» y «Míos» de este navegador.
 const conColumnaFecha = (v: ViewConfig) => conColumnaUnaVez(v, 'fecha_pedido', 'crm.view.order.fecha-creacion', ['pdv_finnegans']);
-// Una columna nueva de Pedidos se suma una sola vez en «Todos» y «Míos» de este navegador, después de la primera de
+// Una columna nueva se suma una sola vez en «Todos» y «Míos» de este navegador, después de la primera de
 // `despuesDe` que esté. Si después la quitan, no vuelve.
 function conColumnaUnaVez(v: ViewConfig, col: string, clave: string, despuesDe: string[]): ViewConfig {
   try {
@@ -163,8 +163,13 @@ function conColumnaUnaVez(v: ViewConfig, col: string, clave: string, despuesDe: 
   return { ...v, columns };
 }
 // Empresas: lo que compró en total y lo que se puede recuperar (30/12/2026), una sola vez, al lado de lo que compró en 12 meses.
-const conColumnasCompras = (v: ViewConfig) => conColumnaUnaVez(conColumnaUnaVez(v, 'compra_historica_usd', 'crm.view.company.compra-total', ['compra_12m_usd', 'fecha_ultima_compra']),
-  'por_recuperar_usd', 'crm.view.company.por-recuperar', ['compra_historica_usd', 'fecha_ultima_compra']);
+// Se guarda en el navegador, así siguen estando la próxima vez. «Todos» y «Míos» guardadas por cada uno, en la migración 0248.
+function conColumnasCompras(v: ViewConfig): ViewConfig {
+  const n = conColumnaUnaVez(conColumnaUnaVez(v, 'compra_historica_usd', 'crm.view.company.compra-total', ['compra_12m_usd', 'fecha_ultima_compra']),
+    'por_recuperar_usd', 'crm.view.company.por-recuperar', ['compra_historica_usd', 'fecha_ultima_compra']);
+  if (n !== v) try { localStorage.setItem(storeKey('company'), JSON.stringify(n)); } catch { /* sin almacenamiento */ }
+  return n;
+}
 // Importes de compras que llevan al lado cuántos pedidos son.
 const PEDIDOS_DE: Record<string, string> = { compra_12m_usd: 'pedidos_12m', compra_historica_usd: 'cantidad_de_compras' };
 // Las vendedoras que ya tenían sus columnas de Pedidos pasan una sola vez a las de su pantallazo: sin «PDV Finnegans» ni

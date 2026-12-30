@@ -1008,7 +1008,7 @@ function ComprasPorAnio({ anios }: { anios?: CompraAnio[] | null }) {
   const viejos = anios.length > 6 && !todos;
   return (
     <div className="compras-anios">
-      <table>
+      <table data-sin-orden="cuadro fijo por año, del más nuevo al más viejo">
         <thead><tr><th>Año</th><th>Pedidos</th><th title="Neto sin IVA, cada compra al dólar MEP de su día">US$ sin IVA</th></tr></thead>
         <tbody>{(viejos ? anios.slice(0, 5) : anios).map((a) => <tr key={a.anio}><td>{a.anio}</td><td>{fmtNumber(a.pedidos)}</td><td>{fmtNumber(a.usd)}</td></tr>)}</tbody>
       </table>

@@ -2,7 +2,7 @@ import { ChipBeneficio } from '../components';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Cargando } from '../lib';
 import { createPortal } from 'react-dom';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { http, qs, useToast, Icon, unidadDeTexto, useMeta, userOf, AvisoError } from '../lib';
 import { ChipFiltro } from '../botones';
 import { Calendario, SelectorFecha } from '../Fecha';
@@ -975,7 +975,7 @@ function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando
               </Select>
             </div>
           ) : t.chofer && <div className="cr-t-chofer solo" title="Chofer"><Icon name="truck" size={12} />{t.chofer}</div>)}
-          {onBultos && <BultosTarjeta b={bultos} enMesa={t.movs.some((m) => m.bultos_detallados)} puede={puede} detalle={expandida} onGuardar={onBultos} />}
+          {onBultos && <BultosTarjeta b={bultos} enMesa={t.movs.some((m) => m.bultos_detallados) ? enDeposito(t) : undefined} puede={puede} detalle={expandida} onGuardar={onBultos} />}
           {pdvTotal && <span className="cr-bultos solo cr-bultos-pdv" title={`El PDV completo, sumando todas sus tarjetas (todos los proveedores): ${textoTotalPdv(t.movs[0].bultos_pdv, true)}`}>
             PDV: {pdvTotal}</span>}
           {puede && (
@@ -1404,14 +1404,16 @@ function MasTarjeta({ fecha, onMover, pasar, hora }: { fecha: string; onMover: (
 // los cambia y todo en 0 los saca. Quien solo mira los ve si están. El dibujo son cajas apiladas (la caja sola es
 // «mercadería en el depósito», en el checklist).
 const ICONO_BULTOS = <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M2.5 8.5h5v5h-5zM8.5 8.5h5v5h-5zM5.5 2.5h5v6h-5z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" /></svg>;
-function BultosTarjeta({ b, puede, detalle, enMesa, onGuardar }: { b: Bultos; puede: boolean; enMesa?: boolean; detalle?: boolean; onGuardar: (b: Bultos | null) => void }) {
+// Los que ya contó la mesa se corrigen allá: el enlace abre esa misma entrega en «Depósito», sea del día que sea (Deposito.tsx).
+const enDeposito = (t: Tarjeta) => `/deposito?${new URLSearchParams({ pdv: t.movs[0].npdv ?? '', tarjeta: t.key })}`;
+function BultosTarjeta({ b, puede, detalle, enMesa, onGuardar }: { b: Bultos; puede: boolean; enMesa?: string; detalle?: boolean; onGuardar: (b: Bultos | null) => void }) {
   const [editando, setEditando] = useState(false);
   const [valor, setValor] = useState<Record<keyof Bultos, string>>({ c40: '', c60: '', otros: '' });
   const n = totalBultos(b);
   if (!n && !puede) return null;
   const desglose = desgloseBultos(b);
   const contenido = <>{ICONO_BULTOS}{n ? textoBultos(n) : '+ Bultos'}{detalle && n > 0 && <small className="cr-bultos-des">{desglose}</small>}</>;
-  if (enMesa && puede) return <span className="cr-bultos solo cr-bultos-mesa" title={`${desglose}. Se corrige en Hoy en el depósito.`}>{contenido} · Se edita en Depósito</span>;
+  if (enMesa && puede) return <span className="cr-bultos solo cr-bultos-mesa" title={desglose}>{contenido}<Link to={enMesa} className="cr-link" title="Abrir esta entrega en Depósito para corregir los bultos">Se edita en Depósito</Link></span>;
   if (!puede) return <span className="cr-bultos solo" title={`Bultos: ${desglose}`}>{contenido}</span>;
   if (editando) {
     const leer = (k: keyof Bultos) => (valor[k].trim() === '' ? 0 : Number(valor[k]));

@@ -127,7 +127,8 @@ Lo que antes era la planilla con colores. En cada producto de la tarjeta, dos bo
   [Ver la carga de los dos destinos](capturas/bultos-por-destino.png).
 - El detalle (`deposito_bultos`) y los totales por medida (`cronograma_bultos`) se guardan juntos. En entregas con direcciones,
   cada renglón de un producto queda en su movimiento `tarea:entrega@dir`. Los totales generales y combinados siguen siendo de la tarjeta entera.
-- **Para corregir un conteo con detalle**, abrí «Hoy en el depósito» y cambiá la fila correspondiente. El Cronograma muestra dónde hacerlo.
+- **Para corregir un conteo con detalle**, abrí «Hoy en el depósito» y cambiá la fila correspondiente. En la tarjeta del Cronograma,
+  «Se edita en Depósito» lleva directo a esa entrega, aunque sea de otro día.
   Por el conector, leé `deposito_dia` y pasá la lista completa a `deposito_bultos`. Una lista vacía quita los bultos de la tarjeta.
   Con detalle, un total suelto idéntico se ignora y uno distinto se rechaza sin tocar los datos.
 - Los totales anteriores sin detalle se conservan. Si había una carga vieja agrupada, revisá el reparto en la mesa y guardá los renglones

@@ -194,7 +194,7 @@ sus piezas. El Depósito y los rótulos salen de la misma lista.
   ingresos, retiros, egresos y encargos), por medida: **cajas de 40×30, de 60×40** (las que más se usan) **y otros**. Al
   pie de la tarjeta, al lado del chofer: «+ Bultos» (punteado) o «5 bultos», con el desglose al pasar el mouse y, en el día
   expandido, a la vista. Sin detalle, un clic cambia el total y todo en 0 lo saca. Si la mesa ya cargó renglones,
-  aparece «Se edita en Depósito». El servidor rechaza los cambios del total suelto (409) también desde el conector.
+  aparece el enlace «Se edita en Depósito», que abre esa misma entrega (`/deposito?pdv=…&tarjeta=…`). El servidor rechaza los cambios del total suelto (409) también desde el conector.
   La tarjeta suma sus movimientos. Un total general queda en el primero. Si [Depósito](DEPOSITO.md) contó por producto y destino,
   cada movimiento lleva sus bultos a su parada, incluso si cambia de día. Tabla
   `cronograma_bultos` (clave `task_id:tipo`, `task_id:tipo@dir` o `enc:id`), `POST /api/cronograma/bultos` con

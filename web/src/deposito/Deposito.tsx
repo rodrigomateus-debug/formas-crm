@@ -146,8 +146,11 @@ export default function Deposito({ embebido = false }: { embebido?: boolean }) {
   const { datos, error, cuando, cargando, pedir } = useDia();
   const [dia, setDia] = useState<NombreDia>('hoy');
   const [sentido, setSentido] = useState<Sentido>('sale');
-  const [buscar, setBuscar] = useState('');
-  const [abierta, setAbierta] = useState<string | null>(null);
+  // Desde el Cronograma («Se edita en Depósito»): /deposito?pdv=…&tarjeta=… llega con el PDV buscado y esa tarjeta abierta,
+  // aunque sea de otro día.
+  const [enlace] = useState(() => { const p = new URLSearchParams(window.location.search); return { pdv: p.get('pdv') ?? '', tarjeta: p.get('tarjeta') }; });
+  const [buscar, setBuscar] = useState(enlace.pdv);
+  const [abierta, setAbierta] = useState<string | null>(enlace.tarjeta);
   const [verHechas, setVerHechas] = useState(false);
   const lista = useRef<HTMLDivElement>(null);
   const [ayuda, setAyuda] = useState(false);
@@ -177,9 +180,11 @@ export default function Deposito({ embebido = false }: { embebido?: boolean }) {
   const ancha = useAncha();
   const chatAlCostado = useChatAlCostado(embebido);
   const chatCol = chatAlCostado && tarjeta?.pedido_id ? tarjeta.pedido_id : null;
+  // La del enlace se espera hasta que llegue la búsqueda de su PDV: si no, se abriría otra tarjeta del mismo PDV.
+  const esperandoEnlace = !!abierta && abierta === enlace.tarjeta && !!pdvBuscado.pdv && !pdvBuscado.res && !pdvBuscado.error;
   useEffect(() => {
-    if (ancha && !tarjeta && navegables.length) setAbierta(navegables[0].clave);
-  }, [ancha, tarjeta, navegables]);
+    if (ancha && !tarjeta && !esperandoEnlace && navegables.length) setAbierta(navegables[0].clave);
+  }, [ancha, tarjeta, esperandoEnlace, navegables]);
 
   // Atajos de la compu: ↑ ↓ cambian de tarjeta, S y E entre Sale y Entra, 1 2 3 el día, / busca, Esc cierra.
   useEffect(() => {

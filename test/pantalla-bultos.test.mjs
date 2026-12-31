@@ -197,3 +197,33 @@ test('bultos por destino: la mesa distingue las filas y al elegir otra parada ca
     }
   } finally { await b.ctx.close(); }
 });
+
+test('bultos: «Se edita en Depósito» del Cronograma abre esa entrega, aunque sea de otro día y el mismo PDV tenga otra hoy', { skip: navegador ? false : motivo }, async () => {
+  const lo = await api('POST', '/users', { name: `Logística ${RUN}`, email: `logi${RUN}@formas.ar`, role: 'member', perfiles: ['logistica'] });
+  const L = { 'x-dev-user': lo.email }, n = String(6000000 + (Date.now() % 900000)), t = `enl${RUN}`, hoy = new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 10);
+  const { id } = await api('POST', '/records/order', { props: { hs_order_name: `PDV ${n} · Enlace` } });
+  enLaBase(`INSERT INTO produccion (task_id, record_id, pdv_task, es_pdv, nombre, npdv, cliente, estado) VALUES ('${t}', ${id}, '${t}', 1, 'PDV', '${n}', 'Enlace de prueba', 'en produccion');
+    INSERT INTO produccion (task_id, record_id, pdv_task, es_pdv, nombre, cantidad, estado, entrega_real) VALUES
+      ('${t}a', ${id}, '${t}', 0, 'Lapicera de hoy', 10, 'listo para entregar', '${hoy}'), ('${t}b', ${id}, '${t}', 0, 'Gorra de otro dia', 80, 'listo para entregar', '${DIA}')`);
+  const otra = (await api('GET', `/deposito/buscar?pdv=${n}`, undefined, L)).tarjetas.find((x) => x.fecha === DIA);
+  await api('POST', '/deposito/bultos', { tarjeta: otra.clave, renglones: [{ cantidad: 5, medida: '40x30', productos: [otra.productos[0].id] }] }, L);
+  for (const [width, height] of [[1366, 800], [900, 700]]) {
+    const ctx = await navegador.newContext({ viewport: { width: 1366, height: 800 }, extraHTTPHeaders: L }), p = await ctx.newPage();
+    p.setDefaultTimeout(15000);
+    try {
+      // La búsqueda del PDV llega después que la lista del día: mientras tanto no tiene que abrirse la de hoy.
+      await p.route('**/api/deposito/buscar*', async (r) => { await espera(1500); await r.continue(); });
+      await p.goto(`${CRM}/cronograma?semana=2026-11-23&vista=dia&dia=${DIA}`);
+      const enlace = p.locator('.cr-tarjeta', { hasText: n }).getByRole('link', { name: 'Se edita en Depósito' });
+      await enlace.waitFor();
+      if (process.env.CAPTURAS && width > 1000) await p.locator('.cr-tarjeta', { hasText: n }).screenshot({ path: `${process.env.CAPTURAS}/enlace-tarjeta.png` });
+      await p.setViewportSize({ width, height });
+      await enlace.click();
+      const detalle = p.locator('.dep-detalle');
+      await detalle.getByText(/Gorra de otro dia/i).waitFor();
+      assert.equal(await detalle.getByText(/Lapicera de hoy/i).count(), 0);
+      assert.equal(await detalle.getByLabel(/^Cuántos bultos/).first().inputValue(), '5');
+      if (process.env.CAPTURAS) await p.screenshot({ path: `${process.env.CAPTURAS}/enlace-deposito-${width}.png` });
+    } finally { await ctx.close(); }
+  }
+});

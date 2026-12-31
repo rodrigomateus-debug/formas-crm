@@ -17,7 +17,8 @@ empresa y cambia con el tiempo: el tipo de cliente es de cada pedido y dice cóm
 - **Desde cuándo se cuenta**: la fecha del pedido. Si el pedido tiene un negocio que empezó en Darwin (`link_a_darwin`), el día en que
   consultó: todo lo que compre por ese negocio lleva el mismo tipo. Un pedido posterior por otro negocio ya sale «Ya activo».
 - **Qué compras se miran**: las de cada empresa del pedido y de su negocio, las de su grupo ([GRUPOS.md](GRUPOS.md)), con todas sus
-  razones sociales, y las del CUIT y la razón social del propio pedido. En todas las unidades. Por nombre, solo si la compra no tiene CUIT.
+  razones sociales, y las del CUIT y la razón social del propio pedido. En todas las unidades. Si el pedido no tiene CUIT en el Hub, vale el de su compra en
+  Finnegans; si tampoco, o si es la empresa la que no lo tiene, el de las compras con ese nombre cuando es uno solo.
 - Las del mismo día no cuentan (es la misma compra en dos pedidos). Los pedidos anulados y los de Beneficios al personal no cuentan ni
   llevan tipo.
 

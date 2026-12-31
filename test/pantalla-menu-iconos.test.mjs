@@ -1,5 +1,5 @@
 // Prueba de PANTALLA de la barra lateral achicada a solo los íconos (web/src/menuIconos.css, 31/12/2026), con usuarios inventados:
-// - el botón de abajo la achica y la agranda, y queda así al recargar y en otra compu (se guarda en el servidor);
+// - la flechita del encabezado, sin texto, la achica y la agranda, y queda así al recargar y en otra compu (se guarda en el servidor);
 // - cada sección tiene un ícono distinto, su nombre sale al pasar el mouse y con el teclado, y los números se siguen viendo;
 // - el ⋯ de cada grupo, el menú del usuario y lo oculto andan igual;
 // - en una notebook se vuelve al menú que tenía, y en el celular no cambia nada.
@@ -40,6 +40,11 @@ test('se achica con un botón, queda guardada y cada ícono dice su nombre', opc
   const p = await abrir(t, u, [1920, 950]);
   assert.equal(await ancho(p), 248);
   assert.equal(await p.locator('.sidebar .brand img:visible').count(), 1, 'un solo logo');
+  // La flechita: arriba, a la derecha de «Hub» y a su altura, sin texto.
+  const medio = (l) => l.evaluate((e) => { const r = e.getBoundingClientRect(); return { izq: r.left, der: r.right, y: r.top + r.height / 2 }; });
+  const hub = await medio(p.locator('.sidebar .brand span')), flecha = await medio(achicar(p));
+  assert.ok(flecha.izq >= hub.der && flecha.der <= 248 && Math.abs(flecha.y - hub.y) <= 1, JSON.stringify({ hub, flecha }));
+  assert.equal(await achicar(p).textContent(), '');
   await Promise.all([guardado(p), achicar(p).click()]);
   assert.equal(await ancho(p), 60);
   // Otra ventana, sin nada guardado en el navegador: igual.
@@ -68,6 +73,8 @@ test('se achica con un botón, queda guardada y cada ícono dice su nombre', opc
   await q.mouse.move(900, 500);
   await cartel.waitFor({ state: 'detached' });
   await q.locator('.sidebar .brand').focus();
+  await q.keyboard.press('Tab');
+  assert.ok(await agrandar(q).evaluate((e) => e === document.activeElement), 'la flechita va después del logo');
   await q.keyboard.press('Tab');
   await cartel.getByText('Inicio', { exact: true }).waitFor();
 

@@ -8,23 +8,25 @@ import { filaClic } from '../botones';
 import { Avatar, FilterRow, InputNumero, Modal, teclasAlSalir, MultiPick, UserChip, describeFilter, filterableProps, opsFor, userOption } from '../components';
 import { Select } from '../Select';
 import SaludHub from './SaludHub';
+import EosConfig from '../eos/Configurar';
 import { StpIntegracion } from './Cotizaciones';
 import { LinkedinIntegracion } from './Linkedin';
 import { ThCol, useOrden, filtrarPorTexto, totalTexto } from '../tablas';
 import { BarraPie } from '../vistas';
 
-const TABS: Array<[string, string]> = [['users', 'Usuarios'], ['properties', 'Propiedades'], ['pipelines', 'Pipelines'], ['tags', 'Etiquetas'], ['integrations', 'Integraciones y Claude'], ['facturacion', 'Facturación'], ['inbound', 'Registro de entradas'], ['beneficios', 'Beneficios al personal'], ['salud', 'Salud del Hub']];
+const TABS: Array<[string, string]> = [['users', 'Usuarios'], ['properties', 'Propiedades'], ['pipelines', 'Pipelines'], ['tags', 'Etiquetas'], ['integrations', 'Integraciones y Claude'], ['facturacion', 'Facturación'], ['inbound', 'Registro de entradas'], ['beneficios', 'Beneficios al personal'], ['eos', 'EOS'], ['salud', 'Salud del Hub']];
 const TYPES: Array<[string, string]> = [['string', 'Texto corto'], ['text', 'Texto largo'], ['number', 'Número'], ['currency', 'Moneda'], ['date', 'Fecha'], ['datetime', 'Fecha y hora'], ['enum', 'Lista desplegable'], ['multienum', 'Selección múltiple'], ['bool', 'Sí / No'], ['email', 'Email'], ['phone', 'Teléfono'], ['url', 'Link'], ['owner', 'Usuario']];
 
 export default function Settings() {
   // Un aviso puede abrir una pestaña (/settings?tab=salud).
   const pedida = new URLSearchParams(useLocation().search).get('tab');
   const [tab, setTab] = useState('users');
+  const { meta } = useMeta(), armaEos = tieneSeccion('eos') && !!meta.eos?.configura;   // EOS: solo quien dirige la empresa
   useEffect(() => { if (pedida && TABS.some(([k]) => k === pedida)) setTab(pedida); }, [pedida]);
   return (
     <div className="content">
       <div className="page-head"><h1>Configuración</h1></div>
-      <div className="tabs">{TABS.filter(([k]) => (k !== 'facturacion' || tieneSeccion('facturacion')) && (k !== 'pipelines' || tieneSeccion('deals'))).map(([k, l]) => <button key={k} className={`tab ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}</div>
+      <div className="tabs">{TABS.filter(([k]) => (k !== 'facturacion' || tieneSeccion('facturacion')) && (k !== 'pipelines' || tieneSeccion('deals')) && (k !== 'eos' || armaEos)).map(([k, l]) => <button key={k} className={`tab ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}</div>
       {tab === 'users' && <Users />}
       {tab === 'properties' && <Properties />}
       {tab === 'pipelines' && <Pipelines />}
@@ -33,6 +35,7 @@ export default function Settings() {
       {tab === 'facturacion' && <FacturacionConfig />}
       {tab === 'inbound' && <Inbound />}
       {tab === 'beneficios' && <BeneficiosConfig />}
+      {tab === 'eos' && armaEos && <EosConfig />}
       {tab === 'salud' && <SaludHub />}
     </div>
   );

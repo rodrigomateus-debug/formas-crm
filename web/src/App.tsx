@@ -36,6 +36,7 @@ import LlamadaCharla from './CharlaLlamada';
 import { ContadorMenu, GrupoMenu, usePrefMenu, type ItemMenu } from './MenuLateral';
 import { ApodoModal } from './Apodo';
 import { Beta } from './beta';
+import { LogoEos } from './eos/Logo';
 import { importarConRecarga } from './recargaVersion';
 import { ANGOSTA, useMedia, useMenuEntero } from './pantallaChica';
 
@@ -47,6 +48,7 @@ const ProveedoresImpresoresPage = lazy(importarConRecarga(() => import('./pages/
 const DepositoPage = lazy(importarConRecarga(() => import('./deposito/Deposito')));
 const SecuenciasPage = lazy(importarConRecarga(() => import('./pages/Secuencias')));
 const SecuenciaPage = lazy(importarConRecarga(async () => ({ default: (await import('./pages/Secuencias')).SecuenciaPage })));
+const EosPage = lazy(importarConRecarga(() => import('./eos/EosEquipo')));
 const EditorPlantillaPage = lazy(importarConRecarga(async () => ({ default: (await import('./pages/Plantillas')).EditorPlantillaPage })));
 
 // Pantalla con la que abre cada perfil (pedido de Rodrigo del 16/11/2026); el resto, Inicio.
@@ -157,6 +159,9 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
           {sinLeer.no_leidos ? <span className={`count badge${sinLeer.menciones ? ' mencion' : ''}`} title={sinLeer.menciones ? `${sinLeer.no_leidos} sin leer · te mencionaron` : `${sinLeer.no_leidos} sin leer`}>{sinLeer.menciones ? '@ ' : ''}{sinLeer.no_leidos}</span> : null}</NavLink>
         {/* Charla semanal con la IA (Charla.tsx, pedido de Rodrigo del 08/12/2026): la entrevista de voz de cada semana. */}
         {tieneSeccion('charla') && (ventas || meta.me.role === 'admin') && <NavLink to="/charla" className="nav-link"><Icon name="mic" />Charla semanal<Beta de="charla" /></NavLink>}
+        {/* EOS (docs/EOS.md, pedido de Dirección del 31/12/2026): es de toda la empresa, así que va aparte de los grupos y con su logo. Solo
+            lo ve quien participa de alguna reunión. */}
+        {tieneSeccion('eos') && meta.eos?.participa && <NavLink to="/eos" className={({ isActive }) => `nav-eos${isActive ? ' active' : ''}`}><LogoEos v={meta.eos.logo} /><Beta de="eos" /></NavLink>}
         {/* Cada grupo, con una línea sutil arriba (pedido de Rodrigo del 16/11/2026): CRM, Marketing, Operaciones, Recursos y Reportes.
             Cada uno con su ícono para ordenar, ocultar o mostrar sus secciones (MenuLateral.tsx, 15/12/2026). Cada entrada
             sale solo si el perfil la ve (lo mismo que src/worker/menu.ts); sin ninguna, no aparece ni el título. */}
@@ -211,6 +216,7 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
           <Route path="/consultas" element={<Navigate to="/analiticas?t=consultas" replace />} />
           {tieneSeccion('choferes') && (logistica || meta.me.role === 'admin') && <Route path="/choferes" element={<ChoferesPage />} />}
           {tieneSeccion('no-conformidades') && !marketing && <Route path="/no-conformidades" element={<NoConformidadesPage />} />}
+          {tieneSeccion('eos') && <Route path="/eos" element={<EosPage />} />}
           <Route path="/settings/*" element={<Settings />} />
           <Route path="/:objectPath" element={<ListaOInicio operaciones={produccion && tieneOperaciones} sinPedidos={sinPedidos} />} />
           <Route path="/:objectPath/:id" element={<RecordPage />} />

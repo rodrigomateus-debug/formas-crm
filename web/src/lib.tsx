@@ -106,6 +106,8 @@ export interface Meta {
   otros_hubs?: Array<{ clave: string; empresa: string; nombre: string; icono: string; url: string }>;
   // Lo que está en prueba (src/worker/betaLista.ts): lleva la etiqueta «Beta» (beta.tsx).
   beta?: string[];
+  // EOS (docs/EOS.md): si participa de alguna reunión lo ve en el menú; quien dirige la empresa arma los equipos. logo: su versión.
+  eos?: { participa: boolean; configura: boolean; logo: number | null };
   // Quién está usando el Hub (presencia.ts): el pase de la conexión, quién es uno y si ve a los demás. null: no le toca.
   presencia?: { pase: string; yo: number; ve: boolean } | null }
 // Por qué no hay «Crear pedido» (el mismo texto que devuelve el servidor).

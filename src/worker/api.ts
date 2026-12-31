@@ -131,6 +131,8 @@ import { agenda, buscarDestinos, crearEncargo, diasDelDestino, editarEncargo, en
 import { cotizacionesApi } from './cotizaciones';
 import { cotizadosApi, cotizadosDe } from './cotizados';
 import { stpConfigApi } from './stp';
+import { EN_CUANTOS_SQL, eosEnMenu, eosEquiposApi } from './eosEquipos';
+import { eosReunionApi } from './eosReunion';
 import { guardarNp, npDelPedido, puedeCargarNp } from './npproveedor';
 import { cargarOc, filaOc, numerarOc, ocsDelPedido, quitarOc, servirOc } from './ocCliente';
 import { otrosHubs } from './otrosHubs';
@@ -296,6 +298,8 @@ api.route('/', linkedinApi);   // la actividad de LinkedIn por comercial (linked
 api.route('/', cotizadosApi);      // productos cotizados del negocio (cotizados.ts)
 api.route('/', cotizacionesApi);   // cotizaciones de formas.shop (cotizaciones.ts)
 api.route('/', stpConfigApi);   // la conexión con STP: claves y mails (stp.ts)
+api.route('/', eosEquiposApi);   // EOS: equipos, tablero, rocas, asuntos y to-dos (eosEquipos.ts)
+api.route('/', eosReunionApi);   // EOS: la reunión y su nota (eosReunion.ts)
 api.route('/', bandejaApi);   // Prioridades: la bandeja de cada uno (bandeja.ts)
 
 async function hiddenPipelines(db: D1Database, ctx: Ctx, meta = new Meta(db)) {
@@ -383,11 +387,13 @@ api.get('/meta', async (c) => {
       (SELECT value FROM settings WHERE key = 'key_props') AS claves,
       (SELECT value FROM settings WHERE key = 'pedidos_a_mano') AS pedidos,
       (SELECT value FROM settings WHERE key = 'beta') AS beta,
-      (SELECT config FROM menu_usuario WHERE user_id = ?) AS menu`).bind(me.id),
+      ${EN_CUANTOS_SQL} AS eos,
+      (SELECT json_extract(value, '$.v') FROM settings WHERE key = 'eos_logo') AS eos_logo,
+      (SELECT config FROM menu_usuario WHERE user_id = ?1) AS menu`).bind(me.id, (c.get('ctx').realUser ?? me).id),
     db.prepare('SELECT object_type, ids FROM view_order WHERE user_id = ?').bind(me.id),
     db.prepare('SELECT object_type, tab, config FROM view_defaults WHERE user_id = ?').bind(me.id),
   ]);
-  const prefs = ajustes.results[0] as { version: string | null; claves: string | null; pedidos: string | null; beta: string | null; menu: string | null };
+  const prefs = ajustes.results[0] as { version: string | null; claves: string | null; pedidos: string | null; beta: string | null; menu: string | null; eos: number; eos_logo: number | null };
   const { catalogo, reutilizado } = await catalogoInicio(db, prefs.version);
   c.header('Server-Timing', reutilizado ? 'catalogo;desc="hit"' : 'catalogo;desc="miss"');
   const pipelines = catalogo.pipelines.filter((p) => canSee(me, p));
@@ -407,6 +413,8 @@ api.get('/meta', async (c) => {
     vistas_defecto: defectosPorTipo(defectos.results as FilaDefecto[]),
     // El menú lateral a gusto de cada uno (menu.ts): orden y secciones ocultas por grupo. Sin nada, como viene.
     menu: prefMenuDe(prefs.menu),
+    // EOS (eosEquipos.ts): si participa de algún equipo lo ve en el menú; quien dirige la empresa arma los equipos.
+    eos: eosEnMenu(c.env, c.get('ctx'), prefs.eos, prefs.eos_logo),
     // Lo que lleva la etiqueta «Beta» (betaLista.ts).
     beta: enBeta(prefs.beta),
     // El pase para mostrarse conectado y ver quién está (presencia.ts), sin volver a leer la base.

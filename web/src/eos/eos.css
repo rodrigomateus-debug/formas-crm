@@ -1,0 +1,191 @@
+/* EOS (docs/EOS.md): la pantalla de cada equipo, la reunión semanal y la nota desde el celular. Usa los controles y colores del
+   Hub; acá va solo lo que EOS dibuja propio. Todo empieza con `eq-` para no cruzarse con «EOS - KPIs» del Inicio (`.eos`). */
+
+/* ---------- Piezas ---------- */
+.eq-logo { display: inline-block; height: 28px; aspect-ratio: 378 / 146; background: currentColor; mask: center / contain no-repeat; -webkit-mask: center / contain no-repeat; vertical-align: middle; }
+.eq-cabeza h1 { margin-right: 0; display: flex; align-items: center; gap: 10px; }
+.eq-cabeza h2 { margin-left: 6px; }
+.eq-equipos { margin-left: 6px; max-width: 100%; overflow-x: auto; }
+.eq-pila { display: grid; gap: 14px; min-width: 0; }
+.eq-dos { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.eq-dos > :only-child { grid-column: 1 / -1; }
+.eq-titulo { margin-bottom: 12px; }
+.eq-panel { min-width: 0; }
+.eq-panel > .panel-head { padding: 10px 16px; min-height: 52px; flex-wrap: wrap; }
+.eq-panel > .panel-body { padding: 14px 16px; }
+.eq-nota { margin-left: 8px; font-size: 12px; font-weight: 400; color: var(--text-3); }
+.eq-it { display: flex; align-items: center; gap: 10px; padding: 9px 16px; border-bottom: 1px solid var(--ui-line); line-height: 1.4; }
+.eq-panel > .eq-it:last-child { border-bottom: 0; }
+.eq-it > .grow { min-width: 0; overflow-wrap: anywhere; }
+.eq-it.elegida { background: var(--accent-soft); }
+.eq-bl { padding: 12px 16px; border-bottom: 1px solid var(--ui-line); line-height: 1.5; overflow-wrap: anywhere; }
+.eq-bl:last-child { border-bottom: 0; }
+.eq-bl h3 { font-size: 13px; margin-bottom: 4px; }
+.eq-bl p { margin: 0 0 8px; }
+.eq-resuelto { padding: 3px 0; }
+.eq-envuelve { flex-wrap: wrap; }
+.eq-nw { white-space: nowrap; }
+.eq-num { font-variant-numeric: tabular-nums; }
+.eq-mal { color: var(--ui-negative-ink); }
+.eq-aviso { color: var(--ui-warning-ink); }
+.eq-hecho { color: var(--text-3); text-decoration: line-through; }
+.eq-fuerte { font-weight: 500; }
+.eq-falta { opacity: .35; }
+.eq-der { display: grid; justify-items: end; gap: 4px; flex: none; }
+.eq-sin { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; border: 1px dashed var(--ui-line-strong); color: var(--text-3); font-size: 12px; }
+.eq-lk { border: 0; background: none; padding: 0; font: inherit; font-weight: 500; color: var(--accent-ink); text-align: left; cursor: pointer; }
+.eq-lk:hover { text-decoration: underline; }
+.eq-tarjeta { flex: none; width: 12px; height: 16px; border-radius: 2px; background: #f2c230; transform: rotate(8deg); box-shadow: 0 0 0 1px rgba(0, 0, 0, .2); }
+.eq-persona { flex: none; width: 150px; }
+.eq-dosrenglones { flex-wrap: wrap; }
+.eq-dosrenglones .input.grow { flex: 1 0 100%; }
+.eq-dosrenglones .eq-persona { flex: 1 1 110px; width: auto; }
+.eq-grande { width: 100%; justify-content: center; height: 44px; font-size: 15px; }
+.eq-archivo { position: relative; overflow: hidden; }
+.eq-archivo input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.eq-archivo:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* ---------- Tablero ---------- */
+table.eq-tablero th, table.eq-tablero td { padding: 0 9px; }
+table.eq-tablero th { letter-spacing: 0; }
+table.eq-tablero td { height: 42px; }
+table.eq-tablero .eq-nombre { position: sticky; left: 0; z-index: 1; min-width: 180px; max-width: 260px; white-space: normal; line-height: 1.3; padding-left: 16px; background: var(--ui-surface); font-weight: 500; }
+table.eq-tablero thead th:first-child { left: 0; z-index: 2; padding-left: 16px; }
+table.eq-tablero .eq-ahora { border-inline: 1px solid var(--ui-line-strong); font-weight: 600; }
+table.eq-tablero td.eq-off { background: var(--ui-negative-soft); color: var(--ui-negative-ink); font-weight: 600; }
+table.eq-tablero tr:hover td.eq-off { background: var(--ui-negative-soft); }
+table.eq-tablero .eq-foto { overflow: visible; }
+/* En la reunión, «A asuntos» queda siempre a la vista aunque no entren las 13 semanas. */
+table.eq-tablero .eq-accion { position: sticky; right: 0; background: var(--ui-surface); border-left: 1px solid var(--ui-line); text-align: center; }
+table.eq-tablero th.eq-accion { z-index: 2; background: var(--ui-surface-sunken); }
+.eq-valor { border: 0; background: none; font: inherit; color: inherit; font-variant-numeric: tabular-nums; padding: 6px 4px; margin: 0 -4px; border-radius: var(--r-control); cursor: text; }
+.eq-valor:hover { box-shadow: inset 0 0 0 1px var(--ui-line-strong); background: var(--ui-surface); }
+.eq-celda { width: 96px; height: 30px; text-align: right; }
+.eq-barras { display: block; width: 100%; height: auto; }
+.eq-barras rect { fill: var(--accent-ink); }
+.eq-barras rect.mal { fill: var(--ui-negative); }
+.eq-barras line { stroke: var(--ui-ink-2); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.eq-barras text { fill: var(--text-3); font-size: 11px; }
+.eq-lisa { border: 0; border-radius: 0; }
+.eq-lisa table.grid td { padding: 0 10px; }
+.eq-lisa table.grid td:first-child { padding-left: 16px; }
+.eq-lisa table.grid th, .eq-lisa table.grid th > .th-orden { letter-spacing: 0; padding-inline: 10px; }
+.eq-lisa table.grid th:has(> .th-orden) { padding: 0; }
+.eq-lisa table.grid th:first-child > .th-orden { padding-left: 16px; }
+.eq-lisa table.grid tbody tr[tabindex] { cursor: pointer; }
+
+/* ---------- Rocas y formularios ---------- */
+.eq-barra { position: relative; height: 6px; margin: 8px 0 3px; border-radius: 6px; background: var(--ui-surface-sunken); }
+.eq-barra i { position: absolute; inset: 0 auto 0 0; border-radius: 6px; background: var(--ok-fill); }
+.eq-barra.mal i { background: var(--ui-negative); }
+.eq-barra u { position: absolute; top: -3px; width: 2px; height: 12px; background: var(--ui-ink); }
+.eq-hito { padding: 5px 0; }
+.eq-form { display: grid; gap: 14px; }
+.eq-campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px 14px; align-items: end; }
+.eq-campos .input { width: 100%; }
+.eq-campos .field { min-width: 0; }
+.eq-fecha { flex: none; width: 110px; }
+.eq-fin { justify-content: flex-end; }
+.eq-minutos { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+.eq-minutos label { display: grid; gap: 4px; align-content: end; font-weight: 400; }
+.eq-todo { flex-basis: 100%; }
+.eq-hora { flex: none; width: 134px; }
+
+/* ---------- Asuntos y listas ---------- */
+.eq-votos { flex: none; gap: 2px; }
+.eq-votos .btn { min-width: 46px; justify-content: center; font-variant-numeric: tabular-nums; }
+.btn.eq-voto { background: var(--accent-soft); border-color: var(--accent-ink); color: var(--accent-ink); }
+.eq-asiste.btn { min-width: 92px; justify-content: center; }
+.eq-asiste.presente { color: var(--ui-positive-ink); }
+.eq-asiste.tarde, .eq-asiste.se_fue { color: var(--ui-warning-ink); }
+.eq-asiste.ausente { color: var(--ui-negative-ink); }
+
+/* ---------- La reunión: ocupa toda la pantalla, cada parte se scrollea adentro ---------- */
+.content.eq-lleno { overflow: hidden; display: flex; flex-direction: column; }
+.eq-reunion { flex: 1; min-height: 0; display: grid; grid-template-columns: 216px minmax(0, 1fr); }
+.eq-agenda { min-height: 0; overflow-y: auto; padding: 10px 8px; background: var(--ui-surface); border-right: 1px solid var(--ui-line); display: flex; flex-direction: column; }
+.eq-agenda > button:not(.eq-cancelar) { display: flex; gap: 8px; align-items: center; justify-content: space-between; border: 0; background: none; font: inherit; font-size: 13px; text-align: left; color: var(--ui-ink-2); padding: 8px; border-radius: var(--r-control); cursor: pointer; }
+.eq-agenda > button:not(.eq-cancelar):hover:not(:disabled) { background: var(--ui-surface-sunken); }
+.eq-agenda > button:disabled { cursor: default; }
+.eq-agenda > button .small { flex: none; color: var(--text-3); }
+.eq-agenda > button.on { background: var(--accent-soft) !important; color: var(--accent-ink) !important; font-weight: 600 !important; }
+.eq-agenda > button.ya { color: var(--text-3); }
+.eq-asistencia { margin-top: 10px; padding: 10px 8px 0; border-top: 1px solid var(--ui-line); display: grid; gap: 4px; }
+.eq-asistencia h3 { font-size: 13px; margin-bottom: 2px; }
+.eq-asistencia .row { min-height: 28px; }
+.eq-asistencia .grow { min-width: 0; }
+.eq-asistencia .eq-asiste { flex: none; border: 0; background: none; font: inherit; font-size: 12px; font-weight: 500; padding: 5px 0; cursor: pointer; }
+.eq-asistencia .eq-asiste:hover:not(:disabled) { text-decoration: underline; }
+.eq-asistencia .eq-asiste:disabled { cursor: default; }
+.eq-cancelar { margin: auto 8px 0; padding: 10px 0 4px; border: 0; background: none; font: inherit; font-size: 12px; color: var(--ui-negative-ink); text-align: left; cursor: pointer; }
+.eq-cancelar:hover { text-decoration: underline; }
+.eq-sala { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.eq-reloj { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 16px; background: var(--ui-surface); border-bottom: 1px solid var(--ui-line); }
+.eq-reloj > .grow { min-width: 220px; }
+.eq-reloj .btn { --control-h: 32px; padding: 0 10px; font-size: 13px; }
+.eq-tiempo { font-size: 46px; line-height: 1; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; min-width: 128px; }
+.eq-tiempo.poco { color: var(--ui-warning-ink); }
+.eq-tiempo.mal { color: var(--ui-negative-ink); }
+.eq-cuerpo { flex: 1; min-height: 0; overflow: auto; padding: 14px 16px 24px; }
+.eq-cuerpo:has(> .eq-cartel) { padding: 0; }
+.eq-cartel { width: 100%; height: 100%; min-height: 260px; border: 0; background: none; font: inherit; color: var(--ui-ink-2); font-size: 18px; display: grid; align-content: center; justify-items: center; gap: 10px; text-align: center; cursor: pointer; animation: eq-aparece .35s both; }
+.eq-cartel b { font-size: clamp(38px, 7.5vw, 104px); line-height: 1.05; font-weight: 600; letter-spacing: -.02em; color: var(--accent-ink); }
+.eq-cartel > i { display: block; width: 220px; height: 4px; margin-top: 14px; border-radius: 4px; background: var(--ui-line); overflow: hidden; }
+.eq-cartel > i > i { display: block; height: 100%; background: var(--accent-ink); animation: eq-corre 4.2s linear both; }
+@keyframes eq-aparece { from { opacity: 0; transform: translateY(6px); } }
+@keyframes eq-corre { from { width: 0; } to { width: 100%; } }
+
+/* ---------- La nota ---------- */
+.eq-escena { display: block; width: 100%; height: 330px; border-radius: var(--r-panel) var(--r-panel) 0 0; }
+.eq-espera { visibility: hidden; }
+.eq-escena ~ div:not(.eq-espera) { animation: eq-aparece .5s both; }
+.eq-link { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; user-select: all; }
+.eq-cel { min-height: 100dvh; max-width: 520px; margin: 0 auto; background: var(--ui-surface); display: flex; flex-direction: column; font-size: 15px; }
+.eq-cel > header { background: var(--ui-surface-navy); color: #fff; padding: calc(16px + env(safe-area-inset-top)) 20px 16px; line-height: 1.4; }
+.eq-cel > header img { display: block; width: 88px; margin-bottom: 10px; }
+.eq-cel > header h1 { font-size: 20px; }
+.eq-cel > header div { color: var(--ui-ink-on-navy-strong); font-size: 14px; }
+.eq-cel .eq-escena { height: 300px; border-radius: 0; }
+.eq-cel-c { padding: 22px 20px calc(24px + env(safe-area-inset-bottom)); display: grid; gap: 16px; align-content: start; line-height: 1.5; }
+.eq-cel-c p { margin: 0; }
+.eq-cel-c h2 { font-size: 19px; line-height: 1.3; }
+.eq-cel-c .eq-it { padding-inline: 0; }
+.eq-cel-c textarea.input { font-size: 16px; }
+.eq-cel-c .eq-grande { height: 48px; }
+.eq-diez { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.eq-diez button { height: 54px; border: 1px solid var(--ui-line-strong); border-radius: 10px; background: var(--ui-surface); color: var(--ui-ink); font: inherit; font-size: 19px; font-weight: 600; cursor: pointer; }
+.eq-diez button.on { background: var(--accent); border-color: transparent; color: var(--on-accent); }
+.eq-diez button:focus-visible, .eq-cartel:focus-visible, .eq-agenda button:focus-visible, .eq-lk:focus-visible, .eq-valor:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.eq-cartel:focus-visible { outline-offset: -4px; }
+
+/* ---------- Pantallas bajas y celular ---------- */
+@media (max-height: 760px) and (min-width: 861px) {
+  .eq-agenda > button:not(.eq-cancelar) { padding-block: 6px; }
+  .eq-tiempo { font-size: 40px; min-width: 112px; }
+  .eq-escena { height: 270px; }
+}
+@media (max-width: 860px) {
+  .eq-dos { grid-template-columns: minmax(0, 1fr); }
+  .eq-it { flex-wrap: wrap; }
+  .eq-it > .grow { flex-basis: 55%; }
+  .eq-agregar .input.grow { flex-basis: 100%; }
+  .eq-persona { flex: 1; }
+  .eq-it .btn, .eq-reloj .btn, .eq-fin .btn { min-height: 44px; }
+  .eq-reunion { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .eq-agenda { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--ui-line); padding: 6px; }
+  .eq-agenda > button:not(.eq-cancelar) { flex: none; min-height: 44px; }
+  .eq-asistencia, .eq-cancelar { display: none; }
+  .eq-tiempo { font-size: 34px; min-width: 96px; }
+  .eq-escena { height: 250px; }
+}
+@media (prefers-reduced-motion: reduce) { .eq-cartel, .eq-cartel > i > i, .eq-escena ~ div:not(.eq-espera) { animation: none; } }
+
+/* ---------- En el menú: aparte de los grupos, con su recuadro y el logo en un solo color ---------- */
+.nav-eos { flex: none; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; margin: 8px 0; border: 1px solid rgba(255, 255, 255, .4); border-radius: 10px; color: #fff; font-size: 17px; font-weight: 600; letter-spacing: .04em; text-decoration: none; }
+.nav-eos:hover { background: rgba(255, 255, 255, .1); color: #fff; text-decoration: none; }
+.nav-eos.active { background: #fff; border-color: #fff; color: #000085; }
+.nav-eos:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.nav-eos .eq-logo { height: 24px; }
+.nav-eos .beta { letter-spacing: 0; }
+.nav-eos.active .beta { background: rgba(0, 0, 133, .1); color: #000085; }
+@media (min-width: 861px) and (max-width: 1439px) { .shell:not(.menu-entero) .nav-eos { flex-direction: column; gap: 3px; margin: 6px; padding: 7px 0; } .shell:not(.menu-entero) .nav-eos .eq-logo { height: 21px; } .shell:not(.menu-entero) .nav-eos .beta { position: static; margin: 0; font-size: 9px; line-height: 14px; padding: 0 5px; } }

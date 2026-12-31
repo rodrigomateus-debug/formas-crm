@@ -213,6 +213,20 @@ export const BETA: FuncionBeta[] = [
     ],
   },
   {
+    // EOS (docs/EOS.md). Los criterios son los del informe del trimestre: si la reunión se hace todas las semanas y sirve.
+    clave: 'eos', nombre: 'EOS', ruta: '/eos', desde: '2026-12-31',
+    criterios: [
+      { texto: 'Reuniones hechas de punta a punta', sql: 'SELECT COUNT(*) AS n FROM eos_reuniones WHERE terminada_at IS NOT NULL AND notas_at IS NOT NULL', meta: 8 },
+      { texto: 'Números del tablero cargados la última semana', pct: true, meta: 90,
+        sql: "SELECT CAST(100.0 * COUNT(v.valor) / NULLIF(COUNT(*), 0) AS INTEGER) AS n FROM eos_numeros n JOIN eos_equipos e ON e.id = n.equipo_id AND e.activo = 1 LEFT JOIN eos_valores v ON v.numero_id = n.id AND v.semana = date('now', '-3 hours', 'weekday 0', '-13 days') WHERE n.archivado_at IS NULL" },
+      { texto: 'Asuntos resueltos', sql: 'SELECT COUNT(*) AS n FROM eos_asuntos WHERE resuelto_at IS NOT NULL', meta: 25 },
+      { texto: 'El repaso de Claude al final de la reunión', hecho: false },
+      { texto: 'EOS en el Inicio de cada uno', hecho: false },
+      dias('2026-12-31', 28),
+      sinErrores('/eos/'),
+    ],
+  },
+  {
     clave: 'marcas-cliente', nombre: 'Marcas del cliente', desde: '2026-12-30',
     criterios: [
       { texto: 'Empresas con dos marcas o más', sql: "SELECT COUNT(*) AS n FROM (SELECT company_id FROM marcas_cliente WHERE estado = 'activa' GROUP BY company_id HAVING COUNT(*) >= 2)", meta: 10 },

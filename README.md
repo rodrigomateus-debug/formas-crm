@@ -40,6 +40,7 @@ Un solo Worker de Cloudflare, igual que el tablero de Formas Shop:
 | `web/chofer/` | App del chofer para mandar la foto del remito firmado (PWA). Se compila aparte a `dist/chofer/` y se sirve en `/hooks/chofer/`, sin el login de Access: cada chofer entra con su link. |
 | `src/worker/remitos.ts` | Remitos: los lee Claude (`ANTHROPIC_API_KEY`), los cruza con el pedido y calcula qué falta entregar ([docs/REMITOS.md](docs/REMITOS.md)). |
 | `src/worker/charlas.ts` | Charla semanal con la IA: agenda de cada vendedora, agente de voz de ElevenLabs (`ELEVENLABS_API_KEY`) y propuestas de Claude que se aprueban antes de guardarse ([docs/CHARLAS.md](docs/CHARLAS.md)). |
+| `src/worker/eosEquipos.ts` y `eosReunion.ts` | EOS: la reunión semanal de cada equipo, con su tablero, rocas, asuntos y nota. Lo ve solo quien participa ([docs/EOS.md](docs/EOS.md)). |
 | `/mcp` | Servidor MCP para Claude y Cowork (`src/worker/mcp.ts`). |
 | `/hooks/*` | Entradas de Darwin, prospección por LinkedIn y formularios web (`src/worker/hooks.ts`). Sin Zapier. |
 | `/crm/v3/*`, `/crm/v4/*`, `/oauth/*` | API compatible con HubSpot para los tableros (`src/worker/compat.ts`). |

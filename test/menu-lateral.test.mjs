@@ -112,3 +112,38 @@ test('lo que cada uno guardó antes del grupo Marketing sigue valiendo', async (
   assert.equal((await call('DELETE', '/menu/marketing', undefined, como(u))).status, 200);
   assert.deepEqual((await call('GET', '/meta', undefined, como(u))).data.menu, { crm: esperado.crm });
 });
+
+// 31/12/2026: la barra achicada a solo los íconos, guardada por usuario al lado del orden y lo oculto (menu.ts, menuIconos.css).
+test('solo íconos: lo elige cada uno, desde la pantalla o Claude, y no se pisa con el orden de los grupos', async () => {
+  const vera = await usuario('vera-iconos', { profile: 'comercial', role: 'viewer' });   // «Solo mira» también: no toca datos
+  const lu = await usuario('lu-iconos', { profile: 'logistica' });
+  const meta = async (u) => { const { menu, menu_solo_iconos } = (await call('GET', '/meta', undefined, como(u))).data; return { menu, menu_solo_iconos }; };
+  assert.deepEqual(await meta(vera), { menu: {}, menu_solo_iconos: false }, 'como viene, con los nombres');
+
+  assert.equal((await call('PUT', '/menu', { solo_iconos: true }, como(vera))).status, 200);
+  assert.deepEqual(await meta(vera), { menu: {}, menu_solo_iconos: true }, 'no aparece como un grupo más');
+  assert.equal((await meta(lu)).menu_solo_iconos, false, 'es solo de ella');
+  for (const b of [{}, { solo_iconos: 'si' }, null]) assert.equal((await call('PUT', '/menu', b, como(vera))).status, 400, JSON.stringify(b));
+
+  // Ordenar, ocultar y volver a como viene no la agrandan; achicarla no toca el orden.
+  const crm = { orden: ['orders', 'contacts'], ocultos: ['companies'] };
+  assert.equal((await call('PUT', '/menu/crm', crm, como(vera))).status, 200);
+  assert.deepEqual(await meta(vera), { menu: { crm }, menu_solo_iconos: true });
+  assert.equal((await call('PUT', '/menu', { solo_iconos: false }, como(vera))).status, 200);
+  assert.deepEqual(await meta(vera), { menu: { crm }, menu_solo_iconos: false });
+
+  // «Solo mira» no cambia nada desde Claude, tampoco esto: lo prueba alguien que sí carga.
+  assert.equal((await call('PATCH', `/users/${vera.id}`, { role: 'member' })).status, 200);
+  const deVera = mcpDe(await tokenDe(vera));
+  const r = (await deVera('menu_lateral_guardar', { solo_iconos: true })).structuredContent;
+  assert.equal(r.solo_iconos, true);
+  assert.deepEqual(await meta(vera), { menu: { crm }, menu_solo_iconos: true }, 'desde Claude, lo mismo');
+  const todo = (await deVera('menu_lateral_guardar', { volver_a_como_viene: true })).structuredContent;
+  assert.equal(todo.solo_iconos, true);
+  assert.deepEqual(await meta(vera), { menu: {}, menu_solo_iconos: true });
+  // Las dos cosas juntas.
+  const j = (await deVera('menu_lateral_guardar', { solo_iconos: false, grupo: 'crm', ocultos: ['deals'] })).structuredContent;
+  assert.equal(j.solo_iconos, false);
+  assert.deepEqual((await meta(vera)).menu.crm.ocultos, ['deals']);
+  assert.equal((await deVera('menu_lateral')).structuredContent.solo_iconos, false);
+});

@@ -144,6 +144,8 @@ test('desde Claude: cada uno ve lo suyo y sacarla respeta los mismos permisos', 
 
 test('pantalla: la etiqueta en el menú, el título y Salud del Hub', navegador ? {} : { skip: motivo }, async () => {
   const pag = await navegador.newPage({ viewport: { width: 1280, height: 900 } });
+  // EOS lo ve solo quien participa de un equipo, también entre los superadmins (docs/EOS.md).
+  const yo = (await ok('GET', '/meta')).me.id, { id: equipo } = await ok('POST', '/eos/equipos', { nombre: `Beta ${RUN}`, lider_id: yo, miembros: [yo], dia: 1, hora: '09:00' });
   try {
     for (const f of BETA.filter((x) => x.ruta)) {   // las que no tienen pantalla propia la llevan en su ventana (pantalla-boceteador)
       await pag.goto(`${CRM}${f.ruta}`);
@@ -153,5 +155,5 @@ test('pantalla: la etiqueta en el menú, el título y Salud del Hub', navegador 
     await pag.goto(`${CRM}/settings?tab=salud`);
     await pag.locator('.beta-fn').first().waitFor();
     assert.equal(await pag.locator('.beta-fn').count(), BETA.length);
-  } finally { await navegador.close(); }
+  } finally { await ok('PATCH', `/eos/equipos/${equipo}`, { activo: false }); await navegador.close(); }
 });

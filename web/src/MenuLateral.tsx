@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router-dom';
-import { http, leerContador, versionCambios, Icon, useMeta } from './lib';
+import { http, leerContador, versionCambios, Icon, useMeta, useToast } from './lib';
 
 // Menú lateral a gusto de cada uno (pedido de Rodrigo del 15/12/2026; servidor: src/worker/menu.ts).
 // Al lado del nombre de cada grupo (CRM, Marketing, Operaciones, Recursos, Reportes) hay un ícono: abre la lista de las secciones de ese
@@ -69,6 +69,62 @@ export function usePrefMenu() {
     } catch (e) { setPref(antes); setError((e as Error).message); }
   };
   return { pref, guardar, error };
+}
+
+// La barra achicada a solo los íconos (31/12/2026): la elige cada uno y queda guardada en el servidor, como el orden.
+export function useSoloIconos() {
+  const { meta } = useMeta();
+  const toast = useToast();
+  const [soloIconos, setSoloIconos] = useState(!!meta.menu_solo_iconos);
+  const cambiar = () => {
+    const nuevo = !soloIconos;
+    setSoloIconos(nuevo);
+    if (meta.real_user) return;   // «Ver como»: cambia acá, sin tocarle el menú a esa persona
+    http('PUT', '/menu', { solo_iconos: nuevo }).catch((e: Error) => toast(`El menú cambió en esta pantalla, pero no quedó guardado: ${e.message}`, true));
+  };
+  return { soloIconos, cambiar };
+}
+
+// Con la barra achicada, el nombre de cada sección al lado del ícono: al pasar el mouse o al llegar con el teclado. Es uno solo
+// para toda la barra y lee lo que ya dice cada link (nombre, número y Beta), así una sección nueva lo tiene sin hacer nada.
+export function NombreAlPasar({ barra }: { barra: React.RefObject<HTMLElement> }) {
+  const { pathname } = useLocation();
+  const [de, setDe] = useState<{ nombre: string; detalle: string; x: number; y: number } | null>(null);
+  useEffect(() => setDe(null), [pathname]);
+  useEffect(() => {
+    const el = barra.current;
+    if (!el) return;
+    let actual: Element | null = null;
+    const irse = () => { actual = null; setDe(null); };
+    const ver = (e: Event) => {
+      const a = (e.target as Element).closest?.('a');
+      if (!a || (e.type === 'focusin' && !a.matches(':focus-visible'))) return irse();
+      actual = a;
+      const suelto = [...a.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join('').trim();
+      const numero = a.querySelector<HTMLElement>('.count');
+      const r = a.getBoundingClientRect();
+      setDe({ nombre: suelto || a.querySelector('[aria-label]')?.getAttribute('aria-label') || '', x: r.right + 12, y: r.top + r.height / 2,
+        detalle: [numero && (numero.title || numero.textContent), a.querySelector('.beta')?.textContent].filter(Boolean).join(' · ') });
+    };
+    // Al llegar con el teclado a una sección que no se veía, la barra se corre: el cartelito la sigue.
+    const seguir = () => {
+      const r = actual?.getBoundingClientRect();
+      if (r) setDe((v) => v && { ...v, y: r.top + r.height / 2 });
+    };
+    el.addEventListener('scroll', seguir);
+    el.addEventListener('mouseover', ver);
+    el.addEventListener('focusin', ver);
+    for (const t of ['mouseleave', 'focusout', 'click']) el.addEventListener(t, irse);
+    return () => {
+      el.removeEventListener('mouseover', ver);
+      el.removeEventListener('focusin', ver);
+      el.removeEventListener('scroll', seguir);
+      for (const t of ['mouseleave', 'focusout', 'click']) el.removeEventListener(t, irse);
+    };
+  }, [barra]);
+  if (!de?.nombre) return null;
+  // Para el lector de pantalla el nombre ya está en el link.
+  return createPortal(<div className="menu-nombre" aria-hidden="true" style={{ left: de.x, top: de.y }}>{de.nombre}{de.detalle && <span>{de.detalle}</span>}</div>, document.body);
 }
 
 export function GrupoMenu({ clave, nombre, items, pref, onGuardar, error }: {

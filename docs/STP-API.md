@@ -199,7 +199,13 @@ curl -X POST -H "Authorization: Bearer $CLAVE" -H "Content-Type: application/pdf
 - Asignar un mail pasa sus cotizaciones de a 20 por pedido; la pantalla sigue sola hasta terminar.
 - Los PDF van a R2 (`cotizaciones/…`), uno por versión.
 - La etapa no se mueve sola: hay un botón para pasar a «Envío de cotización».
-- Sin negocio, o con uno que no es de esa comercial, le llega un aviso y la ubica en Negocios → «Cotizaciones sin negocio».
+- Sin negocio, o con uno que no es de esa comercial, le llega un aviso en la campanita (uno por cotización, sin mail) y queda en
+  «Cotizaciones sin negocio», en su Inicio y en Negocios, en compu y celular. Cada una ve las suyas y las de quienes atiende; los
+  administradores, las de todos. Al resolverla, el aviso queda leído solo; sin ninguna, no se muestra nada.
+- «Crear negocio» abre el alta con el nombre, la comercial, su pipeline y la empresa (si hay una sola que se llama igual). Antes
+  avisa si hay un negocio abierto que puede ser el mismo (misma empresa, mismo cliente o casi los mismos productos) o si la empresa
+  es de otra persona (`src/worker/cotizacionesSugerencias.ts`). El monto queda vacío hasta que ella marque lo más probable.
+- Una convertida en pedido sigue `vigente`; si después la borran en la tienda, STP no manda nada y el Hub queda como está.
 - El mail se reconoce si es el del Hub o el mismo en otro dominio de Formas. Si no, un administrador elige de quién es en
   Configuración → Integraciones.
 - Claves: se crean, apagan y prenden en Configuración → Integraciones. Cada una se muestra una sola vez.

@@ -6,6 +6,7 @@ import { saludoDe, http, qs, useMeta, useAsync, fmtMoney, recordUrl, stageOf, ti
 import { UserChip, userOption } from '../components';
 import { Select } from '../Select';
 import { usePeriodo, corto, pct, plural } from './Periodo';
+import { CotizacionesInicio } from './Cotizaciones';
 import { SinRespuestaInicio } from './Consultas';
 import { NcInicio } from './NcNumeros';
 import { EosComercial } from './Eos';
@@ -78,6 +79,7 @@ export default function InicioDireccion() {
       </div>
       <p className="muted small" style={{ marginTop: -8 }}>Resultados de {p.nombre} · del {corto(p.desde)} al {corto(p.hasta)}{res.loading ? ' · cargando…' : ''}</p>
       {res.error && <p className="danger-text">{res.error}</p>}
+      <CotizacionesInicio />
       {/* EOS - KPIs de Formas Shop y NoEstres (Eos.tsx): de la vendedora elegida (sus unidades) o de todo el equipo (las dos). */}
       <EosComercial owner={owner} unidades={u} />
       {nSueltos > 0 && <a href="#sin-negocio" className="dir-alerta"><span aria-hidden>⚠</span>

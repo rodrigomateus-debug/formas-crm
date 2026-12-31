@@ -7,6 +7,7 @@ import { cuando, resumen, hoyIso, sumar, ESTADO, type Encargo } from '../pages/R
 import { useNoLeidas } from '../pages/Conversacion';
 import { TareaRapida } from './Movil';
 import { CharlaInicio } from '../pages/Charla';
+import { CotizacionesInicio } from '../pages/Cotizaciones';
 import { NovedadesEmpresas } from '../pages/NovedadesEmpresas';
 import { FilaTarea, PanelTarea, useCambiosTarea } from './TareasChatMovil';
 import { Fallo, useCarga, usePuedeEscribir } from './base';
@@ -51,6 +52,7 @@ export default function Hoy() {
       </div>
 
       <CharlaInicio movil />
+      <CotizacionesInicio movil />
       <NovedadesEmpresas />
 
       <section className="m-sec" aria-label="Tareas">

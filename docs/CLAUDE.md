@@ -76,7 +76,7 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
 - **Vínculos de las tareas** (`tareaClienteMcp.ts`): `tarea_vinculos` (por tipo con datos, sugeridos y a quién se le escribe)
   y `tarea_vincular` (`agregar`, `quitar`, `escribir_a`). `create_task` suma el contacto del pedido salvo `sumar_contacto: false`.
 - **Menú lateral** (`menuMcp.ts`): `menu_lateral` (cómo lo ve el usuario: grupos, orden y ocultas) y `menu_lateral_guardar`
-  (orden u ocultos de un grupo, o `volver_a_como_viene`). Cada uno solo el suyo y solo secciones de su perfil.
+  (orden u ocultos de un grupo, `volver_a_como_viene`, o `solo_iconos` para achicar la barra a los íconos). Cada uno solo el suyo y solo secciones de su perfil.
 - **Prioridades** (`bandejaMcp.ts`, [PRIORIDADES.md](PRIORIDADES.md)): `bandeja` (los pendientes de cada uno por semáforo,
   con la acción recomendada), `bandeja_posponer` (mueve el vencimiento de la tarea: `manana`, `lunes` o una fecha),
   `bandeja_resolver` (completa la tarea), `bandeja_borrador` (Claude escribe el mail al cliente) y `bandeja_mandar` (lo manda desde la
@@ -174,7 +174,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   `secuencia_firma`, `secuencias_config` y `secuencias_guardar_config` (administradores). Comercial, Back office y admin desde
   su propia casilla; Marketing solo mira.
 - **Cotizaciones de formas.shop** (`cotizacionesMcp.ts`, 23/12/2026, [STP-API.md](STP-API.md)): `cotizaciones_shop` (las de un
-  negocio, o las que esperan uno), `cotizacion_shop_vincular` (ponerla en un negocio, sacarla o descartarla),
+  negocio, o las que esperan uno), `cotizacion_shop_vincular` (ponerla en un negocio, sacarla o descartarla), `cotizacion_shop_sugerencias` (qué empresa y qué negocios
+  abiertos pueden ser los suyos), `cotizacion_shop_crear_negocio` (si hay uno parecido, no crea: lo muestra),
   `cotizacion_shop_monto` (qué opciones son el monto del negocio), `negocio_productos_cotizados` (qué se cotizó y qué se vendió),
   `negocio_producto_vendido` (contestarlo cuando el pedido no alcanza) y, para
   administradores, `stp_config`, `stp_pruebas` (lo que mandó la tienda con la clave de prueba), `stp_rechazos` (lo que no se aceptó con la de verdad y por qué), `stp_clave_activa` y `stp_mail_persona`. Crear una clave se hace solo en la pantalla, porque
@@ -185,6 +186,11 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   `charla_mail` (borrador de un tema; manda solo con `mandar`) `charlas_equipo` y
   `charla_recordar` (administradores: quién la hizo y recordatorio) y `charlas_config` (administradores). Cada una lo suyo; el back office, también lo de quienes
   atiende. La charla de voz en sí queda en la pantalla (necesita el micrófono).
+- **EOS** (`eosMcp.ts`, 31/12/2026, [EOS.md](EOS.md)): `eos` (los equipos en los que participás, o todo lo de uno), `eos_reuniones`,
+  `eos_numero_guardar`, `eos_numeros_automaticos`, `eos_valor_cargar`, `eos_roca_guardar`, `eos_hito_marcar`, `eos_asunto_guardar`,
+  `eos_todo_guardar`, `eos_uno_a_uno_guardar`, `eos_titular_guardar`, `eos_reunion_manejar` (empezar, pasar de parte, pausar, asistencia,
+  terminar), `eos_nota_poner` y, para superadmins, `eos_equipos`, `eos_equipo_guardar` y `eos_logo_guardar`. Lo ve y lo maneja solo quien
+  participa del equipo, sea administrador o no; las notas de una reunión no salen hasta que cargaron todos.
 - **No conformidades** (`noConformidadesMcp.ts`, [NO-CONFORMIDADES.md](NO-CONFORMIDADES.md)): `no_conformidades` (la lista,
   con filtros), `no_conformidad` (completa, con productos, archivos e historial), `no_conformidad_articulos` (los productos
   del pedido para elegir los afectados), `no_conformidad_cargar`, `no_conformidad_editar`, `no_conformidad_tomar` («La tomo»), `no_conformidad_nota` (bitácora), `no_conformidad_parecidas`, `no_conformidades_alertas` (por producto), `no_conformidades_numeros` y `no_conformidades_avisos` (quién

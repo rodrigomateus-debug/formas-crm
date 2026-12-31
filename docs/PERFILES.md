@@ -200,10 +200,13 @@ que ya tenía Claude para todos. Prueba: `test/ventas-lo-suyo.test.mjs`.
 
 | Quién | Qué ve | Qué puede hacer |
 |---|---|---|
-| Admin | Las de cualquier negocio, las sin negocio de todos y la conexión con la tienda | Ponerlas en un negocio, sacarlas, descartarlas, elegir qué opciones son el monto, crear y apagar claves, ver los envíos de prueba, decir de quién es un mail |
-| Comercial y Back office | Las de los negocios que ve; sin negocio, las suyas y las de quienes atiende | Ponerlas en un negocio suyo, sacarlas, descartarlas o elegir qué opciones son el monto |
+| Admin | Las de cualquier negocio, las sin negocio de todos y la conexión con la tienda | Ponerlas en un negocio o crearlo, sacarlas, descartarlas, elegir qué opciones son el monto, crear y apagar claves, ver los envíos de prueba, decir de quién es un mail |
+| Comercial y Back office | Las de los negocios que ve; sin negocio, las suyas y las de quienes atiende | Ponerlas en un negocio suyo o crearlo, sacarlas, descartarlas o elegir qué opciones son el monto |
 | Marketing y «Solo mira» | Las de los negocios que ve | Mirar |
 | Producción, Logística y Depósito | No | No |
+
+Las sin negocio están en el Inicio y en Negocios. De una empresa ajena que se llama igual, al crear el negocio se ve solo el nombre y
+de quién es, como en el listado de Empresas.
 
 Los productos cotizados se ven con el negocio (tarjeta, ficha, vista previa y celular), con los mismos permisos. Si se vendieron o
 no cuando el pedido no alcanza para saberlo, lo contestan un administrador y la comercial (o quien la atiende) en un negocio suyo.
@@ -479,6 +482,17 @@ grupo como siempre (`MenuLateral.tsx`, `src/worker/menu.ts`, tabla `menu_usuario
 - **Claude**: `menu_lateral` y `menu_lateral_guardar` (con `volver_a_como_viene`), por las mismas rutas.
 - La versión celular tiene su propio menú y no cambia.
 
+### La barra achicada a solo los íconos (31/12/2026)
+
+El botón del pie del menú lateral deja solo los íconos; el mismo botón vuelve a mostrar los nombres. Al pasar el mouse por un ícono se
+ve su nombre, y los números de lo pendiente siguen a la vista. El orden, lo oculto y el ⋯ de cada grupo andan igual.
+
+- **Quién**: todos los perfiles y roles (también «Solo mira»), cada uno solo su barra. Se guarda en el servidor, en la misma fila de
+  `menu_usuario` (`PUT /api/menu`, `solo_iconos`), aparte de los grupos: «Volver a como viene» no la agranda. Mirando «Ver como», cambia
+  en pantalla y no se guarda.
+- **Claude**: `menu_lateral` lo dice y `menu_lateral_guardar` lo cambia (`solo_iconos`); «Solo mira» lo cambia solo desde la pantalla.
+- En la versión celular y en ventanas angostas (hasta 860 px) el menú se abre encima y no cambia.
+
 ### Escribirle al cliente desde las tareas de reseñas y fotos (17/12/2026)
 
 - **Quién lo ve**: quien ve la tarea (los mismos permisos de siempre de Tareas). Los datos del cliente (celular, mail) salen
@@ -742,3 +756,17 @@ office, su gerenta y los administradores; si no tiene propietario, cualquiera de
 
 «Novedades de tus empresas» en el Inicio, con la búsqueda diaria: los perfiles comerciales y los administradores, cada uno la suya. Producción,
 Logística, Depósito y Marketing no la tienen, y «Solo mira» no la puede activar. Los administradores ven, desde Claude, a quién le está corriendo.
+
+## EOS (pedido de Dirección del 31/12/2026)
+
+La reunión semanal de cada equipo ([EOS.md](EOS.md)). **No depende del perfil sino de participar**: lo ve solo quien está en algún equipo de EOS, y
+ve solo los suyos. No lo ven los administradores que no participan, ni por el menú, ni con el link, ni desde Claude.
+
+- **Crear y cerrar equipos, elegir el líder y cargar el logo**: superadmins (Configuración → EOS). De un equipo en el que no participan ven solo cómo está armado.
+- **Cambiar el armado, los números y las rocas de todos**: el líder del equipo. Las **rocas de la empresa** van en el equipo de Dirección y las ven solo
+  los que participan de esa reunión.
+- **Elegir un número que carga el Hub**: administradores que participan y quienes tienen el Inicio de Dirección, porque muestra resultados de la empresa.
+- **Asuntos, to-dos, uno a uno y titulares**: cualquiera que participe. Cada uno carga sus números y maneja sus rocas.
+- **La nota de la reunión**: quienes estuvieron. Nadie ve la de otro hasta que cargaron todos.
+- **Depósito y «Solo mira»** no participan. Los perfiles con versión de celular ponen la nota desde el teléfono y ven el resto en la versión completa.
+- **«Ver como»**: hace falta que quien mira también participe de ese equipo.

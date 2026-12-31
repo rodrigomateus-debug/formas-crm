@@ -33,6 +33,7 @@ import { BOCETOS_TOOLS } from './bocetosMcp';
 import { CALENDARIO_TOOLS } from './calendarioMcp';
 import { RECORRIDOS_TOOLS } from './recorridosMcp';
 import { MUESTRAS_TOOLS } from './muestrasMcp';
+import { EOS_TOOLS } from './eosMcp';
 import { ANALITICAS_TOOLS } from './analiticasMcp';
 import { CHARLAS_TOOLS } from './charlasMcp';
 import { ConImagen, llamarApi, type Exec } from './mcpPuente';
@@ -743,6 +744,7 @@ const TODAS: Tool[] = [
   ...CALENDARIO_TOOLS,
   ...RECORRIDOS_TOOLS,
   ...MUESTRAS_TOOLS,
+  ...EOS_TOOLS,
   ...ANALITICAS_TOOLS,
   ...CONVERSACION_TOOLS,
   ...PEDIDOS_TOOLS,
@@ -1054,6 +1056,7 @@ const APAGADAS = new Set([
     ...nombres(TODAS.filter((t) => /^(facturacion_|bocetos?(_|$)|logos?(_|$)|productos_|notas?_de_producto|darwin_|hubspot_|tareas_viejas_|usados_|usar_de_|cargar_usado|cargar_conversacion_darwin|chat_interno_pedidos|mensajes_cliente|tarea_contactar_cliente)/.test(t.name))),
   ]),
   ...(tieneSeccion('deals') ? [] : ['list_pipelines', 'pipeline_tarea_etapa', 'buscar_consultas', 'pendientes_de_respuesta', 'cargar_referido']),
+  ...(tieneSeccion('eos') ? [] : nombres(EOS_TOOLS)),
   ...(tieneSeccion('charla') ? [] : nombres(CHARLAS_TOOLS)),
   ...(tieneSeccion('ideas') ? [] : ['ideas_del_hub', 'marcar_idea']),
 ]);
@@ -1088,6 +1091,7 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
           + 'Menú lateral de cada uno (orden y secciones ocultas de CRM, Marketing, Operaciones, Recursos y Reportes): menu_lateral y menu_lateral_guardar. Apodo con el que el Hub saluda a cada uno: apodo_guardar (el propio; el de otros, administradores). Mail con el que entra una persona: usuario_mail_cambiar (administradores). '
           + 'Sonido del Hub cuando le llega un mensaje: sonido_mensajes (el propio). '
           + 'Qué está en prueba (beta) y puede cambiar o fallar: funciones_beta. '
+          + (tieneSeccion('eos') ? 'EOS, la reunión semanal de cada equipo (tablero, rocas, asuntos, to-dos): herramientas eos*; empezá por eos. Solo lo ve quien participa. ' : '')
           + 'Email marketing (perfil Marketing y administradores): herramientas marketing_*; empezá por marketing_opciones. '
           + 'Secuencias (un mail con catálogo a muchos contactos propios, desde la casilla de cada comercial): herramientas secuencia*; antes de programar, mostrá siempre el mail y a cuántos sale. Los interesados que no contestaron: secuencia_seguimientos. '
           + 'Bocetos: bocetos_buscar encuentra uno por cliente, PDV o producto; boceto_archivo lo muestra y da el link para bajarlo; boceto_mandar lo manda por mail con el archivo adjunto (primero el borrador, y sale solo si la persona lo confirma); usar_de_antes lo pone en la conversación. '

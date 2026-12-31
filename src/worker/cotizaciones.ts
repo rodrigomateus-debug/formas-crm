@@ -8,6 +8,7 @@ import { tienePedidos } from './montos';
 import { getRow, updateRecord, type RecordRow } from './records';
 import { Meta } from './meta';
 import { assertDealVisible } from './pipelines';
+import { sugerencias } from './cotizacionesSugerencias';
 import { DatoMalo, montoElegido, paraHuella, rangoDe, type CotizacionStp, type Elegido, type ProductoCot } from './cotizacionesCalc';
 
 // Las cotizaciones que las comerciales hacen en formas.shop (STP), en los negocios del Hub. STP las manda solas (stp.ts,
@@ -154,6 +155,11 @@ export async function aplicar(env: Env, id: number, actor?: Ctx) {
       if (String(p.cotizacion_adjuntada_al_negocio) !== 'true') await updateRecord(db, ctx, 'deal', deal.id, { cotizacion_adjuntada_al_negocio: true }, { strict: false });
     }
   } else if (c.estado === 'vigente' && !c.descartada && !actor) await avisarSinNegocio(db, c);
+  // Resuelta (con negocio, descartada o anulada): su aviso de la campanita queda leído solo.
+  if (c.owner_id != null && ((negocio && user) || c.descartada || c.estado !== 'vigente')) {
+    await db.prepare(`UPDATE avisos SET leido_at = ?1 WHERE user_id = ?2 AND kind = 'cotizacion_sin_negocio' AND leido_at IS NULL AND (detalle = ?3 OR substr(detalle, 1, length(?3) + 3) = ?3 || ' · ')`)
+      .bind(now(), c.owner_id, `N° ${c.numero}`).run();
+  }
   await db.prepare('UPDATE cotizaciones SET aplicada = ? WHERE id = ? AND version = ?').bind(c.version, id, c.version).run();
 }
 
@@ -247,6 +253,16 @@ cotizacionesApi.get('/cotizaciones/pdf/:id', async (c) => {
   if (!obj) throw new HttpError(404, 'El PDF ya no está.');
   return new Response(obj.body, { headers: { 'content-type': 'application/pdf', 'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(`Cotización ${p.numero}.pdf`)}`,
     'cache-control': 'private, no-cache', 'x-content-type-options': 'nosniff' } });
+});
+
+// Para elegirle o crearle un negocio: cómo se llamaría, la empresa y lo que ya está cargado y podría ser lo mismo.
+cotizacionesApi.get('/cotizaciones/:id{[0-9]+}/sugerencias', async (c) => {
+  const ctx = c.get('ctx'), db = c.env.DB;
+  sinAcceso(ctx.user);
+  const cot = await filaDe(db, Number(c.req.param('id')));
+  if (!cot || !(ctx.user.role === 'admin' || await esSuya(db, ctx.user, cot))) throw new HttpError(404, 'No existe esa cotización o no es tuya.');
+  const deal = await vivo(db, cot.deal_id);
+  return c.json({ id: cot.id, numero: cot.numero, owner_id: cot.owner_id, estado: cot.estado, negocio: deal ? { id: deal, nombre: cot.deal_name } : null, ...(await sugerencias(db, ctx, cot)) });
 });
 
 // {negocio: id | null, descartada: true | false} o {elegido: [{producto, cantidad}]}. Solo quien es dueña de la cotización (o la

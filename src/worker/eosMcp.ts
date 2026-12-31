@@ -1,0 +1,134 @@
+import type { Ctx, Env } from './env';
+import { llamarApi, type Exec } from './mcpPuente';
+
+// EOS desde Claude (eosEquipos.ts, eosReunion.ts, docs/EOS.md). Por las rutas de la pantalla (mcpPuente.ts), con los mismos
+// permisos: cada uno ve y maneja solo los equipos en los que participa, sea administrador o no; las notas de una reunión no se
+// ven hasta que cargaron todos.
+
+interface Tool {
+  name: string; description: string; inputSchema: Record<string, unknown>; readOnly?: boolean;
+  run: (args: Record<string, any>, ctx: Ctx, env: Env, base: string, exec?: Exec) => Promise<unknown>;
+}
+const N = { type: 'number' }, T = { type: 'string' }, B = { type: 'boolean' };
+const EQUIPO = { type: 'number', description: 'Id del equipo (sale de «eos» sin parámetros).' };
+const DUENIO = { type: 'number', description: 'Id de quien queda a cargo; tiene que participar del equipo.' };
+const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: 'object', properties, required });
+const menos = (a: Record<string, any>, ...k: string[]) => Object.fromEntries(Object.entries(a).filter(([x, v]) => !k.includes(x) && v !== undefined));
+// Sin id, crea; con id, cambia; con borrar, lo saca de la lista.
+const guarda = (ruta: string): Tool['run'] => (a, ctx, env, _b, exec) => (a.id
+  ? a.borrar ? llamarApi(env, ctx, exec, 'DELETE', `/eos/${ruta}/${a.id}`) : llamarApi(env, ctx, exec, 'PATCH', `/eos/${ruta}/${a.id}`, { body: menos(a, 'id', 'equipo', 'borrar') })
+  : llamarApi(env, ctx, exec, 'POST', `/eos/equipos/${a.equipo}/${ruta}`, { body: menos(a, 'equipo', 'borrar') }));
+
+export const EOS_TOOLS: Tool[] = [
+  {
+    name: 'eos',
+    description: 'EOS: sin parámetros, los equipos en los que participás. Con equipo, todo lo suyo: tablero (los valores van de la semana más nueva a la más vieja, en el orden de «semanas»), '
+      + 'rocas con su estado («va»: camino, riesgo, fuera, hecha…), asuntos por votos, to-dos, uno a uno, titulares y la reunión en curso o la última. Solo lo ve quien participa.',
+    readOnly: true, inputSchema: obj({ equipo: EQUIPO }),
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', a.equipo ? `/eos/equipos/${a.equipo}` : '/eos'),
+  },
+  {
+    name: 'eos_equipos',
+    description: 'EOS: cómo están armados todos los equipos (líder, gente, día, minutos de cada parte), para quien dirige la empresa. No trae lo que se carga adentro.',
+    readOnly: true, inputSchema: obj({}),
+    run: (_a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', '/eos/config'),
+  },
+  {
+    name: 'eos_equipo_guardar',
+    description: 'EOS: crear un equipo (sin id; solo quien dirige la empresa) o cambiar cómo está armado (con id; también su líder, menos líder, de quién depende y cerrarlo). '
+      + 'Lo que tenía a cargo alguien que sale queda sin responsable. Confirmá con la persona antes de crear, sacar gente o cerrar.',
+    inputSchema: obj({ id: N, nombre: T, lider_id: N, miembros: { type: 'array', items: N, description: 'Ids de todos los que participan (reemplaza la lista).' }, padre_id: { type: ['number', 'null'], description: 'De qué equipo depende.' },
+      dia: { type: 'number', description: '1 lunes … 7 domingo.' }, hora: { type: 'string', description: 'HH:MM.' }, minutos: { type: 'array', items: N, description: 'Los minutos de las 7 partes: buenas noticias, tablero, rocas, titulares, to-dos y uno a uno, asuntos y cierre.' },
+      anota_id: { type: ['number', 'null'] }, tiempo_id: { type: ['number', 'null'] }, meet_url: { type: ['string', 'null'] }, activo: B }),
+    run: (a, ctx, env, _b, exec) => (a.id ? llamarApi(env, ctx, exec, 'PATCH', `/eos/equipos/${a.id}`, { body: menos(a, 'id') }) : llamarApi(env, ctx, exec, 'POST', '/eos/equipos', { body: menos(a) })),
+  },
+  {
+    name: 'eos_numeros_automaticos',
+    description: 'EOS: qué números del tablero puede cargar solo el Hub y qué cuenta cada uno. Para administradores y Dirección.',
+    readOnly: true, inputSchema: obj({}),
+    run: (_a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', '/eos/fuentes'),
+  },
+  {
+    name: 'eos_numero_guardar',
+    description: 'EOS: sumar un número al tablero (sin id, con equipo), cambiarlo (con id) o sacarlo (id y borrar). Hasta 15 por equipo. Lo hace el líder. Con «fuente» lo carga el Hub (eos_numeros_automaticos).',
+    inputSchema: obj({ id: N, equipo: EQUIPO, nombre: T, duenio_id: DUENIO, meta: { type: ['number', 'null'] }, regla: { type: 'string', enum: ['min', 'max'], description: 'min: la meta es el piso; max: el techo.' }, unidad: { type: 'string', enum: ['n', 'pesos', 'pct'] },
+      fuente: { type: ['string', 'null'] }, fuente_unidad: { type: ['string', 'null'], description: 'shop, corporate o noestres; vacío, todas.' }, orden: N, borrar: B }),
+    run: guarda('numeros'),
+  },
+  {
+    name: 'eos_valor_cargar',
+    description: 'EOS: cargar a mano el valor de un número del tablero. Sin semana, la última cerrada. Un valor vacío lo borra. Lo hace su responsable o el líder.',
+    inputSchema: obj({ id: { type: 'number', description: 'Id del número.' }, valor: { type: ['number', 'null'] }, semana: { type: 'string', description: 'Un día de esa semana, AAAA-MM-DD.' } }, ['id', 'valor']),
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'PUT', `/eos/numeros/${a.id}/valor`, { body: menos(a, 'id') }),
+  },
+  {
+    name: 'eos_roca_guardar',
+    description: 'EOS: crear una roca (sin id, con equipo) o cambiarla (con id): título, qué significa terminada, responsable, fechas, si es de la empresa (solo en el equipo de Dirección, y las ve solo quien está en él), hitos (la lista completa) o el número con el que se mide. '
+      + 'estado: hecha, no_hecha, baja o abierta. riesgo: por qué está en riesgo (vacío lo saca). Si va en camino o no, sale solo.',
+    inputSchema: obj({ id: N, equipo: EQUIPO, titulo: T, hecha_cuando: T, duenio_id: DUENIO, desde: T, vence: { type: 'string', description: 'AAAA-MM-DD.' }, empresa: B, numero_id: { type: ['number', 'null'] }, num_desde: N, num_meta: N,
+      hitos: { type: 'array', items: obj({ id: N, titulo: T, vence: T }, ['titulo', 'vence']) }, estado: { type: 'string', enum: ['abierta', 'hecha', 'no_hecha', 'baja'] }, riesgo: { type: ['string', 'null'] } }),
+    run: guarda('rocas'),
+  },
+  {
+    name: 'eos_hito_marcar', description: 'EOS: marcar un hito de una roca como hecho, o sacarle la marca.',
+    inputSchema: obj({ id: N, hecho: B }, ['id', 'hecho']),
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'PATCH', `/eos/hitos/${a.id}`, { body: { hecho: a.hecho } }),
+  },
+  {
+    name: 'eos_asunto_guardar',
+    description: 'EOS: anotar un asunto para la reunión (sin id, con equipo) o cambiarlo (con id): resuelto con su solución, plazo semana o trimestre, o borrarlo. origen y origen_id: de qué número, roca, titular o uno a uno sale (no se repite si ya está). voto: sumar o sacar tu voto.',
+    inputSchema: obj({ id: N, equipo: EQUIPO, titulo: T, detalle: T, plazo: { type: 'string', enum: ['semana', 'trimestre'] }, origen: { type: 'string', enum: ['numero', 'roca', 'titular', 'uno'] }, origen_id: N, solucion: T, resuelto: B, voto: B, borrar: B }),
+    run: (a, ctx, env, b, exec) => (a.id && a.voto !== undefined ? llamarApi(env, ctx, exec, 'PUT', `/eos/asuntos/${a.id}/voto`, { body: { voto: a.voto } }) : guarda('asuntos')(menos(a, 'voto'), ctx, env, b, exec)),
+  },
+  {
+    name: 'eos_todo_guardar',
+    description: 'EOS: anotar un to-do (sin id, con equipo; vence a los 7 días si no se dice otra cosa) o cambiarlo (con id): hecho, responsable, fecha, o borrarlo.',
+    inputSchema: obj({ id: N, equipo: EQUIPO, titulo: T, duenio_id: DUENIO, vence: T, asunto_id: { type: 'number', description: 'El asunto del que sale.' }, hecho: B, borrar: B }),
+    run: guarda('todos'),
+  },
+  {
+    name: 'eos_uno_a_uno_guardar',
+    description: 'EOS: anotar algo para hablar aparte entre dos personas del equipo (sin id, con equipo) o darlo por hablado (con id y resuelto). A las dos semanas sin resolver, tarjeta amarilla.',
+    inputSchema: obj({ id: N, equipo: EQUIPO, titulo: T, a_id: DUENIO, b_id: DUENIO, resuelto: B }),
+    run: guarda('uno'),
+  },
+  {
+    name: 'eos_titular_guardar',
+    description: 'EOS: dejar para la próxima reunión un titular, una buena noticia o un reconocimiento (con para_id: a esa persona le llega un aviso en el Hub). Con id y borrar, sacarlo.',
+    inputSchema: obj({ id: N, equipo: EQUIPO, tipo: { type: 'string', enum: ['titular', 'noticia', 'reconocimiento'] }, texto: T, para_id: N, borrar: B }),
+    run: (a, ctx, env, b, exec) => guarda('titulares')(a.id ? { ...a, borrar: true } : a, ctx, env, b, exec),
+  },
+  {
+    name: 'eos_reuniones',
+    description: 'EOS: las últimas reuniones de un equipo, con el atraso, quiénes vinieron, cómo terminó el tablero, los to-dos hechos, los asuntos resueltos con su solución y la nota (solo si ya cargaron todos).',
+    readOnly: true, inputSchema: obj({ equipo: EQUIPO }, ['equipo']),
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', `/eos/equipos/${a.equipo}/reuniones`),
+  },
+  {
+    name: 'eos_reunion_manejar',
+    description: 'EOS: manejar la reunión. accion: empezar (con equipo; inicio HH:MM si arrancó a otra hora, fin igual o corre, modo aca o distancia), pasar (paso de 0 a 6), pausar, seguir, sumar (minutos), tratar (asunto_id), '
+      + 'asistencia ({id de usuario: presente, tarde, se_fue o ausente}), terminar (cascada: lo que se cuenta a otros equipos, y a cuáles) o cancelar una empezada por error. Todos ven el cambio en el momento: confirmá con la persona.',
+    inputSchema: obj({ accion: { type: 'string', enum: ['empezar', 'pasar', 'pausar', 'seguir', 'sumar', 'tratar', 'asistencia', 'terminar', 'cancelar'] }, equipo: EQUIPO, reunion: { type: 'number', description: 'Id de la reunión en curso.' }, inicio: T, fin: { type: 'string', enum: ['igual', 'corre'] },
+      modo: { type: 'string', enum: ['aca', 'distancia'] }, paso: N, minutos: N, asunto_id: { type: ['number', 'null'] }, asistencia: { type: 'object', additionalProperties: { type: 'string' } }, cascada: T, equipos: { type: 'array', items: N } }, ['accion']),
+    run: (a, ctx, env, _b, exec) => {
+      const r = `/eos/reuniones/${a.reunion}`, cambia = (body: Record<string, unknown>) => llamarApi(env, ctx, exec, 'PATCH', r, { body });
+      if (a.accion === 'empezar') return llamarApi(env, ctx, exec, 'POST', `/eos/equipos/${a.equipo}/reunion`, { body: menos(a, 'accion', 'equipo') });
+      if (a.accion === 'asistencia') return llamarApi(env, ctx, exec, 'PUT', `${r}/asistencia`, { body: { asistencia: a.asistencia } });
+      if (a.accion === 'terminar') return llamarApi(env, ctx, exec, 'POST', `${r}/terminar`, { body: { cascada: a.cascada, equipos: a.equipos } });
+      if (a.accion === 'cancelar') return llamarApi(env, ctx, exec, 'DELETE', r);
+      return cambia(a.accion === 'pasar' ? { paso: a.paso } : a.accion === 'sumar' ? { mas: a.minutos } : a.accion === 'tratar' ? { asunto_id: a.asunto_id ?? null } : { pausa: a.accion === 'pausar' });
+    },
+  },
+  {
+    name: 'eos_nota_poner',
+    description: 'EOS: poner tu nota de una reunión, del 1 al 10. clave: la del link de esa reunión. Si no es un 10, el motivo es obligatorio. Es la opinión de la persona: preguntásela, no la propongas. Sin nota, muestra cómo va (las de los demás, recién cuando cargaron todos).',
+    inputSchema: obj({ clave: T, nota: N, motivo: T }, ['clave']),
+    run: (a, ctx, env, _b, exec) => (a.nota === undefined ? llamarApi(env, ctx, exec, 'GET', `/eos/nota/${encodeURIComponent(a.clave)}`) : llamarApi(env, ctx, exec, 'POST', `/eos/nota/${encodeURIComponent(a.clave)}`, { body: { nota: a.nota, motivo: a.motivo } })),
+  },
+  {
+    name: 'eos_logo_guardar',
+    description: 'EOS: cargar el logo que se ve en el menú (PNG, WebP o SVG con fondo transparente, hasta 100 KB, como data URL en base64); se muestra en un solo color. Vacío lo saca. Solo quien dirige la empresa.',
+    inputSchema: obj({ data: T }),
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'PUT', '/eos/logo', { body: { data: a.data ?? null } }),
+  },
+];

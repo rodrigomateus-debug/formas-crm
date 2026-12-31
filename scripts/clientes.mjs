@@ -257,6 +257,33 @@ export function armarClientes({ pedidos, historico, mep, saldos, hoy }) {
   return out;
 }
 
+// Cada compra, sin importes, para el tipo de cliente de los pedidos del Hub (src/worker/tipoCliente.ts). Con las mismas reglas de qué
+// cuenta: hasta marzo de 2023, la historia; después, los pedidos.
+export function comprasParaTipos(pedidos, historico) {
+  const cuitDeNombre = new Map(pedidos.filter((p) => p.cuit).map((p) => [companyKey(p.cliente), p.cuit]));
+  const out = new Map();
+  for (const h of historico) {
+    if (h.fecha >= HISTORICO_HASTA || /^\s*(formas\s+publicitarias|soutex)\b/i.test(h.cliente) || h.tipo === 'Anticipo' || h.tipo === 'Nota de crédito' || !(Number(h.neto) > 0)) continue;
+    const k = companyKey(h.cliente), cuit = cuitDigits(h.cuit) ?? cuitDeNombre.get(k) ?? null, clave = `H ${h.fecha} ${cuit ?? k}`;
+    out.set(clave, { clave, fecha: h.fecha, cuit, cliente: h.cliente });
+  }
+  for (const p of pedidos) {
+    const num = p.doc.split(':').pop().match(/^\s*([A-Za-z]+)\s*-\s*(\d+)\s*$/);
+    const clave = num ? `${num[1].toUpperCase()} - ${Number(num[2])}` : p.doc;
+    out.set(clave, { clave, fecha: p.fecha, cuit: p.cuit ?? cuitDeNombre.get(companyKey(p.cliente)) ?? null, cliente: p.cliente, vendedor: p.vendedor, unidad: p.unidad });
+  }
+  return [...out.values()];
+}
+// Por año hasta 2022 y por trimestre desde 2023, para que ningún envío sea grande.
+export function periodos(hoy) {
+  const out = [];
+  for (let a = 2017; a <= Number(hoy.slice(0, 4)); a++) {
+    if (a < 2023) out.push([`${a}-01-01`, `${a}-12-31`]);
+    else for (const [d, h] of [['01-01', '03-31'], ['04-01', '06-30'], ['07-01', '09-30'], ['10-01', '12-31']]) if (`${a}-${d}` <= hoy) out.push([`${a}-${d}`, `${a}-${h}`]);
+  }
+  return out;
+}
+
 // Las propiedades de compras de uno o varios clientes juntos (sus compras y sus saldos sumados), o null si no hay nada.
 export function combinar(cs, hoy) {
   const props = calcular(cs.flatMap((c) => c.compras ?? []), hoy) ?? {};
@@ -395,6 +422,19 @@ export async function main({ historico: otro } = {}) {
     for (const k of Object.keys(aplicado)) aplicado[k] += r[k] ?? 0;
   }
   console.log(`Aplicado: ${aplicado.actualizadas} empresas con cambios, ${aplicado.completadas} datos de facturación completados, ${aplicado.limpiadas} limpiadas.`);
+  // El tipo de cliente de cada pedido: primero las compras, después los pedidos de a 300.
+  const compras = comprasParaTipos(pedidos, historico), tramos = periodos(hoy);
+  const c = { cambiadas: 0, sacadas: 0, sin_sacar: 0 }, t = { revisados: 0, cambiados: 0 };
+  for (const [i, [desde, hasta]] of tramos.entries()) {
+    const r = await crm('/hooks/clientes/compras', { method: 'PUT', body: JSON.stringify({ desde, hasta, compras: compras.filter((x) => x.fecha >= desde && x.fecha <= hasta), fin: i === tramos.length - 1 }) });
+    for (const k of Object.keys(c)) c[k] += r[k] ?? 0;
+  }
+  for (let despues = 0; despues != null;) {
+    const r = await crm('/hooks/clientes/tipos', { method: 'POST', body: JSON.stringify({ despues }) });
+    for (const k of Object.keys(t)) t[k] += r[k] ?? 0;
+    despues = r.despues ?? null;
+  }
+  console.log(`Tipo de cliente: ${c.cambiadas} compras nuevas o cambiadas, ${c.sacadas} sacadas${c.sin_sacar ? `, ${c.sin_sacar} que faltan y no se sacaron por ser demasiadas` : ''}; ${t.revisados} pedidos revisados, ${t.cambiados} con cambios.`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

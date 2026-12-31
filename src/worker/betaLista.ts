@@ -221,7 +221,8 @@ export const BETA: FuncionBeta[] = [
       // De lo que propuso el Hub y alguien revisó: si descartan casi todo, la búsqueda no sirve. Con menos de 20 no dice nada.
       { texto: 'Marcas propuestas que se confirmaron', pct: true, meta: 50,
         sql: "SELECT CASE WHEN COUNT(*) >= 20 THEN CAST(100.0 * SUM(estado = 'activa') / COUNT(*) AS INTEGER) END AS n FROM marcas_cliente WHERE origen IS NOT NULL AND estado != 'propuesta'" },
-      { texto: 'La marca en negocios, contactos y pedidos', hecho: false },
+      { texto: 'Negocios y contactos con su marca', sql: "SELECT COUNT(DISTINCT record_id) AS n FROM marca_registros WHERE estado = 'si'", meta: 50 },
+      { texto: 'La marca en pedidos, Producción y Depósito', hecho: false },
       dias('2026-12-30', 14),
       sinErrores('marcas'),
     ],

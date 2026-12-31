@@ -73,6 +73,14 @@ export const COTIZACIONES_TOOLS: Tool[] = [
     run: (_a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/stp/pruebas'),
   },
   {
+    name: 'stp_rechazos',
+    description: 'Administradores: las cotizaciones y los PDF que formas.shop mandó con la clave de verdad y el Hub rechazó en los últimos 30 días, con el motivo y el campo. Los reintentos de la misma van juntos (veces). '
+      + 'entro_at: después entró bien, no hay nada que hacer. reintenta: la tienda la vuelve a mandar sola; si no, hay que corregirla y volver a guardarla en la tienda.',
+    readOnly: true, ver: admin,
+    inputSchema: { type: 'object', properties: {} },
+    run: (_a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/stp/rechazos'),
+  },
+  {
     name: 'stp_clave_activa',
     description: 'Administradores: apaga (activa=false) o vuelve a prender una clave de STP (id de stp_config). Apagada, formas.shop deja de ver negocios y de mandar cotizaciones al instante. Confirmalo antes con la persona.',
     ver: admin,

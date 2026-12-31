@@ -215,6 +215,35 @@ function EnviosDePrueba() {
   );
 }
 
+interface Rechazo { id: number; at: string; que: 'cotizacion' | 'pdf'; cotizacion: string | null; numero: string | null; motivo: string; reintenta: boolean; veces: number; entro_at: string | null }
+
+// Lo que el Hub no aceptó con la clave de verdad, y por qué. Primero lo que sigue sin entrar.
+function Rechazos() {
+  const res = useAsync(() => http<{ dias: number; rechazos: Rechazo[] }>('GET', '/stp/rechazos'), []);
+  const [todas, setTodas] = useState(false);
+  const lista = res.data?.rechazos ?? [], faltan = lista.filter((r) => !r.entro_at), entraron = lista.filter((r) => r.entro_at);
+  const fila = (r: Rechazo) => {
+    const n = r.numero ?? r.cotizacion;
+    return (
+      <div key={r.id} className="cot-clave">
+        <div><b>{r.que === 'pdf' ? 'PDF de la cotización' : 'Cotización'}{n ? ` N° ${n}` : ' sin número'}</b> <span className="muted">· {fmtDate(r.at, true)}{r.veces > 1 && ` · ${fmtNumber(r.veces)} veces`}</span></div>
+        <div>{r.motivo}</div>
+        <div className="muted">{r.entro_at ? `Entró bien después: ${fmtDate(r.entro_at, true)}` : r.reintenta ? 'La tienda lo tiene que volver a mandar solo.' : r.que === 'pdf' ? 'Hay que volver a generar el PDF en la tienda.' : 'No entra hasta que se corrija ese dato. Si lo arma la tienda, hay que avisarle a STP.'}</div>
+      </div>
+    );
+  };
+  return (
+    <div className="stack">
+      <div className="row"><b className="grow">Rechazadas en los últimos 30 días</b><button className="btn sm" onClick={res.reload}>Actualizar</button></div>
+      {res.error && <div className="muted">No se pudieron cargar. Probá con «Actualizar».</div>}
+      {res.data && !faltan.length && <div className="muted">{entraron.length ? 'No queda ninguna sin entrar.' : 'Ninguna.'}</div>}
+      {(todas ? faltan : faltan.slice(0, 5)).map(fila)}
+      {!todas && faltan.length > 5 && <div><button className="btn sm" onClick={() => setTodas(true)}>Ver las {fmtNumber(faltan.length)}</button></div>}
+      {!!entraron.length && <details className="cot-clave cot-envio"><summary>{cuenta(entraron.length, 'entró', 'entraron')} después de un rechazo</summary>{entraron.map(fila)}</details>}
+    </div>
+  );
+}
+
 export function StpIntegracion() {
   const { meta } = useMeta();
   const toast = useToast();
@@ -264,6 +293,7 @@ export function StpIntegracion() {
           <button className="btn sm" disabled={busy} onClick={() => crear(false)}>Crear clave de verdad</button>
           <span className="muted">La de prueba contesta con negocios inventados y no toca ningún negocio. Lo que llega con ella se ve acá 7 días.</span>
         </div>
+        {d?.claves.some((k) => !k.prueba) && <Rechazos />}
         {d?.claves.some((k) => k.prueba) && <EnviosDePrueba />}
         {!!d?.sin_persona.length && <div className="stack">
           <b>¿De quién son estos mails?</b>

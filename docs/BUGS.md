@@ -74,6 +74,9 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   Lo mismo con una lista de ids: `id IN (SELECT value FROM json_each(?)) AND object_type = 'order'` va por el índice del tipo y
   lee todos los pedidos para revisar cinco. Se escribe `+object_type = 'order'`, o se arranca por la lista
   (`FROM json_each(?) j CROSS JOIN records r ON r.id = j.value`), sobre todo si después va `visibleSql` (30/12/2026).
+  Una columna calculada con una subconsulta (los vínculos de cada actividad) se arma también para filas que el `LIMIT` deja
+  afuera: primero se eligen los ids con el orden y el límite, y después se lee el resto (`paginaSql`, `activities.ts`). Y
+  «mías `OR` en las que colaboro» recorría todas las tareas: van como `UNION` de ids, cada parte por su índice (31/12/2026).
 - **Qué cuidar.**
   - Mirá el plan de cada consulta nueva sobre tablas que crecen. Que ande rápido en local no dice nada: la base local está vacía.
   - La pantalla que da el error puede ser la víctima. Buscá qué corría antes o a la par
@@ -83,7 +86,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   - `indices-regla` no ve las consultas armadas con `${}` ni un índice mal elegido: esas necesitan su propia prueba.
 - **Pruebas.** `test/indices-regla.test.mjs`, `test/proveedores-mail-consulta.test.mjs`, `test/segmento-negocio-abierto.test.mjs` (que el
   resultado no cambie), `test/tareas-auto-consulta.test.mjs`, `test/opciones-indice.test.mjs`, `test/produccion-indice-pdv.test.mjs`, `test/produccion-indice-pedido.test.mjs`,
-  `test/consultas-guardia-indice.test.mjs`.
+  `test/consultas-guardia-indice.test.mjs`, `test/actividades-pagina.test.mjs`.
 
 ### 2. Buscar texto: tildes y patrones largos
 

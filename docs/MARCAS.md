@@ -17,6 +17,11 @@ con sus logos. En beta (`marcas-cliente`).
 - **Tarjeta «Logos»** y el cuadro para elegir el logo de un producto: agrupados por marca ([LOGOS.md](LOGOS.md)).
 - **Empresas → Marcas para confirmar**: las propuestas de todas las empresas de cada persona. Sin nada pendiente no se ve.
 
+- **Contacto y negocio** (`MarcaRegistro.tsx`; también en la vista previa y el celular): arriba, de qué marca es. Puede ser de varias. Si la empresa
+  no tiene marcas, no se ve.
+- **En cada marca de la empresa** (`MarcaTodo.tsx`): Logos, Contactos, Negocios y Bocetos.
+- **Listas**: columna y filtro «Marca del cliente» en Contactos y Negocios, y el buscador los encuentra por la marca.
+
 Las marcas se ven en todas las empresas que **se miden junto**, sin repetirlas en cada una. En las que se miden aparte, no.
 
 ## Cómo se cargan sin ir de a una
@@ -27,6 +32,24 @@ Medido el 30/12/2026 con títulos reales de 16 clientes grandes: 36 de 54 propue
 no se propone: se agrega a mano o la propone Claude. Se suman las que encontró «Información» y las
 que proponga Claude (`marcas_cambiar`, `proponer`). **Siempre las confirma una persona**, y lo descartado no vuelve.
 
+## La marca en contactos, negocios y bocetos
+
+El Hub **sugiere y una persona confirma**; nada se marca solo (`marcasRegistros.ts`). Vale la primera pista que diga algo:
+
+- Negocio: el nombre, el logo elegido para un producto y la marca confirmada de sus contactos.
+- Contacto: el cargo y la casilla (ana@brumal.com.ar).
+
+Medido el 30/12/2026 con 798 negocios y 629 contactos reales de 13 clientes grandes, con sus marcas ya cargadas: de 202 negocios que dicen una marca,
+182 bien, 2 a medias y 18 sin sugerencia; ninguna equivocada. De 37 contactos, 36. Lo que se escapa son abreviaturas y errores de tipeo. Los demás
+no dicen ninguna marca.
+
+A lo que se dice que no, no se vuelve a sugerir. **Ordenar lo anterior**, en la pestaña Marcas de la empresa, junta los contactos y negocios viejos con
+su marca propuesta y se confirman todos de una vez; lo destildado queda descartado. Los que no tienen ninguna pista se cuentan y se eligen en su ficha.
+
+**Los bocetos no se marcan a mano.** Son de la marca del logo elegido para ese producto; si no hay, de la que nombra el archivo o el producto; si no, de
+las de su negocio; y si no, de la que nombra el pedido o negocio. Buscar bocetos por una marca trae los de esa marca y no todos los de la empresa.
+«Usados antes» muestra primero los de la marca del registro, y el logo sugerido es el de esa marca.
+
 ## Permisos
 
 | Quién | Qué |
@@ -35,6 +58,10 @@ que proponga Claude (`marcas_cambiar`, `proponer`). **Siempre las confirma una p
 | Las demás personas que ven la empresa | Ven las marcas y usan sus logos. Las propuestas no |
 | Quien ve la empresa en resumen | Solo los nombres |
 | Producción, Logística y Depósito | Como hoy con los logos: no crean ni cambian marcas |
+
+La marca de un contacto o negocio la elige quien puede cambiarlo, aunque la empresa sea de otra persona. Producción, Logística y Depósito, no; Marketing, solo
+en contactos. «Ordenar lo anterior» es de quien tiene la empresa, y alcanza solo a los registros que puede cambiar. Tener una marca no da permiso para ver
+nada nuevo: las listas y las cuentas de cada marca muestran lo que esa persona ya ve.
 
 A qué marca va cada logo lo cambia quien ya puede cambiar los logos.
 
@@ -45,9 +72,13 @@ la empresa se arma solo con las activas y es de solo lectura: sirve para buscar,
 llaman igual quedan en una, con todos sus logos. Quitar una marca pasa sus logos a los generales. En Drive, los logos subidos a una marca van a
 `<empresa>/Logos/<marca>`; si después cambian de marca, el archivo no se mueve.
 
-Desde Claude: `marcas_ver`, `marcas_cambiar`, `marcas_imagen` y `logo_cambiar` con `marca_id`. Un administrador puede buscar propuestas en el momento con
-`POST /api/marcas/buscar`. Pruebas: `test/marcas.test.mjs`, `test/marcas-propuestas.test.mjs` y `test/pantalla-marcas.test.mjs`.
+Migración 0251: `marca_registros` (`estado`: si o no) y el campo `marcas` de contactos y negocios, de solo lectura, que se arma con las activas
+(`marcasTexto.ts`). Se reescribe al renombrar, quitar o recuperar una marca y al combinar, sin tocar la fecha de modificación.
+
+Desde Claude: `marca_de_registro`, `marcas_ordenar`, `marcas_ver` (con `marca_id` y `que`, lo de una marca), `marcas_cambiar`, `marcas_imagen` y `logo_cambiar` con `marca_id`. Un administrador puede buscar propuestas en el momento con
+`POST /api/marcas/buscar`. Pruebas: `test/marcas.test.mjs`, `test/marcas-propuestas.test.mjs`, `test/marcas-registros.test.mjs`, `test/pantalla-marcas.test.mjs`
+y `test/pantalla-marcas-registros.test.mjs`.
 
 ## Lo que sigue
 
-2. La marca en contactos, negocios y bocetos. 3. En pedidos, Producción y Depósito. 4. En reportes.
+3. En pedidos, Producción y Depósito. 4. En reportes.

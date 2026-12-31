@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { MarcaRegistro } from '../pages/MarcaRegistro';
 import { leerNumero } from '../numeros';
 import { Link, NavLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
@@ -193,6 +194,7 @@ export function FichaNegocio() {
         {pipe && etapa && <span className="m-etapa-barra" aria-hidden="true">{pipe.stages.filter((s) => !s.is_closed).map((s) => <i key={s.id} className={s.display_order <= etapa.display_order ? 'on' : ''} />)}</span>}
         {puede && <span className="m-link">Cambiar</span>}
       </button>
+      <MarcaRegistro type="deal" id={r.id} clave={[r.name, ...(a.company ?? []), ...(a.contact ?? [])].map((x) => (typeof x === 'string' ? x : x.id)).join()} onChange={cambio} />
       <BotonConversacion tipo="deal" id={r.id} />
       {puede && (
         <div className="m-rapidas">

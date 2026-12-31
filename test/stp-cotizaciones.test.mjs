@@ -399,6 +399,40 @@ test('clave de prueba: negocios inventados, no toca nada y se ve lo que llegó; 
   assert.equal((await stp('GET', '/negocios?comercial=a@formas.ar', undefined, k.clave)).status, 401);
 });
 
+test('rechazos con la clave de verdad: el motivo, si después entró, y nada de lo que traía', async () => {
+  const mala = cot({ comercial: st.bea.email, numero: `RECH${RUN}`, estado: 'pedido', cliente: `Cliente Secreto ${RUN}` });
+  assert.equal((await stp('POST', '/cotizaciones', mala)).data.campo, 'estado');
+  assert.equal((await stp('POST', '/cotizaciones', mala)).status, 400);
+  const link = cot({ link: 'https://otra.com/1' });
+  assert.equal((await stp('POST', '/cotizaciones', link)).data.campo, 'link');
+  const sola = `${RUN}-pdf-solo`;
+  assert.equal((await pdf(sola, '%PDF-1.4 x')).status, 404);
+  const grande = cot({ cliente: 'x'.repeat(210_000) });
+  assert.equal((await stp('POST', '/cotizaciones', grande)).status, 413);
+  const leer = async () => (await api('GET', '/stp/rechazos')).data.rechazos;
+  const espera = async (listo) => { let l; for (let i = 0; i < 40; i++) { l = await leer(); if (listo(l)) break; await new Promise((r) => setTimeout(r, 100)); } return l; };
+  const de = (l, id) => l.find((r) => r.cotizacion === id);
+  let l = await espera((x) => de(x, mala.id)?.veces === 2 && de(x, link.id) && de(x, sola) && x.some((r) => r.estado === 413));
+  const r = de(l, mala.id);
+  assert.deepEqual([r.que, r.numero, r.estado, r.campo, r.veces, r.reintenta, r.entro_at], ['cotizacion', `RECH${RUN}`, 400, 'estado', 2, false, null]);
+  assert.match(r.motivo, /vigente o anulada/);
+  assert.equal(de(l, link.id).campo, 'link');
+  assert.deepEqual([de(l, sola).que, de(l, sola).estado], ['pdf', 404]);
+  assert.ok(l.some((x) => x.estado === 413 && x.cotizacion === null));
+  assert.ok(!JSON.stringify(l).includes('Secreto') && !JSON.stringify(l).includes(st.clave), 'ni el cliente ni la clave');
+  // Corregida, entra: deja de estar pendiente. Si después vuelve a fallar, vuelve a estarlo.
+  assert.equal((await stp('POST', '/cotizaciones', { ...mala, estado: 'vigente' })).status, 200);
+  l = await espera((x) => de(x, mala.id)?.entro_at);
+  assert.ok(de(l, mala.id).entro_at >= r.at);
+  assert.equal((await stp('POST', '/cotizaciones', mala)).status, 400);
+  l = await espera((x) => de(x, mala.id)?.entro_at === null);
+  assert.equal(de(l, mala.id).entro_at, null);
+  assert.equal((await api('GET', '/stp/rechazos', undefined, st.ana.email)).status, 403);
+  const tok = (await api('POST', '/tokens', { name: `rech ${RUN}`, source: 'mcp', user_id: st.ana.id })).data.token;
+  const no = (await call('POST', `/mcp/${tok}`, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'stp_rechazos', arguments: {} } })).data;
+  assert.ok(no.error || no.result.isError, 'solo administradores, también en el conector');
+});
+
 test('conector: ver, vincular y la configuración, con los mismos permisos', async () => {
   const mcp = async (u, name, args) => {
     const tok = (await api('POST', '/tokens', { name: `mcp ${RUN}`, source: 'mcp', user_id: u })).data.token;
@@ -416,6 +450,7 @@ test('conector: ver, vincular y la configuración, con los mismos permisos', asy
   const sinPermiso = await mcp(st.ana.id, 'stp_pruebas', {});
   assert.ok(sinPermiso.error || sinPermiso.result.isError, 'solo administradores');
   assert.ok(Array.isArray(JSON.parse((await mcp(yo, 'stp_pruebas', {})).result.content[0].text).envios));
+  assert.ok(Array.isArray(JSON.parse((await mcp(yo, 'stp_rechazos', {})).result.content[0].text).rechazos));
   const no = await mcp(st.ana.id, 'stp_config', {});
   assert.ok(no.error || no.result.isError);
   assert.ok((await mcp(yo, 'stp_config', {})).result.content[0].text.includes(`Prueba ${RUN}`));

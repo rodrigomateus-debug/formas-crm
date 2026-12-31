@@ -5221,3 +5221,15 @@ td.celda-reservada svg { opacity: .55; vertical-align: middle; }
 .marcas-lista label { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; min-width: 0; }
 .marcas-lista label > span { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .modal .marcas-confirmar + .marcas-confirmar { padding-top: 16px; border-top: 1px solid var(--ui-line); }
+/* La marca del cliente en contactos y negocios, y lo de cada marca en la empresa (docs/MARCAS.md, parte 2). */
+.rec-marca, .rec-marca-sug { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.rec-marca { margin-top: 6px; }
+.rec-marca-motivo { flex-basis: 100%; }
+.rec-marca .marca-nombre { font-weight: 600; overflow-wrap: anywhere; }
+.marca-que { margin-bottom: 10px; max-width: 100%; }
+.marca-filas { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.marca-filas li { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.marca > p { margin: 0; }
+.marcas-aviso { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.marcas-grupo + .marcas-grupo { padding-top: 16px; border-top: 1px solid var(--ui-line); }
+.marcas-grupo-cab { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-weight: 600; cursor: pointer; }

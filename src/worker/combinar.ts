@@ -39,6 +39,7 @@ export const PASA: Regla[] = [
   { tabla: 'boceto_envios', col: 'record_id', tipos: ['deal', 'order'], que: 'Bocetos mandados al cliente' },
   { tabla: 'boceto_envios', col: 'contact_id', tipos: CONTACTO, que: 'Bocetos mandados al cliente' },
   { tabla: 'logos', col: 'record_id', tipos: TODOS, que: 'Logos' },
+  { tabla: 'marca_registros', col: 'record_id', tipos: ['contact', 'deal'], que: 'Marca del cliente', unica: ['marca_id'], borrarResto: true },
   { tabla: 'charla_propuestas', col: 'record_id', tipos: TODOS, que: 'Propuestas de la charla semanal' },
   { tabla: 'no_conformidades', col: 'record_id', tipos: TODOS, que: 'No conformidades' },
   { tabla: 'encargos', col: 'record_id', tipos: TODOS, que: 'Encargos de Recorridos' },

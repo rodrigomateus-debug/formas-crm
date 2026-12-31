@@ -11,6 +11,7 @@ import { Meta } from './meta';
 import { visiblePipelineIds } from './pipelines';
 import { sinTildes, tocarActividad } from './records';
 import { claveNombre, esGenerico } from './talles';
+import { marcasDeBocetos } from './marcasRegistros';
 
 // Bocetos de producción (pedido de Rodrigo del 6/11/2026): por producto del pedido, PDF o imagen. A veces se hacen antes
 // del pedido (en el negocio) y a veces después; primero puede ir una referencia rápida (una foto) y después el técnico con
@@ -75,13 +76,20 @@ export async function buscarBocetos(db: D1Database, user: User, o: { q?: string;
   const TEXTO = "(COALESCE(r.busqueda, r.name) || ' ' || COALESCE(e.busqueda, e.name, '') || ' ' || COALESCE(json_extract(r.props, '$.pdv_finnegans'), '') || ' ' || COALESCE(b.producto, '') || ' ' || COALESCE(b.producto_nombre, '') || ' ' || b.nombre)";
   for (const p of palabras) { where.push(`${TEXTO} LIKE ?`); binds.push(likeContiene(p.replace(/[aeiounc]/g, '_'))); }
   const { results } = await db.prepare(`SELECT b.id, b.nombre, b.producto_nombre AS producto, b.tipo, b.estado, b.cliente AS con_cliente, b.version, b.mime, b.size, b.created_at AS fecha,
-      r.id AS de_id, r.object_type AS de_type, r.name AS de_nombre, json_extract(r.props, '$.pdv_finnegans') AS pdv, e.name AS cliente, ${TEXTO} AS texto
+      r.id AS de_id, r.object_type AS de_type, r.name AS de_nombre, json_extract(r.props, '$.pdv_finnegans') AS pdv, e.name AS cliente, ${TEXTO} AS texto, b.record_id, b.producto AS codigo,
+      COALESCE(e.name, '') || ' ' || COALESCE(json_extract(e.props, '$.razon_social'), '') AS empresa, COALESCE(e.busqueda, '') AS empresa_busqueda
     FROM bocetos b CROSS JOIN records r ON r.id = b.record_id AND r.archived = 0
     LEFT JOIN records e ON e.id = (SELECT a.to_id FROM associations a WHERE a.from_id = r.id AND a.to_type = 'company' ORDER BY a.is_primary DESC, a.created_at LIMIT 1)
     WHERE ${where.join(' AND ')} ORDER BY b.id DESC LIMIT ${CANDIDATOS}`).bind(...binds)
     .all<{ id: number; nombre: string; producto: string | null; tipo: string; estado: string; con_cliente: string | null; version: number; mime: string | null; size: number | null; fecha: string;
-      de_id: number; de_type: string; de_nombre: string; pdv: string | number | null; cliente: string | null; texto: string }>();
+      de_id: number; de_type: string; de_nombre: string; pdv: string | number | null; cliente: string | null; texto: string; record_id: number; codigo: string | null; empresa: string; empresa_busqueda: string }>();
   let son = results.filter((x) => { const t = sinTildes(x.texto); return palabras.every((p) => t.includes(p)); });
+  // El texto de la empresa trae todas sus marcas: buscando una, van los de esa marca y no todos los de la empresa. Si no se reconoce ninguno, todos.
+  const marcas = await marcasDeBocetos(db, son.map((x) => ({ ...x, producto: x.codigo, producto_nombre: x.producto })));
+  if (marcas.size) {
+    const suyos = son.filter((x) => { const t = sinTildes(`${x.texto.replace(x.empresa_busqueda, ' ')} ${x.empresa} ${(marcas.get(x.id) ?? []).map((m) => m.nombre).join(' ')}`); return palabras.every((p) => t.includes(p)); });
+    if (suyos.length) son = suyos;
+  }
   // Se compara contra todos los de esos registros, no solo los encontrados: una versión vieja puede coincidir y la última no.
   let anteriores = 0;
   if (!o.todas && son.length) {
@@ -92,7 +100,7 @@ export async function buscarBocetos(db: D1Database, user: User, o: { q?: string;
     anteriores = antes - son.length;
   }
   return {
-    bocetos: son.slice(0, limite).map(({ texto: _, de_id, de_type, de_nombre, pdv, ...b }) => ({ clave: `boceto:${b.id}`, ...b, pdv: pdv == null ? null : String(pdv), de: { id: de_id, type: de_type, nombre: de_nombre } })),
+    bocetos: son.slice(0, limite).map(({ texto: _, record_id: _r, codigo: _c, empresa: _e, empresa_busqueda: _b, de_id, de_type, de_nombre, pdv, ...b }) => ({ clave: `boceto:${b.id}`, ...b, marcas: (marcas.get(b.id) ?? []).map((m) => m.nombre), pdv: pdv == null ? null : String(pdv), de: { id: de_id, type: de_type, nombre: de_nombre } })),
     hay_mas: son.length > limite || results.length === CANDIDATOS, versiones_anteriores: anteriores,
   };
 }

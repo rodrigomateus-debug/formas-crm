@@ -749,9 +749,6 @@ const paths: Record<string, string> = {
   documento: 'M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5M8.5 13h7M8.5 17h5',
   // Una remera: los productos (la bolsa se confundía con el canasto de Pedidos).
   remera: 'M8.5 4 3 7l2 4.5 2.5-1V20h9v-9.5l2.5 1L21 7l-5.5-3a3.5 3.5 0 0 1-7 0z',
-  // La barra lateral, para achicarla o agrandarla.
-  barraAchicar: 'M3 5h18v14H3zM9 5v14M16.5 9.5 14 12l2.5 2.5',
-  barraAgrandar: 'M3 5h18v14H3zM9 5v14M14 9.5l2.5 2.5-2.5 2.5',
   deal: 'M3 7h18v12H3zM8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 12h18',
   order: 'M6 2l1.5 4h9L18 2M4 6h16l-1.5 14h-13zM9 11h6',
   task: 'M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11',

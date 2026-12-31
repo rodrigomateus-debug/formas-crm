@@ -484,7 +484,7 @@ grupo como siempre (`MenuLateral.tsx`, `src/worker/menu.ts`, tabla `menu_usuario
 
 ### La barra achicada a solo los íconos (31/12/2026)
 
-El botón del pie del menú lateral deja solo los íconos; el mismo botón vuelve a mostrar los nombres. Al pasar el mouse por un ícono se
+La flechita del encabezado del menú lateral deja solo los íconos; la misma flechita vuelve a mostrar los nombres. Al pasar el mouse por un ícono se
 ve su nombre, y los números de lo pendiente siguen a la vista. El orden, lo oculto y el ⋯ de cada grupo andan igual.
 
 - **Quién**: todos los perfiles y roles (también «Solo mira»), cada uno solo su barra. Se guarda en el servidor, en la misma fila de

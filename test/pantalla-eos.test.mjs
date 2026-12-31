@@ -42,7 +42,7 @@ const abrir = async (u, ancho = 1440, alto = 800, extra = {}) => {
 };
 // Nada se sale de la pantalla a lo ancho (las tablas se corren adentro de su recuadro).
 const entra = async (p, donde) => { const [a, b] = await p.evaluate(() => { const c = document.querySelector('.content') ?? document.documentElement; return [Math.max(c.scrollWidth, document.documentElement.scrollWidth), Math.max(c.clientWidth, document.documentElement.clientWidth)]; }); assert.ok(a <= b + 1, `${donde}: se sale a lo ancho (${a} > ${b})`); };
-let ana, beto, caro, otro, eq, shop, servidor;
+let ana, beto, caro, dani, otro, eq, shop, servidor;
 
 // Lo que «se habló», inventado: ElevenLabs lo devuelve igual mande lo que mande el micrófono, y Claude propone sobre eso.
 const HABLADO = [
@@ -89,12 +89,12 @@ test.after(async () => {
 });
 
 test('preparar un equipo con datos', opciones, async () => {
-  [ana, beto, caro] = [await persona('Ana.Ruiz'), await persona('Beto.Sosa'), await persona('Caro.Vega')];
-  for (const [u, n] of [[ana, 'Ana Ruiz'], [beto, 'Beto Sosa'], [caro, 'Caro Vega']]) { enLaBase(`UPDATE users SET name = '${n} ${RUN}' WHERE id = ${u.id}`); u.nombre = n; }
+  [ana, beto, caro, dani] = [await persona('Ana.Ruiz'), await persona('Beto.Sosa'), await persona('Caro.Vega'), await persona('Dani.Paz')];
+  for (const [u, n] of [[ana, 'Ana Ruiz'], [beto, 'Beto Sosa'], [caro, 'Caro Vega'], [dani, 'Dani Paz']]) { enLaBase(`UPDATE users SET name = '${n} ${RUN}' WHERE id = ${u.id}`); u.nombre = n; }
   otro = await persona('Otro', { role: 'admin', profile: 'admin' });
   if (LOGO) await llamar('PUT', '/eos/logo', { data: `data:image/png;base64,${readFileSync(LOGO).toString('base64')}` });
   const hace8 = Date.now() - 8 * MIN, tarde = diaAr(hace8) === hoy;
-  eq = (await llamar('POST', '/eos/equipos', { nombre: `Dirección ${RUN}`, lider_id: ana.id, miembros: [ana.id, beto.id, caro.id], dia: diaSemana(hoy), hora: tarde ? horaAr(hace8) : '00:00', anota_id: beto.id })).id;
+  eq = (await llamar('POST', '/eos/equipos', { nombre: `Dirección ${RUN}`, lider_id: ana.id, miembros: [ana.id, beto.id, caro.id, dani.id], dia: diaSemana(hoy), hora: tarde ? horaAr(hace8) : '00:00' })).id;
   shop = (await llamar('POST', '/eos/equipos', { nombre: `Ventas online ${RUN}`, lider_id: ana.id, miembros: [ana.id, caro.id], dia: 3, hora: '11:00', padre_id: eq })).id;
   const semanas = semanasCerradas(hoy);
   const num = async (nombre, duenio, meta, valores, extra = {}) => {
@@ -159,6 +159,18 @@ test('EOS está en el menú solo para quien participa, y se cambia de equipo arr
       await foto(q, `03-${t.toLowerCase()}`);
       await entra(q, t);
     }
+    // Los roles de la próxima se ven arriba desde que se entra, y en «Reuniones» quien lidera los cambia: si ya tenía otro, se los cambian.
+    await q.locator('.eq-rol', { hasText: 'Policía' }).click();
+    for (const [rol, quien] of [['Housekeeping', /Caro Vega/], ['Policía', /Dani Paz/], ['Dirige', /Beto Sosa/]]) {
+      await q.locator('.eq-roles-g').getByLabel(rol, { exact: true }).click();
+      await q.getByRole('option', { name: quien }).click();
+      await q.locator('.eq-rol', { hasText: rol }).locator('b', { hasText: String(quien).slice(1, 5) }).waitFor();
+    }
+    assert.equal(await q.locator('.eq-rol.mio').count(), 1);
+    await q.locator('.eq-rol.mio', { hasText: 'Toma nota' }).getByText('Vos').waitFor();
+    await foto(q, '03-roles');
+    await entra(q, 'Los roles');
+    await q.getByRole('tab', { name: 'Configurar' }).click();
     await q.getByRole('button', { name: 'Ventas online' }).click();
     await q.waitForURL((u) => u.searchParams.get('e') === String(shop));
     await q.getByText('Números del tablero').waitFor();
@@ -181,6 +193,9 @@ test('la reunión: empieza con atraso, avanza sola con su título grande, y se r
     await entra(p, 'Antes de empezar, a distancia');
     await foto(p, '05-a-distancia');
     await p.getByRole('button', { name: /^Caro Vega.*Cambiar$/ }).click();   // llegó tarde
+    for (let i = 0; i < 2; i++) await p.getByRole('button', { name: /^Dani Paz.*Cambiar$/ }).click();   // no vino
+    await p.getByText('Se sortea al empezar').waitFor();   // el rol de quien no vino
+    await foto(p, '05-roles-de-hoy');
     await p.getByRole('button', { name: 'Grabar y empezar' }).click();
     await p.locator('.eq-cartel b', { hasText: 'Buenas noticias' }).waitFor();
     await foto(p, '06-cartel');
@@ -191,6 +206,13 @@ test('la reunión: empieza con atraso, avanza sola con su título grande, y se r
     const r = (await llamar('GET', `/eos/equipos/${eq}`, undefined, ana)).reunion;
     assert.ok(r.atraso >= 7 || horaAr(Date.now()) < '00:10', 'queda registrado el atraso');
     assert.equal(r.asistencia[caro.id], 'tarde');
+    // El rol de quien no vino lo tomó otro. Quien conduce lo cambia desde el costado, y lo ven todos.
+    assert.ok(r.roles.policia !== dani.id && r.roles.dirige === beto.id);
+    await p.getByRole('button', { name: /^Policía/ }).click();
+    await p.locator('.eq-asistencia').getByLabel('Policía', { exact: true }).click();
+    await p.getByRole('option', { name: /Beto Sosa/ }).click();
+    await p.locator('.eq-rolsala', { hasText: 'Policía' }).locator('b', { hasText: 'Beto' }).waitFor();
+    await foto(p, '07-roles-en-la-reunion');
 
     // Otra persona la sigue desde su compu, sin los botones para manejarla.
     await q.goto(`${CRM}/eos?e=${eq}`);

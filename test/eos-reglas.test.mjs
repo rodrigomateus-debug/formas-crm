@@ -1,7 +1,7 @@
 // Las reglas de EOS (src/eosReglas.ts): el reloj de la reunión, las semanas del tablero, las rocas y la nota. Sin servidor.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ASUNTOS, atrasoMin, CIERRE, diaSemana, enMeta, esperadoHoy, estadoRoca, finAlSeguir, finDeParte, instanteAr, lunesDe, MINUTOS, nivelNota, reloj, segundosQueQuedan, semanasCerradas, total, verNota, enLineas } from '../src/eosReglas.ts';
+import { ASUNTOS, atrasoMin, CIERRE, diaSemana, enMeta, esperadoHoy, estadoRoca, finAlSeguir, finDeParte, instanteAr, lunesDe, MINUTOS, nivelNota, reloj, segundosQueQuedan, semanasCerradas, total, verNota, enLineas, ROLES, sortearRoles, rolesQueQuedan, darRol, otraPersona } from '../src/eosReglas.ts';
 
 const t = (h) => instanteAr('2027-01-11', h), iso = (x) => new Date(x).toISOString();
 const r = { inicio: iso(t('12:00')), fin: iso(t('13:30')), minutos: MINUTOS, paso: 0, paso_desde: iso(t('12:00')), paso_fin: iso(t('12:05')) };
@@ -80,4 +80,39 @@ test('lo que se habló, en renglones: corta cuando cambia la voz, en un silencio
   const largo = enLineas(Array.from({ length: 300 }, (_, i) => w(i % 10 === 9 ? 'fin.' : 'palabra', i * 0.4)));
   assert.ok(largo.length > 5 && largo.every((l) => l.t.length < 520 && l.t.endsWith('fin.')));
   assert.deepEqual(enLineas([]), []);
+});
+
+// Un azar que siempre sale igual, para que la prueba no dependa de la suerte.
+const azarDe = (n) => () => { n = (n + 0x6d2b79f5) | 0; let x = Math.imul(n ^ (n >>> 15), 1 | n); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 2 ** 32; };
+test('los roles: un año de sorteos, en equipos de todos los tamaños, sin repetir y pasando por los cuatro', () => {
+  for (const n of [2, 3, 4, 5, 6, 7, 9, 12]) for (const semilla of [1, 2, 3]) {
+    const gente = Array.from({ length: n }, (_, i) => i + 1), azar = azarDe(semilla * 100 + n), van = [], tiene = (r, id) => ROLES.filter((x) => r[x] === id);
+    for (let s = 0; s < 52; s++) {
+      const r = sortearRoles(gente, van, {}, azar), carga = gente.map((id) => tiene(r, id).length);
+      assert.ok(ROLES.every((x) => gente.includes(r[x])) && Math.max(...carga) - Math.min(...carga) <= 1, `${n} personas: parejo`);
+      if (van[0]) for (const x of ROLES) assert.notEqual(r[x], van[0][x], `${n} personas, reunión ${s}: repitió ${x}`);
+      van.unshift(r);
+    }
+    // Nadie vuelve a un rol sin haber pasado antes por los otros tres.
+    for (const id of gente) {
+      const hizo = [...van].reverse().flatMap((r) => tiene(r, id));
+      for (let i = 0; i + 4 <= hizo.length; i += 4) assert.equal(new Set(hizo.slice(i, i + 4)).size, 4, `${n} personas: ${id} no pasó por los cuatro`);
+    }
+  }
+  assert.deepEqual(sortearRoles([], []), {});
+  assert.deepEqual(sortearRoles([7], [{ dirige: 7, policia: 7, anota: 7, housekeeping: 7 }]), { dirige: 7, policia: 7, anota: 7, housekeeping: 7 }, 'una sola persona hace todo');
+});
+
+test('los roles: se cambia solo lo necesario', () => {
+  const r = { dirige: 1, policia: 2, anota: 3, housekeeping: 4 };
+  assert.deepEqual(rolesQueQuedan([1, 2, 3, 5], r), { dirige: 1, policia: 2, anota: 3 }, 'el de quien salió');
+  assert.deepEqual(rolesQueQuedan([1, 2, 3, 4, 5], r), r, 'entró alguien: no se toca');
+  const dos = { dirige: 1, policia: 1, anota: 2, housekeeping: 2 };
+  assert.deepEqual(rolesQueQuedan([1, 2, 3, 4], dos), { dirige: 1, anota: 2 }, 'eran dos y entraron otros dos: uno cada uno');
+  assert.deepEqual(rolesQueQuedan([1, 2, 3, 4], dos, ['policia']), { policia: 1, anota: 2 }, 'queda el que se eligió a mano');
+  assert.deepEqual(darRol(r, 'dirige', 2, [1, 2, 3, 4]), { ...r, dirige: 2, policia: 1 }, 'se los cambian');
+  assert.deepEqual(darRol(r, 'dirige', 5, [1, 2, 3, 4, 5]), { ...r, dirige: 5 });
+  assert.deepEqual(darRol(r, 'dirige', 2, [2, 3, 4]), { ...r, dirige: 2 }, 'quien lo tenía ya no está');
+  for (let i = 0; i < 20; i++) assert.equal(otraPersona(r, 'dirige', [1, 2, 3, 4, 5], { policia: 1, anota: 1, housekeeping: 1 }).dirige, 5, 'a quien estaba libre, y no a quien haría repetir');
+  assert.equal(otraPersona(r, 'dirige', [1]), null);
 });

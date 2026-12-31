@@ -187,6 +187,7 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   `charla_recordar` (administradores: quién la hizo y recordatorio) y `charlas_config` (administradores). Cada una lo suyo; el back office, también lo de quienes
   atiende. La charla de voz en sí queda en la pantalla (necesita el micrófono).
 - **EOS** (`eosMcp.ts`, 31/12/2026, [EOS.md](EOS.md)): `eos` (los equipos en los que participás, o todo lo de uno), `eos_reuniones`,
+  `eos_roles` (los cuatro roles de la reunión, quién hizo qué hasta ahora) y `eos_rol_cambiar` (a mano o sorteando de nuevo),
   `eos_numero_guardar`, `eos_numeros_automaticos`, `eos_valor_cargar`, `eos_roca_guardar`, `eos_hito_marcar`, `eos_asunto_guardar`,
   `eos_todo_guardar`, `eos_uno_a_uno_guardar`, `eos_titular_guardar`, `eos_reunion_manejar` (empezar, pasar de parte, pausar, asistencia,
   terminar), `eos_repaso` (lo que propone Claude y, si se pide, lo que se habló), `eos_repaso_decidir`, `eos_grabacion_manejar` (pausar,

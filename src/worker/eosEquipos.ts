@@ -4,6 +4,7 @@ import { HttpError, now } from './env';
 import { esSuperadmin } from './auth';
 import { esDeposito } from './alcance';
 import { completarAutomaticos, conUnidad, FUENTES } from './eosNumeros';
+import { completarProxima, manejaPorRol, ROLES_DE_AHORA, type FilaRol } from './eosRoles';
 import { UNIDADES } from './records';
 import { DIAS_TODO, diaAr, estadoRoca, lunesDe, MAX_NUMEROS, MINUTOS, SEMANAS, semanasCerradas, sumarDias, total } from '../eosReglas';
 
@@ -25,27 +26,38 @@ type App = { Bindings: Env; Variables: { ctx: Ctx } };
 export const eosEquiposApi = new Hono<App>();
 
 export interface Equipo {
-  id: number; nombre: string; lider_id: number; padre_id: number | null; dia: number; hora: string; minutos: number[]; anota_id: number | null;
-  tiempo_id: number | null; meet_url: string | null; activo: number; version: number;
+  id: number; nombre: string; lider_id: number; padre_id: number | null; dia: number; hora: string; minutos: number[];
+  meet_url: string | null; activo: number; version: number;
 }
 type FilaEquipo = Omit<Equipo, 'minutos'> & { minutos: string };
-export interface Entrada { equipo: Equipo; miembros: number[]; manda: boolean; conduce: boolean }
+// `roles`: los de la reunión abierta o, si no hay, los de la próxima.
+export interface Entrada { equipo: Equipo; miembros: number[]; manda: boolean; conduce: boolean; roles: FilaRol[] }
 
 const PUEDE = "u.active = 1 AND u.deleted_at IS NULL AND u.role != 'viewer'";
 const puedeParticipar = (u: User) => !!u.active && !u.deleted_at && u.role !== 'viewer' && !esDeposito(u);
 export const NO_ESTA = 'No existe ese equipo de EOS o no participás.';
+const CAMPOS = 'id, nombre, lider_id, padre_id, dia, hora, minutos, meet_url, activo, version';
 const leerEquipo = (f: FilaEquipo): Equipo => ({ ...f, minutos: JSON.parse(f.minutos) });
 
-// La única puerta. `manda`: su líder o un superadmin que participa. `conduce`: además, quien toma nota o cuida el tiempo.
+// La única puerta. `manda`: su líder o un superadmin que participa. `conduce`: además, a quienes les tocó dirigir,
+// ser policía o tomar nota en la reunión abierta o en la próxima.
 export async function entrar(env: Env, ctx: Ctx, equipoId: number): Promise<Entrada> {
-  const fila = Number.isInteger(equipoId) ? await env.DB.prepare('SELECT * FROM eos_equipos WHERE id = ? AND activo = 1').bind(equipoId).first<FilaEquipo>() : null;
+  const fila = Number.isInteger(equipoId) ? await env.DB.prepare(`SELECT ${CAMPOS} FROM eos_equipos WHERE id = ? AND activo = 1`).bind(equipoId).first<FilaEquipo>() : null;
   if (!fila) throw new HttpError(404, NO_ESTA);
-  const miembros = (await env.DB.prepare(`SELECT m.user_id FROM eos_miembros m JOIN users u ON u.id = m.user_id AND ${PUEDE} WHERE m.equipo_id = ? ORDER BY u.name`).bind(equipoId).all<{ user_id: number }>()).results.map((m) => m.user_id);
+  const [mi, ro] = await env.DB.batch([env.DB.prepare(`SELECT m.user_id FROM eos_miembros m JOIN users u ON u.id = m.user_id AND ${PUEDE} WHERE m.equipo_id = ? ORDER BY u.name`).bind(equipoId), env.DB.prepare(ROLES_DE_AHORA).bind(equipoId)]);
+  const miembros = (mi.results as Array<{ user_id: number }>).map((m) => m.user_id), roles = ro.results as unknown as FilaRol[];
   const esta = (u: User) => puedeParticipar(u) && miembros.includes(u.id);
   if (!esta(ctx.user) || (ctx.realUser && !esta(ctx.realUser))) throw new HttpError(404, NO_ESTA);
   const equipo = leerEquipo(fila), yo = ctx.user.id;
   const manda = equipo.lider_id === yo || esSuperadmin(env, ctx.user);
-  return { equipo, miembros, manda, conduce: manda || equipo.anota_id === yo || equipo.tiempo_id === yo };
+  return { equipo, miembros, roles, manda, conduce: manda || manejaPorRol(roles, yo) };
+}
+// Lo mismo, con los roles de la próxima reunión ya sorteados. Con «Ver como» no se guarda nada.
+export async function entrarConRoles(env: Env, ctx: Ctx, equipoId: number): Promise<Entrada> {
+  const e = await entrar(env, ctx, equipoId);
+  if (ctx.realUser || await env.DB.prepare('SELECT 1 FROM eos_reuniones WHERE equipo_id = ? AND terminada_at IS NULL').bind(equipoId).first()) return e;
+  const roles = await completarProxima(env.DB, equipoId, e.miembros, e.roles);
+  return { ...e, roles, conduce: e.manda || manejaPorRol(roles, ctx.user.id) };
 }
 // En cuántos equipos participa, para el menú (/meta). Con «Ver como», los que tiene en común con quien mira.
 export const EN_CUANTOS_SQL = `(SELECT COUNT(*) FROM eos_miembros m JOIN eos_equipos e ON e.id = m.equipo_id AND e.activo = 1 WHERE m.user_id = ?1
@@ -126,7 +138,7 @@ eosEquiposApi.get('/eos/config', async (c) => {
   const ctx = c.get('ctx');
   if (!esSuperadmin(c.env, ctx.user)) throw new HttpError(403, 'Los equipos de EOS los arma quien dirige la empresa.');
   const [eq, mi, logo] = await c.env.DB.batch([
-    c.env.DB.prepare('SELECT id, nombre, lider_id, padre_id, dia, hora, minutos, anota_id, tiempo_id, meet_url, activo FROM eos_equipos ORDER BY activo DESC, padre_id IS NOT NULL, nombre'),
+    c.env.DB.prepare(`SELECT ${CAMPOS} FROM eos_equipos ORDER BY activo DESC, padre_id IS NOT NULL, nombre`),
     c.env.DB.prepare('SELECT m.equipo_id, m.user_id FROM eos_miembros m JOIN users u ON u.id = m.user_id ORDER BY u.name'),
     c.env.DB.prepare("SELECT json_extract(value, '$.v') AS v FROM settings WHERE key = 'eos_logo'"),
   ]);
@@ -143,8 +155,8 @@ async function gente(env: Env, v: unknown): Promise<number[]> {
   if (no.length) throw new HttpError(400, `No puede participar de EOS: ${no.map((id) => us.find((x) => x.id === id)?.name ?? `el usuario ${id}`).join(', ')} (inactivo, «Solo mira» o Depósito).`);
   return ids;
 }
-// Lo que vale para crear y para cambiar. `quien`: la gente del equipo como va a quedar.
-function datosEquipo(d: Cuerpo, quien: number[]) {
+// Lo que vale para crear y para cambiar.
+function datosEquipo(d: Cuerpo) {
   const set: Cuerpo = {};
   if (hay(d, 'nombre')) set.nombre = texto(d.nombre, 'el nombre', 60);
   if (hay(d, 'dia')) { if (!(Number(d.dia) >= 1 && Number(d.dia) <= 7) || !Number.isInteger(Number(d.dia))) throw new HttpError(400, 'Día: de 1 (lunes) a 7 (domingo).'); set.dia = Number(d.dia); }
@@ -153,10 +165,6 @@ function datosEquipo(d: Cuerpo, quien: number[]) {
     const m = Array.isArray(d.minutos) ? d.minutos.map(Number) : [];
     if (m.length !== MINUTOS.length || m.some((x) => !Number.isInteger(x) || x < 1 || x > 180) || total(m) > 240) throw new HttpError(400, `Minutos: ${MINUTOS.length} partes de 1 minuto o más, hasta 4 horas en total.`);
     set.minutos = JSON.stringify(m);
-  }
-  for (const [k, n] of [['anota_id', 'Quien toma nota'], ['tiempo_id', 'Quien cuida el tiempo']] as const) if (hay(d, k)) {
-    if (d[k] != null && d[k] !== '' && !quien.includes(Number(d[k]))) throw new HttpError(400, `${n} tiene que participar del equipo.`);
-    set[k] = d[k] ? Number(d[k]) : null;
   }
   if (hay(d, 'meet_url')) {
     const u = opcional(d.meet_url, 'el link del Meet', 300);
@@ -185,7 +193,7 @@ eosEquiposApi.post('/eos/equipos', async (c) => {
   const lider = Number(d.lider_id);
   if (!lider) throw new HttpError(400, 'Elegí quién lidera el equipo.');
   const ids = await gente(c.env, [...(Array.isArray(d.miembros) ? d.miembros : []), lider]);
-  const set = { nombre: texto(d.nombre, 'el nombre', 60), ...datosEquipo(d, ids), lider_id: lider, padre_id: await padre(c.env, d.padre_id), created_by: ctx.user.id, created_at: at, updated_at: at } as Cuerpo;
+  const set = { nombre: texto(d.nombre, 'el nombre', 60), ...datosEquipo(d), lider_id: lider, padre_id: await padre(c.env, d.padre_id), created_by: ctx.user.id, created_at: at, updated_at: at } as Cuerpo;
   const k = Object.keys(set);
   const id = (await db.prepare(`INSERT INTO eos_equipos (${k.join(', ')}) VALUES (${k.map(() => '?').join(', ')}) RETURNING id`).bind(...k.map((x) => set[x])).first<number>('id'))!;
   await guardar(db, ctx, id, [db.prepare('INSERT INTO eos_miembros (equipo_id, user_id, created_at) SELECT ?, value, ? FROM json_each(?)').bind(id, at, JSON.stringify(ids))], { que: 'crear', cosa: 'equipo', cosa_id: id, detalle: String(set.nombre) });
@@ -196,7 +204,7 @@ eosEquiposApi.patch('/eos/equipos/:id', async (c) => {
   const ctx = c.get('ctx'), d = await cuerpo(c), db = c.env.DB, id = Number(c.req.param('id')), at = now();
   const jefe = esSuperadmin(c.env, ctx.user);
   if (!jefe) soloManda(await entrar(c.env, ctx, id), 'El armado del equipo');
-  const fila = await db.prepare('SELECT * FROM eos_equipos WHERE id = ?').bind(id).first<FilaEquipo>();
+  const fila = await db.prepare(`SELECT ${CAMPOS} FROM eos_equipos WHERE id = ?`).bind(id).first<FilaEquipo>();
   if (!fila) throw new HttpError(404, NO_ESTA);
   if (!jefe && ['lider_id', 'padre_id', 'activo'].some((k) => hay(d, k))) throw new HttpError(403, 'Cambiar el líder, de quién depende o cerrar el equipo lo hace quien dirige la empresa.');
   const estaban = (await db.prepare('SELECT user_id FROM eos_miembros WHERE equipo_id = ?').bind(id).all<{ user_id: number }>()).results.map((m) => m.user_id);
@@ -208,7 +216,7 @@ eosEquiposApi.patch('/eos/equipos/:id', async (c) => {
     if (nuevos.length) await gente(c.env, nuevos);
     quedan = pedidos;
   }
-  const set = datosEquipo(d, quedan);
+  const set = datosEquipo(d);
   if (hay(d, 'lider_id')) set.lider_id = lider;
   if (hay(d, 'padre_id')) set.padre_id = await padre(c.env, d.padre_id, id);
   if (hay(d, 'activo')) set.activo = d.activo ? 1 : 0;
@@ -221,7 +229,6 @@ eosEquiposApi.patch('/eos/equipos/:id', async (c) => {
       db.prepare('UPDATE eos_numeros SET duenio_id = NULL WHERE equipo_id = ? AND archivado_at IS NULL AND duenio_id IN (SELECT value FROM json_each(?))').bind(id, s),
       db.prepare("UPDATE eos_rocas SET duenio_id = NULL WHERE equipo_id = ? AND estado = 'abierta' AND duenio_id IN (SELECT value FROM json_each(?))").bind(id, s),
       db.prepare('UPDATE eos_todos SET duenio_id = NULL WHERE equipo_id = ? AND archivado_at IS NULL AND hecho_at IS NULL AND duenio_id IN (SELECT value FROM json_each(?))').bind(id, s));
-    for (const k of ['anota_id', 'tiempo_id'] as const) if (!hay(set, k) && fila[k] && salen.includes(fila[k]!)) set[k] = null;
   }
   if (entran.length) st.push(db.prepare('INSERT OR IGNORE INTO eos_miembros (equipo_id, user_id, created_at) SELECT ?, value, ? FROM json_each(?)').bind(id, at, JSON.stringify(entran)));
   return c.json(await cambiarFila(c.env, ctx, 'eos_equipos', id, id, set, { que: 'cambiar', cosa: 'equipo', detalle: Object.keys(d).join(', ') }, st));
@@ -286,7 +293,7 @@ export async function todoDe(env: Env, ctx: Ctx, e: Entrada, ahora = Date.now())
   const hitos = hit.results as unknown as Hito[], votos = vot.results as Array<{ asunto_id: number; user_id: number }>;
   const equipos = eq.results as Array<{ id: number; nombre: string; padre_id: number | null }>, yo = ctx.user.id;
   return {
-    equipo: { ...e.equipo, activo: undefined }, miembros: e.miembros, manda: e.manda, conduce: e.conduce, ahora: new Date(ahora).toISOString(), hoy, semanas,
+    equipo: { ...e.equipo, activo: undefined }, miembros: e.miembros, manda: e.manda, conduce: e.conduce, roles: e.roles, ahora: new Date(ahora).toISOString(), hoy, semanas,
     puede_automaticos: puedeFuente(ctx.user),
     // A quién le puede bajar la cascada: a los equipos con los que este se toca (el de arriba y los de abajo). Solo el nombre.
     cercanos: equipos.filter((x) => x.id === e.equipo.padre_id || x.padre_id === id).map((x) => ({ id: x.id, nombre: x.nombre })),

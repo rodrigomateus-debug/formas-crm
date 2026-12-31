@@ -40,7 +40,7 @@ export const EOS_TOOLS: Tool[] = [
       + 'Lo que tenía a cargo alguien que sale queda sin responsable. Confirmá con la persona antes de crear, sacar gente o cerrar.',
     inputSchema: obj({ id: N, nombre: T, lider_id: N, miembros: { type: 'array', items: N, description: 'Ids de todos los que participan (reemplaza la lista).' }, padre_id: { type: ['number', 'null'], description: 'De qué equipo depende.' },
       dia: { type: 'number', description: '1 lunes … 7 domingo.' }, hora: { type: 'string', description: 'HH:MM.' }, minutos: { type: 'array', items: N, description: 'Los minutos de las 7 partes: buenas noticias, tablero, rocas, titulares, to-dos y uno a uno, asuntos y cierre.' },
-      anota_id: { type: ['number', 'null'] }, tiempo_id: { type: ['number', 'null'] }, meet_url: { type: ['string', 'null'] }, activo: B }),
+      meet_url: { type: ['string', 'null'] }, activo: B }),
     run: (a, ctx, env, _b, exec) => (a.id ? llamarApi(env, ctx, exec, 'PATCH', `/eos/equipos/${a.id}`, { body: menos(a, 'id') }) : llamarApi(env, ctx, exec, 'POST', '/eos/equipos', { body: menos(a) })),
   },
   {
@@ -100,8 +100,20 @@ export const EOS_TOOLS: Tool[] = [
     run: (a, ctx, env, b, exec) => guarda('titulares')(a.id ? { ...a, borrar: true } : a, ctx, env, b, exec),
   },
   {
+    name: 'eos_roles',
+    description: 'EOS: quién tiene cada uno de los cuatro roles (dirige, policia, anota, housekeeping) en la reunión en curso o en la próxima, cuántas veces le tocó cada uno a cada persona y cómo fue en las últimas reuniones. Se sortean solos al terminar cada reunión: nadie repite el de la última y todos pasan por los cuatro.',
+    readOnly: true, inputSchema: obj({ equipo: EQUIPO }, ['equipo']),
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', `/eos/equipos/${a.equipo}/roles`),
+  },
+  {
+    name: 'eos_rol_cambiar',
+    description: 'EOS: darle un rol a otra persona (user_id) o sortearlo de nuevo (sortear). Si quien lo recibe ya tenía uno, se los cambian: en «pasan» está qué cambió. Los de la próxima reunión, quien lidera el equipo; los de la reunión en curso, quien la conduce, y solo entre los que están. Confirmá con la persona.',
+    inputSchema: obj({ equipo: EQUIPO, rol: { type: 'string', enum: ['dirige', 'policia', 'anota', 'housekeeping'] }, user_id: N, sortear: B }, ['equipo', 'rol']),
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'PUT', `/eos/equipos/${a.equipo}/roles`, { body: menos(a, 'equipo') }),
+  },
+  {
     name: 'eos_reuniones',
-    description: 'EOS: las últimas reuniones de un equipo, con el atraso, quiénes vinieron, cómo terminó el tablero, los to-dos hechos, los asuntos resueltos con su solución y la nota (solo si ya cargaron todos).',
+    description: 'EOS: las últimas reuniones de un equipo, con el atraso, quiénes vinieron, quién tuvo cada rol, cómo terminó el tablero, los to-dos hechos, los asuntos resueltos con su solución y la nota (solo si ya cargaron todos).',
     readOnly: true, inputSchema: obj({ equipo: EQUIPO }, ['equipo']),
     run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', `/eos/equipos/${a.equipo}/reuniones`),
   },

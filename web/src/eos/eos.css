@@ -114,6 +114,23 @@ table.eq-tablero th.eq-accion { z-index: 2; background: var(--ui-surface-sunken)
 .eq-asiste.tarde, .eq-asiste.se_fue { color: var(--ui-warning-ink); }
 .eq-asiste.ausente { color: var(--ui-negative-ink); }
 
+/* ---------- Los cuatro roles ---------- */
+.eq-roles { display: flex; flex-wrap: wrap; gap: 6px; }
+.eq-rol { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 9px; border: 1px solid var(--ui-line); border-radius: 999px; background: var(--ui-surface); color: var(--ui-ink-2); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
+.eq-rol:hover { border-color: var(--ui-line-strong); }
+.eq-rol b { color: var(--ui-ink); font-weight: 600; }
+.eq-rol.mio { background: var(--accent-soft); }
+.eq-rol.mio, .eq-rol.mio b { color: var(--accent-ink); }
+.eq-roles-g { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(380px, 40%)), 1fr)); column-gap: 1px; overflow: hidden; }
+.eq-roles-g > .eq-it { margin-bottom: -1px; min-height: 57px; }
+.eq-rolsala { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 28px; padding: 0; border: 0; background: none; color: var(--ui-ink-2); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.eq-rolsala:disabled { cursor: default; }
+.eq-rolsala:hover:not(:disabled) { color: var(--accent-ink); }
+.eq-rolsala > svg { flex: none; }
+.eq-rolsala > b { font-weight: 500; color: var(--ui-ink); max-width: 80px; }
+.eq-asistencia .eq-persona { flex: 1; min-width: 0; width: auto; }
+.eq-cartel-roles { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 26px; margin-top: 10px; font-size: 17px; }
+
 /* ---------- La reunión: ocupa toda la pantalla, cada parte se scrollea adentro ---------- */
 .content.eq-lleno { overflow: hidden; display: flex; flex-direction: column; }
 .eq-reunion { flex: 1; min-height: 0; display: grid; grid-template-columns: 216px minmax(0, 1fr); }
@@ -174,7 +191,7 @@ table.eq-tablero th.eq-accion { z-index: 2; background: var(--ui-surface-sunken)
 .eq-diez { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
 .eq-diez button { height: 54px; border: 1px solid var(--ui-line-strong); border-radius: 10px; background: var(--ui-surface); color: var(--ui-ink); font: inherit; font-size: 19px; font-weight: 600; cursor: pointer; }
 .eq-diez button.on { background: var(--accent); border-color: transparent; color: var(--on-accent); }
-.eq-diez button:focus-visible, .eq-cartel:focus-visible, .eq-agenda button:focus-visible, .eq-lk:focus-visible, .eq-valor:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.eq-diez button:focus-visible, .eq-cartel:focus-visible, .eq-rol:focus-visible, .eq-agenda button:focus-visible, .eq-lk:focus-visible, .eq-valor:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .eq-cartel:focus-visible { outline-offset: -4px; }
 
 /* ---------- Pantallas bajas y celular ---------- */
@@ -214,6 +231,7 @@ table.eq-tablero th.eq-accion { z-index: 2; background: var(--ui-surface-sunken)
   .eq-reunion { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .eq-agenda { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--ui-line); padding: 6px; }
   .eq-agenda > button:not(.eq-cancelar) { flex: none; min-height: 44px; }
+  .eq-rol { height: 36px; }
   .eq-asistencia, .eq-cancelar { display: none; }
   .eq-tiempo { font-size: 34px; min-width: 96px; }
   .eq-escena { height: 250px; }

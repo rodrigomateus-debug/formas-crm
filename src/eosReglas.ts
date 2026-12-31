@@ -98,3 +98,68 @@ export function enLineas(palabras: Palabra[]): Linea[] {
   }
   return out;
 }
+
+// ---------- Los cuatro roles de cada reunión ----------
+export const ROLES = ['dirige', 'policia', 'anota', 'housekeeping'] as const;
+export type Rol = (typeof ROLES)[number];
+export const NOMBRE_ROL: Record<Rol, string> = { dirige: 'Dirige', policia: 'Policía', anota: 'Toma nota', housekeeping: 'Housekeeping' };
+export const QUE_HACE: Record<Rol, string> = {
+  dirige: 'Lleva la reunión de parte en parte.', policia: 'Cuida el tiempo y corta los desvíos.',
+  anota: 'Carga asuntos, to-dos y lo que se decide.', housekeeping: 'Deja lista la sala: agua, pantalla y Meet.',
+};
+export type Reparto = Partial<Record<Rol, number>>;
+const cuantos = (r: Reparto, id: number) => ROLES.filter((x) => r[x] === id).length;
+// Sortea los roles que faltan en `puestos` entre `gente`. `antes`: cómo se repartieron las reuniones pasadas, la última primero.
+// Es un sorteo con reglas, en este orden: nadie carga con más que los demás; nadie repite el de la última reunión; nadie vuelve a
+// uno antes de haber pasado por los cuatro; y si sobra gente, descansa quien más viene haciendo. Entre lo que queda igual, al azar.
+export function sortearRoles(gente: number[], antes: Reparto[], puestos: Reparto = {}, azar: () => number = Math.random): Reparto {
+  const faltan = ROLES.filter((r) => puestos[r] == null);
+  if (!gente.length || !faltan.length) return { ...puestos };
+  const datos = gente.map((id) => {
+    const veces = ROLES.map((r) => antes.filter((a) => a[r] === id).length), vuelta = Math.min(...veces);
+    // Lo último pesa más: quien descansó la reunión pasada siempre queda abajo de quien trabajó.
+    const viene = antes.slice(0, 12).reduce((s, a, i) => s + cuantos(a, id) * 0.2 ** i, 0);
+    return { id, tiene: cuantos(puestos, id), costo: ROLES.map((r, i) => (antes[0]?.[r] === id ? 1000 : 0) + 10 * Math.min(9, veces[i] - vuelta) + viene + azar() / 1000) };
+  });
+  let mejor = Infinity, elegidos: number[] = [];
+  const lleva = datos.map((d) => d.tiene), van: number[] = [];
+  const probar = (n: number, suma: number) => {
+    if (suma >= mejor) return;
+    if (n === faltan.length) { mejor = suma; elegidos = [...van]; return; }
+    const i = ROLES.indexOf(faltan[n]);
+    for (let g = 0; g < datos.length; g++) {
+      const pesa = 1e5 * lleva[g];   // un segundo rol cuesta más que cualquier otra cosa; un tercero, el doble
+      lleva[g]++; van.push(g);
+      probar(n + 1, suma + pesa + datos[g].costo[i]);
+      lleva[g]--; van.pop();
+    }
+  };
+  probar(0, 0);
+  return { ...puestos, ...Object.fromEntries(faltan.map((r, n) => [r, datos[elegidos[n]].id])) };
+}
+// Los que hay que volver a sortear: los de quien ya no está y, si alguien quedó con más de los que le tocan porque entró gente, los
+// que le sobran. Lo elegido a mano no se afloja.
+export function rolesQueQuedan(gente: number[], puestos: Reparto, aMano: Rol[] = []): Reparto {
+  const queda: Reparto = {}, tope = Math.ceil(ROLES.length / Math.max(1, gente.length));
+  for (const r of [...ROLES].sort((a, b) => Number(aMano.includes(b)) - Number(aMano.includes(a)))) {
+    const id = puestos[r];
+    if (id != null && gente.includes(id) && (aMano.includes(r) || cuantos(queda, id) < tope)) queda[r] = id;
+  }
+  return queda;
+}
+// Darle un rol a alguien a mano. Si queda con dos y quien lo tenía con ninguno, se cambian entre ellos.
+export function darRol(puestos: Reparto, rol: Rol, a: number, gente: number[]): Reparto {
+  const era = puestos[rol], van: Reparto = { ...puestos, [rol]: a };
+  if (era == null || era === a || !gente.includes(era) || cuantos(van, a) <= cuantos(van, era) + 1) return van;
+  const suyo = ROLES.find((r) => r !== rol && puestos[r] === a)!;
+  return { ...van, [suyo]: era };
+}
+// «Sortear de nuevo» un rol: a otra persona. De las que hay, una que no deje a nadie repitiendo ni con más de lo que le toca.
+export function otraPersona(puestos: Reparto, rol: Rol, gente: number[], ultima: Reparto = {}, azar: () => number = Math.random): Reparto | null {
+  const tope = Math.ceil(ROLES.length / Math.max(1, gente.length));
+  const van = gente.filter((id) => id !== puestos[rol]).map((id) => {
+    const r = darRol(puestos, rol, id, gente);
+    return { r, cuesta: 10 * gente.filter((x) => cuantos(r, x) > tope).length + ROLES.filter((x) => r[x] != null && r[x] === ultima[x]).length + azar() / 2 };
+  });
+  return van.length ? van.reduce((a, b) => (b.cuesta < a.cuesta ? b : a)).r : null;
+}

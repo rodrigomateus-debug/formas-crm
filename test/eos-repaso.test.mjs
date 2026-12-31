@@ -43,7 +43,7 @@ before(async () => {
   });
   await new Promise((r) => server.listen(8797, r));
   [ana, beto, caro, dani] = [await usuario('ana'), await usuario('beto'), await usuario('caro'), await usuario('dani')];
-  eq = (await ok('POST', '/eos/equipos', { nombre: `Repaso ${RUN}`, lider_id: ana.id, miembros: [ana.id, beto.id, caro.id], dia: 1, hora: '12:00', anota_id: beto.id }, jefe)).id;
+  eq = (await ok('POST', '/eos/equipos', { nombre: `Repaso ${RUN}`, lider_id: ana.id, miembros: [ana.id, beto.id, caro.id], dia: 1, hora: '12:00' }, jefe)).id;
 });
 after(() => { server?.close(); enLaBase(`UPDATE eos_equipos SET activo = 0 WHERE nombre LIKE '%${RUN}%'`); });
 

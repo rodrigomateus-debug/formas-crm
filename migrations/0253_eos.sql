@@ -5,7 +5,7 @@ CREATE TABLE eos_equipos (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   nombre TEXT NOT NULL,
   lider_id INTEGER NOT NULL,
-  padre_id INTEGER,                       -- de qué equipo depende; sin padre, es el de Dirección: sus rocas de empresa las ven todos
+  padre_id INTEGER,                       -- de qué equipo depende; sin padre, es el de Dirección, el único con rocas de la empresa
   dia INTEGER NOT NULL DEFAULT 1,         -- 1 lunes … 7 domingo
   hora TEXT NOT NULL DEFAULT '12:00',     -- hora de Argentina
   minutos TEXT NOT NULL DEFAULT '[5,5,5,5,5,55,10]',   -- cuánto dura cada parte
@@ -55,7 +55,7 @@ CREATE TABLE eos_valores (
 CREATE TABLE eos_rocas (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   equipo_id INTEGER NOT NULL,
-  empresa INTEGER NOT NULL DEFAULT 0,     -- 1: de la empresa, la ven todos los equipos
+  empresa INTEGER NOT NULL DEFAULT 0,     -- 1: de la empresa; solo en Dirección, y la ve solo quien está en ese equipo
   titulo TEXT NOT NULL,
   hecha_cuando TEXT,                      -- qué significa «terminada»
   duenio_id INTEGER,
@@ -71,7 +71,6 @@ CREATE TABLE eos_rocas (
   created_at TEXT NOT NULL
 );
 CREATE INDEX eos_rocas_equipo ON eos_rocas(equipo_id, estado);
-CREATE INDEX eos_rocas_empresa ON eos_rocas(empresa, estado);
 CREATE TABLE eos_hitos (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   roca_id INTEGER NOT NULL,

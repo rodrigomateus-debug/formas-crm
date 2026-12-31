@@ -63,7 +63,7 @@ export const EOS_TOOLS: Tool[] = [
   },
   {
     name: 'eos_roca_guardar',
-    description: 'EOS: crear una roca (sin id, con equipo) o cambiarla (con id): título, qué significa terminada, responsable, fechas, si es de la empresa, hitos (la lista completa) o el número con el que se mide. '
+    description: 'EOS: crear una roca (sin id, con equipo) o cambiarla (con id): título, qué significa terminada, responsable, fechas, si es de la empresa (solo en el equipo de Dirección, y las ve solo quien está en él), hitos (la lista completa) o el número con el que se mide. '
       + 'estado: hecha, no_hecha, baja o abierta. riesgo: por qué está en riesgo (vacío lo saca). Si va en camino o no, sale solo.',
     inputSchema: obj({ id: N, equipo: EQUIPO, titulo: T, hecha_cuando: T, duenio_id: DUENIO, desde: T, vence: { type: 'string', description: 'AAAA-MM-DD.' }, empresa: B, numero_id: { type: ['number', 'null'] }, num_desde: N, num_meta: N,
       hitos: { type: 'array', items: obj({ id: N, titulo: T, vence: T }, ['titulo', 'vence']) }, estado: { type: 'string', enum: ['abierta', 'hecha', 'no_hecha', 'baja'] }, riesgo: { type: ['string', 'null'] } }),

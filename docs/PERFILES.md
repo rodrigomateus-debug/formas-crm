@@ -749,7 +749,8 @@ La reunión semanal de cada equipo ([EOS.md](EOS.md)). **No depende del perfil s
 ve solo los suyos. No lo ven los administradores que no participan, ni por el menú, ni con el link, ni desde Claude.
 
 - **Crear y cerrar equipos, elegir el líder y cargar el logo**: superadmins (Configuración → EOS). De un equipo en el que no participan ven solo cómo está armado.
-- **Cambiar el armado, los números y las rocas de la empresa**: el líder del equipo.
+- **Cambiar el armado, los números y las rocas de todos**: el líder del equipo. Las **rocas de la empresa** van en el equipo de Dirección y las ven solo
+  los que participan de esa reunión.
 - **Elegir un número que carga el Hub**: administradores que participan y quienes tienen el Inicio de Dirección, porque muestra resultados de la empresa.
 - **Asuntos, to-dos, uno a uno y titulares**: cualquiera que participe. Cada uno carga sus números y maneja sus rocas.
 - **La nota de la reunión**: quienes estuvieron. Nadie ve la de otro hasta que cargaron todos.

@@ -11,7 +11,7 @@ import { DIAS_TODO, diaAr, estadoRoca, lunesDe, MAX_NUMEROS, MINUTOS, SEMANAS, s
 //
 // Quién lo ve: SOLO quien participa de ese equipo (eos_miembros). Los demás no, ni los administradores, ni con el link, ni desde el
 // conector, ni con «Ver como» (quien mira tiene que participar también). Está todo en `entrar`: ninguna ruta lee nada de un equipo
-// sin pasar por ahí. La única excepción son las rocas de la empresa, que las ve cualquiera que participe de algún equipo.
+// sin pasar por ahí. Las rocas de la empresa son del equipo de Dirección (el que no depende de ninguno) y las ve solo quien está en él.
 //
 // Quién cambia qué:
 //   - Crear, cerrar, cambiar el líder y de quién depende un equipo: los superadmins (también si no participan, y en ese caso ven
@@ -268,8 +268,8 @@ export async function todoDe(env: Env, ctx: Ctx, e: Entrada, ahora = Date.now())
   const cerradas = sumarDias(hoy, -100), semana = new Date(ahora - 7 * 86_400_000).toISOString();
   const [val, roc, hit, asu, vot, tod, uno, tit, reu, eq] = await db.batch([
     db.prepare('SELECT v.numero_id, v.semana, v.valor FROM eos_valores v JOIN eos_numeros n ON n.id = v.numero_id WHERE n.equipo_id = ? AND n.archivado_at IS NULL AND v.semana >= ? AND v.valor IS NOT NULL').bind(id, semanas[SEMANAS - 1]),
-    db.prepare("SELECT * FROM eos_rocas WHERE equipo_id = ?1 AND (estado = 'abierta' OR cerrada_at >= ?2) UNION ALL SELECT * FROM eos_rocas WHERE empresa = 1 AND estado = 'abierta' AND equipo_id != ?1 AND equipo_id IN (SELECT id FROM eos_equipos WHERE activo = 1) ORDER BY empresa DESC, vence, id").bind(id, cerradas),
-    db.prepare("SELECT h.id, h.roca_id, h.titulo, h.vence, h.hecho_at FROM eos_hitos h JOIN eos_rocas r ON r.id = h.roca_id WHERE (r.equipo_id = ?1 AND (r.estado = 'abierta' OR r.cerrada_at >= ?2)) OR (r.empresa = 1 AND r.estado = 'abierta') ORDER BY h.vence, h.id").bind(id, cerradas),
+    db.prepare("SELECT * FROM eos_rocas WHERE equipo_id = ? AND (estado = 'abierta' OR cerrada_at >= ?) ORDER BY empresa DESC, vence, id").bind(id, cerradas),
+    db.prepare("SELECT h.id, h.roca_id, h.titulo, h.vence, h.hecho_at FROM eos_hitos h JOIN eos_rocas r ON r.id = h.roca_id WHERE r.equipo_id = ? AND (r.estado = 'abierta' OR r.cerrada_at >= ?) ORDER BY h.vence, h.id").bind(id, cerradas),
     db.prepare(`SELECT id, titulo, detalle, plazo, de_id, origen, origen_id, votos_sala, solucion, resuelto_at, reunion_id, created_at FROM eos_asuntos
       WHERE equipo_id = ? AND archivado_at IS NULL AND (resuelto_at IS NULL OR resuelto_at >= ?) ORDER BY created_at, id`).bind(id, semana),
     db.prepare('SELECT v.asunto_id, v.user_id FROM eos_votos v JOIN eos_asuntos a ON a.id = v.asunto_id WHERE a.equipo_id = ? AND a.archivado_at IS NULL AND a.resuelto_at IS NULL').bind(id),
@@ -292,8 +292,8 @@ export async function todoDe(env: Env, ctx: Ctx, e: Entrada, ahora = Date.now())
     cercanos: equipos.filter((x) => x.id === e.equipo.padre_id || x.padre_id === id).map((x) => ({ id: x.id, nombre: x.nombre })),
     numeros: numeros.map((n) => ({ ...n, valores: semanas.map((s) => de(n.id, s)) })),
     rocas: (roc.results as unknown as Roca[]).map((r) => {
-      const h = hitos.filter((x) => x.roca_id === r.id), suya = r.equipo_id === id, v = suya && r.numero_id ? ultimo(r.numero_id) : null;
-      return { ...r, de_equipo: suya ? null : equipos.find((x) => x.id === r.equipo_id)?.nombre ?? null, hitos: h, valor: v?.valor ?? null, al: v?.hasta ?? null, va: estadoRoca({ ...r, hitos: h }, hoy, v), edita: suya && (e.manda || r.duenio_id === yo) };
+      const h = hitos.filter((x) => x.roca_id === r.id), v = r.numero_id ? ultimo(r.numero_id) : null;
+      return { ...r, empresa: e.equipo.padre_id ? 0 : r.empresa, hitos: h, valor: v?.valor ?? null, al: v?.hasta ?? null, va: estadoRoca({ ...r, hitos: h }, hoy, v), edita: e.manda || r.duenio_id === yo };
     }),
     asuntos: (asu.results as unknown as Array<{ id: number; votos_sala: number }>).map((a) => {
       const vs = votos.filter((v) => v.asunto_id === a.id);
@@ -382,7 +382,11 @@ async function datosRoca(env: Env, e: Entrada, d: Cuerpo) {
   if (hay(d, 'duenio_id')) set.duenio_id = deEllos(e, d.duenio_id, 'El responsable');
   if (hay(d, 'desde')) set.desde = fecha(d.desde, 'Desde');
   if (hay(d, 'vence')) set.vence = fecha(d.vence, 'Vence');
-  if (hay(d, 'empresa')) { if (!e.manda) throw new HttpError(403, 'Las rocas de la empresa las elige quien lidera el equipo.'); set.empresa = d.empresa ? 1 : 0; }
+  if (hay(d, 'empresa')) {
+    if (!e.manda) throw new HttpError(403, 'Las rocas de la empresa las elige quien lidera el equipo.');
+    if (d.empresa && e.equipo.padre_id) throw new HttpError(400, 'Las rocas de la empresa van en el equipo de Dirección.');
+    set.empresa = d.empresa ? 1 : 0;
+  }
   if (hay(d, 'numero_id')) {
     const n = numero(d.numero_id, 'Número');
     if (n && !(await env.DB.prepare('SELECT 1 FROM eos_numeros WHERE id = ? AND equipo_id = ? AND archivado_at IS NULL').bind(n, e.equipo.id).first())) throw new HttpError(400, 'Ese número no está en el tablero del equipo.');

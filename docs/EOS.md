@@ -21,7 +21,9 @@ Con «Ver como», quien mira también tiene que participar de ese equipo.
 | Administradores, y quienes tienen el Inicio de Dirección, si participan | Además, elegir los números que carga el Hub, porque muestran resultados de la empresa |
 | Depósito y «Solo mira» | No participan |
 
-Las **rocas de la empresa** son la única cosa que se ve entre equipos: las ve cualquiera que participe de alguno.
+Las **rocas de la empresa** se cargan en el equipo de Dirección y **las ven solo los que participan de esa reunión**, no todos los que
+tienen EOS (regla de Dirección, 31/12/2026). En los demás equipos no aparecen, ni para quien está en los dos: así no quedan a la vista
+cuando se comparte la pantalla. Entre equipos no se ve nada de lo que se carga.
 
 Está todo en una sola función, `entrar` (`src/worker/eosEquipos.ts`): ninguna ruta lee nada de un equipo sin pasar por ahí. Cambiar
 quién lo ve es cambiar esa función.
@@ -31,7 +33,7 @@ quién lo ve es cambiar esa función.
 Se arma en **Configuración → EOS**: nombre, líder, quiénes participan, quién toma nota, quién cuida el tiempo, día y hora, de qué
 equipo depende y el link del Meet. Los minutos de cada parte vienen puestos (5, 5, 5, 5, 5, 55 y 10) y se pueden cambiar.
 
-El equipo que no depende de ninguno es el de Dirección. Si alguien sale de un equipo, sus números, rocas y to-dos quedan sin
+El equipo que no depende de ninguno es el de Dirección, el único que tiene rocas de la empresa. Si alguien sale de un equipo, sus números, rocas y to-dos quedan sin
 responsable, para reasignarlos.
 
 ## Qué hay adentro

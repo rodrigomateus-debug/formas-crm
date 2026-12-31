@@ -25,7 +25,6 @@ before(async () => {
   eq = (await ok('POST', '/eos/equipos', { nombre: `Dirección ${RUN}`, lider_id: ana.id, miembros: [ana.id, beto.id, caro.id], dia: 1, hora: '12:00' })).id;
 });
 
-// Sus rocas de la empresa las ven todos los equipos: no quedan para la prueba que sigue.
 after(() => { enLaBase(`UPDATE eos_equipos SET activo = 0 WHERE nombre LIKE '%${RUN}%'`); });
 
 test('solo quien dirige la empresa crea equipos, y el líder arma el suyo', async () => {
@@ -97,7 +96,7 @@ test('los números automáticos salen de los pedidos, y lo que ya quedó fijo no
   for (const id of [plata, tiempo, nc]) await ok('DELETE', `/eos/numeros/${id}`, undefined, ana);
 });
 
-test('las rocas: el estado sale solo, las de la empresa las ven los otros equipos y las del equipo no', async () => {
+test('las rocas: el estado sale solo, y las de la empresa las ven solo los que están en Dirección', async () => {
   const otro = (await ok('POST', '/eos/equipos', { nombre: `Ventas ${RUN}`, lider_id: dani.id, miembros: [dani.id, beto.id], padre_id: eq })).id;
   const vence = sumarDias(hoy, 60);
   assert.equal((await api('POST', `/eos/equipos/${eq}/rocas`, { titulo: 'De otra persona', vence, duenio_id: ana.id }, beto)).status, 403);
@@ -114,10 +113,15 @@ test('las rocas: el estado sale solo, las de la empresa las ven los otros equipo
   await ok('PATCH', `/eos/rocas/${suya}`, { hitos: [{ id: r.hitos[0].id, titulo: 'Primero, corregido', vence }] }, beto);
   r = (await ver()).rocas.find((x) => x.id === suya);
   assert.deepEqual([r.hitos.length, r.hitos[0].titulo, !!r.hitos[0].hecho_at], [1, 'Primero, corregido', true], 'cambiar la lista no pierde lo hecho');
-  const deDani = await ver(dani, otro);
-  assert.equal(deDani.rocas.find((x) => x.id === emp).de_equipo, `Dirección ${RUN}`);
-  assert.equal(deDani.rocas.find((x) => x.id === emp).edita, false);
-  assert.ok(!deDani.rocas.some((x) => x.id === suya));
+  // En el otro equipo no aparece ninguna de Dirección, tampoco para beto, que está en los dos; en Dirección sí la ve.
+  for (const u of [dani, beto]) assert.ok(!JSON.stringify(await ver(u, otro)).includes(`De la empresa ${RUN}`) && !(await ver(u, otro)).rocas.length, 'nada de otro equipo');
+  assert.equal((await ver(beto)).rocas.find((x) => x.id === emp).empresa, 1);
+  assert.equal((await api('GET', `/eos/equipos/${eq}`, undefined, dani)).status, 404);
+  const suelta = { titulo: `Del otro equipo ${RUN}`, vence };
+  assert.equal((await api('POST', `/eos/equipos/${otro}/rocas`, { ...suelta, empresa: true }, dani)).status, 400, 'las de la empresa van en Dirección');
+  const deVentas = (await ok('POST', `/eos/equipos/${otro}/rocas`, suelta, dani)).id;
+  assert.equal((await api('PATCH', `/eos/rocas/${deVentas}`, { empresa: true }, dani)).status, 400);
+  assert.ok(!(await ver()).rocas.some((x) => x.id === deVentas));
   assert.equal((await api('PATCH', `/eos/rocas/${emp}`, { titulo: 'x' }, dani)).status, 404);
   await ok('PATCH', `/eos/rocas/${suya}`, { estado: 'hecha' }, beto);
   assert.equal((await ver()).rocas.find((x) => x.id === suya).va, 'hecha');

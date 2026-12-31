@@ -142,7 +142,7 @@ function LineaRoca({ t, r, abrir, elegida }: { t: Eos; r: Roca; abrir?: () => vo
         </> : <div className="small muted">{r.hitos.length ? <>{r.hitos.filter((h) => h.hecho_at).length} de {r.hitos.length} hitos. {sigue ? <>{vencido ? <b className="eq-mal">Vencido</b> : 'Sigue'}: {sigue.titulo}, {diaMes(sigue.vence)}</> : 'Todo hecho'}</> : 'Sin hitos'}</div>}
         {r.riesgo && abierta(r) && <div className="small eq-aviso eq-con"><Ico name={ICONO.riesgo} dice="En riesgo" />{r.riesgo}</div>}
       </div>
-      <div className="eq-der"><span className={`tag ${VA[r.va][0]}`}>{VA[r.va][1]}</span>{abrir ? <span className="small muted eq-con">{r.de_equipo ? `De ${r.de_equipo}` : <><Ico name="calendar" dice="Vence" />{diaMes(r.vence)}</>}</span> : (r.va === 'fuera' || r.va === 'riesgo') && !r.de_equipo && <AAsuntos t={t} origen="roca" id={r.id} titulo={r.titulo} />}</div>
+      <div className="eq-der"><span className={`tag ${VA[r.va][0]}`}>{VA[r.va][1]}</span>{abrir ? <span className="small muted eq-con"><Ico name="calendar" dice="Vence" />{diaMes(r.vence)}</span> : (r.va === 'fuera' || r.va === 'riesgo') && <AAsuntos t={t} origen="roca" id={r.id} titulo={r.titulo} />}</div>
     </div>
   );
 }
@@ -156,7 +156,7 @@ function FormRoca({ t, r, cerrar }: { t: Eos; r?: Roca; cerrar: (id?: number) =>
   const guardar = async (e: FormEvent) => {
     e.preventDefault(); setVa(true);
     const con = medir === 'numero' && f.numero_id;
-    const d = { titulo: f.titulo, hecha_cuando: f.hecha_cuando, vence: f.vence, ...(t.manda ? { duenio_id: f.duenio_id, empresa: f.empresa } : {}), numero_id: con || null, num_desde: con ? f.num_desde : null, num_meta: con ? f.num_meta : null, hitos: medir === 'hitos' ? hitos.filter((h) => h.titulo.trim()) : [] };
+    const d = { titulo: f.titulo, hecha_cuando: f.hecha_cuando, vence: f.vence, ...(t.manda ? { duenio_id: f.duenio_id, ...(t.equipo.padre_id ? {} : { empresa: f.empresa }) } : {}), numero_id: con || null, num_desde: con ? f.num_desde : null, num_meta: con ? f.num_meta : null, hitos: medir === 'hitos' ? hitos.filter((h) => h.titulo.trim()) : [] };
     const ok = await t.hacer(r ? 'PATCH' : 'POST', r ? `/eos/rocas/${r.id}` : `/eos/equipos/${t.equipo.id}/rocas`, d, r ? 'Roca guardada.' : 'Roca agregada.');
     setVa(false); if (ok) cerrar(r?.id ?? ok.id);
   };
@@ -168,7 +168,7 @@ function FormRoca({ t, r, cerrar }: { t: Eos; r?: Roca; cerrar: (id?: number) =>
         <div className="eq-campos">
           {t.manda && <div className="field">Responsable<ElegirPersona ids={t.miembros} value={f.duenio_id} onChange={(duenio_id) => pon({ duenio_id })} label="Responsable" className="input" /></div>}
           <div className="field">Vence<SelectorFecha className="input fecha-btn" label="Vence" valor={f.vence} onElegir={(vence) => vence && pon({ vence })}>{diaMes(f.vence)}</SelectorFecha></div>
-          {t.manda && <div className="field">De quién es<div className="seg" role="group" aria-label="De quién es"><button type="button" className={f.empresa ? '' : 'on'} aria-pressed={!f.empresa} onClick={() => pon({ empresa: false })}>Del equipo</button><button type="button" className={f.empresa ? 'on' : ''} aria-pressed={f.empresa} onClick={() => pon({ empresa: true })}>De la empresa</button></div></div>}
+          {t.manda && !t.equipo.padre_id && <div className="field">De quién es<div className="seg" role="group" aria-label="De quién es"><button type="button" className={f.empresa ? '' : 'on'} aria-pressed={!f.empresa} onClick={() => pon({ empresa: false })}>Del equipo</button><button type="button" className={f.empresa ? 'on' : ''} aria-pressed={f.empresa} onClick={() => pon({ empresa: true })}>De la empresa</button></div></div>}
           <div className="field">Cómo se mide<div className="seg" role="group" aria-label="Cómo se mide"><button type="button" className={medir === 'hitos' ? 'on' : ''} aria-pressed={medir === 'hitos'} onClick={() => setMedir('hitos')}>Con hitos</button><button type="button" className={medir === 'numero' ? 'on' : ''} aria-pressed={medir === 'numero'} disabled={!t.numeros.length} onClick={() => setMedir('numero')}>Con un número</button></div></div>
         </div>
         {medir === 'numero' ? <div className="eq-campos">
@@ -192,11 +192,11 @@ function DetalleRoca({ t, r, editar }: { t: Eos; r: Roca; editar: () => void }) 
   return (
     <Panel icono={ICONO.rocas} titulo={r.titulo} acciones={r.edita && <BotonIcono icono="edit" titulo="Editar la roca" chico onClick={editar} />}>
       {r.hecha_cuando && <div className="eq-bl"><h3><Icon name={ICONO.meta} size={15} />Está terminada cuando</h3>{r.hecha_cuando}</div>}
-      {r.numero_id ? <div className="eq-bl"><h3><Icon name={ICONO.tablero} size={15} />Se mide sola</h3>Con «{t.numeros.find((n) => n.id === r.numero_id)?.nombre ?? 'un número de otro equipo'}», de {verValor(r.num_desde, unidadDe(t, r))} a {verValor(r.num_meta, unidadDe(t, r))} hasta el {diaMes(r.vence)}.</div>
+      {r.numero_id ? <div className="eq-bl"><h3><Icon name={ICONO.tablero} size={15} />Se mide sola</h3>Con «{t.numeros.find((n) => n.id === r.numero_id)?.nombre ?? 'un número que ya no está'}», de {verValor(r.num_desde, unidadDe(t, r))} a {verValor(r.num_meta, unidadDe(t, r))} hasta el {diaMes(r.vence)}.</div>
         : <div className="eq-bl"><h3><Icon name={ICONO.hitos} size={15} />Hitos</h3>{!r.hitos.length && <span className="muted">Sin hitos, el estado sale solo de la fecha.</span>}{r.hitos.map((h) => (
           <div className="row eq-hito" key={h.id}><button type="button" className={`check-round${h.hecho_at ? ' on' : ''}`} disabled={!r.edita} aria-pressed={!!h.hecho_at} aria-label={`${h.titulo}: ${h.hecho_at ? 'hecho' : 'marcar hecho'}`} onClick={() => t.hacer('PATCH', `/eos/hitos/${h.id}`, { hecho: !h.hecho_at })}>{h.hecho_at && <Icon name="check" size={12} />}</button>
             <span className={`grow${h.hecho_at ? ' eq-hecho' : ''}`}>{h.titulo}</span><span className={`small ${!h.hecho_at && h.vence < t.hoy ? 'eq-mal' : 'muted'}`}>{diaMes(h.vence)}</span></div>))}</div>}
-      {abierta(r) && !r.de_equipo && <div className="eq-bl">
+      {abierta(r) && <div className="eq-bl">
         {r.riesgo && <p className="eq-aviso eq-con"><Ico name={ICONO.riesgo} dice="En riesgo" /><span>{r.riesgo}</span> {r.edita && <button type="button" className="btn ghost sm" onClick={() => cambiar({ riesgo: '' })}>Ya no</button>}</p>}
         {r.va === 'fuera' || r.va === 'riesgo' ? <AAsuntos t={t} origen="roca" id={r.id} titulo={r.titulo} />
           : r.edita && <form className="row" onSubmit={(e) => { e.preventDefault(); if (motivo.trim()) void cambiar({ riesgo: motivo.trim() }).then((ok) => ok && setMotivo('')); }}><input className="input grow" value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="¿Qué puede salir mal?" aria-label="Por qué está en riesgo" /><button className="btn" disabled={!motivo.trim()} title="Avisar que está en riesgo"><Icon name={ICONO.riesgo} size={15} />En riesgo</button></form>}
@@ -214,11 +214,12 @@ export function Rocas({ t, reunion }: { t: Eos; reunion?: boolean }) {
     return <div className="panel eq-panel">{deHoy.map((x) => <LineaRoca key={x.id} t={t} r={x} />)}{!deHoy.length && <Vacio>Todavía no hay rocas de este trimestre.</Vacio>}</div>;
   }
   const lista = (rs: Roca[], vacio: string) => rs.map((x) => <LineaRoca key={x.id} t={t} r={x} elegida={!form && x.id === r?.id} abrir={() => { setForm(null); setSel(x.id); }} />).concat(rs.length ? [] : [<Vacio key="v">{vacio}</Vacio>]);
+  const agregar = <button type="button" className="btn" onClick={() => setForm('nueva')}><Icon name="plus" size={16} />Agregar roca</button>;
   return (
     <div className="eq-dos">
       <div className="eq-pila">
-        <Panel icono={ICONO.empresa} titulo="De la empresa" ayuda="Las ven todos los que tienen EOS" acciones={<button type="button" className="btn" onClick={() => setForm('nueva')}><Icon name="plus" size={16} />Agregar roca</button>}>{lista(abiertas.filter((x) => x.empresa), 'Todavía no hay rocas de la empresa.')}</Panel>
-        <Panel icono={ICONO.equipo} titulo={`De ${t.equipo.nombre}`} ayuda="Las ven los que participan">{lista(abiertas.filter((x) => !x.empresa), 'Todavía no hay rocas del equipo.')}</Panel>
+        {!t.equipo.padre_id && <Panel icono={ICONO.empresa} titulo="De la empresa" ayuda={`Las ven solo los que participan de ${t.equipo.nombre}`} acciones={agregar}>{lista(abiertas.filter((x) => x.empresa), 'Todavía no hay rocas de la empresa.')}</Panel>}
+        <Panel icono={ICONO.equipo} titulo={`De ${t.equipo.nombre}`} ayuda="Las ven los que participan" acciones={!!t.equipo.padre_id && agregar}>{lista(abiertas.filter((x) => !x.empresa), 'Todavía no hay rocas del equipo.')}</Panel>
       </div>
       {form ? <FormRoca key={form === 'nueva' ? 'nueva' : r?.id} t={t} r={form === 'editar' ? r : undefined} cerrar={(id) => { setForm(null); if (id) setSel(id); }} /> : r && <DetalleRoca key={r.id} t={t} r={r} editar={() => setForm('editar')} />}
     </div>

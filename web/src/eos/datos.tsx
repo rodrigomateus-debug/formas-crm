@@ -12,7 +12,7 @@ export interface Numero { id: number; nombre: string; duenio_id: number | null; 
 export interface Hito { id: number; roca_id: number; titulo: string; vence: string; hecho_at: string | null }
 export interface Roca {
   id: number; equipo_id: number; empresa: number; titulo: string; hecha_cuando: string | null; duenio_id: number | null; desde: string; vence: string; numero_id: number | null;
-  num_desde: number | null; num_meta: number | null; estado: string; riesgo: string | null; de_equipo: string | null; hitos: Hito[]; valor: number | null; al: string | null; va: EstadoRoca; edita: boolean;
+  num_desde: number | null; num_meta: number | null; estado: string; riesgo: string | null; hitos: Hito[]; valor: number | null; al: string | null; va: EstadoRoca; edita: boolean;
 }
 export interface Asunto { id: number; titulo: string; detalle: string | null; plazo: 'semana' | 'trimestre'; de_id: number | null; origen: string | null; origen_id: number | null; votos_sala: number; solucion: string | null; resuelto_at: string | null; reunion_id: number | null; created_at: string; votos: number; mi_voto: boolean }
 export interface Todo { id: number; titulo: string; duenio_id: number | null; vence: string; hecho_at: string | null; asunto_id: number | null; reunion_id: number | null }

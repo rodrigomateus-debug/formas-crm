@@ -31,6 +31,9 @@ propio documento no se repite acá: [botones](BOTONES.md), [tablas](TABLAS.md), 
 - El lugar se gana en barras, filtros y márgenes. No se achica con zoom, no se esconden filtros ni botones y ningún dato pasa a verse solo con el mouse.
 - En una angosta el menú va compacto, con el nombre siempre a la vista debajo del ícono, y ☰ lo agranda (`web/src/pantallaChica.ts`,
   por navegador). Un nombre nuevo tiene que entrar en 92 px.
+- **Solo los íconos**: en cualquier pantalla de escritorio, el botón del pie del menú lo deja en 60 px y el nombre sale al pasar el mouse
+  (`web/src/menuIconos.css`). Lo elige cada uno, nunca viene así. Una sección nueva lleva un ícono que no use otra:
+  `test/pantalla-menu-iconos.test.mjs` falla si se repite.
 - Se prueba a 1280 × 600 (Full HD con Windows al 150 %), 1366 × 650 y 1536 × 730: `test/pantalla-chica.test.mjs`.
 
 ## Listas y filtros

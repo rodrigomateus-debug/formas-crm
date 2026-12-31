@@ -72,7 +72,25 @@ export async function leerPrefMenu(db: D1Database, userId: number): Promise<Pref
 }
 
 export function prefMenuDe(config?: string | null): PrefMenu {
-  try { const o = JSON.parse(config ?? '{}'); return o && typeof o === 'object' && !Array.isArray(o) ? mudarSecciones(o as PrefMenu) : {}; } catch { return {}; }
+  const { [SOLO_ICONOS]: _, ...grupos } = objetoDe(config);
+  return mudarSecciones(grupos as PrefMenu);
+}
+function objetoDe(config?: string | null): Record<string, unknown> {
+  try { const o = JSON.parse(config ?? '{}'); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch { return {}; }
+}
+
+// La barra achicada a solo los íconos (31/12/2026): va en la misma fila, al lado de los grupos, y es independiente de ellos.
+const SOLO_ICONOS = 'solo_iconos';
+export const soloIconosDe = (config?: string | null) => objetoDe(config)[SOLO_ICONOS] === true;
+export async function leerSoloIconos(db: D1Database, userId: number) {
+  return soloIconosDe((await db.prepare('SELECT config FROM menu_usuario WHERE user_id = ?').bind(userId).first<{ config: string }>())?.config);
+}
+// Toca solo su clave, en la base: no pisa el orden que se esté guardando a la vez desde otra ventana.
+export async function guardarSoloIconos(db: D1Database, userId: number, si: unknown) {
+  if (typeof si !== 'boolean') throw new HttpError(400, '`solo_iconos` es true (solo los íconos) o false (con los nombres).');
+  await db.prepare(`INSERT INTO menu_usuario (user_id, config, updated_at) VALUES (?1, json_object('${SOLO_ICONOS}', json(?2)), ?3)
+    ON CONFLICT(user_id) DO UPDATE SET config = json_set(menu_usuario.config, '$.${SOLO_ICONOS}', json(?2)), updated_at = excluded.updated_at`)
+    .bind(userId, String(si), new Date().toISOString()).run();
 }
 
 // Secciones que cambiaron de grupo (21/12/2026: Email marketing salió de CRM y Documentos de Recursos, los dos a Marketing).
@@ -124,11 +142,8 @@ export function validarPrefGrupo(g: Grupo, u: User, b: { orden?: unknown; oculto
 }
 
 export async function guardarPrefMenu(db: D1Database, userId: number, pref: PrefMenu) {
-  if (!Object.keys(pref).length) {
-    await db.prepare('DELETE FROM menu_usuario WHERE user_id = ?').bind(userId).run();
-    return;
-  }
   await db.prepare(`INSERT INTO menu_usuario (user_id, config, updated_at) VALUES (?, ?, ?)
-    ON CONFLICT(user_id) DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at`)
+    ON CONFLICT(user_id) DO UPDATE SET config = CASE WHEN json_extract(menu_usuario.config, '$.${SOLO_ICONOS}') THEN json_set(excluded.config, '$.${SOLO_ICONOS}', json('true')) ELSE excluded.config END,
+      updated_at = excluded.updated_at`)
     .bind(userId, JSON.stringify(pref), new Date().toISOString()).run();
 }

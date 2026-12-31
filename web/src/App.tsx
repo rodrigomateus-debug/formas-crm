@@ -33,7 +33,7 @@ import { usarVersionCompleta } from './movil/modo';
 import { CambiarHub } from './CambiarHub';
 import Chispin from './Chispin';
 import LlamadaCharla from './CharlaLlamada';
-import { ContadorMenu, GrupoMenu, usePrefMenu, type ItemMenu } from './MenuLateral';
+import { ContadorMenu, GrupoMenu, NombreAlPasar, usePrefMenu, useSoloIconos, type ItemMenu } from './MenuLateral';
 import { ApodoModal } from './Apodo';
 import { Beta } from './beta';
 import { importarConRecarga } from './recargaVersion';
@@ -61,6 +61,9 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
   // Notebook (pantallaChica.ts): menú compacto, con el botón de arriba para verlo entero.
   const angosta = useMedia(ANGOSTA);
   const { entero, cambiar: cambiarMenu } = useMenuEntero();
+  // Solo los íconos, a elección de cada uno (menuIconos.css); con el botón de abajo del menú.
+  const { soloIconos, cambiar: cambiarIconos } = useSoloIconos();
+  const barra = useRef<HTMLDivElement>(null);
   const loc = useLocation();
   // Antes de dibujar la pantalla nueva: así cada lista sabe si se vuelve a ella desde una ficha o se entra de cero.
   registrarRuta(loc.pathname);
@@ -106,7 +109,7 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
       ...si(veEmailMarketing(meta.me), { clave: 'marketing', nombre: 'Email marketing', el: <NavLink to="/marketing" className="nav-link"><Icon name="email" />Email marketing</NavLink> }),
       // Secuencias (Secuencias.tsx, 22/12/2026): mails desde la casilla de cada comercial. Comercial, Back office, Marketing (mira) y admin.
       ...si(veSecuencias(meta.me), { clave: 'secuencias', nombre: 'Secuencias', el: <NavLink to="/secuencias" className="nav-link"><Icon name="send" />Secuencias<Beta de="secuencias" /></NavLink> }),
-      ...si(!produccion, { clave: 'documentos', nombre: 'Documentos', el: <NavLink to="/documentos" className="nav-link"><Icon name="clip" />Documentos</NavLink> }),
+      ...si(!produccion, { clave: 'documentos', nombre: 'Documentos', el: <NavLink to="/documentos" className="nav-link"><Icon name="documento" />Documentos</NavLink> }),
     ] },
     // Operaciones, en el orden del trabajo: Producción, Cronograma, Recorridos y Entregas (y Choferes en Logística).
     // Perfil Ventas: Cronograma (para mirar: lo suyo con detalle, lo demás en general) y Recorridos. Marketing: nada.
@@ -114,7 +117,7 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
       ...si(!sinOps, { clave: 'produccion', nombre: 'Producción', el: <NavLink to="/produccion" className="nav-link"><Icon name="printer" />Producción</NavLink> }),
       // Proveedores e impresores (ProveedoresImpresores.tsx, 17/12/2026): la lista de los desplegables de Producción.
       // En el menú dice solo «Proveedores», para que entre en un renglón como las demás (Rodrigo, 18/12/2026).
-      ...si(!sinOps, { clave: 'proveedores', nombre: 'Proveedores', el: <NavLink to="/proveedores" className="nav-link"><Icon name="company" />Proveedores</NavLink> }),
+      ...si(!sinOps, { clave: 'proveedores', nombre: 'Proveedores', el: <NavLink to="/proveedores" className="nav-link"><Icon name="fabrica" />Proveedores</NavLink> }),
       ...si(!marketing, { clave: 'cronograma', nombre: 'Cronograma', el: <NavLink to="/cronograma" className="nav-link"><Icon name="calendar" />Cronograma</NavLink> }),
       // Depósito (deposito/Deposito.tsx, docs/DEPOSITO.md): lo que marcó la mesa, para que Logística lo verifique. Logística, Producción y admin.
       ...si(veDepositoWeb(meta.me), { clave: 'deposito', nombre: 'Depósito', el: <NavLink to="/deposito" className="nav-link"><Icon name="box" />Depósito</NavLink> }),
@@ -133,7 +136,7 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
     // Productos (Productos.tsx): los vendidos y sus notas; lo ven todos, las notas las escriben Producción y los
     // administradores.
     { clave: 'recursos', nombre: 'Recursos', items: [
-      ...si(!sinProductos, { clave: 'productos', nombre: 'Productos', el: <NavLink to="/productos" className="nav-link"><Icon name="bag" />Productos</NavLink> }),
+      ...si(!sinProductos, { clave: 'productos', nombre: 'Productos', el: <NavLink to="/productos" className="nav-link"><Icon name="remera" />Productos</NavLink> }),
     ] },
     // Reportes (pedido de Rodrigo del 01/12/2026): Analíticas, los números de cada área en una sola entrada (18/11/2026).
     // Adentro, una pestaña por tema según el perfil (Analiticas.tsx).
@@ -145,12 +148,12 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
   const sinLeer = useNoLeidas();
   useAvisoMensajes();   // el sonido cuando le llega uno
   return (
-    <div className={`shell${entero ? ' menu-entero' : ''}`}>
+    <div className={`shell${soloIconos ? ' solo-iconos' : entero ? ' menu-entero' : ''}`}>
       <nav className={`sidebar${menu ? ' open' : ''}`} aria-label="Menú principal">
         {/* El logo lleva a Inicio, como en cualquier sistema (pedido de Rodrigo del 01/12/2026); si ya está en Inicio, cierra el menú. */}
-        <Link to="/" className="brand" aria-label={`${EMPRESA.hub}: ir a Inicio`} title="Ir a Inicio" onClick={() => setMenu(false)}><img src={EMPRESA.logoHub} alt="" /><span>Hub</span></Link>
+        <Link to="/" className="brand" aria-label={`${EMPRESA.hub}: ir a Inicio`} title="Ir a Inicio" onClick={() => setMenu(false)}><img src={EMPRESA.logoHub} alt="" /><img className="simbolo" src={EMPRESA.simboloHub} alt="" /><span>Hub</span></Link>
         {/* Solo esto se scrollea: el logo arriba y el nombre abajo quedan fijos (pedido de Rodrigo del 15/12/2026). */}
-        <div className="sidebar-nav">
+        <div className="sidebar-nav" ref={barra}>
         <NavLink to="/" end className="nav-link"><Icon name="home" />Inicio</NavLink>
         <NavLink to="/tasks" className="nav-link"><Icon name="task" />Tareas<ContadorMenu tipo="tareas" /></NavLink>
         <NavLink to="/conversaciones" className="nav-link"><Icon name="chat" />Conversaciones
@@ -162,6 +165,10 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
             sale solo si el perfil la ve (lo mismo que src/worker/menu.ts); sin ninguna, no aparece ni el título. */}
         {grupos.map((g) => <GrupoMenu key={g.clave} clave={g.clave} nombre={g.nombre} items={g.items} pref={menuPref.pref[g.clave]} onGuardar={menuPref.guardar} error={menuPref.error} />)}
         </div>
+        {soloIconos && <NombreAlPasar barra={barra} />}
+        {/* Achicar la barra a solo los íconos (31/12/2026). En el celular el menú se abre encima y no hace falta. */}
+        <button type="button" className="menu-achicar" onClick={cambiarIconos} aria-label={soloIconos ? 'Mostrar los nombres del menú' : 'Dejar solo los íconos del menú'}
+          title={soloIconos ? 'Mostrar los nombres' : 'Dejar solo los íconos'}><Icon name={soloIconos ? 'barraAgrandar' : 'barraAchicar'} size={18} /><span>Solo íconos</span></button>
         {/* Tocando el nombre (pedido de Rodrigo del 10/12/2026, como en la mayoría de las apps): Configuración (solo
             administradores), Claude conectado y cerrar sesión. Ya no van sueltos en el menú. El tema pasó arriba a la
             derecha, al lado de la campanita (TemaBoton.tsx, pedido de Rodrigo del 16/12/2026). */}

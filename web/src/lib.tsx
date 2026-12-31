@@ -99,6 +99,7 @@ export interface Meta {
   vistas_defecto?: Record<string, { all?: unknown; mine?: unknown }>;
   // El menú lateral a gusto de cada uno (MenuLateral.tsx): orden y secciones ocultas por grupo.
   menu?: Record<string, { orden: string[]; ocultos: string[] }>;
+  menu_solo_iconos?: boolean;   // achicó la barra lateral a solo los íconos
   // Los pedidos vienen de Finnegans (src/worker/pedidosAMano.ts): solo con la llave de Configuración, y solo administradores.
   listado_empresas?: boolean;   // Empresas: ve todas y de quién son; las que no son de su perfil, en resumen
   crea_pedidos?: boolean;
@@ -740,6 +741,15 @@ const paths: Record<string, string> = {
   home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
   contact: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-7 9a7 7 0 0 1 14 0',
   company: 'M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 9h4a1 1 0 0 1 1 1v11M8 8h3M8 12h3M8 16h3M3 21h18',
+  // Una fábrica: los proveedores e impresores (en el menú, para no repetir el edificio de Empresas).
+  fabrica: 'M3 21V10l6 4v-4l6 4V4h5v17zM7.5 17.5h1M11.5 17.5h1M15.5 17.5h1',
+  // Una hoja: los documentos (el clip es para adjuntar).
+  documento: 'M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5M8.5 13h7M8.5 17h5',
+  // Una remera: los productos (la bolsa se confundía con el canasto de Pedidos).
+  remera: 'M8.5 4 3 7l2 4.5 2.5-1V20h9v-9.5l2.5 1L21 7l-5.5-3a3.5 3.5 0 0 1-7 0z',
+  // La barra lateral, para achicarla o agrandarla.
+  barraAchicar: 'M3 5h18v14H3zM9 5v14M16.5 9.5 14 12l2.5 2.5',
+  barraAgrandar: 'M3 5h18v14H3zM9 5v14M14 9.5l2.5 2.5-2.5 2.5',
   deal: 'M3 7h18v12H3zM8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 12h18',
   order: 'M6 2l1.5 4h9L18 2M4 6h16l-1.5 14h-13zM9 11h6',
   task: 'M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11',

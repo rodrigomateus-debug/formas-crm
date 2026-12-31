@@ -5,7 +5,7 @@ import { bajarArchivo, subirArchivo } from './drive';
 import { normArchivo } from './adjuntosAsignados';
 import { tocarActividad } from './records';
 import { llevaLogo } from './sinLogo';
-import { claveMarca } from './marcasPropuestas';
+import { nombradas } from './marcasRegistros';
 import { JUNTAS, juntas, marcaPara, marcasDe, unPrincipalSql, type Marca } from './marcas';
 
 // Logos del cliente (pedido de Rodrigo del 13/11/2026): el original «en curvas» (AI, EPS, CDR, SVG, PDF…) se sube una vez a
@@ -100,15 +100,15 @@ export async function logosDelGrupo(db: D1Database, companyId: number) {
   return results;
 }
 // Lo que necesita la pantalla: los logos, las marcas que los agrupan y cuál se sugiere en este pedido o negocio. Se sugiere el de la marca que
-// está escrita en su nombre; si no hay, el principal de la empresa. Nunca se aplica solo.
-export async function logosYMarcas(db: D1Database, companyId: number, nombre: string | null) {
+// tiene puesta o está escrita en su nombre; si no hay, el principal de la empresa. Nunca se aplica solo.
+export async function logosYMarcas(db: D1Database, companyId: number, nombre: string | null, suyas: number[] = []) {
   const [logos, marcas] = await Promise.all([logosDelGrupo(db, companyId), marcasDe(db, companyId)]);
-  return { logos, marcas, sugerido_id: sugerido(logos, marcas, nombre)?.id ?? null };
+  return { logos, marcas, sugerido_id: sugerido(logos, marcas, nombre, suyas)?.id ?? null };
 }
-function sugerido(logos: Logo[], marcas: Marca[], nombre: string | null) {
-  const texto = ` ${claveMarca(nombre)} `;
-  const nombradas = marcas.filter((m) => texto.includes(` ${m.clave} `)).sort((a, b) => b.clave.length - a.clave.length);
-  for (const m of nombradas) { const l = logos.find((x) => x.marca_id === m.id && x.principal) ?? logos.find((x) => x.marca_id === m.id); if (l) return l; }
+function sugerido(logos: Logo[], marcas: Marca[], nombre: string | null, suyas: number[]) {
+  // Con marcas puestas, valen esas: primero la que además nombra.
+  const dichas = marcas.filter((m) => suyas.includes(m.id)), en = nombradas(dichas.length ? dichas : marcas, nombre);
+  for (const m of [...en, ...dichas.filter((x) => !en.includes(x))]) { const l = logos.find((x) => x.marca_id === m.id && x.principal) ?? logos.find((x) => x.marca_id === m.id); if (l) return l; }
   return logos.find((l) => l.principal) ?? logos[0] ?? null;
 }
 

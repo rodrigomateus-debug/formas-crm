@@ -15,9 +15,9 @@ export interface Usado {
   clave: string; tipo: 'logo' | 'boceto'; id: number; nombre: string; archivo: string; mime: string | null; size: number | null;
   vista: 'pdf' | 'svg' | 'imagen' | null; curvas: Curvas | null; url: string; producto: string | null; fecha: string;
   de: { id: number; type: string; nombre: string } | null; en_este: boolean;
-  en_uso: string[]; estado: Boceto['estado'] | null; con_cliente: Boceto['cliente']; version: number | null;
+  marcas: string[]; en_uso: string[]; estado: Boceto['estado'] | null; con_cliente: Boceto['cliente']; version: number | null;
 }
-export interface UsadosRes { company_id: number | null; empresa: string | null; items: Usado[]; total: number; sugerir: boolean }
+export interface UsadosRes { company_id: number | null; empresa: string | null; primero: string[]; items: Usado[]; total: number; sugerir: boolean }
 
 export function useUsadosAntes(type: ObjectType, id: number, activo: boolean) {
   return useAsync(() => (activo ? http<UsadosRes>('GET', `/records/${type}/${id}/usados-antes`) : Promise.resolve(null)), [type, id, activo]);
@@ -127,7 +127,7 @@ export function UsadosAntes<M>({ type, recordId, interno, inicial, onClose, onUs
             <button key={k} type="button" className={filtro === k ? 'on' : ''} aria-pressed={filtro === k} onClick={() => setFiltro(k)}>{t}</button>
           ))}
         </div>
-        {res.data?.empresa && <span className="small muted">De {res.data.empresa}, los más nuevos primero</span>}
+        {res.data?.empresa && <span className="small muted">De {res.data.empresa}, {res.data.primero?.length ? `primero los de ${res.data.primero.join(' y ')}` : 'los más nuevos primero'}</span>}
       </div>
       {res.loading && !res.data ? <Cargando texto="Buscando logos y bocetos…" />
         : res.error ? <p className="muted">{res.error}</p>
@@ -140,7 +140,7 @@ export function UsadosAntes<M>({ type, recordId, interno, inicial, onClose, onUs
                       <button type="button" className="logo-op-btn" aria-pressed={u.clave === clave} disabled={usando} onClick={() => setClave(u.clave)}>
                         <Mini u={u} grande />
                         <span className="logo-op-nombre ellipsis" title={u.archivo}>{titulo(u)}</span>
-                        <span className="small muted ellipsis">{u.tipo === 'logo' ? 'Logo' : 'Boceto'}{u.version && u.version > 1 ? ` v${u.version}` : ''} · {fmtFechaCorta(u.fecha)}</span>
+                        <span className="small muted ellipsis">{u.tipo === 'logo' ? 'Logo' : 'Boceto'}{u.version && u.version > 1 ? ` v${u.version}` : ''}{u.marcas?.length ? ` · ${u.marcas.join(', ')}` : ''} · {fmtFechaCorta(u.fecha)}</span>
                         {u.de && !u.en_uso.length && <span className="small muted ellipsis" title={u.de.nombre}>{u.de.nombre}</span>}
                         {(u.en_este || u.curvas || sinAprobar(u)) && <span className="row" style={{ gap: 4, justifyContent: 'center', flexWrap: 'wrap' }}>
                           {sinAprobar(u) && <span className="tag warn logo-tag">{sinAprobar(u)}</span>}

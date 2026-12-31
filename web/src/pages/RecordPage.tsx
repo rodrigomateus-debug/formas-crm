@@ -19,6 +19,7 @@ import { Avatar, EditarEnLinea, alEsc, useCierreAlta, ChatDarwin, ChatWhatsApp, 
 import { StageProps } from './Board';
 import { LogosCard } from './Logos';
 import { MarcasEmpresa } from './Marcas';
+import { MarcaRegistro } from './MarcaRegistro';
 import { ComoTrabajaCard } from './ComoTrabaja';
 import { AvisoLimitada, EmpresaResumen, pedirFicha } from './EmpresaResumen';
 import { InformacionEmpresa } from './InformacionEmpresa';
@@ -316,6 +317,7 @@ function LeftPanel({ type, record, associations, onChange, produccion, soloVer }
             )}
             {type === 'order' && <BeneficioDelPedido record={record} b={beneficio.data} onCambio={cambiarBeneficio} />}
             {(type === 'company' || type === 'contact') && <MarcasRelacion props={record.props} />}
+            {(type === 'contact' || type === 'deal') && <MarcaRegistro type={type} id={record.id} clave={[record.name, record.props.jobtitle, record.props.email, claveEmpresas(associations), (associations?.contact ?? []).map((x) => x.id).join()].join('|')} onChange={onChange} />}
             <TagChips meta={meta} ids={record.tags} />
             {soloVer && <div className="rec-solo-ver small" title={`Lo ves por tu permiso para ver lo de otras personas (o porque está asociado a lo tuyo). Lo cambia${soloVer.de ? ` ${soloVer.de}` : ' quien lo tiene'} o un administrador.`}>
               <Icon name="eye" size={13} />Solo para ver{soloVer.de ? ` · es de ${soloVer.de}` : ''}</div>}</div>
@@ -1416,8 +1418,8 @@ function AssocCardEsta({ type, record, toType, items, onChange, onPeek, pestanas
           <div className="grow" style={{ minWidth: 0 }}>
             <Link to={recordUrl(toType, r.id)} className="ellipsis" style={{ display: 'block' }}>{r.name}</Link>
             <div className="small muted ellipsis">
-              {toType === 'deal' ? [fmtMoney(r.props.amount, r.props.deal_currency_code), stageOf(meta, r.props.dealstage)?.stage.label].filter(Boolean).join(' · ')
-                : toType === 'contact' ? [r.props.jobtitle, r.props.email || r.props.mobilephone || r.props.phone].filter(Boolean).join(' · ')
+              {toType === 'deal' ? [fmtMoney(r.props.amount, r.props.deal_currency_code), stageOf(meta, r.props.dealstage)?.stage.label, r.props.marcas].filter(Boolean).join(' · ')
+                : toType === 'contact' ? [r.props.marcas, r.props.jobtitle, r.props.email || r.props.mobilephone || r.props.phone].filter(Boolean).join(' · ')
                   : toType === 'company' ? r.props.domain : r.props.pdv_finnegans}
             </div>
             {r.primary && toType === 'company' && <span className="tag info">Principal</span>}
@@ -1559,6 +1561,7 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
           <div className="grow" style={{ minWidth: 0 }}>
             <NombreEditable as="h2" type={type} record={record} onSaved={changed} link={recordUrl(type, id)} />
             {(type === 'company' || type === 'contact') && <MarcasRelacion props={record.props} small />}
+            {(type === 'contact' || type === 'deal') && <MarcaRegistro type={type} id={record.id} clave={[record.name, record.props.jobtitle, record.props.email, claveEmpresas(associations), (associations?.contact ?? []).map((x) => x.id).join()].join('|')} onChange={changed} />}
             <TagChips meta={meta} ids={record.tags} />
             {type === 'order' ? <div className="preview-marcas">
               {record.props.hs_pipeline_stage ? <EtapaPedido value={record.props.hs_pipeline_stage} label={formatValue(meta, 'order', 'hs_pipeline_stage', record.props.hs_pipeline_stage, record.props)} /> : null}

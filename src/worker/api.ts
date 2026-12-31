@@ -81,7 +81,8 @@ import { actualizarLogo, elegidosDe, elegirLogo, empresaDe, logoPorId, logosYMar
 import { cambiarMarcas, imagenDeLogo, juntas, marcaPorId, marcasDe, pendientesDe, ponerImagen, proponerMarcas, propuestasDe, quitarMarca, renombrarMarca, servirImagen } from './marcas';
 import { usarDeAntes, verUsadosAntes } from './usadosAntes';
 import { anotarRespuesta, envioPorId, esperandoCliente, mandarAlCliente, paraElCliente } from './bocetosCliente';
-import { actualizarBoceto, bocetoDesdeAdjunto, bocetoPorId, buscarBocetos, bocetosDe, bocetosDeNegocios, datosDeBoceto, quitarBoceto, subirBoceto, usarEnPedido } from './bocetos';
+import { bocetosDeMarca, cambiarMarcasDe, cuentasDe, marcasDeRegistros, ordenar, porOrdenar, registrosDeMarca, verMarcasDe } from './marcasRegistros';
+import { idsUltimaVersion, actualizarBoceto, bocetoDesdeAdjunto, bocetoPorId, buscarBocetos, bocetosDe, bocetosDeNegocios, datosDeBoceto, quitarBoceto, subirBoceto, usarEnPedido } from './bocetos';
 import { datosBoceteador } from './boceteador';
 import { bajarArchivo, driveConfig, guardarDriveConfig, probarDrive } from './drive';
 import { proximaSincro, sincronizarPedido } from './sincroPedido';
@@ -2617,7 +2618,7 @@ api.get('/records/:type/:id/logos', async (c) => {
   const emp = company ? await db.prepare('SELECT name FROM records WHERE id = ?').bind(company).first<{ name: string }>() : null;
   return c.json({
     company_id: company, empresa: emp?.name ?? null,
-    ...(company ? await logosYMarcas(db, company, rec.object_type === 'company' ? null : rec.name) : { logos: [], marcas: [], sugerido_id: null }),
+    ...(company ? await logosYMarcas(db, company, rec.object_type === 'company' ? null : rec.name, (await marcasDeRegistros(db, [rec.id])).get(rec.id)) : { logos: [], marcas: [], sugerido_id: null }),
     elegidos: rec.object_type === 'company' ? [] : await elegidosDe(db, rec.id),
     configurado: !!(cfg.carpeta && cfg.usuario && c.env.GOOGLE_SA_JSON),
   });
@@ -2699,10 +2700,12 @@ const cambiaMarcas = async (c: Context<App>, rec: RecordRow) => {
   if (esOperaciones(c.get('ctx').user)) throw new HttpError(403, 'Las marcas de una empresa las cambia quien la tiene asignada, su back office o un administrador.');
   await puedeOc(c, rec);
 };
+const pipelinesQueVe = (c: Context<App>) => visiblePipelineIds(new Meta(c.env.DB), c.get('ctx').user);
 const verMarcas = async (c: Context<App>, rec: RecordRow) => {
   const puede = await dejaMarcas(c, rec);
-  const [marcas, propuestas] = await Promise.all([marcasDe(c.env.DB, rec.id), puede ? propuestasDe(c.env.DB, rec.id) : []]);
-  return { empresa_id: rec.id, empresa: rec.name, marcas, propuestas, puede };
+  const [marcas, propuestas, pipes] = await Promise.all([marcasDe(c.env.DB, rec.id), puede ? propuestasDe(c.env.DB, rec.id) : [], pipelinesQueVe(c)]);
+  const cuentas = await cuentasDe(c.env.DB, c.get('ctx').user, marcas.map((m) => m.id), pipes);
+  return { empresa_id: rec.id, empresa: rec.name, marcas: marcas.map((m) => ({ ...m, ...cuentas.get(m.id)! })), propuestas, puede };
 };
 const marcaDeRuta = async (c: Context<App>) => {
   const m = await marcaPorId(c.env.DB, Number(c.req.param('marca')));
@@ -2717,6 +2720,39 @@ api.post('/records/company/:id/marcas', async (c) => {
   await cambiaMarcas(c, rec);
   await cambiarMarcas(c.env.DB, c.get('ctx'), rec.id, await c.req.json());
   return c.json(await verMarcas(c, rec));
+});
+// La marca de un contacto o negocio (marcasRegistros.ts): la elige quien puede cambiar el registro. { agregar?, quitar? }: ids o nombres.
+const marcaRegistro = async (c: Context<App>, cambia: boolean) => {
+  const rec = await registroVisible(c, Number(c.req.param('id')), c.req.param('tipo') as ObjectType), user = c.get('ctx').user;
+  const deja = !esOperaciones(user) && !(esMarketing(user) && rec.object_type === 'deal');
+  if (cambia) {
+    if (!deja) throw new HttpError(403, 'La marca de un contacto o negocio la cambia quien lo tiene, su back office o un administrador.');
+    await puedeOc(c, rec);
+    await cambiarMarcasDe(c.env.DB, c.get('ctx'), rec, await c.req.json());
+  }
+  return verMarcasDe(c.env.DB, rec, cambia || (deja && await dejaCargarOc(c, rec)));
+};
+api.get('/records/:tipo{contact|deal}/:id/marcas', async (c) => c.json(await marcaRegistro(c, false)));
+api.post('/records/:tipo{contact|deal}/:id/marcas', async (c) => c.json(await marcaRegistro(c, true)));
+// Ordenar lo anterior: los contactos y negocios sin marca que el Hub reconoce, y confirmarlos o descartarlos en lote.
+api.get('/records/company/:id/marcas/ordenar', async (c) => {
+  const rec = await registroVisible(c, Number(c.req.param('id')), 'company');
+  await cambiaMarcas(c, rec);
+  return c.json(await porOrdenar(c.env.DB, c.get('ctx').user, rec.id, await pipelinesQueVe(c)));
+});
+api.post('/records/company/:id/marcas/ordenar', async (c) => {
+  const rec = await registroVisible(c, Number(c.req.param('id')), 'company');
+  await cambiaMarcas(c, rec);
+  return c.json(await ordenar(c.env.DB, c.get('ctx'), rec.id, await pipelinesQueVe(c), await c.req.json()));
+});
+// Lo de una marca: ?que=contactos, negocios o bocetos, lo que esa persona ve.
+api.get('/marcas/:marca{[0-9]+}/registros', async (c) => {
+  const m = await marcaPorId(c.env.DB, Number(c.req.param('marca'))), que = c.req.query('que'), user = c.get('ctx').user;
+  await empresaOSuGrupo(c, m.company_id);
+  const pipes = await pipelinesQueVe(c), marca = { id: m.id, nombre: m.nombre };
+  if (que === 'contactos' || que === 'negocios') return c.json({ marca, [que]: await registrosDeMarca(c.env.DB, user, m.id, que === 'contactos' ? 'contact' : 'deal', pipes) });
+  if (que !== 'bocetos') throw new HttpError(400, '`que` es contactos, negocios o bocetos.');
+  return c.json({ marca, bocetos: esMarketing(user) ? [] : await bocetosDeMarca(c.env.DB, user, m, pipes, idsUltimaVersion) });
 });
 api.get('/marcas/pendientes', async (c) => {
   const user = c.get('ctx').user;

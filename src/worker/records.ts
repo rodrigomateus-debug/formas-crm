@@ -1,4 +1,5 @@
 import { avisarAsignacion, avisarVendedoresPdv } from './avisos';
+import { deEstasMarcas, escribirMarcasDe } from './marcasTexto';
 import { conSteamboat, esGanada } from '../../web/src/cierres';
 import { nombresDeEmpresa, replicaClickup } from './produccion';
 import { controlAlGanar } from './facturar';
@@ -626,6 +627,9 @@ function marcasAEmpresaSql(db: D1Database, de: number, a: number) {
   return [
     `UPDATE logos SET principal = 0, marca_id = (SELECT q.id FROM marcas_cliente m JOIN marcas_cliente q ON q.company_id = ?2 AND q.clave = m.clave WHERE m.id = logos.marca_id)
       WHERE marca_id IN (SELECT m.id FROM marcas_cliente m ${par})`,
+    `UPDATE OR IGNORE marca_registros SET marca_id = (SELECT q.id FROM marcas_cliente m JOIN marcas_cliente q ON q.company_id = ?2 AND q.clave = m.clave WHERE m.id = marca_registros.marca_id)
+      WHERE marca_id IN (SELECT m.id FROM marcas_cliente m ${par})`,
+    `DELETE FROM marca_registros WHERE marca_id IN (SELECT m.id FROM marcas_cliente m ${par})`,
     `UPDATE marcas_cliente AS x SET estado = 'activa' WHERE x.company_id = ?2 AND EXISTS (SELECT 1 FROM marcas_cliente m WHERE m.company_id = ?1 AND m.clave = x.clave AND m.estado = 'activa')`,
     `UPDATE marcas_cliente AS x SET (imagen_key, imagen_mime, imagen_at) = (SELECT m.imagen_key, m.imagen_mime, m.imagen_at FROM marcas_cliente m WHERE m.company_id = ?1 AND m.clave = x.clave)
       WHERE x.company_id = ?2 AND x.imagen_key IS NULL AND EXISTS (SELECT 1 FROM marcas_cliente m WHERE m.company_id = ?1 AND m.clave = x.clave AND m.imagen_key IS NOT NULL)`,
@@ -712,8 +716,12 @@ export async function mergeRecords(db: D1Database, ctx: Ctx, type: ObjectType, p
     // de la otra en su grupo (grupos.ts).
     await nombresDeEmpresa(db);
     await grupoAEmpresa(db, ctx, loserId, primaryId);
-    if (lp.marcas) await escribirMarcas(db, ctx, primaryId);
+    if (lp.marcas) {
+      await escribirMarcas(db, ctx, primaryId);
+      await escribirMarcasDe(db, ctx, await deEstasMarcas(db, 'm.company_id = ?', primaryId));
+    }
   }
+  if (lp.marcas && (type === 'contact' || type === 'deal')) await escribirMarcasDe(db, ctx, [primaryId]);
   await refreshActivityDates(db, [primaryId]);
   if (type === 'contact' || type === 'company') await recalcularPropietarios(db, [primaryId]);
   return getRow(db, primaryId);

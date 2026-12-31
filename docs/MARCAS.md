@@ -39,6 +39,10 @@ El Hub **sugiere y una persona confirma**; nada se marca solo (`marcasRegistros.
 - Negocio: el nombre, el logo elegido para un producto y la marca confirmada de sus contactos.
 - Contacto: el cargo y la casilla (ana@brumal.com.ar).
 
+Medido el 30/12/2026 con 798 negocios y 629 contactos reales de 13 clientes grandes, con sus marcas ya cargadas: de 202 negocios que dicen una marca,
+182 bien, 2 a medias y 18 sin sugerencia; ninguna equivocada. De 37 contactos, 36. Lo que se escapa son abreviaturas y errores de tipeo. Los demás
+no dicen ninguna marca.
+
 A lo que se dice que no, no se vuelve a sugerir. **Ordenar lo anterior**, en la pestaña Marcas de la empresa, junta los contactos y negocios viejos con
 su marca propuesta y se confirman todos de una vez; lo destildado queda descartado. Los que no tienen ninguna pista se cuentan y se eligen en su ficha.
 

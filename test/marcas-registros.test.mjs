@@ -43,6 +43,12 @@ test('se sugiere con su motivo, nada se marca solo, y lo que se dice que no no v
   assert.deepEqual([son(d), d.sugeridas, await campo('deal', neg)], [['Brumal Sur', 'Ostral'], [], 'Brumal Sur, Ostral'], 'puede tener varias');
   const cargo = await persona('Caro', { jobtitle: 'Marketing Ostral', email: `caro.${RUN}@brumal.com.ar` }, ana, e), mail = await persona('Mia', { email: `mia.${RUN}@brumal.com.ar` }, ana, e);
   assert.deepEqual([sug(await ver('contact', cargo, ana)), sug(await ver('contact', mail, ana))], [[['Ostral', 'Por su cargo']], [['Brumal', 'Por su mail']]]);
+  // Con o sin apóstrofo y pegada a un número; y la casilla de la empresa no es la de una marca que se llama igual.
+  const f = await empresa("D'Arvel", ana);
+  await marcas(f, "Kirel's", 'Nanel', "D'Arvel");
+  const nombra = async (n) => sug(await ver('deal', await deal(n, ana, f), ana)).map((x) => x[0]).sort();
+  assert.deepEqual([await nombra('Neceser KIRELS'), await nombra('Kit kirel´s y NANEL3'), await nombra('Merch DARVEL')], [["Kirel's"], ["Kirel's", 'Nanel'], ["D'Arvel"]]);
+  assert.deepEqual(sug(await ver('contact', await persona('Eva', { email: `eva.${RUN}@darvel.com.ar` }, ana, f), ana)), []);
   // Un negocio sin nada en el nombre toma la de su contacto, si está confirmada.
   const tazas = await deal('Tazas', ana, e, mail);
   assert.deepEqual(sug(await ver('deal', tazas, ana)), []);

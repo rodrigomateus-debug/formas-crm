@@ -15,19 +15,24 @@ const corta = ({ id, nombre, imagen }: Marca): Corta => ({ id, nombre, imagen })
 const EN = '(SELECT value FROM json_each(?1))';
 const MAX_LOTE = 2000;
 
+// Como se comparan los nombres: «KIEHL´S» y «Kiehls» son lo mismo, y «Nanel3» nombra a «Nanel».
+const plano = (v: unknown) => claveMarca(String(v ?? '').replace(/['’‘´`]/g, '')).replace(/([a-z])(\d)/g, '$1 $2');
 // Las marcas nombradas en un texto. «Brumal Sur» no nombra además a «Brumal».
-export function nombradas<T extends { clave: string }>(marcas: T[], texto: unknown): T[] {
-  let t = ` ${claveMarca(texto)} `;
-  return [...marcas].sort((a, b) => b.clave.length - a.clave.length).filter((m) => {
-    if (!t.includes(` ${m.clave} `)) return false;
-    t = t.split(` ${m.clave} `).join(' | ');
+export function nombradas<T extends { nombre: string }>(marcas: T[], texto: unknown): T[] {
+  let t = ` ${plano(texto)} `;
+  return marcas.map((m) => ({ m, k: plano(m.nombre) })).sort((a, b) => b.k.length - a.k.length).filter(({ k }) => {
+    if (!k || !t.includes(` ${k} `)) return false;
+    t = t.split(` ${k} `).join(' | ');
     return true;
-  });
+  }).map(({ m }) => m);
 }
-// La casilla de la marca: ana@brumal.com.ar.
+// La casilla de la marca: ana@brumal.com.ar o ana@brumal-motos.com. Una marca que se llama como la empresa no cuenta: esa casilla es la de todos.
 const porCasilla = (marcas: Marca[], email: unknown) => {
   const d = String(email ?? '').split('@')[1]?.split('.')[0];
-  return d ? marcas.filter((m) => m.clave.replace(/ /g, '') === claveMarca(d).replace(/ /g, '')) : [];
+  if (!d) return [];
+  const junto = (v: unknown) => plano(v).replace(/ /g, ''), propias = marcas.filter((m) => !` ${plano(m.empresa)} `.includes(` ${plano(m.nombre)} `));
+  const iguales = propias.filter((m) => junto(m.nombre) === junto(d));
+  return iguales.length ? iguales : nombradas(propias, d);
 };
 
 interface Pistas { nombre: string; cargo?: unknown; email?: unknown; logos?: number[]; contactos?: Array<{ nombre: string; marcas: number[] }> }

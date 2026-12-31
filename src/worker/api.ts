@@ -155,6 +155,7 @@ import { limpiarApodo } from './apodo';
 import { configMensajes, contactoDeTarea, guardarConfigMensajes } from './tareaCliente';
 import { escribirA, sumarContactoPrincipal, vincularTarea, vinculosDeTarea } from './tareaVinculos';
 import { guardarSoloHub, soloHubConNombres } from './soloHub';
+import { corregirTipo, recalcularDeEmpresas, verTipo } from './tipoCliente';
 import { beneficioDe, cambiarBeneficio, cambiarBeneficios, guardarPersonas, quitarPersona, verBeneficios } from './beneficios';
 
 type FichaVisible = { user: User; row: RecordRow; meta: Meta };
@@ -1033,6 +1034,9 @@ async function puedeRelacionar(c: Context<App>, a: number, b: number) {
   await soloLoSuyoVentas(c, rb);
 }
 
+// Al cambiar un grupo, sus pedidos pueden cambiar de tipo de cliente (tipoCliente.ts). Va después de contestar.
+const tiposDelGrupo = (c: Context<App>, empresas: number[]) => c.executionCtx.waitUntil(recalcularDeEmpresas(c.env.DB, c.get('ctx'), empresas).catch((e) => console.error('tipo de cliente del grupo', (e as Error).message)));
+
 api.get('/grupos/empresa/:id', async (c) => {
   const id = Number(c.req.param('id'));
   await empresaVisible(c, id);
@@ -1063,6 +1067,7 @@ api.put('/grupos/empresa/:id', async (c) => {
   const b = await c.req.json<{ con?: number; modo?: Modo }>();
   await puedeRelacionar(c, id, Number(b.con));
   await cambiarModo(c.env.DB, c.get('ctx'), id, Number(b.con), b.modo as Modo);
+  tiposDelGrupo(c, [id, Number(b.con)]);
   return c.json(await vistaGrupo(c.env.DB, id, await hiddenPipelines(c.env.DB, c.get('ctx')), c.get('ctx').user));
 });
 
@@ -1072,6 +1077,7 @@ api.delete('/grupos/empresa/:id', async (c) => {
   const b = await c.req.json<{ con?: number }>();
   await puedeRelacionar(c, id, Number(b.con));
   await quitarRelacion(c.env.DB, c.get('ctx'), id, Number(b.con));
+  tiposDelGrupo(c, [id, Number(b.con)]);
   return c.json(await vistaGrupo(c.env.DB, id, await hiddenPipelines(c.env.DB, c.get('ctx')), c.get('ctx').user));
 });
 
@@ -1109,12 +1115,14 @@ api.post('/grupos/razon', async (c) => {
     if (destino.companyId !== empresa && !(destino.grupoId && destino.grupoId === antes)) {
       await puedeRelacionar(c, destino.companyId, empresa);
       await cambiarModo(DB, ctx, destino.companyId, empresa, 'junto');
+      tiposDelGrupo(c, [destino.companyId, empresa]);
     }
   } else if (antes) {
     const otra = (await grupoPorId(DB, antes))!.empresas.find((e) => e.id !== empresa);
     if (otra) {
       await puedeRelacionar(c, otra.id, empresa);
       await cambiarModo(DB, ctx, otra.id, empresa, 'aparte');
+      tiposDelGrupo(c, [otra.id, empresa]);
     }
   }
   const ahora = await grupoIdDe(DB, empresa);
@@ -1945,6 +1953,25 @@ api.put('/records/order/:id/products/tipo', async (c) => {
   const out = await cambiarTipo(c.env.DB, c.get('ctx').user, rec.id, String(b.code ?? ''), String(b.tipo ?? ''));
   await recalcularPorServicios(c.env, { ...c.get('ctx'), sourceDetail: 'Cambio de producto a servicio (o al revés)' }, rec.id, String(JSON.parse(rec.props).url_clickup ?? '').match(/\/t\/([A-Za-z0-9]+)/)?.[1]);
   return c.json(out);
+});
+
+// El tipo de cliente (tipoCliente.ts, docs/TIPO-DE-CLIENTE.md). Lo ve quien ve el pedido; lo corrige quien lo puede cambiar, menos Producción,
+// Logística y Depósito.
+const dejaTipo = async (c: Parameters<typeof puedeOc>[0], rec: Parameters<typeof puedeOc>[1]) => !esOperaciones(c.get('ctx').user) && dejaCargarOc(c, rec);
+api.get('/records/order/:id/tipo-cliente', async (c) => {
+  const rec = await pedidoDeOc(c, Number(c.req.param('id')));
+  return c.json(await verTipo(c.env.DB, c.get('ctx').user, rec.id, await dejaTipo(c, rec)));
+});
+api.put('/records/order/:id/tipo-cliente', async (c) => {
+  const rec = await pedidoDeOc(c, Number(c.req.param('id')));
+  await puedeOc(c, rec);
+  if (!(await dejaTipo(c, rec))) throw new HttpError(403, 'El tipo de cliente lo corrige quien tiene el pedido, su back office o un administrador.');
+  await corregirTipo(c.env.DB, c.get('ctx'), rec.id, await c.req.json(), async (id) => {
+    // Alcanza con verla en el listado: el caso típico es la empresa de otra comercial.
+    if (!veListadoEmpresas(c.get('ctx').user)) return empresaVisible(c, id);
+    return getRow(c.env.DB, id, 'company').then((e) => { if (e.archived) throw new HttpError(404, 'Esa empresa está borrada.'); });
+  });
+  return c.json(await verTipo(c.env.DB, c.get('ctx').user, rec.id, true));
 });
 
 // La orden de compra del cliente (ocCliente.ts). La ve quien ve el pedido; la carga y la cambia quien puede cambiar ese pedido:

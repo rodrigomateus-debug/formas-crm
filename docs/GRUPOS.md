@@ -42,7 +42,8 @@ vuelve a medirse sola (al día siguiente, con la corrida de compras). No se pier
    cliente** de cada una y los totales del grupo (`grupos.compras`). Una empresa del grupo sin compras propias toma el
    estado del grupo y queda sin números propios.
 
-Hasta la corrida siguiente, un grupo recién armado muestra el estado de antes.
+Hasta la corrida siguiente, un grupo recién armado muestra el estado de antes. El tipo de cliente de sus pedidos, en cambio, se recalcula
+en el momento ([TIPO-DE-CLIENTE.md](TIPO-DE-CLIENTE.md)).
 
 ## Quién puede
 

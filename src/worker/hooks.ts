@@ -23,6 +23,7 @@ import { anotarErrorPdf, completarId, NO_ESTA } from './facturaPdf';
 import { gmailConfig, syncAll } from './gmail';
 import { avisosConfig, correrAvisos } from './avisos';
 import { servirFotoFirmada } from './avisosEntrega';
+import { guardarComprasCliente, recalcularTodos } from './tipoCliente';
 import { aplicarCompras, empresasParaCruce, guardarHistorico, historico } from './clientes';
 import { refrescarFce } from './facturar';
 import { aplicarSaldos, aplicarTotales } from './totales';
@@ -384,6 +385,15 @@ hooks.get('/clientes/historico', async (c) => {
 hooks.put('/clientes/historico', async (c) => {
   await adminToken(c.env, c.req.raw);
   return c.json(await guardarHistorico(c.env.DB, (await c.req.json<{ rows: never[] }>()).rows));
+});
+// Cada compra, para el tipo de cliente de los pedidos (tipoCliente.ts): se cargan por período y después se recalculan de a 300.
+hooks.put('/clientes/compras', async (c) => {
+  await adminToken(c.env, c.req.raw);
+  return c.json(await guardarComprasCliente(c.env.DB, await c.req.json()));
+});
+hooks.post('/clientes/tipos', async (c) => {
+  await adminToken(c.env, c.req.raw);
+  return c.json(await recalcularTodos(c.env.DB, Number((await c.req.json<{ despues?: number }>()).despues) || 0));
 });
 hooks.post('/clientes/aplicar', async (c) => {
   await adminToken(c.env, c.req.raw);

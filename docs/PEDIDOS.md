@@ -248,6 +248,10 @@ proveedores de cada producto: en pantalla dice siempre «del cliente».
 - Un archivo del chat interno no se puede marcar: lo verían todos los que ven el pedido.
 - Desde Claude: `pedido_oc_cliente` y `pedido_detalle` (parte `oc_cliente`). Permisos en [PERFILES.md](PERFILES.md).
 
+## Tipo de cliente
+
+Si el cliente era nuevo, recuperado o ya activo cuando compró: [TIPO-DE-CLIENTE.md](TIPO-DE-CLIENTE.md).
+
 ## «Sincronizar ahora» un pedido
 
 Desde el 09/12/2026. El saldo, lo cobrado y lo por facturar llegan una vez por hora (lunes a viernes de 9 a 20,

@@ -2,6 +2,7 @@ import type { Ctx } from './env';
 import { HttpError } from './env';
 import { associate, primaryCompanyId } from './associations';
 import { createRecord, getRow } from './records';
+import { recalcularTipos } from './tipoCliente';
 
 // Razones sociales (pedido de Rodrigo del 13/11/2026). El pedido trae de Finnegans la razón social y el CUIT con que se
 // factura. Una empresa del CRM puede tener varias razones sociales; cada CUIT es de una sola empresa. La empresa del
@@ -46,6 +47,12 @@ const asociarEmpresa = (db: D1Database, ctx: Ctx, id: number, empresa: number) =
 
 // La empresa del pedido según las reglas de arriba. No crea empresas. Se puede llamar las veces que haga falta.
 export async function resolverEmpresa(db: D1Database, ctx: Ctx, orderId: number) {
+  const empresa = await resolver(db, ctx, orderId);
+  // Con su empresa (o sin ninguna) ya se sabe si el cliente es nuevo (tipoCliente.ts).
+  await recalcularTipos(db, ctx, [orderId]).catch((e) => console.error('tipo de cliente', orderId, (e as Error).message));
+  return empresa;
+}
+async function resolver(db: D1Database, ctx: Ctx, orderId: number) {
   const o = await datosDe(db, orderId);
   if (!o) return null;
   // 1. La empresa del negocio manda.

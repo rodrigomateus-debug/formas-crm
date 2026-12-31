@@ -966,6 +966,10 @@ table.grid th .col-menu:hover { background: var(--ui-line); color: var(--accent-
 .ec-recuperado { background: var(--accent-soft); color: var(--accent-ink); --dot: var(--accent-ink); }
 .ec-en-riesgo { background: var(--ui-warning-soft); color: var(--ui-warning-ink); --dot: var(--ui-warning); }
 .ec-perdido { background: var(--ui-negative-soft); color: var(--ui-negative-ink); --dot: var(--ui-negative); }
+.ec-ya-activo { background: var(--ui-positive-soft); color: var(--ui-positive-ink); --dot: var(--ui-positive); }
+.ec-no-se-sabe { background: var(--ui-surface-sunken); color: var(--ui-ink-2); --dot: var(--ui-ink-3); }
+.tipo-cliente .compras-row > :first-child { flex: none; }
+.tipo-cliente .compras-row > :last-child { text-align: right; min-width: 0; overflow-wrap: anywhere; }
 .ec-dormido { background: var(--ui-surface-sunken); color: var(--ui-ink-2); --dot: var(--ui-ink-3); }
 .compras { display: grid; gap: 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
 .compras-anios { margin-top: 2px; padding-top: 8px; border-top: 1px solid var(--line); }

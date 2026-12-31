@@ -552,16 +552,16 @@ export function StageSelect({ value, onChange, pipelineId, only }: { value: stri
 }
 
 // Buscador de registros para asociar.
-export function RecordPicker({ type, onPick, exclude = [], placeholder }: { type: ObjectType; onPick: (r: CrmRecord) => void; exclude?: number[]; placeholder?: string }) {
+export function RecordPicker({ type, onPick, exclude = [], placeholder, todas }: { type: ObjectType; onPick: (r: CrmRecord) => void; exclude?: number[]; placeholder?: string; todas?: boolean }) {
   const [q, setQ] = useState('');
   const dq = useDebounced(q, 250);
   const [res, setRes] = useState<CrmRecord[]>([]);
   useEffect(() => {
     let alive = true;
-    http<{ results: CrmRecord[] }>('GET', `/records/${type}${qs({ q: dq, limit: 8, sort: dq ? 'name' : undefined, dir: 'asc' })}`)
+    http<{ results: CrmRecord[] }>('GET', `/records/${type}${qs({ q: dq, limit: 8, sort: dq ? 'name' : undefined, dir: 'asc', listado: todas ? 1 : undefined })}`)
       .then((r) => alive && setRes(r.results)).catch(() => {});
     return () => { alive = false; };
-  }, [dq, type]);
+  }, [dq, type, todas]);
   return (
     <div className="stack">
       <div className="search"><Icon name="search" /><input className="input" autoFocus placeholder={placeholder ?? `Buscar ${OBJECTS[type].plural.toLowerCase()}…`} value={q} onChange={(e) => setQ(e.target.value)} /></div>

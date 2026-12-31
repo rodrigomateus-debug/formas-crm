@@ -18,6 +18,7 @@ import { Actividad, CampoMovil, Datos, EditarDato, ElegirEmpresa, Registrar, Tar
 import { Fallo, useCarga, useCerrarConAtras, usePuedeEscribir } from './base';
 import { siGano } from '../Chispin';
 import { OcClienteCard } from '../pages/OcCliente';
+import { TipoClienteCard } from '../pages/TipoCliente';
 import { ProductosPedido, type OrderProducts } from '../pages/ProductosPedido';
 import { claveEmpresas } from '../pages/Bocetos';
 
@@ -510,6 +511,7 @@ function DetallePedido({ r, a, empresa }: { r: CrmRecord; a: Assoc; empresa?: Cr
     <>
       <ProductosPedido key={r.id} recordId={r.id} empresas={claveEmpresas(a)} max={5}
         res={{ data: items.datos, loading: !items.datos && !items.error, error: items.error, reload: items.recargar }} />
+      <TipoClienteCard key={`tc${r.id}`} record={r} />
       <OcClienteCard key={`oc${r.id}`} recordId={r.id} />
       {entrega.length > 0 && (
         <section className="m-sec" aria-label="Entrega">

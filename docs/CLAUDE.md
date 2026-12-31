@@ -159,6 +159,7 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   recuadro Facturación), `negocio_datos_para_facturar`, `facturar_pedido` (pedir, responder al agente, pedir cambios,
   urgente, aprobar, cancelar), `razon_social_pedido`, `direcciones_pedido`,
   `pedido_producto_tipo` (pasar un renglón a servicio o a producto; solo administradores),
+  `pedido_tipo_cliente` (si el cliente era nuevo, recuperado o ya activo, y corregirlo: [TIPO-DE-CLIENTE.md](TIPO-DE-CLIENTE.md)),
   `pedido_np_proveedor` (el NP del proveedor: uno general y uno por producto, que le gana al general; Marketing y Depósito no lo cargan; se ve con
   `pedido_detalle` partes `np_proveedor` y en `produccion`, `cronograma_semana` y `deposito_dia`) y
   `pedido_sincronizar` («Sincronizar ahora» con Finnegans: si está pago, saldo, facturas y remito; mismo límite de 5 minutos) y

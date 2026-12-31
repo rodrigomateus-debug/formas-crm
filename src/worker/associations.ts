@@ -3,6 +3,7 @@ import { visibleSql } from './alcance';
 import { HttpError, now } from './env';
 import { getRow, rowToRecord, refreshActivityDates, type RecordRow } from './records';
 import { heredarRelacion } from './relacion';
+import { recalcularTipos } from './tipoCliente';
 
 // Cada asociación se guarda en los dos sentidos (A→B y B→A) para leer rápido desde cualquier lado.
 export async function associate(db: D1Database, ctx: Ctx, aId: number, bId: number, opts: { label?: string | null; primary?: boolean } = {}) {
@@ -47,7 +48,11 @@ export async function associate(db: D1Database, ctx: Ctx, aId: number, bId: numb
   if (primary && (a.object_type === 'contact' || b.object_type === 'contact') && (a.object_type === 'company' || b.object_type === 'company')) {
     await heredarRelacion(db, ctx, a.object_type === 'contact' ? a : b, a.object_type === 'company' ? a : b);
   }
+  const elPedido = a.object_type === 'order' ? a : b.object_type === 'order' ? b : null;
+  if (elPedido && (a.object_type === 'company' || b.object_type === 'company' || pedido)) await tipoDe(db, ctx, [elPedido.id]);
 }
+// Con otra empresa u otro negocio puede cambiar el tipo de cliente del pedido.
+const tipoDe = (db: D1Database, ctx: Ctx, ids: number[]) => recalcularTipos(db, ctx, ids).catch((e) => console.error('tipo de cliente', ids, (e as Error).message));
 
 export async function dissociate(db: D1Database, ctx: Ctx, aId: number, bId: number) {
   const ts = now();
@@ -56,6 +61,7 @@ export async function dissociate(db: D1Database, ctx: Ctx, aId: number, bId: num
     db.prepare("INSERT INTO changes (record_id, prop, old_value, changed_at, user_id, source) VALUES (?, 'association', ?, ?, ?, ?)")
       .bind(aId, String(bId), ts, ctx.user.id, ctx.source),
   ]);
+  await tipoDe(db, ctx, [aId, bId]);
 }
 
 // `user`: quien mira; en el perfil Ventas, solo los asociados que ve (por ejemplo, en una empresa, sus negocios y no los

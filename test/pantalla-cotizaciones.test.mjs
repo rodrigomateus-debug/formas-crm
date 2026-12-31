@@ -100,11 +100,25 @@ test('cotizaciones de formas.shop en la pantalla', browser ? {} : { skip: 'sin C
   for (const link of ['https://formas.shop/app/order-cotization/detail/9', 'http://otra.com']) {
     await call('POST', '/hooks/stp/cotizaciones', { id: `${RUN}-p`, comercial: mail, negocio: 900000001, cliente: 'Café del Puerto S.R.L.', link, productos: botella([30, 100]) }, { authorization: `Bearer ${prueba}` });
   }
+  // Con la de verdad: una que sigue sin entrar (dos intentos), un PDF suelto y una que después entró bien.
+  const rech = { id: `${RUN}-r`, numero: '2501', cliente: 'Café del Puerto', productos: botella([100]) };
+  for (const estado of ['pedido', 'pedido']) await manda({ ...rech, estado });
+  await fetch(`${CRM}/hooks/stp/cotizaciones/${RUN}-suelto/pdf`, { method: 'POST', headers: { authorization: `Bearer ${clave}`, 'content-type': 'application/pdf' }, body: '%PDF-1.4 inventado' });
+  await manda({ ...rech, id: `${RUN}-r2`, numero: '2502', link: 'http://otra.com' });
+  await manda({ ...rech, id: `${RUN}-r2`, numero: '2502' });
   const a = await abrir(null);
   await a.goto(`${CRM}/settings?tab=integrations`);
   const cfg = a.locator('.panel', { hasText: 'La tienda le pide al Hub' }).last();
   await cfg.getByText(`tienda.${RUN}@formas.ar`).waitFor();
-  const envios = cfg.locator('.cot-envio');
+  const rechazada = cfg.locator('.cot-clave', { hasText: 'Cotización N° 2501' }).first();
+  await rechazada.waitFor();
+  assert.match(await rechazada.innerText(), /2 veces[\s\S]*vigente o anulada[\s\S]*No entra hasta que se corrija/);
+  await cfg.getByText(`PDF de la cotización N° ${RUN}-suelto`).waitFor();
+  assert.equal(await cfg.getByText('Cotización N° 2502').isVisible(), false, 'la que entró queda plegada');
+  await cfg.getByText(/después de un rechazo/).click();
+  await cfg.getByText('Cotización N° 2502').first().waitFor();
+  assert.match(await cfg.innerText(), /Entró bien después/);
+  const envios = cfg.locator('.cot-envio', { hasText: 'Lo que contestó el Hub' });
   await envios.nth(1).waitFor();
   assert.match(await envios.nth(0).innerText(), /Cotización · .* · con error \(400\)/);
   assert.match(await envios.nth(1).innerText(), /recibido bien/);
@@ -112,6 +126,9 @@ test('cotizaciones de formas.shop en la pantalla', browser ? {} : { skip: 'sin C
   await envios.nth(0).getByText('"campo": "link"').waitFor();
   await cfg.scrollIntoViewIfNeeded();
   if (CAPTURAS) await cfg.screenshot({ path: `${CAPTURAS}/3-configuracion.png` });
+  await a.setViewportSize({ width: 390, height: 844 });
+  assert.ok(await cfg.evaluate((x) => x.scrollWidth <= x.clientWidth + 1), 'entra en el celular');
+  if (CAPTURAS) await cfg.screenshot({ path: `${CAPTURAS}/4-configuracion-celular.png` });
   await cfg.getByRole('button', { name: 'Crear clave de prueba' }).click();
   await cfg.getByText(/^fstp_prueba_/).waitFor();
   assert.deepEqual(a.errores, []);

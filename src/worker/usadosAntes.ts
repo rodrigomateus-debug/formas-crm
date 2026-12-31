@@ -5,7 +5,8 @@ import { asignacionesDe, normArchivo, type BocetoBase, type LogoElegidoBase, typ
 import { idsUltimaVersion, sinVersion } from './bocetos';
 import { escribir } from './conversacion';
 import { empresaDe } from './logos';
-import { JUNTAS } from './marcas';
+import { JUNTAS, marcasDe } from './marcas';
+import { marcasDeBocetos, marcasDeRegistros, nombradas } from './marcasRegistros';
 
 // «Usados antes» (Ro, 21/12/2026): en un pedido o negocio, los logos y bocetos que ya se hicieron para esa empresa, del más
 // nuevo al más viejo. Son sugerencias: no se aplican solos. Al elegir uno entra a la conversación como un adjunto más (apunta
@@ -20,10 +21,11 @@ export interface Usado {
   clave: string; tipo: 'logo' | 'boceto'; id: number; nombre: string; archivo: string; mime: string | null; size: number | null;
   vista: 'pdf' | 'svg' | 'imagen' | null; curvas: string | null; url: string; producto: string | null; fecha: string;
   de: { id: number; type: string; nombre: string } | null; en_este: boolean;
+  marcas: string[];   // de qué marcas del cliente es (docs/MARCAS.md); primero van los de la marca de este pedido o negocio
   en_uso: string[];   // los productos de este pedido o negocio que lo tienen hoy
   estado: string | null; con_cliente: string | null; version: number | null;   // de un boceto (bocetos.ts); en el resto, null
 }
-type Fila = Omit<Usado, 'de' | 'en_este' | 'en_uso' | 'url' | 'clave'> & { fuente: 'logo' | 'boceto' | 'adjunto'; de_id: number | null; de_type: string | null; de_nombre: string | null; drive_id: string | null };
+type Fila = Omit<Usado, 'marcas' | 'de' | 'en_este' | 'en_uso' | 'url' | 'clave'> & { fuente: 'logo' | 'boceto' | 'adjunto'; de_id: number | null; de_type: string | null; de_nombre: string | null; drive_id: string | null; marca_id?: number | null; codigo?: string | null };
 
 const POR_FUENTE = 200;
 const MAX = 60;
@@ -40,7 +42,7 @@ async function filas(db: D1Database, ctx: Ctx, rec: { id: number }, company: num
   const otros = `${suyos} AND x.from_id != ?2`;
   const [logos, bocetos, adjuntos] = await db.batch([
     // De un logo, el último uso: el último producto para el que se eligió o, si no, cuando se subió.
-    db.prepare(`SELECT l.id, l.etiqueta, l.nombre AS archivo, l.mime, l.size, l.vista, l.curvas, l.drive_id, COALESCE(u.updated_at, l.created_at) AS fecha,
+    db.prepare(`SELECT l.id, l.etiqueta, l.nombre AS archivo, l.mime, l.size, l.vista, l.curvas, l.drive_id, l.marca_id, COALESCE(u.updated_at, l.created_at) AS fecha,
         r.id AS de_id, r.object_type AS de_type, r.name AS de_nombre
       FROM logos l
       LEFT JOIN producto_logos u ON u.rowid = (SELECT p.rowid FROM producto_logos p WHERE p.logo_id = l.id ORDER BY p.updated_at DESC LIMIT 1)
@@ -61,7 +63,7 @@ async function filas(db: D1Database, ctx: Ctx, rec: { id: number }, company: num
   const nada = { producto: null, estado: null, con_cliente: null, version: null };
   const todas: Fila[] = [
     ...(logos.results as L[]).map(({ etiqueta, ...l }): Fila => ({ ...l, fuente: 'logo', tipo: 'logo', nombre: etiqueta || sinExtension(l.archivo), ...nada })),
-    ...(bocetos.results as B[]).map(({ codigo, producto_nombre, ...b }): Fila => ({ ...b, fuente: 'boceto', tipo: 'boceto', nombre: sinExtension(b.archivo), vista: vistaDe(b.mime), curvas: null, producto: producto_nombre || codigo })),
+    ...(bocetos.results as B[]).map(({ codigo, producto_nombre, ...b }): Fila => ({ ...b, codigo, fuente: 'boceto', tipo: 'boceto', nombre: sinExtension(b.archivo), vista: vistaDe(b.mime), curvas: null, producto: producto_nombre || codigo })),
     ...(adjuntos.results as A[]).filter((a) => esLogo(a.archivo) || esBoceto(a.archivo))
       .map((a): Fila => ({ ...a, fuente: 'adjunto', tipo: esBoceto(a.archivo) ? 'boceto' : 'logo', nombre: sinExtension(a.archivo), vista: vistaDe(a.mime), curvas: null, ...nada })),
   ];
@@ -82,9 +84,9 @@ async function filas(db: D1Database, ctx: Ctx, rec: { id: number }, company: num
 export async function usadosAntes(db: D1Database, ctx: Ctx, rec: { id: number; object_type: string }) {
   if (!['order', 'deal'].includes(rec.object_type)) throw new HttpError(400, 'Los logos y bocetos anteriores se ven en un pedido o negocio.');
   const company = await empresaDe(db, rec);
-  if (!company) return { company_id: null, empresa: null, items: [] as Usado[], sugerir: false, origenes: new Map<string, Fila>() };
+  if (!company) return { company_id: null, empresa: null, items: [] as Usado[], primero: [] as string[], sugerir: false, origenes: new Map<string, Fila>() };
   const [emp, bs, ls, as, rs] = await db.batch([
-    db.prepare('SELECT name FROM records WHERE id = ?').bind(company),
+    db.prepare('SELECT name, (SELECT name FROM records WHERE id = ?2) AS de FROM records WHERE id = ?1').bind(company, rec.id),
     db.prepare('SELECT id, record_id, nombre, size, producto, producto_nombre, estado, cliente FROM bocetos WHERE record_id = ? AND archived = 0').bind(rec.id),
     db.prepare('SELECT l.nombre, l.size, pl.producto FROM producto_logos pl JOIN logos l ON l.id = pl.logo_id AND l.archived = 0 WHERE pl.record_id = ?').bind(rec.id),
     db.prepare(`SELECT a.nombre, a.size FROM mensaje_adjuntos a JOIN mensajes m ON m.id = a.mensaje_id AND m.borrado_at IS NULL AND m.interno = 0 WHERE a.record_id = ?`).bind(rec.id),
@@ -103,6 +105,13 @@ export async function usadosAntes(db: D1Database, ctx: Ctx, rec: { id: number; o
   const enUso = asignacionesDe(todas.map((f, i) => ({ id: i, nombre: f.archivo, size: f.size })), propios.filter((b) => vigentes.has(b.id) && esta(b.producto)), elegidos.filter((l) => esta(l.producto)), renglones);
   // El mismo archivo en varios productos lleva en cada uno su número de versión: va el mayor.
   const version = (f: Fila) => (f.version == null ? null : Math.max(f.version, ...todas.filter((x) => !viejas.has(x) && x.de_id === f.de_id && x.drive_id && x.drive_id === f.drive_id).map((x) => x.version ?? 0)));
+  // De qué marca es cada uno. Primero van los de la marca de este registro: la que tiene puesta o, si no, la que nombra.
+  const marcas = await marcasDe(db, company);
+  const deBocetos = marcas.length ? await marcasDeBocetos(db, todas.filter((f) => f.fuente === 'boceto' && f.de_id).map((f) => ({ id: f.id, record_id: f.de_id!, producto: f.codigo ?? null, producto_nombre: f.producto, nombre: f.archivo }))) : new Map<number, Array<{ id: number; nombre: string }>>();
+  const marcasDeFila = (f: Fila) => (!marcas.length ? [] : f.fuente === 'boceto' ? deBocetos.get(f.id) ?? [] : f.marca_id ? marcas.filter((m) => m.id === f.marca_id) : nombradas(marcas, `${f.nombre} | ${f.archivo}`)).map((m) => m.nombre);
+  const dichas = marcas.length ? (await marcasDeRegistros(db, [rec.id])).get(rec.id) ?? [] : [];
+  const puestas = marcas.filter((m) => dichas.includes(m.id));
+  const primero = (puestas.length ? puestas : nombradas(marcas, (emp.results[0] as { de: string | null } | undefined)?.de)).map((m) => m.nombre);
   const vistos = new Set<string>();
   const items: Usado[] = [];
   const origenes = new Map<string, Fila>();
@@ -116,15 +125,16 @@ export async function usadosAntes(db: D1Database, ctx: Ctx, rec: { id: number; o
     if (viejas.has(f) || (f.fuente === 'adjunto' && claves.some((k) => superadas.has(k))) || claves.some((k) => vistos.has(k))) continue;
     claves.forEach((k) => vistos.add(k));
     items.push({
-      clave, tipo: f.tipo, id: f.id, nombre: f.nombre, archivo: f.archivo, mime: f.mime, size: f.size, vista: f.vista, curvas: f.curvas,
+      clave, tipo: f.tipo, id: f.id, nombre: f.nombre, archivo: f.archivo, mime: f.mime, size: f.size, vista: f.vista, curvas: f.curvas, marcas: marcasDeFila(f),
       url: f.fuente === 'logo' ? `/api/logos/${f.id}/archivo` : f.fuente === 'boceto' ? `/api/bocetos/${f.id}/archivo` : `/api/mensaje-adjuntos/${f.id}`,
       producto: f.producto, fecha: f.fecha, de: f.de_id && f.de_id !== rec.id ? { id: f.de_id, type: f.de_type!, nombre: f.de_nombre! } : null,
       en_este: aca.has(claves[0]), en_uso: [...new Set((enUso[i] ?? []).filter((x) => x.como === f.tipo).map((x) => x.producto_nombre))],
       estado: f.estado, con_cliente: f.con_cliente, version: version(f),
     });
   }
-  items.sort((x, y) => y.fecha.localeCompare(x.fecha));
-  return { company_id: company, empresa: (emp.results[0] as { name: string } | undefined)?.name ?? null, items, origenes,
+  const suyo = (u: Usado) => Number(u.marcas.some((m) => primero.includes(m)));
+  items.sort((x, y) => suyo(y) - suyo(x) || y.fecha.localeCompare(x.fecha));
+  return { company_id: company, empresa: (emp.results[0] as { name: string } | undefined)?.name ?? null, primero: items.some(suyo) ? primero : [], items, origenes,
     // Con el pedido todavía sin logo ni boceto, la conversación muestra los últimos arriba del cuadro de escribir.
     sugerir: items.length > 0 && !bs.results.length && !ls.results.length && !items.some((i) => i.en_este) };
 }

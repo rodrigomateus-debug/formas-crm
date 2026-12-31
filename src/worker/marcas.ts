@@ -3,6 +3,7 @@ import { HttpError, now } from './env';
 import { suyoSql } from './alcance';
 import { bajarArchivo } from './drive';
 import { escribirMarcas } from './records';
+import { deEstasMarcas, escribirMarcasDe } from './marcasTexto';
 import { candidatas, claveMarca, type EmpresaParaProponer, type TextoDeEmpresa } from './marcasPropuestas';
 
 // Marcas del cliente (docs/MARCAS.md): las unidades de negocio de una misma empresa, con sus logos y su imagen. Se ven en todas las empresas
@@ -103,7 +104,11 @@ export async function cambiarMarcas(db: D1Database, ctx: Ctx, companyId: number,
   if (si.length) stmts.push(infoSql(db, ctx, companyId, si, 'agregado', 1));
   if (no.length) stmts.push(infoSql(db, ctx, companyId, no, 'descartado', -1));
   if (stmts.length) await db.batch(stmts);
-  if (agregar.length) await escribirMarcas(db, ctx, companyId);
+  if (agregar.length) {
+    await escribirMarcas(db, ctx, companyId);
+    // Una marca que se había quitado vuelve con sus contactos y negocios.
+    await escribirMarcasDe(db, ctx, await deEstasMarcas(db, 'm.company_id = ? AND m.clave IN (SELECT value FROM json_each(?))', companyId, JSON.stringify(agregar.map(claveMarca))));
+  }
 }
 
 export async function renombrarMarca(db: D1Database, ctx: Ctx, m: Fila, nombre: unknown) {
@@ -115,6 +120,7 @@ export async function renombrarMarca(db: D1Database, ctx: Ctx, m: Fila, nombre: 
     db.prepare('UPDATE marcas_cliente SET nombre = ?, clave = ?, updated_at = ? WHERE id = ?').bind(n, clave, now(), m.id),
   ]);
   await escribirMarcas(db, ctx, m.company_id);
+  await escribirMarcasDe(db, ctx, await deEstasMarcas(db, 'm.id = ?', m.id));
 }
 
 // Un principal por empresa y por marca. Si quedó más de uno, el más viejo; si no quedó ninguno, el logo más nuevo.
@@ -125,7 +131,8 @@ export const unPrincipalSql = (donde: string) => [
     AND q.archived = 0 AND (q.principal = 1 OR q.created_at > logos.created_at OR (q.created_at = logos.created_at AND q.id > logos.id)))`,
 ];
 
-// Quitar una marca: deja de ofrecerse y sus logos vuelven a los generales de su empresa. Agregarla de nuevo la recupera con su imagen.
+// Quitar una marca: deja de ofrecerse y sus logos vuelven a los generales de su empresa. Agregarla de nuevo la recupera con su imagen y sus
+// contactos y negocios.
 export async function quitarMarca(db: D1Database, ctx: Ctx, m: Fila) {
   const { results } = await db.prepare('SELECT DISTINCT company_id FROM logos WHERE marca_id = ?').bind(m.id).all<{ company_id: number }>();
   const ids = results.map((x) => Number(x.company_id)).join(',');
@@ -135,6 +142,7 @@ export async function quitarMarca(db: D1Database, ctx: Ctx, m: Fila) {
     ...(ids ? unPrincipalSql(`company_id IN (${ids}) AND marca_id IS NULL`).map((q) => db.prepare(q)) : []),
   ]);
   await escribirMarcas(db, ctx, m.company_id);
+  await escribirMarcasDe(db, ctx, await deEstasMarcas(db, 'm.id = ?', m.id));
 }
 
 // ---------- La imagen (Ro, 30/12/2026: «que se le pueda subir un logo a la marca en png y que se muestre en vez del nombre») ----------

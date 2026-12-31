@@ -177,6 +177,9 @@ curl -X POST -H "Authorization: Bearer $CLAVE" -H "Content-Type: application/pdf
 
 - Con la clave de prueba: Configuración → Integraciones, «Últimos envíos de prueba» (o `stp_pruebas` en el conector), muestra el JSON que llegó y
   lo que se contestó. Se guardan los últimos 100, hasta 7 días. Con la de verdad, el cuerpo no se guarda.
+- Con la clave de verdad, ahí mismo «Rechazadas en los últimos 30 días» (o `stp_rechazos`): qué cotización o PDF no se aceptó, por qué y si
+  después entró. No guarda lo que traía. No aparece lo que se corta antes: una clave mala o apagada (401) y el freno de pedidos por
+  minuto; ni, a veces, un rechazo por base ocupada, porque tampoco se lo pudo anotar.
 
 - En el negocio queda la tarjeta «Cotizaciones de formas.shop» con el link, el PDF, los productos y las versiones, una nota en la
   actividad y «Cotización adjuntada al negocio» en Sí.

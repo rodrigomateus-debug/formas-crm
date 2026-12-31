@@ -135,7 +135,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   Logística, Producción y admin; Ventas mira la semana, anota en la entrega de sus pedidos y ve sus remitos de entrega;
   Marketing no lo tiene.
 - **Marcas del cliente** ([MARCAS.md](MARCAS.md), beta): `marcas_ver` (las de una empresa o lo que falta confirmar), `marcas_cambiar` (agregar, confirmar, descartar, proponer,
-  renombrar o quitar), `marcas_imagen` y `logo_cambiar` con `marca_id`.
+  renombrar o quitar), `marcas_imagen` y `logo_cambiar` con `marca_id`. La de un contacto o negocio: `marca_de_registro`; muchos juntos, `marcas_ordenar`; todo lo de una
+  marca, `marcas_ver` con `marca_id` y `que`. `bocetos_buscar` y `usados_antes` dicen de qué marca es cada uno.
 - **Información de las empresas** ([INFORMACION-EMPRESAS.md](INFORMACION-EMPRESAS.md), beta): `investigacion_empezar` (qué buscar y qué ya se sabe), `investigacion_guardar`, `investigacion_ver` e
   `investigacion_cambiar` (descartar, me sirvió, restaurar, aceptar una marca, anotar la tarea). La búsqueda diaria: `investigacion_hoy` (la llama la tarea
   programada de cada uno), `investigacion_diaria` (cómo viene) e `investigacion_diaria_cambiar` (prender, apagar, cuántas por día); Marketing no. Los perfiles comerciales y los administradores; cambia quien puede cambiar la empresa.
@@ -175,7 +176,7 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   negocio, o las que esperan uno), `cotizacion_shop_vincular` (ponerla en un negocio, sacarla o descartarla),
   `cotizacion_shop_monto` (qué opciones son el monto del negocio), `negocio_productos_cotizados` (qué se cotizó y qué se vendió),
   `negocio_producto_vendido` (contestarlo cuando el pedido no alcanza) y, para
-  administradores, `stp_config`, `stp_pruebas` (lo que mandó la tienda con la clave de prueba), `stp_clave_activa` y `stp_mail_persona`. Crear una clave se hace solo en la pantalla, porque
+  administradores, `stp_config`, `stp_pruebas` (lo que mandó la tienda con la clave de prueba), `stp_rechazos` (lo que no se aceptó con la de verdad y por qué), `stp_clave_activa` y `stp_mail_persona`. Crear una clave se hace solo en la pantalla, porque
   se muestra una única vez.
 - **Charla semanal con la IA** (`charlasMcp.ts`, [CHARLAS.md](CHARLAS.md)): `charlas`, `charla` (agenda, transcripción,
   resumen y propuestas), `charla_rearmar_agenda`, `charla_propuesta` (aprobar con correcciones o descartar),

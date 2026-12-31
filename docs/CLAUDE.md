@@ -76,7 +76,7 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
 - **Vínculos de las tareas** (`tareaClienteMcp.ts`): `tarea_vinculos` (por tipo con datos, sugeridos y a quién se le escribe)
   y `tarea_vincular` (`agregar`, `quitar`, `escribir_a`). `create_task` suma el contacto del pedido salvo `sumar_contacto: false`.
 - **Menú lateral** (`menuMcp.ts`): `menu_lateral` (cómo lo ve el usuario: grupos, orden y ocultas) y `menu_lateral_guardar`
-  (orden u ocultos de un grupo, o `volver_a_como_viene`). Cada uno solo el suyo y solo secciones de su perfil.
+  (orden u ocultos de un grupo, `volver_a_como_viene`, o `solo_iconos` para achicar la barra a los íconos). Cada uno solo el suyo y solo secciones de su perfil.
 - **Prioridades** (`bandejaMcp.ts`, [PRIORIDADES.md](PRIORIDADES.md)): `bandeja` (los pendientes de cada uno por semáforo,
   con la acción recomendada), `bandeja_posponer` (mueve el vencimiento de la tarea: `manana`, `lunes` o una fecha),
   `bandeja_resolver` (completa la tarea), `bandeja_borrador` (Claude escribe el mail al cliente) y `bandeja_mandar` (lo manda desde la

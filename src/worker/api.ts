@@ -136,7 +136,7 @@ import { eosReunionApi } from './eosReunion';
 import { guardarNp, npDelPedido, puedeCargarNp } from './npproveedor';
 import { cargarOc, filaOc, numerarOc, ocsDelPedido, quitarOc, servirOc } from './ocCliente';
 import { otrosHubs } from './otrosHubs';
-import { grupoDe, guardarPrefMenu, leerPrefMenu, prefMenuDe, menuDe, validarPrefGrupo } from './menu';
+import { grupoDe, guardarPrefMenu, guardarSoloIconos, leerPrefMenu, leerSoloIconos, prefMenuDe, menuDe, soloIconosDe, validarPrefGrupo } from './menu';
 import { crearMuestra, editarMuestra, listarMuestras, moverMuestras, propuestaViaje, verMuestra } from './muestras';
 import { archivoDeRemito, cambiarTipoRemito, remitoPorId, asignarRenglon, calcularEntrega, finalizarEntrega, recalcularEntrega, guardarRemito, itemsDe, leerPendientes, leerRemito, puedeFinalizar, remitoPublico, remitosDelPedido, remitosParaRevisar, remitosRevisados, revisarRemito } from './remitos';
 import { avisarPedidosNuevos, recordarSinAvanzar } from './produccionAvisos';
@@ -421,6 +421,7 @@ api.get('/meta', async (c) => {
     presencia: await presenciaPara(c.env, c.get('ctx')),
     // Los pedidos vienen de Finnegans (pedidosAMano.ts): sin la llave nadie ve «Crear pedido».
     crea_pedidos: permiteCrearPedidos(modoPedidos(prefs.pedidos), c.get('ctx')),
+    menu_solo_iconos: soloIconosDe(prefs.menu),
     // Empresas: ve todas y de quién es cada una, y las que no son de su perfil, en resumen (alcance.ts).
     listado_empresas: veListadoEmpresas(me),
     // Los Hubs de las otras empresas del grupo, para pasar de uno a otro.
@@ -433,7 +434,13 @@ api.get('/meta', async (c) => {
 // El menú como lo ve quien pide: los grupos y las secciones que su perfil permite, en su orden y con las que ocultó.
 api.get('/menu', async (c) => {
   const me = c.get('ctx').user;
-  return c.json({ grupos: menuDe(me, await leerPrefMenu(c.env.DB, me.id)) });
+  return c.json({ grupos: menuDe(me, await leerPrefMenu(c.env.DB, me.id)), solo_iconos: await leerSoloIconos(c.env.DB, me.id) });
+});
+// Achica la barra a solo los íconos, o vuelve a mostrar los nombres: {solo_iconos: true}. No toca el orden ni lo oculto.
+api.put('/menu', async (c) => {
+  const b = await c.req.json<{ solo_iconos?: unknown } | null>().catch(() => null);
+  await guardarSoloIconos(c.env.DB, c.get('ctx').user.id, b?.solo_iconos);
+  return c.json({ ok: true, solo_iconos: b?.solo_iconos });
 });
 // Guarda el orden y lo oculto de un grupo: {orden: ['orders', 'deals', …], ocultos: ['companies']}. Solo secciones de ese
 // grupo que el perfil deja ver; esconder no cambia permisos. Es de cada uno (también para «Solo mira»: no toca datos).

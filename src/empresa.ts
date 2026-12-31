@@ -33,6 +33,7 @@ export interface Empresa {
   utmSource: string;
   colores: { principal: string; acento: string; boton: string; suave: string };   // suave: el fondo claro de una sección
   logoHub: string;            // en el menú del Hub y en el ingreso; se sirve desde web/public
+  simboloHub: string;         // el logo sin palabras y sin fondo, para el menú achicado a los íconos
   faviconHub: { ruta: string; tipo: string };
   iconos: string;             // carpeta de los íconos de la app instalada (hub-192.png…) y su manifiesto
   logoClaro: string;          // sobre el color principal; se sirve desde web/visor/public
@@ -57,6 +58,7 @@ export const EMPRESAS: Record<ClaveEmpresa, Empresa> = {
     utmSource: 'formas_hub',
     colores: { principal: '#000085', acento: '#8cc63f', boton: '#000085', suave: '#eef6e4' },
     logoHub: '/formas-logo-white.png',
+    simboloHub: '/hub-simbolo.svg',
     faviconHub: { ruta: '/formas-favicon.svg', tipo: 'image/svg+xml' },
     iconos: '/',
     logoClaro: '/d/formas-logo-white.png',
@@ -78,6 +80,7 @@ export const EMPRESAS: Record<ClaveEmpresa, Empresa> = {
     // Los del manual de marca. El celeste (#02a9f4) va de acento: con texto blanco encima se lee poco.
     colores: { principal: '#34485e', acento: '#02a9f4', boton: '#016b9c', suave: '#e6f6fe' },
     logoHub: '/soutex/logo.png',
+    simboloHub: '/soutex/favicon.png',
     faviconHub: { ruta: '/soutex/favicon.png', tipo: 'image/png' },
     iconos: '/soutex/',
     logoClaro: '/d/soutex-logo.png',

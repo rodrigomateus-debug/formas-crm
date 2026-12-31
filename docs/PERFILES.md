@@ -482,6 +482,17 @@ grupo como siempre (`MenuLateral.tsx`, `src/worker/menu.ts`, tabla `menu_usuario
 - **Claude**: `menu_lateral` y `menu_lateral_guardar` (con `volver_a_como_viene`), por las mismas rutas.
 - La versión celular tiene su propio menú y no cambia.
 
+### La barra achicada a solo los íconos (31/12/2026)
+
+El botón del pie del menú lateral deja solo los íconos; el mismo botón vuelve a mostrar los nombres. Al pasar el mouse por un ícono se
+ve su nombre, y los números de lo pendiente siguen a la vista. El orden, lo oculto y el ⋯ de cada grupo andan igual.
+
+- **Quién**: todos los perfiles y roles (también «Solo mira»), cada uno solo su barra. Se guarda en el servidor, en la misma fila de
+  `menu_usuario` (`PUT /api/menu`, `solo_iconos`), aparte de los grupos: «Volver a como viene» no la agranda. Mirando «Ver como», cambia
+  en pantalla y no se guarda.
+- **Claude**: `menu_lateral` lo dice y `menu_lateral_guardar` lo cambia (`solo_iconos`); «Solo mira» lo cambia solo desde la pantalla.
+- En la versión celular y en ventanas angostas (hasta 860 px) el menú se abre encima y no cambia.
+
 ### Escribirle al cliente desde las tareas de reseñas y fotos (17/12/2026)
 
 - **Quién lo ve**: quien ve la tarea (los mismos permisos de siempre de Tareas). Los datos del cliente (celular, mail) salen

@@ -10,6 +10,7 @@ import { ErrorPantalla } from './ErrorPantalla';
 import './instalar'; // service worker y «Instalar el Hub en la compu» (docs/ESCRITORIO.md)
 import './styles.css';
 import './pantallaChica.css'; // notebooks de 14 pulgadas o menos
+import './menuIconos.css'; // la barra lateral achicada a solo los íconos
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

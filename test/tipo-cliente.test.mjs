@@ -124,6 +124,20 @@ test('la subempresa de un grupo que ya atendíamos: al armar el grupo pasa a «Y
   await hasta(async () => (await props(id)).tipo_de_cliente === 'Nuevo', 'no se recalculó al separarlas');
 });
 
+// 31/12/2026: el grupo estaba armado, pero sus pedidos sin empresa asociada salían «Nuevo».
+test('un pedido sin empresa asociada llega por su CUIT a la empresa y a su grupo', async () => {
+  const n = (x) => `27${cuit(x).slice(2)}`;
+  const madre = await empresa('Inmobiliaria Madre', { cuit: n(1) }), hija = await empresa('Shopping Hija', { cuit: n(2) });
+  await ok('PUT', `/grupos/empresa/${madre}`, { con: hija, modo: 'junto' });
+  const id = await pedido(null, hace(5), { cliente_clickup: `Shopping ${RUN}` }), propio = await pedido(null, hace(3), { cliente_clickup: `Shopping ${RUN}` });
+  const clave = async (x) => (await props(x)).pedido_finnegans, compra = (c, fecha, x, cliente) => ({ clave: c, fecha, cuit: n(x), cliente: `${cliente} ${RUN}` });
+  await cargar([compra(await clave(id), hace(5), 2, 'SHOPPING HIJA'), compra(await clave(propio), hace(3), 2, 'SHOPPING HIJA'), compra(`H m1 ${RUN}`, hace(40), 1, 'INMOBILIARIA MADRE')], hace(50));
+  await ok('POST', '/hooks/clientes/tipos', { despues: id - 1 }, H);
+  const p = await props(id), q = await props(propio);
+  assert.deepEqual([p.tipo_de_cliente, p.compra_anterior, p.compra_anterior_de], ['Ya activo', hace(40), `Inmobiliaria Madre ${RUN}`]);
+  assert.deepEqual([q.tipo_de_cliente, q.compra_anterior, q.compra_anterior_de ?? null], ['Ya activo', hace(5), null], 'la compra anterior es de la misma empresa');
+});
+
 test('si vino de Darwin se mira el día de la consulta', async () => {
   const emp = await empresa('Consulta');
   const deal = (await ok('POST', '/records/deal', { props: { dealname: `Consulta ${RUN}`, link_a_darwin: 'https://ejemplo.test/chat/1-5491100000000' } })).id;

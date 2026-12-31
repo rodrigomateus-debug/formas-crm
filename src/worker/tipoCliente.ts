@@ -95,6 +95,28 @@ async function tanda(db: D1Database, ctx: Pick<Ctx, 'user' | 'source'> | null, i
     if (x.darwin) consulta.set(x.id, x.alta);
   }
   for (const p of pedidos) if (p.mano_company_id) de(empresasDe, p.id, p.mano_company_id);
+  // Muchos pedidos no tienen empresa ni CUIT en el Hub: el CUIT es el de su propia compra en Finnegans.
+  const leidos = pedidos.map((p) => { const props = JSON.parse(p.props) as Record<string, unknown>; return { p, props, clave: clavePedido(props.pedido_finnegans), cuit: cuitDe(props.cuit), nombre: nombreDe(props.razon_social ?? props.cliente_clickup) }; });
+  const suCuit = new Map((await todas<{ clave: string; cuit: string }>(db, 'SELECT c.clave, c.cuit FROM json_each(?) j CROSS JOIN compras_cliente c ON c.clave = j.value WHERE c.cuit IS NOT NULL',
+    leidos.flatMap((x) => x.clave ?? []))).map((x) => [x.clave, x.cuit]));
+  // Lo que no tiene CUIT toma el de las compras con ese nombre, si es uno solo (el mismo criterio que el cruce de empresas de clientes.mjs).
+  const cuitPorNombre = async (l: string[]) => new Map((await todas<{ nombre: string; cuit: string }>(db, `SELECT c.nombre, MIN(c.cuit) AS cuit FROM json_each(?) j CROSS JOIN compras_cliente c ON c.nombre = j.value WHERE c.cuit IS NOT NULL
+    GROUP BY c.nombre HAVING COUNT(DISTINCT c.cuit) = 1`, [...new Set(l)])).map((x) => [x.nombre, x.cuit]));
+  for (const x of leidos) x.cuit ??= suCuit.get(x.clave ?? '') ?? null;
+  const delNombre = await cuitPorNombre(leidos.flatMap((x) => (x.cuit ? [] : x.nombre ?? [])));
+  for (const x of leidos) x.cuit ??= delNombre.get(x.nombre ?? '') ?? null;
+  // Con ese CUIT, el pedido sin empresa asociada llega a la suya, y por ella a su grupo.
+  const conEmpresa = new Set(directas.filter((x) => x.tipo === 'company').map((x) => x.id)), porCuitDe = new Map<number, number>();
+  const duenas = new Map((await todas<{ cuit: string; id: number }>(db, `SELECT z.cuit, z.company_id AS id FROM json_each(?) j CROSS JOIN razones_sociales z ON z.cuit = j.value
+    JOIN records c ON c.id = z.company_id AND c.archived = 0`, [...new Set(leidos.flatMap((x) => (conEmpresa.has(x.p.id) ? [] : x.cuit ?? [])))])).map((x) => [x.cuit, x.id]));
+  // Si no está entre las razones sociales, el CUIT cargado en la empresa (como empresaDelCuit de razones.ts).
+  const limpio = "replace(replace(replace(COALESCE(json_extract(props, '$.cuit'), ''), '-', ''), ' ', ''), '.', '')";
+  for (const x of await todas<{ cuit: string; id: number }>(db, `SELECT ${limpio} AS cuit, MIN(id) AS id FROM records WHERE object_type = 'company' AND archived = 0 AND ${limpio} IN (SELECT value FROM json_each(?)) GROUP BY 1`,
+    [...new Set(leidos.flatMap((x) => (conEmpresa.has(x.p.id) || !x.cuit || duenas.has(x.cuit) ? [] : [x.cuit])))])) duenas.set(x.cuit, x.id);
+  for (const { p, cuit } of leidos) {
+    const e = conEmpresa.has(p.id) ? undefined : duenas.get(cuit ?? '');
+    if (e) { de(empresasDe, p.id, e); porCuitDe.set(p.id, e); }
+  }
   // Esas empresas y las de sus grupos, con cada CUIT y cada nombre con que compran.
   const suyas = [...new Set([...empresasDe.values()].flat())];
   const empresas = await todas<Empresa>(db, `SELECT r.id, r.name, g.grupo_id AS grupo, json_extract(r.props, '$.cuit') AS cuit, json_extract(r.props, '$.razon_social') AS razon,
@@ -105,21 +127,14 @@ async function tanda(db: D1Database, ctx: Pick<Ctx, 'user' | 'source'> | null, i
   for (const e of empresas) if (e.grupo != null) de(delGrupo, e.grupo, e.id);
   const claves = new Map(empresas.map((e) => [e.id, { cuits: [...new Set([cuitDe(e.cuit), ...(JSON.parse(e.cuits ?? '[]') as string[]).map(cuitDe)].filter((x): x is string => !!x))],
     nombres: [...new Set([nombreDe(e.razon), nombreDe(e.name)].filter((x): x is string => !!x))] }]));
-  // Muchos pedidos no tienen empresa ni CUIT en el Hub: el CUIT es el de su propia compra en Finnegans.
-  const leidos = pedidos.map((p) => { const props = JSON.parse(p.props) as Record<string, unknown>; return { p, props, clave: clavePedido(props.pedido_finnegans) }; });
-  const suCuit = new Map((await todas<{ clave: string; cuit: string }>(db, 'SELECT c.clave, c.cuit FROM json_each(?) j CROSS JOIN compras_cliente c ON c.clave = j.value WHERE c.cuit IS NOT NULL',
-    leidos.flatMap((x) => x.clave ?? []))).map((x) => [x.clave, x.cuit]));
-  const datos = leidos.map(({ p, props, clave }) => {
+  const datos = leidos.map(({ p, props, cuit, nombre }) => {
     const propias = [...new Set(empresasDe.get(p.id) ?? [])].filter((x) => porId.has(x));
     const juntas = [...new Set(propias.flatMap((x) => { const g = porId.get(x)!.grupo; return g == null ? [x] : delGrupo.get(g)!; }))];
-    return { p, props, propias, juntas, mias: directas.filter((x) => x.id === p.id && x.tipo === 'company').map((x) => x.a), cuit: cuitDe(props.cuit) ?? suCuit.get(clave ?? '') ?? null, nombre: nombreDe(props.razon_social ?? props.cliente_clickup) };
+    return { p, props, propias, juntas, mias: [...directas.filter((x) => x.id === p.id && x.tipo === 'company').map((x) => x.a), ...(porCuitDe.has(p.id) ? [porCuitDe.get(p.id)!] : [])], cuit, nombre };
   });
-  // Lo que no tiene CUIT toma el de las compras con ese nombre, si es uno solo (el mismo criterio que el cruce de empresas de clientes.mjs).
-  const sinCuit = [...new Set([...[...claves.values()].filter((k) => !k.cuits.length).flatMap((k) => k.nombres), ...datos.filter((d) => !d.cuit).flatMap((d) => d.nombre ?? [])])];
-  const unico = new Map((await todas<{ nombre: string; cuit: string }>(db, `SELECT c.nombre, MIN(c.cuit) AS cuit FROM json_each(?) j CROSS JOIN compras_cliente c ON c.nombre = j.value WHERE c.cuit IS NOT NULL
-    GROUP BY c.nombre HAVING COUNT(DISTINCT c.cuit) = 1`, sinCuit)).map((x) => [x.nombre, x.cuit]));
+  // La empresa sin CUIT, igual que el pedido.
+  const unico = await cuitPorNombre([...claves.values()].filter((k) => !k.cuits.length).flatMap((k) => k.nombres));
   for (const k of claves.values()) if (!k.cuits.length) k.cuits = [...new Set(k.nombres.flatMap((x) => unico.get(x) ?? []))];
-  for (const d of datos) if (!d.cuit && d.nombre) d.cuit = unico.get(d.nombre) ?? null;
   type Fila = Compra & { cuit: string | null; nombre: string };
   const campos = 'c.clave, c.fecha, c.cuit, c.nombre, c.cliente, c.vendedor, c.unidad';
   const cuits = [...new Set([...[...claves.values()].flatMap((k) => k.cuits), ...datos.flatMap((d) => d.cuit ?? [])])];

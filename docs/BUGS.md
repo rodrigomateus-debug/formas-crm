@@ -549,6 +549,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Por qué.** Esos pedidos entraron por ClickUp sin empresa ni CUIT, solo con el nombre, y las compras de Finnegans que sí tienen CUIT no
   se buscaban por nombre. Las pruebas solo tenían pedidos con empresa.
 - **Cómo se arregló.** El pedido sin CUIT toma el de su propia compra en Finnegans y, si no está, el del nombre cuando es uno solo.
+  Faltaba un paso, visto el mismo día: esos pedidos no llegaban al grupo de su empresa. Ahora, con el CUIT, llegan a la empresa y al grupo.
 - **Qué cuidar.** «No encontré nada» no es «no hay»: antes de publicar un cálculo sobre pedidos, mirar también los que no tienen empresa.
 - **Pruebas.** `test/tipo-cliente.test.mjs`.
 

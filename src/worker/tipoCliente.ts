@@ -105,12 +105,21 @@ async function tanda(db: D1Database, ctx: Pick<Ctx, 'user' | 'source'> | null, i
   for (const e of empresas) if (e.grupo != null) de(delGrupo, e.grupo, e.id);
   const claves = new Map(empresas.map((e) => [e.id, { cuits: [...new Set([cuitDe(e.cuit), ...(JSON.parse(e.cuits ?? '[]') as string[]).map(cuitDe)].filter((x): x is string => !!x))],
     nombres: [...new Set([nombreDe(e.razon), nombreDe(e.name)].filter((x): x is string => !!x))] }]));
-  const datos = pedidos.map((p) => {
-    const props = JSON.parse(p.props) as Record<string, unknown>;
+  // Muchos pedidos no tienen empresa ni CUIT en el Hub: el CUIT es el de su propia compra en Finnegans.
+  const leidos = pedidos.map((p) => { const props = JSON.parse(p.props) as Record<string, unknown>; return { p, props, clave: clavePedido(props.pedido_finnegans) }; });
+  const suCuit = new Map((await todas<{ clave: string; cuit: string }>(db, 'SELECT c.clave, c.cuit FROM json_each(?) j CROSS JOIN compras_cliente c ON c.clave = j.value WHERE c.cuit IS NOT NULL',
+    leidos.flatMap((x) => x.clave ?? []))).map((x) => [x.clave, x.cuit]));
+  const datos = leidos.map(({ p, props, clave }) => {
     const propias = [...new Set(empresasDe.get(p.id) ?? [])].filter((x) => porId.has(x));
     const juntas = [...new Set(propias.flatMap((x) => { const g = porId.get(x)!.grupo; return g == null ? [x] : delGrupo.get(g)!; }))];
-    return { p, props, propias, juntas, mias: directas.filter((x) => x.id === p.id && x.tipo === 'company').map((x) => x.a), cuit: cuitDe(props.cuit), nombre: nombreDe(props.razon_social ?? props.cliente_clickup) };
+    return { p, props, propias, juntas, mias: directas.filter((x) => x.id === p.id && x.tipo === 'company').map((x) => x.a), cuit: cuitDe(props.cuit) ?? suCuit.get(clave ?? '') ?? null, nombre: nombreDe(props.razon_social ?? props.cliente_clickup) };
   });
+  // Lo que no tiene CUIT toma el de las compras con ese nombre, si es uno solo (el mismo criterio que el cruce de empresas de clientes.mjs).
+  const sinCuit = [...new Set([...[...claves.values()].filter((k) => !k.cuits.length).flatMap((k) => k.nombres), ...datos.filter((d) => !d.cuit).flatMap((d) => d.nombre ?? [])])];
+  const unico = new Map((await todas<{ nombre: string; cuit: string }>(db, `SELECT c.nombre, MIN(c.cuit) AS cuit FROM json_each(?) j CROSS JOIN compras_cliente c ON c.nombre = j.value WHERE c.cuit IS NOT NULL
+    GROUP BY c.nombre HAVING COUNT(DISTINCT c.cuit) = 1`, sinCuit)).map((x) => [x.nombre, x.cuit]));
+  for (const k of claves.values()) if (!k.cuits.length) k.cuits = [...new Set(k.nombres.flatMap((x) => unico.get(x) ?? []))];
+  for (const d of datos) if (!d.cuit && d.nombre) d.cuit = unico.get(d.nombre) ?? null;
   type Fila = Compra & { cuit: string | null; nombre: string };
   const campos = 'c.clave, c.fecha, c.cuit, c.nombre, c.cliente, c.vendedor, c.unidad';
   const cuits = [...new Set([...[...claves.values()].flatMap((k) => k.cuits), ...datos.flatMap((d) => d.cuit ?? [])])];

@@ -93,6 +93,20 @@ test('sin compras cargadas no se marca nada; después, cada caso', async () => {
   assert.equal((await props(await pedido(null, HOY))).tipo_de_cliente, undefined, 'suelto: se marca a la mañana');
 });
 
+// 31/12/2026: al publicarlo, 666 pedidos sin empresa ni CUIT en el Hub salieron «Nuevo», también los de clientes de todos los meses.
+test('un pedido sin empresa ni CUIT toma el CUIT de su compra en Finnegans, o el del nombre si es uno solo', async () => {
+  const suelto = async (fecha, cliente) => { const id = await pedido(null, fecha, { cliente_clickup: `${cliente} ${RUN}` }); return { id, clave: (await props(id)).pedido_finnegans }; };
+  const a = await suelto(hace(5), 'Habitual como lo escribió ClickUp'), b = await suelto(hace(5), 'Unico'), c = await suelto(hace(5), 'Repetido');
+  const compra = (clave, fecha, n, cliente) => ({ clave, fecha, cuit: cuit(n), cliente: `${cliente} ${RUN}` });
+  await cargar([compra(a.clave, hace(5), 7, 'HABITUAL'), compra(`H s1 ${RUN}`, hace(90), 7, 'HABITUAL'), compra(`H s2 ${RUN}`, hace(90), 8, 'UNICO'), compra(`H s3 ${RUN}`, hace(90), 9, 'REPETIDO'), compra(`H s4 ${RUN}`, hace(80), 0, 'REPETIDO')], hace(100));
+  const sinCuit = await pedido(await empresa('Unico'), HOY);
+  await ok('POST', '/hooks/clientes/tipos', { despues: a.id - 1 }, H);
+  assert.deepEqual([(await props(a.id)).tipo_de_cliente, (await props(a.id)).compra_anterior], ['Ya activo', hace(90)], 'el CUIT de su propia compra');
+  assert.equal((await props(b.id)).tipo_de_cliente, 'Ya activo', 'el nombre es de un solo CUIT');
+  assert.equal((await props(c.id)).tipo_de_cliente, 'Nuevo', 'dos clientes distintos con el mismo nombre: no se adivina');
+  assert.equal((await props(sinCuit)).tipo_de_cliente, 'Ya activo', 'la empresa sin CUIT, igual');
+});
+
 test('la subempresa de un grupo que ya atendíamos: al armar el grupo pasa a «Ya activo», y vuelve si se separa', async () => {
   const madre = await empresa('Laboratorio Madre', { cuit: cuit(5) }), hija = await empresa('Distribuidora Hija', { cuit: cuit(6) });
   await cargar([{ clave: `H g ${RUN}`, fecha: '2016-01-02', cliente: 'x' }], '2016-01-01', '2016-12-31');
@@ -171,5 +185,5 @@ test('corregirlo: con motivo, por perfil, desde el conector y volver al automát
 test('las consultas van por índice', () => {
   const plan = (sql) => JSON.stringify(enLaBase(`EXPLAIN QUERY PLAN ${sql}`));
   for (const s of ["SELECT * FROM json_each('[1]') j CROSS JOIN compras_cliente c ON c.cuit = j.value", "SELECT * FROM json_each('[1]') j CROSS JOIN compras_cliente c ON c.nombre = j.value WHERE c.cuit IS NULL",
-    "SELECT COUNT(*) FROM compras_cliente WHERE fecha BETWEEN '2020-01-01' AND '2020-12-31'"]) assert.ok(!/SCAN c\b|SCAN compras_cliente/.test(plan(s)), plan(s));
+    "SELECT c.cuit FROM json_each('[1]') j CROSS JOIN compras_cliente c ON c.clave = j.value", "SELECT COUNT(*) FROM compras_cliente WHERE fecha BETWEEN '2020-01-01' AND '2020-12-31'"]) assert.ok(!/SCAN c\b|SCAN compras_cliente/.test(plan(s)), plan(s));
 });

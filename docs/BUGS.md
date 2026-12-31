@@ -52,6 +52,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 | Reconocer algo por cómo empieza su id | Los id al azar no puedan empezar igual | [31](#31-una-entrega-nueva-del-rotulador-aparecía-cerrada) |
 | Traer opciones de otro sistema | La etiqueta diga lo mismo que el valor guardado, y qué campos se copian solos | [32](#32-clientes-de-la-ejecutiva-contados-como-referidos) |
 | Cambiar bultos | Un total suelto no reemplace el detalle ni se use para rotular dos destinos | [33](#33-el-total-borraba-el-detalle-de-bultos-y-se-perdía-el-reparto) |
+| Calcular algo sobre todos los pedidos | Valga para los que no tienen empresa ni CUIT: «no encontré nada» no es «no hay» | [34](#34-clientes-de-siempre-marcados-como-nuevos) |
 
 ## Base de datos (D1)
 
@@ -540,6 +541,16 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Qué cuidar.** Una caja combinada o un total viejo sin reparto no dicen a qué lugar van. No inferirlo por el porcentaje de unidades.
   Probar también dos medidas, un cambio de día y la edición del total desde una pantalla que quedó abierta o desde el conector.
 - **Pruebas.** `test/deposito.test.mjs`, `test/rotulador.test.mjs`, `test/rotulos.test.mjs` y `test/pantalla-bultos.test.mjs`.
+
+### 34. Clientes de siempre marcados como nuevos
+
+- **Qué pasó.** El 31/12/2026, al publicar el tipo de cliente de los pedidos, 666 pedidos sin CUIT salieron «Nuevo», también los de
+  clientes que compran todos los meses.
+- **Por qué.** Esos pedidos entraron por ClickUp sin empresa ni CUIT, solo con el nombre, y las compras de Finnegans que sí tienen CUIT no
+  se buscaban por nombre. Las pruebas solo tenían pedidos con empresa.
+- **Cómo se arregló.** El pedido sin CUIT toma el de su propia compra en Finnegans y, si no está, el del nombre cuando es uno solo.
+- **Qué cuidar.** «No encontré nada» no es «no hay»: antes de publicar un cálculo sobre pedidos, mirar también los que no tienen empresa.
+- **Pruebas.** `test/tipo-cliente.test.mjs`.
 
 ## Para sumar una entrada
 

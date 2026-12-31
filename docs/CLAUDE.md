@@ -174,7 +174,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   `secuencia_firma`, `secuencias_config` y `secuencias_guardar_config` (administradores). Comercial, Back office y admin desde
   su propia casilla; Marketing solo mira.
 - **Cotizaciones de formas.shop** (`cotizacionesMcp.ts`, 23/12/2026, [STP-API.md](STP-API.md)): `cotizaciones_shop` (las de un
-  negocio, o las que esperan uno), `cotizacion_shop_vincular` (ponerla en un negocio, sacarla o descartarla),
+  negocio, o las que esperan uno), `cotizacion_shop_vincular` (ponerla en un negocio, sacarla o descartarla), `cotizacion_shop_sugerencias` (qué empresa y qué negocios
+  abiertos pueden ser los suyos), `cotizacion_shop_crear_negocio` (si hay uno parecido, no crea: lo muestra),
   `cotizacion_shop_monto` (qué opciones son el monto del negocio), `negocio_productos_cotizados` (qué se cotizó y qué se vendió),
   `negocio_producto_vendido` (contestarlo cuando el pedido no alcanza) y, para
   administradores, `stp_config`, `stp_pruebas` (lo que mandó la tienda con la clave de prueba), `stp_rechazos` (lo que no se aceptó con la de verdad y por qué), `stp_clave_activa` y `stp_mail_persona`. Crear una clave se hace solo en la pantalla, porque

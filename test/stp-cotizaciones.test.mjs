@@ -213,6 +213,69 @@ test('sin negocio, o con uno ajeno: se guarda, no dice por qué, le avisa y la e
   assert.equal((await api('GET', '/cotizaciones?sin_negocio=1', undefined, st.ana.email)).data.cotizaciones.length, 2);
 });
 
+test('sin negocio: sugiere empresa y negocios parecidos, crea desde el conector sin duplicar y el aviso se cierra', async () => {
+  const mcp = async (name, args, u = st.eva) => {
+    const tok = (await api('POST', '/tokens', { name: `sug ${RUN}`, source: 'mcp', user_id: u.id })).data.token;
+    const r = (await call('POST', `/mcp/${tok}`, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } })).data.result;
+    return r.isError ? { error: r.content[0].text } : JSON.parse(r.content[0].text);
+  };
+  const mail = `eva.${RUN}@formas.ar`;
+  st.eva = { ...(await api('POST', '/users', { email: mail, name: `Eva ${RUN}`, profile: 'comercial', role: 'member' })).data, email: mail };
+  const suyas = async () => (await api('GET', '/cotizaciones?sin_negocio=1', undefined, mail)).data.cotizaciones;
+  const sug = async (id, u = mail) => api('GET', `/cotizaciones/${id}/sugerencias`, undefined, u);
+  const sinLeer = async () => (await api('GET', '/notificaciones', undefined, mail)).data.items.filter((x) => x.kind === 'cotizacion_sin_negocio' && !x.leido_at).length;
+  const pipes = (await api('GET', '/meta')).data.pipelines, libre = pipes.find((p) => !p.config.rules?.require_company).id, conEmpresa = pipes.find((p) => p.config.rules?.require_company).id;
+  const seis = (ultimo) => ['Jarro', 'Asado', 'Termo', 'Mate', 'Taza', ultimo].map((x) => ({ sku: `${x}-${RUN}`, nombre: `${x} de prueba`, opciones: [{ cantidad: 100, precio_unitario: 1000 }] }));
+
+  // La empresa se reconoce aunque la tienda la mande con S.R.L.; una ajena se nombra, con su dueña, y no se puede asociar.
+  const emp = (await api('POST', '/records/company', { props: { name: `Vivero Sur ${RUN}` } }, mail)).data;
+  await api('POST', '/records/company', { props: { name: `Óptica Norte ${RUN}` } }, st.bea.email);
+  await stp('POST', '/cotizaciones', cot({ comercial: mail, numero: `E1${RUN}`, cliente: `VIVERO SUR ${RUN} S.R.L.` }));
+  await stp('POST', '/cotizaciones', cot({ comercial: mail, numero: `E2${RUN}`, cliente: `Optica Norte ${RUN}` }));
+  await stp('POST', '/cotizaciones', cot({ comercial: mail, numero: `E3${RUN}`, cliente: null, productos: seis('Botella') }));
+  await stp('POST', '/cotizaciones', cot({ comercial: mail, numero: `E4${RUN}`, cliente: null, productos: seis('Mochila') }));
+  await stp('POST', '/cotizaciones', cot({ comercial: mail, numero: `E5${RUN}`, cliente: null, productos: seis('Botella').slice(0, 1) }));
+  const l = await suyas(), id = (n) => l.find((x) => x.numero === `E${n}${RUN}`).id;
+  assert.equal(await sinLeer(), 5);
+  const uno = (await sug(id(1))).data;
+  assert.equal(uno.empresa.id, emp.id, JSON.stringify(uno));
+  assert.equal(uno.nombre, `Vivero Sur ${RUN} - Botella térmica y 1 más`);
+  assert.deepEqual(uno.negocios, []);
+  const dos = (await sug(id(2))).data;
+  assert.equal(dos.empresa, null);
+  assert.deepEqual(dos.empresas.map((e) => [e.igual, e.asociable, e.asignada_a]), [[true, false, `Bea ${RUN}`]]);
+  assert.equal((await sug(id(1), st.bea.email)).status, 404, 'la de otra no');
+  assert.equal((await sug(id(1), st.pro.email)).status, 403);
+
+  // Crea con la empresa y sin monto; la de productos casi iguales después avisa, y no duplica sin confirmar.
+  const c1 = await mcp('cotizacion_shop_crear_negocio', { id: id(1), propiedades: { amount: 999 } });
+  assert.ok(c1.creado, JSON.stringify(c1));
+  const d = (await api('GET', `/records/deal/${c1.negocio.id}`, undefined, mail)).data;
+  assert.deepEqual([d.record.props.owner_id, d.record.props.amount ?? null, d.associations.company.map((x) => x.id)], [st.eva.id, null, [emp.id]]);
+  assert.equal((await notas(c1.negocio.id)).length, 1);
+  assert.match((await mcp('cotizacion_shop_crear_negocio', { id: id(1) })).error, /Ya está en el negocio/);
+  // Un pipeline que pide empresa no la deja crear sin ella; en otro, sí.
+  assert.match((await mcp('cotizacion_shop_crear_negocio', { id: id(3), pipeline: conEmpresa })).error, /empresa asociada/);
+  const c3 = await mcp('cotizacion_shop_crear_negocio', { id: id(3), nombre: `Sin cliente ${RUN}`, pipeline: libre });
+  assert.ok(c3.creado, JSON.stringify(c3));
+  const c4 = await mcp('cotizacion_shop_crear_negocio', { id: id(4) });
+  assert.equal(c4.creado, false);
+  assert.deepEqual(c4.negocios.map((x) => [x.id, x.por]), [[c3.negocio.id, 'productos']]);
+  assert.deepEqual((await sug(id(5))).data.negocios, [], 'un solo producto en común no alcanza');
+  assert.ok((await mcp('cotizacion_shop_crear_negocio', { id: id(4), pipeline: libre, aunque_haya_parecidos: true })).creado);
+  assert.ok((await mcp('cotizacion_shop_crear_negocio', { id: id(5) }, st.bea)).error, 'la de otra no');
+  // Otra del mismo cliente: el negocio que ya tiene esa empresa. Cerrado, deja de sugerirse.
+  await stp('POST', '/cotizaciones', cot({ comercial: mail, numero: `E6${RUN}`, cliente: `Vivero Sur ${RUN}` }));
+  const seisId = (await suyas()).find((x) => x.numero === `E6${RUN}`).id;
+  assert.deepEqual((await sug(seisId)).data.negocios.map((x) => [x.id, x.por]), [[c1.negocio.id, 'empresa']]);
+  await api('DELETE', `/records/deal/${c1.negocio.id}`);
+  assert.deepEqual((await sug(seisId)).data.negocios, []);
+  // Los avisos de las resueltas quedaron leídos: faltan la 2, la 5 y la 6.
+  assert.equal(await sinLeer(), 3);
+  await api('PATCH', `/cotizaciones/${id(5)}`, { descartada: true }, mail);
+  assert.equal(await sinLeer(), 2);
+});
+
 test('el monto: varias cotizaciones en un negocio, y vale lo que ella marca de una', async () => {
   const d = await deal('Con opciones', st.ana.email);
   const a = cot({ negocio: d.id }), b = cot({ negocio: d.id });

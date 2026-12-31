@@ -484,7 +484,7 @@ grupo como siempre (`MenuLateral.tsx`, `src/worker/menu.ts`, tabla `menu_usuario
 
 ### La barra achicada a solo los íconos (31/12/2026)
 
-El botón del pie del menú lateral deja solo los íconos; el mismo botón vuelve a mostrar los nombres. Al pasar el mouse por un ícono se
+La flechita del encabezado del menú lateral deja solo los íconos; la misma flechita vuelve a mostrar los nombres. Al pasar el mouse por un ícono se
 ve su nombre, y los números de lo pendiente siguen a la vista. El orden, lo oculto y el ⋯ de cada grupo andan igual.
 
 - **Quién**: todos los perfiles y roles (también «Solo mira»), cada uno solo su barra. Se guarda en el servidor, en la misma fila de
@@ -767,6 +767,9 @@ ve solo los suyos. No lo ven los administradores que no participan, ni por el me
   los que participan de esa reunión.
 - **Elegir un número que carga el Hub**: administradores que participan y quienes tienen el Inicio de Dirección, porque muestra resultados de la empresa.
 - **Asuntos, to-dos, uno a uno y titulares**: cualquiera que participe. Cada uno carga sus números y maneja sus rocas.
+- **Conducir la reunión**: el líder, a quienes les tocó dirigir, ser policía o tomar nota esa semana, y quien la empezó, que puede ser cualquiera que
+  participe. **Cambiar los roles**: los de la próxima, el líder; los de la reunión en curso, quien conduce.
 - **La nota de la reunión**: quienes estuvieron. Nadie ve la de otro hasta que cargaron todos.
+- **Grabar la reunión**: quien la conduce; pausar, cualquiera que participe. **El repaso de Claude y lo que se habló** lo ven solo quienes estuvieron.
 - **Depósito y «Solo mira»** no participan. Los perfiles con versión de celular ponen la nota desde el teléfono y ven el resto en la versión completa.
 - **«Ver como»**: hace falta que quien mira también participe de ese equipo.

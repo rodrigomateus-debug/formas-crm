@@ -3,7 +3,7 @@ import { llamarApi, type Exec } from './mcpPuente';
 
 // EOS desde Claude (eosEquipos.ts, eosReunion.ts, docs/EOS.md). Por las rutas de la pantalla (mcpPuente.ts), con los mismos
 // permisos: cada uno ve y maneja solo los equipos en los que participa, sea administrador o no; las notas de una reunión no se
-// ven hasta que cargaron todos.
+// ven hasta que cargaron todos, y el repaso y lo que se habló, solo los que estuvieron.
 
 interface Tool {
   name: string; description: string; inputSchema: Record<string, unknown>; readOnly?: boolean;
@@ -12,6 +12,7 @@ interface Tool {
 const N = { type: 'number' }, T = { type: 'string' }, B = { type: 'boolean' };
 const EQUIPO = { type: 'number', description: 'Id del equipo (sale de «eos» sin parámetros).' };
 const DUENIO = { type: 'number', description: 'Id de quien queda a cargo; tiene que participar del equipo.' };
+const REUNION = { type: 'number', description: 'Id de la reunión (sale de «eos» o de «eos_reuniones»).' };
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: 'object', properties, required });
 const menos = (a: Record<string, any>, ...k: string[]) => Object.fromEntries(Object.entries(a).filter(([x, v]) => !k.includes(x) && v !== undefined));
 // Sin id, crea; con id, cambia; con borrar, lo saca de la lista.
@@ -39,7 +40,7 @@ export const EOS_TOOLS: Tool[] = [
       + 'Lo que tenía a cargo alguien que sale queda sin responsable. Confirmá con la persona antes de crear, sacar gente o cerrar.',
     inputSchema: obj({ id: N, nombre: T, lider_id: N, miembros: { type: 'array', items: N, description: 'Ids de todos los que participan (reemplaza la lista).' }, padre_id: { type: ['number', 'null'], description: 'De qué equipo depende.' },
       dia: { type: 'number', description: '1 lunes … 7 domingo.' }, hora: { type: 'string', description: 'HH:MM.' }, minutos: { type: 'array', items: N, description: 'Los minutos de las 7 partes: buenas noticias, tablero, rocas, titulares, to-dos y uno a uno, asuntos y cierre.' },
-      anota_id: { type: ['number', 'null'] }, tiempo_id: { type: ['number', 'null'] }, meet_url: { type: ['string', 'null'] }, activo: B }),
+      meet_url: { type: ['string', 'null'] }, activo: B }),
     run: (a, ctx, env, _b, exec) => (a.id ? llamarApi(env, ctx, exec, 'PATCH', `/eos/equipos/${a.id}`, { body: menos(a, 'id') }) : llamarApi(env, ctx, exec, 'POST', '/eos/equipos', { body: menos(a) })),
   },
   {
@@ -88,8 +89,8 @@ export const EOS_TOOLS: Tool[] = [
   },
   {
     name: 'eos_uno_a_uno_guardar',
-    description: 'EOS: anotar algo para hablar aparte entre dos personas del equipo (sin id, con equipo) o darlo por hablado (con id y resuelto). A las dos semanas sin resolver, tarjeta amarilla.',
-    inputSchema: obj({ id: N, equipo: EQUIPO, titulo: T, a_id: DUENIO, b_id: DUENIO, resuelto: B }),
+    description: 'EOS: anotar algo para hablar aparte entre dos personas del equipo (sin id, con equipo) o darlo por hablado (con id y resuelto); con borrar, sacarlo si se anotó por error. A las dos semanas sin resolver, tarjeta amarilla.',
+    inputSchema: obj({ id: N, equipo: EQUIPO, titulo: T, a_id: DUENIO, b_id: DUENIO, resuelto: B, borrar: B }),
     run: guarda('uno'),
   },
   {
@@ -99,8 +100,20 @@ export const EOS_TOOLS: Tool[] = [
     run: (a, ctx, env, b, exec) => guarda('titulares')(a.id ? { ...a, borrar: true } : a, ctx, env, b, exec),
   },
   {
+    name: 'eos_roles',
+    description: 'EOS: quién tiene cada uno de los cuatro roles (dirige, policia, anota, housekeeping) en la reunión en curso o en la próxima, cuántas veces le tocó cada uno a cada persona y cómo fue en las últimas reuniones. Se sortean solos al terminar cada reunión: nadie repite el de la última y todos pasan por los cuatro.',
+    readOnly: true, inputSchema: obj({ equipo: EQUIPO }, ['equipo']),
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', `/eos/equipos/${a.equipo}/roles`),
+  },
+  {
+    name: 'eos_rol_cambiar',
+    description: 'EOS: darle un rol a otra persona (user_id) o sortearlo de nuevo (sortear). Si quien lo recibe ya tenía uno, se los cambian: en «pasan» está qué cambió. Los de la próxima reunión, quien lidera el equipo; los de la reunión en curso, quien la conduce, y solo entre los que están. Confirmá con la persona.',
+    inputSchema: obj({ equipo: EQUIPO, rol: { type: 'string', enum: ['dirige', 'policia', 'anota', 'housekeeping'] }, user_id: N, sortear: B }, ['equipo', 'rol']),
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'PUT', `/eos/equipos/${a.equipo}/roles`, { body: menos(a, 'equipo') }),
+  },
+  {
     name: 'eos_reuniones',
-    description: 'EOS: las últimas reuniones de un equipo, con el atraso, quiénes vinieron, cómo terminó el tablero, los to-dos hechos, los asuntos resueltos con su solución y la nota (solo si ya cargaron todos).',
+    description: 'EOS: las últimas reuniones de un equipo, con el atraso, quiénes vinieron, quién tuvo cada rol, cómo terminó el tablero, los to-dos hechos, los asuntos resueltos con su solución y la nota (solo si ya cargaron todos).',
     readOnly: true, inputSchema: obj({ equipo: EQUIPO }, ['equipo']),
     run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', `/eos/equipos/${a.equipo}/reuniones`),
   },
@@ -117,6 +130,36 @@ export const EOS_TOOLS: Tool[] = [
       if (a.accion === 'terminar') return llamarApi(env, ctx, exec, 'POST', `${r}/terminar`, { body: { cascada: a.cascada, equipos: a.equipos } });
       if (a.accion === 'cancelar') return llamarApi(env, ctx, exec, 'DELETE', r);
       return cambia(a.accion === 'pasar' ? { paso: a.paso } : a.accion === 'sumar' ? { mas: a.minutos } : a.accion === 'tratar' ? { asunto_id: a.asunto_id ?? null } : { pausa: a.accion === 'pausar' });
+    },
+  },
+  {
+    name: 'eos_repaso',
+    description: 'EOS: el repaso de Claude de una reunión que se grabó: lo que se habló y no quedó anotado, lo que no coincide con lo cargado (tipo corregir: datos.antes y datos.valor) y qué se dijo en cada caso. Con texto, además todo lo que se habló. '
+      + 'Solo quienes estuvieron; el texto se borra a los 90 días. Las voces sin persona son «1A», «1B»… Es una conversación privada del equipo: no la copies a otro lado sin que te lo pidan.',
+    readOnly: true, inputSchema: obj({ reunion: REUNION, texto: B }, ['reunion']),
+    run: async (a, ctx, env, _b, exec) => {
+      const r = `/eos/reuniones/${a.reunion}`, repaso = await llamarApi(env, ctx, exec, 'GET', `${r}/repaso`) as object;
+      if (!a.texto) return repaso;
+      const t = await llamarApi(env, ctx, exec, 'GET', `${r}/texto`) as { se_borra: string; lineas: Array<{ user_id: number | null; voz: string; seg: number; texto: string }> };
+      return { ...repaso, se_borra: t.se_borra, texto: t.lineas.map((l) => `${Math.floor(l.seg / 60)}' ${l.user_id ?? l.voz}: ${l.texto}`) };
+    },
+  },
+  {
+    name: 'eos_repaso_decidir',
+    description: 'EOS: agregar una propuesta del repaso (se carga como si la escribiera la persona; se puede cambiar el tipo, el título, de quién es y cuándo vence), descartarla o deshacer lo que se decidió. Preguntale a la persona antes de agregar.',
+    inputSchema: obj({ propuesta: { type: 'number', description: 'Id de la propuesta (sale de «eos_repaso»).' }, hacer: { type: 'string', enum: ['agregar', 'descartar', 'deshacer'] }, tipo: { type: 'string', enum: ['todo', 'asunto', 'uno', 'titular'] }, titulo: T,
+      duenio_id: DUENIO, vence: { type: 'string', description: 'AAAA-MM-DD.' }, a_id: DUENIO, b_id: DUENIO }, ['propuesta', 'hacer']),
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'POST', `/eos/propuestas/${a.propuesta}`, { body: menos(a, 'propuesta') }),
+  },
+  {
+    name: 'eos_grabacion_manejar',
+    description: 'EOS: la grabación de una reunión. accion: pausar (la puede pausar cualquiera que participe), repasar (que siga o pruebe de nuevo si el repaso dio error) o borrar (saca el audio, el texto y las propuestas que no se agregaron; no se puede volver atrás: confirmá con la persona). '
+      + 'Empezar a grabar se hace en la pantalla, porque usa el micrófono de esa compu.',
+    inputSchema: obj({ reunion: REUNION, accion: { type: 'string', enum: ['pausar', 'repasar', 'borrar'] } }, ['reunion', 'accion']),
+    run: (a, ctx, env, _b, exec) => {
+      const r = `/eos/reuniones/${a.reunion}`;
+      if (a.accion === 'pausar') return llamarApi(env, ctx, exec, 'POST', `${r}/grabacion/pausar`, { body: {} });
+      return a.accion === 'borrar' ? llamarApi(env, ctx, exec, 'DELETE', `${r}/grabacion`) : llamarApi(env, ctx, exec, 'POST', `${r}/repaso`, { body: { otra: true } });
     },
   },
   {

@@ -37,6 +37,7 @@ import { ContadorMenu, GrupoMenu, NombreAlPasar, usePrefMenu, useSoloIconos, typ
 import { ApodoModal } from './Apodo';
 import { Beta } from './beta';
 import { LogoEos } from './eos/Logo';
+import GrabandoAfuera from './eos/GrabandoAfuera';
 import { importarConRecarga } from './recargaVersion';
 import { ANGOSTA, useMedia, useMenuEntero } from './pantallaChica';
 
@@ -63,7 +64,7 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
   // Notebook (pantallaChica.ts): menú compacto, con el botón de arriba para verlo entero.
   const angosta = useMedia(ANGOSTA);
   const { entero, cambiar: cambiarMenu } = useMenuEntero();
-  // Solo los íconos, a elección de cada uno (menuIconos.css); con el botón de abajo del menú.
+  // Solo los íconos, a elección de cada uno (menuIconos.css); con la flechita del encabezado del menú.
   const { soloIconos, cambiar: cambiarIconos } = useSoloIconos();
   const barra = useRef<HTMLDivElement>(null);
   const loc = useLocation();
@@ -154,6 +155,10 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
       <nav className={`sidebar${menu ? ' open' : ''}`} aria-label="Menú principal">
         {/* El logo lleva a Inicio, como en cualquier sistema (pedido de Rodrigo del 01/12/2026); si ya está en Inicio, cierra el menú. */}
         <Link to="/" className="brand" aria-label={`${EMPRESA.hub}: ir a Inicio`} title="Ir a Inicio" onClick={() => setMenu(false)}><img src={EMPRESA.logoHub} alt="" /><img className="simbolo" src={EMPRESA.simboloHub} alt="" /><span>Hub</span></Link>
+        {/* Achicar la barra a solo los íconos (31/12/2026): una flechita en el encabezado, sin texto (pedido de Rodrigo); achicada, mira para afuera.
+            En el celular el menú se abre encima y no hace falta. */}
+        <button type="button" className="menu-achicar" onClick={cambiarIconos} aria-label={soloIconos ? 'Mostrar los nombres del menú' : 'Dejar solo los íconos del menú'}
+          title={soloIconos ? 'Mostrar los nombres' : 'Dejar solo los íconos'}><Icon name="chevron" size={18} /></button>
         {/* Solo esto se scrollea: el logo arriba y el nombre abajo quedan fijos (pedido de Rodrigo del 15/12/2026). */}
         <div className="sidebar-nav" ref={barra}>
         <NavLink to="/" end className="nav-link"><Icon name="home" />Inicio</NavLink>
@@ -171,9 +176,6 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
         {grupos.map((g) => <GrupoMenu key={g.clave} clave={g.clave} nombre={g.nombre} items={g.items} pref={menuPref.pref[g.clave]} onGuardar={menuPref.guardar} error={menuPref.error} />)}
         </div>
         {soloIconos && <NombreAlPasar barra={barra} />}
-        {/* Achicar la barra a solo los íconos (31/12/2026). En el celular el menú se abre encima y no hace falta. */}
-        <button type="button" className="menu-achicar" onClick={cambiarIconos} aria-label={soloIconos ? 'Mostrar los nombres del menú' : 'Dejar solo los íconos del menú'}
-          title={soloIconos ? 'Mostrar los nombres' : 'Dejar solo los íconos'}><Icon name={soloIconos ? 'barraAgrandar' : 'barraAchicar'} size={18} /><span>Solo íconos</span></button>
         {/* Tocando el nombre (pedido de Rodrigo del 10/12/2026, como en la mayoría de las apps): Configuración (solo
             administradores), Claude conectado y cerrar sesión. Ya no van sueltos en el menú. El tema pasó arriba a la
             derecha, al lado de la campanita (TemaBoton.tsx, pedido de Rodrigo del 16/12/2026). */}
@@ -235,6 +237,8 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
       {tieneSeccion('ideas') && <Chispin />}
       {/* La llamada de la charla semanal: ventana grande o cajita en la esquina; cambiar de pantalla no la corta. */}
       {tieneSeccion('charla') && <LlamadaCharla />}
+      {/* La grabación de la reunión de EOS: si quien graba se va a otra pantalla, sigue y se ve abajo. */}
+      {tieneSeccion('eos') && <GrabandoAfuera />}
     </div>
   );
 }

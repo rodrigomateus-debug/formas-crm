@@ -73,7 +73,7 @@ export function NumerosConfig({ t }: { t: Eos }) {
 type Armado = Omit<Equipo, 'version'> & { activo?: number; miembros: number[] };
 export function FormEquipo({ e, equipos, jefe, guardado, cancelar }: { e?: Armado; equipos: Array<{ id: number; nombre: string }>; jefe: boolean; guardado: () => void; cancelar?: () => void }) {
   const { pueden } = usePersonas(), toast = useToast(), [va, setVa] = useState(false);
-  const [f, setF] = useState({ nombre: e?.nombre ?? '', lider_id: e?.lider_id ?? null as number | null, miembros: e?.miembros ?? [], dia: e?.dia ?? 1, hora: e?.hora ?? '09:00', minutos: e?.minutos ?? MINUTOS, padre_id: e?.padre_id ?? null, anota_id: e?.anota_id ?? null, tiempo_id: e?.tiempo_id ?? null, meet_url: e?.meet_url ?? '' });
+  const [f, setF] = useState({ nombre: e?.nombre ?? '', lider_id: e?.lider_id ?? null as number | null, miembros: e?.miembros ?? [], dia: e?.dia ?? 1, hora: e?.hora ?? '09:00', minutos: e?.minutos ?? MINUTOS, padre_id: e?.padre_id ?? null, meet_url: e?.meet_url ?? '' });
   const pon = (x: Partial<typeof f>) => setF((a) => ({ ...a, ...x })), todos = [...new Set([...f.miembros, ...(f.lider_id ? [f.lider_id] : [])])], suma = total(f.minutos);
   const mandar = async (d: object, dicho: string) => {
     setVa(true);
@@ -82,8 +82,8 @@ export function FormEquipo({ e, equipos, jefe, guardado, cancelar }: { e?: Armad
   };
   const guardar = (ev: FormEvent) => {
     ev.preventDefault();
-    const { lider_id, padre_id, ...resto } = f, esta = (id: number | null) => (id && todos.includes(id) ? id : null);
-    void mandar({ ...resto, miembros: todos, anota_id: esta(f.anota_id), tiempo_id: esta(f.tiempo_id), ...(jefe ? { lider_id, padre_id } : {}) }, e ? 'Equipo guardado.' : 'Equipo creado.');
+    const { lider_id, padre_id, ...resto } = f;
+    void mandar({ ...resto, miembros: todos, ...(jefe ? { lider_id, padre_id } : {}) }, e ? 'Equipo guardado.' : 'Equipo creado.');
   };
   return (
     <form className="panel-body eq-form" onSubmit={guardar}>
@@ -94,8 +94,6 @@ export function FormEquipo({ e, equipos, jefe, guardado, cancelar }: { e?: Armad
         {jefe && <div className="field">Depende de<Select className="input" value={f.padre_id ?? ''} aria-label="Depende de" onChange={(x) => pon({ padre_id: Number(x.target.value) || null })}><option value="">Ninguno</option>{equipos.filter((x) => x.id !== e?.id).map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}</Select></div>}
         <div className="field">Día<Select className="input" value={f.dia} aria-label="Día" onChange={(x) => pon({ dia: Number(x.target.value) })}>{DIAS.map((d, i) => i > 0 && <option key={d} value={i}>{d[0].toUpperCase() + d.slice(1)}</option>)}</Select></div>
         <label className="field">Hora<input className="input" type="time" required value={f.hora} onChange={(x) => pon({ hora: x.target.value })} /></label>
-        <div className="field">Toma nota<ElegirPersona ids={todos} value={f.anota_id} onChange={(anota_id) => pon({ anota_id })} label="Toma nota" vacio="Sin elegir" className="input" /></div>
-        <div className="field">Cuida el tiempo<ElegirPersona ids={todos} value={f.tiempo_id} onChange={(tiempo_id) => pon({ tiempo_id })} label="Cuida el tiempo" vacio="Sin elegir" className="input" /></div>
         <label className="field">Link del Meet<input className="input" type="url" value={f.meet_url} onChange={(x) => pon({ meet_url: x.target.value })} placeholder="https://meet.google.com/…" /></label>
       </div>
       <div className="field">Minutos de cada parte, {suma} en total<div className="eq-minutos">{PARTES.map((p, i) => <label key={p}><span className="eq-con"><Icon name={ICONO_PARTE[i]} size={15} />{p}</span><input className="input" type="number" min={1} max={180} required value={f.minutos[i] || ''} onChange={(x) => pon({ minutos: f.minutos.map((m, j) => (j === i ? Math.round(Number(x.target.value)) : m)) })} /></label>)}</div></div>

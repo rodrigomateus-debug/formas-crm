@@ -749,9 +749,6 @@ const paths: Record<string, string> = {
   documento: 'M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5M8.5 13h7M8.5 17h5',
   // Una remera: los productos (la bolsa se confundía con el canasto de Pedidos).
   remera: 'M8.5 4 3 7l2 4.5 2.5-1V20h9v-9.5l2.5 1L21 7l-5.5-3a3.5 3.5 0 0 1-7 0z',
-  // La barra lateral, para achicarla o agrandarla.
-  barraAchicar: 'M3 5h18v14H3zM9 5v14M16.5 9.5 14 12l2.5 2.5',
-  barraAgrandar: 'M3 5h18v14H3zM9 5v14M14 9.5l2.5 2.5-2.5 2.5',
   deal: 'M3 7h18v12H3zM8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 12h18',
   order: 'M6 2l1.5 4h9L18 2M4 6h16l-1.5 14h-13zM9 11h6',
   task: 'M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11',
@@ -834,6 +831,10 @@ const paths: Record<string, string> = {
   duo: 'M7 10.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM17 10.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 19.5a5 5 0 0 1 10 0a5 5 0 0 1 10 0',
   pieza: 'M9.5 5a2.2 2.2 0 1 1 4.4 0v1.5H18a1 1 0 0 1 1 1v4.1h-1.4a2.2 2.2 0 1 0 0 4.4H19V20a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7.5a1 1 0 0 1 1-1h3.5z',
   bandera: 'M5 21V4M5 4.5h13l-3 4.2 3 4.3H5',
+  // Los roles de la reunión: una brújula (dirige), un escudo (policía) y una taza (housekeeping). Quien toma nota lleva el lápiz.
+  brujula: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.8 8.2l-2.3 5.3-5.3 2.3 2.3-5.3z',
+  escudo: 'M12 3l7.5 2.7v5.5c0 4.5-3 7.8-7.5 9.8-4.5-2-7.5-5.3-7.5-9.8V5.7zM8.8 11.9l2.3 2.3 4.1-4.5',
+  taza: 'M4 9.5h12V15a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 11h1.5a2.6 2.6 0 0 1 0 5.2H16M8 3.5v2.5M12 3.5v2.5',
   medalla: 'M12 14.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11zM8.5 13.3 7 21l5-2.6 5 2.6-1.5-7.7',
   equipo: 'M12 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6.5 19.5a5.5 5.5 0 0 1 11 0M5 11.5a2.2 2.2 0 1 0 0-4.4M19 11.5a2.2 2.2 0 1 1 0-4.4M1.8 17.5a4 4 0 0 1 3.4-3.4M22.2 17.5a4 4 0 0 0-3.4-3.4',
   diana: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM12 12h.01',

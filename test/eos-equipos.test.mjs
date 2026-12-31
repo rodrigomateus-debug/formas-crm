@@ -29,10 +29,9 @@ after(() => { enLaBase(`UPDATE eos_equipos SET activo = 0 WHERE nombre LIKE '%${
 
 test('solo quien dirige la empresa crea equipos, y el líder arma el suyo', async () => {
   for (const u of [ana, admin]) assert.equal((await api('POST', '/eos/equipos', { nombre: 'Otro', lider_id: u.id, miembros: [u.id] }, u)).status, 403);
-  await ok('PATCH', `/eos/equipos/${eq}`, { anota_id: beto.id, hora: '10:30' }, ana);
+  await ok('PATCH', `/eos/equipos/${eq}`, { hora: '10:30' }, ana);
   assert.equal((await api('PATCH', `/eos/equipos/${eq}`, { lider_id: beto.id }, ana)).status, 403);
   assert.equal((await api('PATCH', `/eos/equipos/${eq}`, { nombre: 'x' }, beto)).status, 403);
-  assert.equal((await api('PATCH', `/eos/equipos/${eq}`, { tiempo_id: dani.id }, ana)).status, 400, 'quien cuida el tiempo participa');
   assert.equal((await api('PATCH', `/eos/equipos/${eq}`, { minutos: [5, 5, 5] }, ana)).status, 400);
   assert.equal((await api('PATCH', `/eos/equipos/${eq}`, { padre_id: eq })).status, 400, 'no depende de sí mismo');
   const mira = await usuario('mira', { role: 'viewer' });
@@ -153,6 +152,7 @@ test('la reunión: avanza de a una, registra el atraso y la nota no se ve hasta 
   // Que la de hoy tuviera que haber empezado hace 12 minutos (si justo cambia el día, sin atraso).
   const hace = Date.now() - 12 * 60_000, mismoDia = diaAr(hace) === hoy;
   await ok('PATCH', `/eos/equipos/${eq}`, { dia: ((new Date(`${hoy}T12:00:00Z`).getUTCDay() + 6) % 7) + 1, hora: horaAr(hace) }, ana);
+  await ok('PUT', `/eos/equipos/${eq}/roles`, { rol: 'anota', user_id: beto.id }, ana);   // a quien le toca tomar nota también la empieza
   const { id, nota_clave: clave, atraso } = await ok('POST', `/eos/equipos/${eq}/reunion`, { asistencia: { [caro.id]: 'ausente' } }, beto);
   if (mismoDia) assert.ok(atraso >= 11 && atraso <= 13, `atraso ${atraso}`);
   assert.equal((await api('POST', `/eos/equipos/${eq}/reunion`, {}, ana)).status, 409);
@@ -218,6 +218,51 @@ test('la reunión: avanza de a una, registra el atraso y la nota no se ve hasta 
   assert.ok(!(await ver()).asuntos.some((a) => a.id === uno), 'lo resuelto no vuelve a la próxima reunión');
 });
 
+test('los cuatro roles: se sortean solos, nadie repite, y lo de quien falta lo toma otro', async () => {
+  const id = (await ok('POST', '/eos/equipos', { nombre: `Roles ${RUN}`, lider_id: ana.id, miembros: [ana.id, beto.id, caro.id, dani.id] })).id, todos = [ana, beto, caro, dani];
+  const quien = async (u = ana) => Object.fromEntries((await ver(u, id)).roles.map((r) => [r.rol, r.user_id])), poner = (d, u = ana) => api('PUT', `/eos/equipos/${id}/roles`, d, u);
+  const distintos = (r) => new Set(Object.values(r)).size;
+  // El primer sorteo queda guardado: todos ven lo mismo. Con cuatro, uno cada uno.
+  const [a, b] = await Promise.all([quien(caro), quien(beto)]);
+  assert.deepEqual([a, distintos(a)], [b, 4]);
+  // Los de la próxima los cambia quien lidera. Si le toca a quien ya tenía otro, se cambian entre ellos.
+  assert.equal((await poner({ rol: 'dirige', user_id: beto.id }, beto)).status, 403);
+  assert.equal((await poner({ rol: 'dirige', user_id: admin.id })).status, 400);
+  assert.equal((await poner({ rol: 'cebador', user_id: beto.id })).status, 400);
+  assert.equal((await api('GET', `/eos/equipos/${id}/roles`, undefined, admin)).status, 404, 'quien no participa, nada');
+  for (const [rol, u] of [['housekeeping', caro], ['policia', dani], ['dirige', beto]]) assert.equal((await poner({ rol, user_id: u.id })).status, 200);
+  assert.deepEqual(await quien(), { dirige: beto.id, policia: dani.id, anota: ana.id, housekeeping: caro.id });
+  assert.deepEqual(await Promise.all(todos.map(async (u) => (await ver(u, id)).conduce)), [true, true, false, true], 'housekeeping no maneja la reunión');
+
+  const { id: r, roles } = await ok('POST', `/eos/equipos/${id}/reunion`, { asistencia: { [dani.id]: 'ausente' } }, beto);
+  assert.notEqual(roles.policia, dani.id, 'faltó: se sorteó entre los que vinieron');
+  assert.deepEqual([roles.dirige, roles.anota, roles.housekeeping], [beto.id, ana.id, caro.id], 'los demás no se movieron');
+  assert.equal((await poner({ rol: 'policia', user_id: dani.id }, beto)).status, 400, 'no está');
+  await ok('PUT', `/eos/equipos/${id}/roles`, { rol: 'policia', user_id: beto.id }, beto);
+  assert.equal((await poner({ rol: 'policia', user_id: caro.id }, caro)).status, 403);
+  // Se va quien tenía dos: los toman los otros dos, uno cada uno.
+  const { pasan } = await ok('PUT', `/eos/reuniones/${r}/asistencia`, { user_id: beto.id, estado: 'se_fue' }, ana);
+  assert.deepEqual([pasan.map((x) => x.rol), pasan.map((x) => x.user_id).sort()], [['dirige', 'policia'], [ana.id, caro.id].sort()]);
+  const era = (await quien()).anota;
+  assert.equal((await poner({ rol: 'anota', sortear: true })).status, 200);
+  const fue = await quien();
+  assert.notEqual(fue.anota, era);
+  await ok('POST', `/eos/reuniones/${r}/terminar`, {}, ana);
+  assert.deepEqual((await ok('GET', `/eos/equipos/${id}/reuniones`, undefined, caro)).reuniones[0].roles, fue, 'queda en el historial');
+
+  // Al terminar ya están los de la próxima, y nadie repite.
+  const van = await quien();
+  assert.equal(distintos(van), 4);
+  for (const rol of Object.keys(van)) assert.notEqual(van[rol], fue[rol], rol);
+  const cuenta = await ok('GET', `/eos/equipos/${id}/roles`, undefined, caro);
+  assert.deepEqual([cuenta.de, Object.values(cuenta.veces).flatMap((x) => Object.values(x)).reduce((s, x) => s + x), cuenta.ultimas.length], ['la próxima reunión', 4, 1]);
+  // Una empezada por error los devuelve como estaban.
+  const { id: otra } = await ok('POST', `/eos/equipos/${id}/reunion`, {}, ana);
+  assert.deepEqual(await quien(), van);
+  await ok('DELETE', `/eos/reuniones/${otra}`, undefined, ana);
+  assert.deepEqual(await quien(), van);
+});
+
 test('quien se fue antes deja de trabar las notas', async () => {
   const { id, nota_clave: clave } = await ok('POST', `/eos/equipos/${eq}/reunion`, {}, ana);
   await ok('POST', `/eos/nota/${clave}`, { nota: 10 }, ana);
@@ -243,7 +288,8 @@ test('quien sale del equipo deja de ver, y lo suyo queda sin responsable', async
   await ok('PATCH', `/eos/equipos/${eq}`, { miembros: [ana.id, caro.id] }, ana);
   assert.equal((await api('GET', `/eos/equipos/${eq}`, undefined, beto)).status, 404);
   const v = await ver();
-  assert.deepEqual([v.numeros.find((n) => n.id === num).duenio_id, v.equipo.anota_id], [null, null]);
+  assert.equal(v.numeros.find((n) => n.id === num).duenio_id, null);
+  assert.deepEqual([v.roles.length, v.roles.some((r) => r.user_id === beto.id)], [4, false], 'lo que le tocaba en la próxima, entre los que quedan');
 });
 
 test('desde Claude, con los mismos permisos', async () => {
@@ -257,6 +303,10 @@ test('desde Claude, con los mismos permisos', async () => {
   assert.ok((await mcp(tAna, 'eos', { equipo: eq })).texto.includes('semanas'));
   assert.equal((await mcp(tAna, 'eos_asunto_guardar', { equipo: eq, titulo: `Desde Claude ${RUN}` })).error, false);
   assert.ok((await ver()).asuntos.some((a) => a.titulo === `Desde Claude ${RUN}`));
+  assert.ok((await mcp(tAna, 'eos_roles', { equipo: eq })).texto.includes('housekeeping'));
+  assert.equal((await mcp(tAna, 'eos_rol_cambiar', { equipo: eq, rol: 'policia', user_id: caro.id })).error, false);
+  assert.equal((await ver()).roles.find((r) => r.rol === 'policia').user_id, caro.id);
+  assert.equal((await mcp(tAdmin, 'eos_roles', { equipo: eq })).error, true);
   assert.equal((await mcp(tAdmin, 'eos', { equipo: eq })).error, true, 'un administrador que no participa, tampoco');
   assert.equal((await mcp(tAdmin, 'eos_equipos', {})).error, true);
 });

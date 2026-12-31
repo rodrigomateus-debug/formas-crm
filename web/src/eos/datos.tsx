@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { http, leerDeFondo, useAsync, useMeta, useToast, type User } from '../lib';
 import { verNumero } from '../numeros';
-import type { Asiste, EstadoRoca } from '../../../src/eosReglas';
+import type { Asiste, EstadoRoca, Reparto, Rol } from '../../../src/eosReglas';
 
 // Lo que usan todas las pantallas de EOS (docs/EOS.md): los tipos de lo que contesta el servidor, el equipo abierto (que se
 // actualiza solo cuando otro cambia algo) y cómo se escriben los números y las fechas.
 
-export interface Equipo { id: number; nombre: string; lider_id: number; padre_id: number | null; dia: number; hora: string; minutos: number[]; anota_id: number | null; tiempo_id: number | null; meet_url: string | null; version: number }
+export interface Equipo { id: number; nombre: string; lider_id: number; padre_id: number | null; dia: number; hora: string; minutos: number[]; meet_url: string | null; version: number }
 export interface EquipoCorto { id: number; nombre: string; lider_id: number; dia: number; hora: string; reunion_id: number | null }
 export interface Numero { id: number; nombre: string; duenio_id: number | null; meta: number | null; regla: 'min' | 'max'; unidad: 'n' | 'pesos' | 'pct'; fuente: string | null; fuente_unidad: string | null; orden: number; valores: Array<number | null> }
 export interface Hito { id: number; roca_id: number; titulo: string; vence: string; hecho_at: string | null }
@@ -19,22 +19,28 @@ export interface Todo { id: number; titulo: string; duenio_id: number | null; ve
 export interface Uno { id: number; titulo: string; a_id: number; b_id: number; created_at: string }
 export interface Titular { id: number; tipo: 'titular' | 'noticia' | 'reconocimiento' | 'cascada'; texto: string; de_id: number | null; para_id: number | null; de_equipo: string | null; created_at: string }
 export interface Notas { esperan: number[]; cargaron: number[]; vistas: boolean; promedio: number | null; lista: Array<{ user_id: number; nota: number; motivo: string | null }> }
+export interface UnRol { rol: Rol; user_id: number; a_mano: number }
 export interface Resumen { numeros: [number, number]; todos: [number, number]; resueltos: number }
+export interface Grabacion {
+  estado: 'grabando' | 'pausada' | 'procesando' | 'lista' | 'vacia' | 'error'; por: number | null; meet: boolean; ultimo_at: string; tramo_desde: string | null; segundos: number; mia: boolean;
+  detalle: string | null; hay_texto: boolean; borrado_at: string | null; n: { pendientes: number; agregadas: number; descartadas: number } | null;
+}
 export interface Reunion {
   id: number; fecha: string; prevista: string | null; inicio: string; fin: string; minutos: number[]; modo: 'aca' | 'distancia'; auto: boolean; sonido: boolean; paso: number; paso_desde: string; paso_fin: string;
   pausada_at: string | null; asunto_id: number | null; asunto_desde: string | null; terminada_at: string | null; cascada: string | null; nota_clave: string; notas_at: string | null; resumen: Resumen | null;
-  iniciada_por: number | null; atraso: number; conduce: boolean; asistencia: Record<string, Asiste>; notas: Notas;
+  iniciada_por: number | null; atraso: number; conduce: boolean; asistencia: Record<string, Asiste>; roles: Reparto; notas: Notas; grabacion: Grabacion | null;
 }
 export interface Todo1 {
-  equipo: Equipo; miembros: number[]; manda: boolean; conduce: boolean; ahora: string; hoy: string; semanas: string[]; puede_automaticos: boolean; cercanos: Array<{ id: number; nombre: string }>;
+  // `roles`: los de la reunión en curso o, si no hay, los de la próxima.
+  equipo: Equipo; miembros: number[]; manda: boolean; conduce: boolean; roles: UnRol[]; ahora: string; hoy: string; semanas: string[]; puede_automaticos: boolean; puede_grabar: boolean; cercanos: Array<{ id: number; nombre: string }>;
   numeros: Numero[]; rocas: Roca[]; asuntos: Asunto[]; todos: Todo[]; uno: Uno[]; titulares: Titular[]; reunion: Reunion | null; anterior: Reunion | null;
 }
 // El equipo abierto. `desfase`: cuánto se corre el reloj de esta compu del que lleva el servidor. `hacer` guarda y actualiza.
-export interface Eos extends Todo1 { desfase: number; hacer: Hacer }
+export interface Eos extends Todo1 { desfase: number; hacer: Hacer; graba_at: string | null }
 export type Hacer = (method: string, path: string, body?: unknown, dicho?: string) => Promise<any>;
 
 export function useEquipo(id: number | null) {
-  const toast = useToast();
+  const toast = useToast(), [graba_at, setGrabaAt] = useState<string | null>(null);
   const { data, error, loading, reload } = useAsync(async () => {
     if (id == null) return null;
     const d = await http<Todo1>('GET', `/eos/equipos/${id}`);
@@ -46,8 +52,8 @@ export function useEquipo(id: number | null) {
   // Durante la reunión todas las pantallas van juntas: se pregunta seguido, y se vuelve a leer solo si algo cambió.
   useEffect(() => {
     if (id == null) return;
-    const t = setInterval(() => leerDeFondo<{ version: number }>(`/eos/equipos/${id}/pulso`)
-      .then((p) => { if (p.version !== version.current) reload(); }, (e: Error) => { if (/no participás/.test(e.message)) reload(); }), enCurso ? 3000 : 20_000);
+    const t = setInterval(() => leerDeFondo<{ version: number; graba_at: string | null }>(`/eos/equipos/${id}/pulso`)
+      .then((p) => { setGrabaAt(p.graba_at); if (p.version !== version.current) reload(); }, (e: Error) => { if (/no participás/.test(e.message)) reload(); }), enCurso ? 3000 : 20_000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, enCurso]);
@@ -55,7 +61,7 @@ export function useEquipo(id: number | null) {
     try { const r = await http(method, path, body); if (dicho) toast(dicho); reload(); return r; } catch (e) { toast((e as Error).message, true); reload(); return null; }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  return { t: data ? { ...data, hacer } as Eos : null, error, loading, reload };
+  return { t: data ? { ...data, hacer, graba_at } as Eos : null, error, loading, reload };
 }
 
 // La hora del servidor, que avanza cada medio segundo mientras `anda`.

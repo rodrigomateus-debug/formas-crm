@@ -114,6 +114,23 @@ table.eq-tablero th.eq-accion { z-index: 2; background: var(--ui-surface-sunken)
 .eq-asiste.tarde, .eq-asiste.se_fue { color: var(--ui-warning-ink); }
 .eq-asiste.ausente { color: var(--ui-negative-ink); }
 
+/* ---------- Los cuatro roles ---------- */
+.eq-roles { display: flex; flex-wrap: wrap; gap: 6px; }
+.eq-rol { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 9px; border: 1px solid var(--ui-line); border-radius: 999px; background: var(--ui-surface); color: var(--ui-ink-2); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
+.eq-rol:hover { border-color: var(--ui-line-strong); }
+.eq-rol b { color: var(--ui-ink); font-weight: 600; }
+.eq-rol.mio { background: var(--accent-soft); }
+.eq-rol.mio, .eq-rol.mio b { color: var(--accent-ink); }
+.eq-roles-g { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(380px, 40%)), 1fr)); column-gap: 1px; overflow: hidden; }
+.eq-roles-g > .eq-it { margin-bottom: -1px; min-height: 57px; }
+.eq-rolsala { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 28px; padding: 0; border: 0; background: none; color: var(--ui-ink-2); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.eq-rolsala:disabled { cursor: default; }
+.eq-rolsala:hover:not(:disabled) { color: var(--accent-ink); }
+.eq-rolsala > svg { flex: none; }
+.eq-rolsala > b { font-weight: 500; color: var(--ui-ink); max-width: 80px; }
+.eq-asistencia .eq-persona { flex: 1; min-width: 0; width: auto; }
+.eq-cartel-roles { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 26px; margin-top: 10px; font-size: 17px; }
+
 /* ---------- La reunión: ocupa toda la pantalla, cada parte se scrollea adentro ---------- */
 .content.eq-lleno { overflow: hidden; display: flex; flex-direction: column; }
 .eq-reunion { flex: 1; min-height: 0; display: grid; grid-template-columns: 216px minmax(0, 1fr); }
@@ -174,10 +191,31 @@ table.eq-tablero th.eq-accion { z-index: 2; background: var(--ui-surface-sunken)
 .eq-diez { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
 .eq-diez button { height: 54px; border: 1px solid var(--ui-line-strong); border-radius: 10px; background: var(--ui-surface); color: var(--ui-ink); font: inherit; font-size: 19px; font-weight: 600; cursor: pointer; }
 .eq-diez button.on { background: var(--accent); border-color: transparent; color: var(--on-accent); }
-.eq-diez button:focus-visible, .eq-cartel:focus-visible, .eq-agenda button:focus-visible, .eq-lk:focus-visible, .eq-valor:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.eq-diez button:focus-visible, .eq-cartel:focus-visible, .eq-rol:focus-visible, .eq-agenda button:focus-visible, .eq-lk:focus-visible, .eq-valor:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .eq-cartel:focus-visible { outline-offset: -4px; }
 
 /* ---------- Pantallas bajas y celular ---------- */
+/* ---------- La grabación y el repaso de Claude ---------- */
+.eq-graba { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; font-size: 13px; white-space: nowrap; color: var(--ui-negative-ink); font-weight: 500; }
+.eq-graba > i { width: 9px; height: 9px; border-radius: 50%; background: var(--ui-negative); animation: eq-late 1.6s ease-in-out infinite; }
+.eq-graba.no { color: var(--ui-ink-2); }
+@keyframes eq-late { 50% { opacity: .3; } }
+.eq-alerta { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 9px 16px; background: var(--ui-negative-soft); color: var(--ui-negative-ink); border-bottom: 1px solid var(--ui-line); font-weight: 500; }
+.eq-alerta.suave { background: var(--ui-surface-sunken); color: var(--ui-ink-2); }
+.eq-alerta > .grow { min-width: 220px; }
+.eq-oye { margin-top: 6px; }
+.eq-oye .charla-nivel { height: 6px; }
+.eq-dice { align-items: flex-start; gap: 12px; }
+.eq-dice > .eq-lk { flex: none; padding: 2px 0; }
+.eq-citas { margin: 8px 0 2px; padding: 8px 12px; border-radius: var(--r-control); background: var(--ui-surface-sunken); }
+.eq-citas p { margin: 0; padding: 4px 0; }
+.eq-propone { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.eq-propone > .input.grow { flex: 1 1 200px; min-width: 0; }
+.eq-propone > .input:not(.grow, .eq-persona) { flex: none; width: 126px; }
+.eq-texto { padding: 12px 16px; max-height: 60vh; overflow-y: auto; display: grid; gap: 8px; line-height: 1.5; }
+.eq-texto > div { display: grid; grid-template-columns: 52px 92px minmax(0, 1fr); gap: 8px; align-items: baseline; }
+.eq-texto > div > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 @media (max-height: 760px) and (min-width: 861px) {
   .eq-agenda > button:not(.eq-cancelar) { padding-block: 6px; }
   .eq-tiempo { font-size: 40px; min-width: 112px; }
@@ -193,11 +231,12 @@ table.eq-tablero th.eq-accion { z-index: 2; background: var(--ui-surface-sunken)
   .eq-reunion { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .eq-agenda { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--ui-line); padding: 6px; }
   .eq-agenda > button:not(.eq-cancelar) { flex: none; min-height: 44px; }
+  .eq-rol { height: 36px; }
   .eq-asistencia, .eq-cancelar { display: none; }
   .eq-tiempo { font-size: 34px; min-width: 96px; }
   .eq-escena { height: 250px; }
 }
-@media (prefers-reduced-motion: reduce) { .eq-cartel, .eq-cartel > i > i, .eq-escena ~ div:not(.eq-espera) { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .eq-graba > i, .eq-cartel, .eq-cartel > i > i, .eq-escena ~ div:not(.eq-espera) { animation: none; } }
 
 /* ---------- En el menú: aparte de los grupos, con su recuadro y el logo en un solo color ---------- */
 .nav-eos { flex: none; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; margin: 8px 0; border: 1px solid rgba(255, 255, 255, .4); border-radius: 10px; color: #fff; font-size: 17px; font-weight: 600; letter-spacing: .04em; text-decoration: none; }

@@ -3,7 +3,7 @@
 Pedido de Dirección del 31/12/2026: la reunión semanal de EOS (la «L10») adentro del Hub, en lugar de una planilla. Cada equipo tiene
 su tablero de números, sus rocas, sus asuntos y su reunión, y el Hub carga solo lo que ya sabe.
 
-Está en **beta**. Esto es la primera parte, la reunión. Lo que falta está al final.
+Está en **beta**: ya andan la reunión con sus cuatro roles, y la grabación con el repaso de Claude. Lo que falta está al final.
 
 ## Quién lo ve
 
@@ -16,7 +16,7 @@ Con «Ver como», quien mira también tiene que participar de ese equipo.
 |---|---|
 | Superadmins | Crear y cerrar equipos, elegir el líder y de quién depende (Configuración → EOS), y el logo. Si no participan de un equipo, ven solo cómo está armado |
 | Líder del equipo | Todo lo de su equipo: quiénes participan, día y hora, minutos de cada parte, números, rocas de todos y rocas de la empresa |
-| Quien toma nota o cuida el tiempo | Conducir la reunión y cargar cualquier número |
+| A quien le toca dirigir, ser policía o tomar nota | Conducir esa reunión y, desde que se sabe que le toca, cargar cualquier número |
 | Cualquiera que participe | Asuntos, to-dos, uno a uno y titulares; su voto; sus números y sus rocas; empezar la reunión y conducir la que empezó |
 | Administradores, y quienes tienen el Inicio de Dirección, si participan | Además, elegir los números que carga el Hub, porque muestran resultados de la empresa |
 | Depósito y «Solo mira» | No participan |
@@ -30,7 +30,7 @@ quién lo ve es cambiar esa función.
 
 ## Un equipo
 
-Se arma en **Configuración → EOS**: nombre, líder, quiénes participan, quién toma nota, quién cuida el tiempo, día y hora, de qué
+Se arma en **Configuración → EOS**: nombre, líder, quiénes participan, día y hora, de qué
 equipo depende y el link del Meet. Los minutos de cada parte vienen puestos (5, 5, 5, 5, 5, 55 y 10) y se pueden cambiar.
 
 El equipo que no depende de ninguno es el de Dirección, el único que tiene rocas de la empresa. Si alguien sale de un equipo, sus números, rocas y to-dos quedan sin
@@ -51,7 +51,35 @@ responsable, para reasignarlos.
 - **To-dos.** Vencen a los 7 días si no se dice otra cosa.
 - **Uno a uno.** Lo que dos personas quedaron en hablar aparte. A las dos semanas sin resolverse, tarjeta amarilla.
 - **Titulares, buenas noticias y reconocimientos.** A quien reconocen le llega un aviso en la campanita.
-- **Reuniones.** Las anteriores: a qué hora empezó, quiénes vinieron, qué se resolvió y la nota.
+- **Reuniones.** Los roles de la próxima, y las anteriores: a qué hora empezó, quiénes vinieron, quién tuvo cada rol, qué se resolvió y la
+  nota.
+
+## Los cuatro roles
+
+Pedido de Dirección del 31/12/2026: cada reunión tiene cuatro roles, y **se sortean solos todas las semanas**.
+
+| Rol | Qué hace | Conduce en pantalla |
+|---|---|---|
+| Dirige | Lleva la reunión de parte en parte | Sí |
+| Policía | Cuida el tiempo y corta los desvíos | Sí |
+| Toma nota | Carga asuntos, to-dos y lo que se decide | Sí |
+| Housekeeping | Deja lista la sala: agua, pantalla y Meet | No |
+
+El sorteo (`sortearRoles`, `src/eosReglas.ts`) es al azar con estas reglas, en este orden: nadie carga con más que los demás, **nadie
+repite el rol de la última reunión**, nadie vuelve a uno antes de haber pasado por los cuatro y, si sobra gente, descansa quien más viene
+haciendo. En un equipo de menos de cuatro, alguien lleva dos.
+
+- **Cuándo.** Apenas termina una reunión quedan los de la próxima, así cada uno sabe toda la semana qué le toca. Se ven arriba en EOS,
+  antes de empezar, al costado durante la reunión y en el historial.
+- **Quien no vino.** Al empezar, su rol se sortea entre los que están; los demás no se mueven. Lo mismo si alguien se va en el medio,
+  salvo en el cierre. Quien llega tarde no cambia nada.
+- **Si entra o sale gente del equipo**, se sortea solo lo que hace falta.
+- **A mano.** Los de la próxima los cambia quien lidera; los de la reunión en curso, quien conduce, y solo entre los que están. Se elige a
+  una persona o se sortea de nuevo ese rol. Si con el cambio alguien quedara con dos y otro con ninguno, se los cambian entre ellos.
+- Cancelar una reunión empezada por error devuelve los roles como estaban.
+
+Se guardan en `eos_roles` (`src/worker/eosRoles.ts`); los de la próxima, sin reunión. Las columnas `anota_id` y `tiempo_id` de
+`eos_equipos` quedaron sin uso.
 
 ## La reunión
 
@@ -66,7 +94,48 @@ responsable, para reasignarlos.
 pasar a la siguiente diciendo en cuál está, así dos pantallas abiertas no se saltan una. Las pantallas preguntan cada pocos segundos
 por la `version` del equipo y solo si cambió vuelven a leer todo.
 
-**Por ahora no graba nada**, ni con todos presentes ni a distancia.
+## Grabación y repaso
+
+Pedido de Dirección del 31/12/2026: grabar la reunión y que al final Claude repase lo que se habló, lo compare con lo que se cargó y
+proponga lo que quedó sin definir.
+
+**Al empezar** se elige si se graba. La pantalla prueba el micrófono ahí mismo: si no llega sonido, lo dice antes de arrancar.
+
+- **Graba el Hub, desde una sola compu**, con «Estamos todos acá» y con «Hay alguien a distancia». En ese caso se le suma el sonido de
+  la pestaña del Meet (Chrome o Edge). Claude no entra al Meet: así no hay dos grabaciones de la misma reunión.
+- **Que se está grabando se ve siempre**, en la pantalla de todos, y cualquiera lo pausa. Con la reunión en pausa tampoco graba, y en el
+  cierre deja de grabar solo. Si el micrófono deja de tomar sonido, avisa a los 30 segundos.
+- Otra compu puede seguir si la primera no manda nada hace un minuto. Si se corta internet, lo grabado queda en el navegador y se manda
+  cuando vuelve; si se cierra la pestaña antes, eso se pierde, y el navegador avisa.
+
+**El repaso** arranca solo al llegar al cierre. El audio se pasa a texto (ElevenLabs, separando las voces) y Claude trabaja sobre ese
+texto y lo que está cargado. Muestra tres cosas: lo que **se habló y no quedó definido**, lo que **no coincide** con lo cargado y lo que
+**quedó como se habló**, cada una con lo que se dijo.
+
+- **Claude solo propone.** Nada se carga hasta que alguien toca «Agregar», y antes se puede cambiar qué es, de quién y para cuándo. Se
+  carga por la misma ruta que si se escribiera a mano, con sus permisos, y se puede deshacer.
+- `revisar` (`src/worker/eosRepaso.ts`) descarta lo que no sirve: gente que no es del equipo, cosas que no existen, fechas pasadas y
+  cualquier propuesta que no señale un renglón de lo que se dijo. La cita sale del texto, no de Claude. Un número que carga el Hub no se
+  propone corregir.
+- Con un solo micrófono puede confundir quién habló: a una voz que no reconoce no le pone nombre.
+- Si vuelven para atrás y siguen hablando, el repaso se hace de nuevo. Lo ya decidido queda y no se repite.
+
+**Qué se guarda** (decisión de Dirección, 31/12/2026):
+
+| Qué | Cuánto | Quién lo ve |
+|---|---|---|
+| El audio | Se borra apenas pasa a texto. Si no se pudo pasar, a los 3 días | Nadie: no se puede escuchar |
+| Lo que se habló, en texto | 90 días | Quienes estuvieron en esa reunión |
+| Las propuestas que no se agregaron, con lo que explicó Claude | 90 días | Quienes estuvieron |
+| Lo que se agregó | Como cualquier to-do o asunto | Todo el equipo |
+
+- El audio y el texto van al depósito privado de archivos (`eos/` en R2), que no entra en el respaldo diario. En ElevenLabs se pide
+  borrar la copia apenas llega el texto. Las propuestas están en la base, así que las copias de respaldo las conservan lo que dure cada
+  copia.
+- Quien conduce puede **borrar todo antes**, desde la reunión o desde «Reuniones». Cancelar una reunión también lo borra.
+- Usa la misma clave de ElevenLabs que la charla semanal, que además necesita el permiso «Speech to Text». Si falta, el repaso lo dice y
+  se puede probar de nuevo sin perder lo grabado.
+- Si la reunión se cierra antes de que termine, lo sigue la tarea de cada 10 minutos (`correrRepasos`).
 
 ## La nota
 
@@ -104,22 +173,24 @@ Herramientas `eos*` (`src/worker/eosMcp.ts`, ver [CLAUDE.md](CLAUDE.md)), por la
 | Archivo | Qué |
 |---|---|
 | `migrations/0253_eos.sql` | Las tablas `eos_*` |
-| `src/eosReglas.ts` | Las reglas que usan igual el servidor y la pantalla: reloj, semanas, metas, rocas y nota |
+| `src/eosReglas.ts` | Las reglas que usan igual el servidor y la pantalla: reloj, semanas, metas, rocas, nota y el sorteo de los roles |
 | `src/worker/eosEquipos.ts` | Equipos, permisos, tablero, rocas, asuntos, to-dos, uno a uno y titulares |
 | `src/worker/eosReunion.ts` | La reunión, la asistencia y la nota |
+| `migrations/0254_eos_repaso.sql`, `src/worker/eosRepaso.ts` | La grabación, el paso a texto y el repaso de Claude |
+| `migrations/0255_eos_roles.sql`, `src/worker/eosRoles.ts` | Los cuatro roles: cómo se guardan y cuándo se sortean |
 | `src/worker/eosNumeros.ts` | Los números que se cargan solos |
-| `web/src/eos/` | Las pantallas (`iconos.tsx`, el ícono de cada parte) |
+| `web/src/eos/` | Las pantallas (`iconos.tsx`, el ícono de cada parte; `grabar.ts`, el micrófono y lo que falta mandar; `Repaso.tsx`; `Roles.tsx`) |
 
 No tiene que ver con «EOS - KPIs», el bloque del Inicio (`src/worker/eos.ts`), que sigue igual.
 
 Cada cambio queda en `eos_cambios` con quién, cuándo, desde dónde y en qué reunión. De una nota queda que se cargó, no cuánto fue.
 
-Pruebas: `test/eos-reglas.test.mjs`, `test/eos-equipos.test.mjs` y `test/pantalla-eos.test.mjs`.
+Pruebas: `test/eos-reglas.test.mjs`, `test/eos-equipos.test.mjs`, `test/eos-repaso.test.mjs` (con ElevenLabs y Claude simulados) y
+`test/pantalla-eos.test.mjs`.
 
 ## Lo que falta
 
-1. El repaso de Claude al terminar: qué se habló y no quedó anotado.
-2. EOS en el Inicio de cada uno, avisos y resumen por mail.
-3. Vincular negocios, pedidos, empresas, contactos y documentos.
-4. Responsables, Visión y procesos clave.
-5. El cierre del trimestre.
+1. EOS en el Inicio de cada uno, avisos y resumen por mail.
+2. Vincular negocios, pedidos, empresas, contactos y documentos.
+3. Responsables, Visión y procesos clave.
+4. El cierre del trimestre.

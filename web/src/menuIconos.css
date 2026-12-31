@@ -1,22 +1,24 @@
-/* La barra lateral achicada a solo los íconos (31/12/2026, docs/DISENO.md): la elige cada uno con el botón de abajo del menú y se
+/* La barra lateral achicada a solo los íconos (31/12/2026, docs/DISENO.md): la elige cada uno con la flechita del encabezado y se
    guarda en el servidor (useSoloIconos, MenuLateral.tsx). El nombre sale al lado al pasar el mouse (NombreAlPasar).
    Vale en cualquier pantalla de escritorio y va después de pantallaChica.css: en una notebook reemplaza al menú angosto.
    En el celular el menú se abre encima de la pantalla y no cambia. */
 .sidebar .brand .simbolo, .menu-achicar { display: none; }
 
 @media (min-width: 861px) {
-  /* El botón, al pie: con la barra entera dice qué hace; en la angosta y achicada, el ícono. */
-  .menu-achicar { flex: none; display: flex; align-items: center; gap: 12px; height: 34px; margin: 0 -10px; padding: 0 20px; border: 0; border-top: 1px solid var(--ui-line-on-navy); background: none;
-    color: rgba(255, 255, 255, .55); font: inherit; font-size: 13px; cursor: pointer; transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
-  .menu-achicar:hover { background: rgba(255, 255, 255, .06); color: #fff; }
+  /* La flechita, en el encabezado: con la barra entera, a la derecha de «Hub»; en la angosta y achicada no entra al lado del logo y va
+     centrada justo debajo. Mira para donde se va a mover la barra. */
+  .sidebar { position: relative; }
+  .menu-achicar { position: absolute; top: calc((var(--topbar-h) - 32px) / 2); right: 8px; flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0;
+    border-radius: var(--r-control); background: none; color: rgba(255, 255, 255, .7); cursor: pointer; transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+  .menu-achicar:hover { background: rgba(255, 255, 255, .1); color: #fff; }
   .menu-achicar:focus-visible { outline: 2px solid var(--ui-ink-on-navy); outline-offset: -2px; }
   [data-theme="contrast"] .menu-achicar { color: #fff; }
 
   .shell.solo-iconos { --sidebar-w: 60px; }
-  /* Ya está el botón de abajo para volver a los nombres. */
+  /* Ya está la flechita para volver a los nombres. */
   .shell.solo-iconos .btn.menu-btn { display: none; }
   .solo-iconos .sidebar.sidebar { overflow: visible; min-height: 0; padding: 0 10px; position: relative; z-index: 46; }
-  .solo-iconos .sidebar .brand.brand { margin: 0 -10px 6px; padding: 0; justify-content: center; overflow: hidden; }
+  .solo-iconos .sidebar .brand.brand { margin: 0 -10px; padding: 0; justify-content: center; overflow: hidden; }
   .solo-iconos .sidebar .brand.brand img:not(.simbolo), .solo-iconos .sidebar .brand.brand span { display: none; }
   .solo-iconos .sidebar .brand.brand .simbolo { display: block; width: 28px; height: 28px; }
   .solo-iconos .sidebar .sidebar-nav.sidebar-nav { gap: 0; margin: 0 -10px; padding: 0 10px 4px; scrollbar-width: none; }
@@ -40,8 +42,8 @@
   .solo-iconos .sidebar .nav-group-pers:hover::before, .solo-iconos .sidebar .nav-group-pers:focus-within::before { visibility: hidden; }
   .solo-iconos .sidebar .nav-vacio { display: none; }
 
-  .solo-iconos .menu-achicar { justify-content: center; padding: 0; }
-  .solo-iconos .menu-achicar span { display: none; }
+  .solo-iconos .menu-achicar { position: static; align-self: center; width: 40px; height: 26px; margin: 3px 0; }
+  .solo-iconos .menu-achicar svg { transform: rotate(180deg); }
   .solo-iconos .sidebar .me-wrap.me-wrap { margin: 0 -10px; padding: 6px 10px; }
   .solo-iconos .sidebar .me.me { justify-content: center; padding: 4px 0; }
   .solo-iconos .sidebar .me.me > div, .solo-iconos .sidebar .me.me > svg { display: none; }
@@ -53,8 +55,8 @@
   .solo-iconos .sidebar .nav-eos.nav-eos:not(:has(.eq-logo))::before { content: 'O'; font-size: 20px; }
 }
 @media (min-width: 861px) and (max-width: 1439px) {
-  .shell:not(.menu-entero):not(.solo-iconos) .menu-achicar { justify-content: center; height: 30px; margin: 0 -2px; padding: 0; }
-  .shell:not(.menu-entero):not(.solo-iconos) .menu-achicar span { display: none; }
+  .shell:not(.menu-entero):not(.solo-iconos) .sidebar .brand { margin-bottom: 0; }
+  .shell:not(.menu-entero):not(.solo-iconos) .menu-achicar { position: static; align-self: center; width: 40px; height: 26px; margin: 2px 0; }
 }
 
 .menu-nombre { position: fixed; z-index: 1000; transform: translateY(-50%); display: flex; gap: 8px; padding: 6px 10px; border-radius: var(--r-control); background: var(--ui-surface); color: var(--ui-ink);
@@ -69,6 +71,9 @@
 /* El Hub instalado en una Mac: los botones de la ventana van arriba a la izquierda y son más anchos que la barra. El símbolo se corre afuera
    y la barra de arriba les deja lo que falta. En Windows van a la derecha y no cambia nada. */
 @media (display-mode: window-controls-overlay) and (min-width: 861px) {
+  .menu-achicar { -webkit-app-region: no-drag; app-region: no-drag; }
+  /* Con la barra entera, el logo cede un poco para que entren «Hub» y la flechita. */
+  .shell:not(.solo-iconos) .sidebar .brand img:not(.simbolo) { max-width: calc(160px - env(titlebar-area-x, 0px)); }
   .solo-iconos .sidebar .brand.brand .simbolo { transform: translateX(calc(env(titlebar-area-x, 0px) * -2)); }
   .solo-iconos .topbar { padding-left: max(var(--gutter), calc(env(titlebar-area-x, 0px) - 60px + 12px)); }
 }

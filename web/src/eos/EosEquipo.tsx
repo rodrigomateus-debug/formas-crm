@@ -13,6 +13,8 @@ import { Asuntos, DetalleNumero, Foto, Noticias, Panel, Reconocimientos, Rocas, 
 import { Arranque, Sala } from './Reunion';
 import { LogoEos } from './Logo';
 import { ICONO, Ico } from './iconos';
+import { PanelRoles, RolesArriba, RolesFila } from './Roles';
+import { LoHablado, Repaso } from './Repaso';
 
 // EOS (docs/EOS.md): lo de cada equipo y su reunión semanal. Lo ve solo quien participa; quien está en varios cambia arriba.
 // Todo queda en la dirección (?e=equipo&t=pestaña), así se comparte y vuelve igual al recargar.
@@ -35,8 +37,8 @@ export default function EosEquipoPage() {
     <div className="content">
       <div className="page-head eq-cabeza"><h1><LogoEos v={meta.eos?.logo ?? null} /><Beta de="eos" /></h1>
         {lista.equipos.length > 1 ? <div className="seg eq-equipos" role="group" aria-label="Reunión">{lista.equipos.map((e) => <button key={e.id} type="button" className={e.id === id ? 'on' : ''} aria-pressed={e.id === id} onClick={() => ir({ e: String(e.id), n: null })}>{e.nombre}</button>)}</div> : <h2>{t.equipo.nombre}</h2>}
-        <span className="muted small eq-con"><Ico name={ICONO.reuniones} dice="La reunión es los" />{DIAS[t.equipo.dia]} {t.equipo.hora}</span><span className="grow" />
-        {(t.conduce || t.reunion) && <button type="button" className="btn primary" onClick={() => ir({ t: 'reunion' })}><Icon name={ICONO.empezar} size={16} />{t.reunion ? 'Entrar a la reunión' : 'Empezar la reunión'}</button>}</div>
+        <span className="muted small eq-con"><Ico name={ICONO.reuniones} dice="La reunión es los" />{DIAS[t.equipo.dia]} {t.equipo.hora}</span><RolesArriba t={t} abrir={() => ir({ t: 'reuniones', n: null })} /><span className="grow" />
+        <button type="button" className="btn primary" onClick={() => ir({ t: 'reunion' })}><Icon name={ICONO.empezar} size={16} />{t.reunion ? 'Entrar a la reunión' : 'Empezar la reunión'}</button></div>
       <div className="tabs eq-tabs" role="tablist">{tabs.map(([k, n]) => <button key={k} type="button" role="tab" aria-selected={ve === k} className={`tab${ve === k ? ' on' : ''}`} onClick={() => ir({ t: k === 'tablero' ? null : k, n: null })}><Icon name={ICONO[k]} size={16} />{n}</button>)}</div>
       <Pestana key={id} t={t} tab={ve} n={Number(q.get('n')) || null} abrir={(n) => ir({ n: n ? String(n) : null })} recargar={otra} />
     </div>
@@ -78,32 +80,45 @@ function Configurar({ t, recargar }: { t: Eos; recargar: () => void }) {
 
 // ---------- Las reuniones que ya pasaron ----------
 
-type Pasada = Pick<Reunion, 'id' | 'fecha' | 'prevista' | 'inicio' | 'terminada_at' | 'atraso' | 'asistencia' | 'resumen' | 'cascada' | 'notas' | 'nota_clave' | 'notas_at'> & { resueltos: Array<{ id: number; titulo: string; solucion: string | null }> };
+type Pasada = Pick<Reunion, 'id' | 'fecha' | 'prevista' | 'inicio' | 'terminada_at' | 'atraso' | 'asistencia' | 'roles' | 'resumen' | 'cascada' | 'notas' | 'nota_clave' | 'notas_at' | 'grabacion'> & { resueltos: Array<{ id: number; titulo: string; solucion: string | null }> };
+function resumenRepaso(g: NonNullable<Reunion['grabacion']>) {
+  if (!g.mia) return 'Lo ven solo quienes estuvieron.';
+  if (g.estado === 'error') return g.detalle ?? 'No se pudo hacer.';
+  if (g.estado !== 'lista') return g.borrado_at ? 'La grabación ya se borró.' : g.estado === 'vacia' ? 'Casi no se escuchó nada.' : 'Se está haciendo.';
+  const { agregadas: a, descartadas: d, pendientes: p } = g.n ?? { agregadas: 0, descartadas: 0, pendientes: 0 };
+  return [a && `${a} ${a === 1 ? 'agregada o corregida' : 'agregadas o corregidas'}`, d && `${d} ${d === 1 ? 'descartada' : 'descartadas'}`, p && `${p} sin decidir`].filter(Boolean).join(', ') || 'Todo quedó anotado.';
+}
 function Reuniones({ t, recargar }: { t: Eos; recargar: () => void }) {
-  const { nombre } = usePersonas(), [sel, setSel] = useState<number | null>(null);
+  const { nombre } = usePersonas(), [sel, setSel] = useState<number | null>(null), [ver, setVer] = useState<'repaso' | 'texto' | null>(null);
   const { data, error, reload } = useAsync(() => http<{ reuniones: Pasada[] }>('GET', `/eos/equipos/${t.equipo.id}/reuniones`), [t.equipo.id]);
   useEffect(() => { if (data) reload(); }, [t.equipo.version]);   // eslint-disable-line react-hooks/exhaustive-deps
   const vinieron = (x: Pasada) => Object.values(x.asistencia).filter((e) => e !== 'ausente').length, pct = (x: Pasada) => (x.resumen?.todos[1] ? Math.round((100 * x.resumen.todos[0]) / x.resumen.todos[1]) : null), lista = data?.reuniones ?? [];
   const { filas, orden, setOrden } = useOrden(lista, { fecha: (x) => x.inicio, atraso: (x) => x.atraso, gente: vinieron, todos: pct, resueltos: (x) => x.resumen?.resueltos, nota: (x) => x.notas.promedio }, { col: 'fecha', dir: 'desc' });
   if (!data) return error ? <AvisoError mensaje={error} reintentar={reload} /> : <Cargando />;
   const r = lista.find((x) => x.id === sel) ?? lista[0], faltan = r ? r.notas.esperan.length - r.notas.cargaron.length : 0;
-  if (!r) return <div className="panel"><div className="empty">Todavía no hubo reuniones. Cuando termine la primera, acá queda el resumen.</div></div>;
+  const roles = <PanelRoles t={t} titulo={t.reunion ? 'Roles de hoy' : 'Roles de la próxima reunión'} nota={t.reunion ? undefined : `${DIAS[t.equipo.dia]} ${t.equipo.hora}`} />;
+  if (!r) return <div className="eq-pila">{roles}<div className="panel"><div className="empty">Todavía no hubo reuniones. Cuando termine la primera, acá queda el resumen.</div></div></div>;
   return (
     <div className="eq-pila">
+      {roles}
       <div className="eq-dos">
         <Panel icono={ICONO.reuniones} titulo={`Reunión del ${diaMes(r.fecha)}`} nota={`${horaAr(Date.parse(r.inicio))} a ${horaAr(Date.parse(r.terminada_at!))}`} acciones={r.notas.promedio != null ? <span className="tag ok sin-punto"><Icon name={ICONO.nota} size={13} />Nota {verNota(r.notas.promedio)}</span> : <span className="tag warn">{faltan === 1 ? 'Falta 1 nota' : `Faltan ${faltan} notas`}</span>}>
           <div className="eq-it"><Icon name={ICONO.hora} size={16} /><span className="grow">Hora de inicio{r.prevista && <div className="small muted">estaba para las {horaAr(Date.parse(r.prevista))}</div>}</span><span className={`tag ${r.atraso ? 'warn' : 'ok'}`}>{r.atraso ? `${r.atraso} min tarde` : 'En hora'}</span></div>
           <div className="eq-it eq-envuelve"><Icon name={ICONO.equipo} size={16} /><span className="grow">Asistencia</span>{Object.entries(r.asistencia).map(([id, e]) => <span key={id} className={seEspera(e) ? '' : 'eq-falta'} title={`${nombre(Number(id))}: ${NOMBRE_ASISTE[e]}`}><Foto id={Number(id)} /></span>)}</div>
+          {!!Object.keys(r.roles).length && <div className="eq-it eq-envuelve"><Icon name={ICONO.roles} size={16} /><span className="grow">Roles</span><RolesFila roles={r.roles} /></div>}
           <div className="eq-it"><Icon name={ICONO.tablero} size={16} /><span className="grow">Números en meta</span>{r.resumen?.numeros.join(' de ')}</div>
           {!!r.resumen?.todos[1] && <div className="eq-it"><Icon name={ICONO.todos} size={16} /><span className="grow">To-dos hechos</span>{r.resumen.todos.join(' de ')}</div>}
           <div className="eq-bl"><h3><Icon name={ICONO.asuntos} size={16} />Asuntos resueltos</h3>{r.resueltos.map((a) => <div className="eq-resuelto" key={a.id}>{a.titulo}{a.solucion && <div className="small muted">{a.solucion}</div>}</div>)}{!r.resueltos.length && <span className="muted">Ninguno.</span>}</div>
           {r.cascada && <div className="eq-bl"><h3><Icon name={ICONO.cascada} size={16} />Para contarle al resto</h3>{r.cascada}</div>}
+          {r.grabacion && <div className="eq-it eq-envuelve"><Icon name={ICONO.repaso} size={16} /><span className="grow">Repaso de Claude<div className="small muted">{resumenRepaso(r.grabacion)}</div></span>{r.grabacion.mia && <button type="button" className="btn sm" aria-pressed={ver === 'repaso'} onClick={() => setVer(ver === 'repaso' ? null : 'repaso')}>Ver el repaso</button>}{r.grabacion.mia && r.grabacion.hay_texto && <button type="button" className="btn sm" aria-pressed={ver === 'texto'} onClick={() => setVer(ver === 'texto' ? null : 'texto')}>Ver lo que se habló</button>}</div>}
         </Panel>
         <Panel icono="history" titulo="Todas las reuniones" ayuda="Tocá una para verla">
           <div className="table-wrap eq-lisa"><table className="grid"><thead><tr><ThCol col="fecha" orden={orden} onOrden={setOrden}>Reunión</ThCol><ThCol col="atraso" orden={orden} onOrden={setOrden} num>Atraso</ThCol><ThCol col="gente" orden={orden} onOrden={setOrden} num>Vinieron</ThCol><ThCol col="todos" orden={orden} onOrden={setOrden} num>To-dos</ThCol><ThCol col="resueltos" orden={orden} onOrden={setOrden} num>Asuntos</ThCol><ThCol col="nota" orden={orden} onOrden={setOrden} num>Nota</ThCol></tr></thead>
-            <tbody>{filas.map((x) => <tr key={x.id} className={x.id === r.id ? 'sel' : ''} aria-current={x.id === r.id || undefined} {...filaClic(() => setSel(x.id))}><td>{diaMes(x.fecha)}</td><td className="numcell">{x.atraso ? `${x.atraso} min` : 'En hora'}</td><td className="numcell">{vinieron(x)} de {Object.keys(x.asistencia).length}</td><td className="numcell">{pct(x) == null ? '–' : `${pct(x)} %`}</td><td className="numcell">{x.resumen?.resueltos ?? '–'}</td><td className="numcell">{x.notas.promedio == null ? '–' : verNota(x.notas.promedio)}</td></tr>)}</tbody></table></div>
+            <tbody>{filas.map((x) => <tr key={x.id} className={x.id === r.id ? 'sel' : ''} aria-current={x.id === r.id || undefined} {...filaClic(() => { setSel(x.id); setVer(null); })}><td>{diaMes(x.fecha)}</td><td className="numcell">{x.atraso ? `${x.atraso} min` : 'En hora'}</td><td className="numcell">{vinieron(x)} de {Object.keys(x.asistencia).length}</td><td className="numcell">{pct(x) == null ? '–' : `${pct(x)} %`}</td><td className="numcell">{x.resumen?.resueltos ?? '–'}</td><td className="numcell">{x.notas.promedio == null ? '–' : verNota(x.notas.promedio)}</td></tr>)}</tbody></table></div>
         </Panel>
       </div>
+      {ver === 'repaso' && r.grabacion && <Repaso key={r.id} t={t} r={r} hacerlo={t.conduce} />}
+      {ver === 'texto' && r.grabacion && <LoHablado key={r.id} t={t} r={r} cerrar={() => setVer(null)} />}
       <PanelNota key={r.id} t={t} r={r} pasada />
       <BarraPie total={totalTexto(lista.length, lista.length, 'reunión', 'reuniones')} onRecargar={() => { reload(); recargar(); }} />
     </div>

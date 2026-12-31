@@ -251,10 +251,10 @@ eosEquiposApi.put('/eos/logo', async (c) => {
 // Lo que preguntan las pantallas abiertas cada pocos segundos: si la versión no cambió, no se lee nada más.
 eosEquiposApi.get('/eos/equipos/:id/pulso', async (c) => {
   const ctx = c.get('ctx'), id = Number(c.req.param('id'));
-  const v = puedeParticipar(ctx.user) && Number.isInteger(id) ? await c.env.DB.prepare(`SELECT e.version FROM eos_equipos e JOIN eos_miembros m ON m.equipo_id = e.id AND m.user_id = ?2
-    WHERE e.id = ?1 AND e.activo = 1 AND EXISTS (SELECT 1 FROM eos_miembros o WHERE o.equipo_id = e.id AND o.user_id = ?3)`).bind(id, ctx.user.id, (ctx.realUser ?? ctx.user).id).first<number>('version') : null;
-  if (v == null) throw new HttpError(404, NO_ESTA);
-  return c.json({ version: v, ahora: now() });
+  const v = puedeParticipar(ctx.user) && Number.isInteger(id) ? await c.env.DB.prepare(`SELECT e.version, (SELECT g.ultimo_at FROM eos_grabaciones g JOIN eos_reuniones r ON r.id = g.reunion_id WHERE r.equipo_id = e.id AND r.terminada_at IS NULL) AS graba_at FROM eos_equipos e JOIN eos_miembros m ON m.equipo_id = e.id AND m.user_id = ?2
+    WHERE e.id = ?1 AND e.activo = 1 AND EXISTS (SELECT 1 FROM eos_miembros o WHERE o.equipo_id = e.id AND o.user_id = ?3)`).bind(id, ctx.user.id, (ctx.realUser ?? ctx.user).id).first<{ version: number; graba_at: string | null }>() : null;
+  if (!v) throw new HttpError(404, NO_ESTA);
+  return c.json({ ...v, ahora: now() });
 });
 
 interface Num { id: number; nombre: string; duenio_id: number | null; meta: number | null; regla: string; unidad: string; fuente: string | null; fuente_unidad: string | null; orden: number }
@@ -274,7 +274,7 @@ export async function todoDe(env: Env, ctx: Ctx, e: Entrada, ahora = Date.now())
       WHERE equipo_id = ? AND archivado_at IS NULL AND (resuelto_at IS NULL OR resuelto_at >= ?) ORDER BY created_at, id`).bind(id, semana),
     db.prepare('SELECT v.asunto_id, v.user_id FROM eos_votos v JOIN eos_asuntos a ON a.id = v.asunto_id WHERE a.equipo_id = ? AND a.archivado_at IS NULL AND a.resuelto_at IS NULL').bind(id),
     db.prepare('SELECT id, titulo, duenio_id, vence, hecho_at, asunto_id, reunion_id, created_at FROM eos_todos WHERE equipo_id = ? AND archivado_at IS NULL ORDER BY vence, id').bind(id),
-    db.prepare('SELECT id, titulo, a_id, b_id, created_at FROM eos_uno WHERE equipo_id = ? AND resuelto_at IS NULL ORDER BY created_at, id').bind(id),
+    db.prepare('SELECT id, titulo, a_id, b_id, created_at FROM eos_uno WHERE equipo_id = ? AND resuelto_at IS NULL AND archivado_at IS NULL ORDER BY created_at, id').bind(id),
     db.prepare(`SELECT t.id, t.tipo, t.texto, t.de_id, t.para_id, t.created_at, o.nombre AS de_equipo FROM eos_titulares t LEFT JOIN eos_equipos o ON o.id = t.de_equipo
       WHERE t.equipo_id = ? AND t.archivado_at IS NULL ORDER BY t.created_at, t.id`).bind(id),
     db.prepare('SELECT * FROM eos_reuniones WHERE equipo_id = ? ORDER BY terminada_at IS NOT NULL, inicio DESC LIMIT 1').bind(id),
@@ -536,7 +536,7 @@ eosEquiposApi.post('/eos/equipos/:id/titulares', async (c) => {
 });
 
 // Borrar uno cargado por error: sale de la lista y queda en el historial.
-for (const [ruta, tabla, que] of [['asuntos', 'eos_asuntos', 'ese asunto'], ['todos', 'eos_todos', 'ese to-do'], ['titulares', 'eos_titulares', 'ese titular']] as const) {
+for (const [ruta, tabla, que] of [['asuntos', 'eos_asuntos', 'ese asunto'], ['todos', 'eos_todos', 'ese to-do'], ['titulares', 'eos_titulares', 'ese titular'], ['uno', 'eos_uno', 'ese uno a uno']] as const) {
   eosEquiposApi.delete(`/eos/${ruta}/:id`, async (c) => {
     const ctx = c.get('ctx'), { fila, e } = await filaDe<{ id: number; equipo_id: number; titulo?: string; texto?: string; de_id?: number | null; created_by?: number | null }>(c.env, ctx, tabla, c.req.param('id'), que);
     if (!e.conduce && (fila.de_id ?? fila.created_by) !== ctx.user.id) throw new HttpError(403, 'Lo borra quien lo cargó o quien lidera el equipo.');

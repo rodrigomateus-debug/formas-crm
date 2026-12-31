@@ -70,6 +70,7 @@ import { permisoPorDefecto } from './marketing';
 import { bajaDesdeMail, enlaceCatalogo, guardarPreferencias, idDeToken, paginaPreferencias, preferencias, recibirSes } from './envio';
 import { conectarPresencia } from './presencia';
 import { fijarNumerosEos } from './eosNumeros';
+import { correrRepasos } from './eosRepaso';
 
 export { Presencia } from './presencia';   // el Durable Object (wrangler.jsonc)
 
@@ -336,6 +337,8 @@ export default {
         await safe(() => avisarFaltaBoceto(env));
         // EOS: el lunes a las 9 quedan fijos los números automáticos del tablero (eosNumeros.ts).
         if (turno === 2) await safe(() => fijarNumerosEos(env));
+        // EOS: los repasos que ninguna pantalla terminó, y lo que se habló hace más de 90 días, que se borra (eosRepaso.ts).
+        await safe(() => correrRepasos(env));
         // No conformidades (ncPlazos.ts): lo que vence hoy o venció, a cada responsable, y lo atrasado escalado (una vez por día).
         await safe(() => recordatoriosNc(env));
         await safe(() => correrAvisos(env, b));

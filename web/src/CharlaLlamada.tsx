@@ -54,7 +54,7 @@ export function abrirLlamada(c: CharlaParaLlamar) { if (actual) agrandarDesdeAfu
 // ---------- Micrófonos ----------
 const MIC_KEY = 'charla.microfono';
 const leerMic = () => { try { return localStorage.getItem(MIC_KEY) ?? ''; } catch { return ''; } };
-function useMicrofonos() {
+export function useMicrofonos() {
   const [lista, setLista] = useState<MediaDeviceInfo[]>([]);
   const [elegido, setElegido] = useState<string>(leerMic);
   const cargar = async () => {
@@ -66,7 +66,7 @@ function useMicrofonos() {
   return { lista, elegido, elegir, cargar };
 }
 
-function SelectorMic({ lista, elegido, onElegir }: { lista: MediaDeviceInfo[]; elegido: string; onElegir: (id: string) => void }) {
+export function SelectorMic({ lista, elegido, onElegir }: { lista: MediaDeviceInfo[]; elegido: string; onElegir: (id: string) => void }) {
   if (!lista.length) return null;
   return (
     <label className="llamada-mic small">
@@ -78,7 +78,7 @@ function SelectorMic({ lista, elegido, onElegir }: { lista: MediaDeviceInfo[]; e
   );
 }
 
-function Nivel({ valor, bajo }: { valor: number; bajo?: boolean }) {
+export function Nivel({ valor, bajo }: { valor: number; bajo?: boolean }) {
   return <div className={`charla-nivel${bajo ? ' bajo' : ''}`} aria-hidden><span style={{ width: `${Math.min(100, Math.round(valor * 100))}%` }} /></div>;
 }
 

@@ -768,5 +768,6 @@ ve solo los suyos. No lo ven los administradores que no participan, ni por el me
 - **Elegir un número que carga el Hub**: administradores que participan y quienes tienen el Inicio de Dirección, porque muestra resultados de la empresa.
 - **Asuntos, to-dos, uno a uno y titulares**: cualquiera que participe. Cada uno carga sus números y maneja sus rocas.
 - **La nota de la reunión**: quienes estuvieron. Nadie ve la de otro hasta que cargaron todos.
+- **Grabar la reunión**: quien la conduce; pausar, cualquiera que participe. **El repaso de Claude y lo que se habló** lo ven solo quienes estuvieron.
 - **Depósito y «Solo mira»** no participan. Los perfiles con versión de celular ponen la nota desde el teléfono y ven el resto en la versión completa.
 - **«Ver como»**: hace falta que quien mira también participe de ese equipo.

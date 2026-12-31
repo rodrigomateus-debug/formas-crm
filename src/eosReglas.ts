@@ -76,3 +76,25 @@ export const nivelNota = (n: number) => (n >= 9.95 ? 3 : n >= 9 ? 2 : n >= 7 ? 1
 export const verNota = (n: number) => n.toFixed(1).replace('.', ',').replace(',0', '');
 // A quiénes se espera: presentes y los que llegaron tarde. Quien se fue o no vino no traba el resultado.
 export const seEspera = (e: string | null | undefined) => e === 'presente' || e === 'tarde';
+
+// ---------- La grabación y el repaso ----------
+export const DIAS_TEXTO = 90, DIAS_AUDIO = 3, MIN_TRAMO = 20;
+export const seLoGraba = (e: string | null | undefined) => e === 'presente' || e === 'tarde' || e === 'se_fue';   // estuvo: puede ver el repaso y lo que se habló
+// Sin noticias de la compu que graba: se avisa en las demás pantallas y otra puede seguir en su lugar.
+export const SIN_NOTICIAS = 60_000;
+export interface Palabra { text?: string; start?: number | null; end?: number | null; type?: string; speaker_id?: string | null }
+export interface Linea { s: number; q: string; t: string }
+// Las palabras de ElevenLabs, en renglones: uno nuevo cuando cambia la voz, después de un silencio o si se hace muy largo.
+export function enLineas(palabras: Palabra[]): Linea[] {
+  const out: Linea[] = [];
+  let l: Linea | null = null, fin = 0;
+  for (const p of palabras) {
+    const t = (p.text ?? '').trim();
+    if (!t || p.type === 'audio_event' || p.type === 'spacing') continue;
+    const s = p.start ?? fin, q = p.speaker_id ?? '';
+    if (!l || l.q !== q || s - fin > 3 || l.t.length > 500 || (l.t.length > 220 && /[.?!…]$/.test(l.t))) out.push(l = { s: Math.round(s), q, t });
+    else l.t += ` ${t}`;
+    fin = p.end ?? s;
+  }
+  return out;
+}

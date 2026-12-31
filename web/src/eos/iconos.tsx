@@ -7,7 +7,7 @@ export const ICONO = {
   noticias: 'smile', tablero: 'chart', rocas: 'roca', titulares: 'diario', todos: 'task', uno: 'duo', asuntos: 'pieza', cierre: 'bandera',
   reconocimientos: 'medalla', cascada: 'megafono', nota: 'star', reuniones: 'meeting', configurar: 'settings',
   equipo: 'equipo', empresa: 'company', meta: 'diana', hitos: 'route', riesgo: 'alert', hora: 'timer', distancia: 'video', lugar: 'pin',
-  avanza: 'avanza', sonido: 'sound', silencio: 'silencio', solo: 'refresh', mano: 'mano', empezar: 'seguir',
+  avanza: 'avanza', sonido: 'sound', silencio: 'silencio', solo: 'refresh', mano: 'mano', empezar: 'seguir', grabar: 'mic', repaso: 'spark',
 } as const;
 // Las siete partes de la reunión, en el orden de PARTES.
 type UnoPorParte<T extends readonly unknown[]> = { [K in keyof T]: string };

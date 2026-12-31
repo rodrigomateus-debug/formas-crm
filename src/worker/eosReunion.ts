@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import type { Ctx, Env } from './env';
 import { HttpError, now } from './env';
 import { cuerpo, entrar, guardar, hay, NO_ESTA, PRIMER_ASUNTO, texto, todoDe, type Cuerpo, type Entrada } from './eosEquipos';
+import { cerrarGrabacion, olvidar, puedeGrabar, verGrabaciones } from './eosRepaso';
 import { ASISTENCIA, ASUNTOS, atrasoMin, CIERRE, diaAr, diaSemana, finAlSeguir, finDeParte, instanteAr, PARTES, seEspera, total } from '../eosReglas';
 
 // La reunión semanal de un equipo de EOS (docs/EOS.md): el reloj lo lleva el servidor y todas las pantallas muestran lo mismo.
@@ -52,8 +53,8 @@ const conduceEsta = (e: Entrada, r: Reunion, ctx: Ctx) => e.conduce || r.iniciad
 
 eosReunionApi.get('/eos/equipos/:id', async (c) => {
   const ctx = c.get('ctx'), e = await entrar(c.env, ctx, Number(c.req.param('id'))), todo = await todoDe(c.env, ctx, e), r = todo.ultima_reunion as unknown as Reunion | null;
-  const suya = r && (await verReunion(c.env.DB, r, conduceEsta(e, r, ctx)));
-  return c.json({ ...todo, ultima_reunion: undefined, reunion: suya && !suya.terminada_at ? suya : null, anterior: suya && suya.terminada_at ? suya : null });
+  const suya = r && { ...(await verReunion(c.env.DB, r, conduceEsta(e, r, ctx))), grabacion: (await verGrabaciones(c.env.DB, ctx, [r.id])).get(r.id) ?? null };
+  return c.json({ ...todo, puede_grabar: puedeGrabar(c.env), ultima_reunion: undefined, reunion: suya && !suya.terminada_at ? suya : null, anterior: suya && suya.terminada_at ? suya : null });
 });
 
 // Las últimas reuniones: atraso, quiénes vinieron, cómo terminó y la nota.
@@ -65,12 +66,12 @@ eosReunionApi.get('/eos/equipos/:id/reuniones', async (c) => {
     db.prepare('SELECT reunion_id, user_id, nota, motivo FROM eos_notas WHERE reunion_id IN (SELECT value FROM json_each(?))').bind(ids),
     db.prepare('SELECT id, reunion_id, titulo, solucion FROM eos_asuntos WHERE resuelto_at IS NOT NULL AND reunion_id IN (SELECT value FROM json_each(?)) ORDER BY resuelto_at').bind(ids),
   ]);
-  const de = <T,>(l: unknown[], id: number) => (l as Array<{ reunion_id: number }>).filter((x) => x.reunion_id === id) as unknown as T[];
+  const de = <T,>(l: unknown[], id: number) => (l as Array<{ reunion_id: number }>).filter((x) => x.reunion_id === id) as unknown as T[], grabadas = await verGrabaciones(db, ctx, filas.map((f) => f.id));
   return c.json({ reuniones: filas.map((r) => {
     const a = de<{ user_id: number; estado: string }>(asi.results, r.id);
     return { id: r.id, fecha: r.fecha, prevista: r.prevista, inicio: r.inicio, terminada_at: r.terminada_at, atraso: atrasoMin(r), modo: r.modo, asistencia: Object.fromEntries(a.map((x) => [x.user_id, x.estado])),
       resumen: r.resumen ? JSON.parse(r.resumen) : null, cascada: r.cascada, resueltos: de<{ id: number; titulo: string; solucion: string | null }>(asu.results, r.id).map(({ id, titulo, solucion }) => ({ id, titulo, solucion })),
-      nota_clave: r.nota_clave, notas_at: r.notas_at, notas: notasDe(a, de<Nota>(not.results, r.id), !!r.notas_at) };
+      grabacion: grabadas.get(r.id) ?? null, nota_clave: r.nota_clave, notas_at: r.notas_at, notas: notasDe(a, de<Nota>(not.results, r.id), !!r.notas_at) };
   }) });
 });
 
@@ -112,7 +113,7 @@ eosReunionApi.post('/eos/equipos/:id/reunion', async (c) => {
   return c.json({ ok: true, id, nota_clave: clave, atraso });
 });
 
-async function laReunion(env: Env, ctx: Ctx, id: string, pide = true) {
+export async function laReunion(env: Env, ctx: Ctx, id: string, pide = true) {
   const r = await env.DB.prepare('SELECT * FROM eos_reuniones WHERE id = ?').bind(Number(id)).first<Reunion>();
   if (!r) throw new HttpError(404, 'No existe esa reunión.');
   const e = await entrar(env, ctx, r.equipo_id), conduce = conduceEsta(e, r, ctx);
@@ -120,8 +121,8 @@ async function laReunion(env: Env, ctx: Ctx, id: string, pide = true) {
   return { r, e, conduce };
 }
 eosReunionApi.get('/eos/reuniones/:id', async (c) => {
-  const { r, conduce } = await laReunion(c.env, c.get('ctx'), c.req.param('id'), false);
-  return c.json({ ...await verReunion(c.env.DB, r, conduce), ahora: now() });
+  const ctx = c.get('ctx'), { r, conduce } = await laReunion(c.env, ctx, c.req.param('id'), false);
+  return c.json({ ...await verReunion(c.env.DB, r, conduce), grabacion: (await verGrabaciones(c.env.DB, ctx, [r.id])).get(r.id) ?? null, ahora: now() });
 });
 
 // Manejarla: un pedido hace una sola cosa. `paso` va con `de`, la parte en la que estaba quien lo pide.
@@ -139,7 +140,7 @@ eosReunionApi.patch('/eos/reuniones/:id', async (c) => {
     const res = await db.prepare('UPDATE eos_reuniones SET paso = ?, paso_desde = ?, paso_fin = ?, pausada_at = NULL WHERE id = ? AND paso = ? AND terminada_at IS NULL')
       .bind(n, iso(ahora), iso(finDeParte(v, n, ahora)), r.id, r.paso).run();
     if (!res.meta.changes) return c.json({ ok: true, igual: true });
-    if (n === CIERRE) st.push(revelar(db, r.id));
+    if (n === CIERRE) st.push(revelar(db, r.id), cerrarGrabacion(db, r.id));
     // Asuntos arranca por el más votado.
     if (n === ASUNTOS && !r.asunto_id) st.push(db.prepare(`UPDATE eos_reuniones SET asunto_id = ${PRIMER_ASUNTO}, asunto_desde = ?2 WHERE id = ?3`).bind(r.equipo_id, iso(ahora), r.id));
     que = 'pasar'; detalle = PARTES[n];
@@ -204,7 +205,7 @@ async function terminar(env: Env, ctx: Ctx, r: Reunion, d: Cuerpo, cuando = now(
     db.prepare('UPDATE eos_asuntos SET votos_sala = 0 WHERE equipo_id = ? AND votos_sala != 0').bind(r.equipo_id),
     ...van.flatMap((x) => [db.prepare("INSERT INTO eos_titulares (equipo_id, tipo, texto, de_id, de_equipo, created_at) VALUES (?, 'cascada', ?, ?, ?, ?)").bind(x, cascada, ctx.user.id, r.equipo_id, now()),
       db.prepare('UPDATE eos_equipos SET version = version + 1 WHERE id = ?').bind(x)]),
-    revelar(db, r.id),
+    revelar(db, r.id), cerrarGrabacion(db, r.id),
   ], { que: 'terminar', cosa: 'reunion', cosa_id: r.id });
 }
 eosReunionApi.post('/eos/reuniones/:id/terminar', async (c) => {
@@ -217,6 +218,7 @@ eosReunionApi.post('/eos/reuniones/:id/terminar', async (c) => {
 eosReunionApi.delete('/eos/reuniones/:id', async (c) => {
   const ctx = c.get('ctx'), db = c.env.DB, { r } = await laReunion(c.env, ctx, c.req.param('id'));
   if (r.terminada_at) throw new HttpError(409, 'Esa reunión ya terminó: queda en el historial.');
+  await olvidar(c.env, r.id);
   await guardar(db, ctx, r.equipo_id, [
     db.prepare('UPDATE eos_todos SET reunion_id = NULL WHERE reunion_id = ?').bind(r.id), db.prepare('UPDATE eos_asuntos SET reunion_id = NULL WHERE reunion_id = ?').bind(r.id),
     db.prepare('DELETE FROM eos_asistencia WHERE reunion_id = ?').bind(r.id), db.prepare('DELETE FROM eos_notas WHERE reunion_id = ?').bind(r.id), db.prepare('DELETE FROM eos_reuniones WHERE id = ? AND terminada_at IS NULL').bind(r.id),

@@ -37,6 +37,7 @@ import { ContadorMenu, GrupoMenu, NombreAlPasar, usePrefMenu, useSoloIconos, typ
 import { ApodoModal } from './Apodo';
 import { Beta } from './beta';
 import { LogoEos } from './eos/Logo';
+import GrabandoAfuera from './eos/GrabandoAfuera';
 import { importarConRecarga } from './recargaVersion';
 import { ANGOSTA, useMedia, useMenuEntero } from './pantallaChica';
 
@@ -235,6 +236,8 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
       {tieneSeccion('ideas') && <Chispin />}
       {/* La llamada de la charla semanal: ventana grande o cajita en la esquina; cambiar de pantalla no la corta. */}
       {tieneSeccion('charla') && <LlamadaCharla />}
+      {/* La grabación de la reunión de EOS: si quien graba se va a otra pantalla, sigue y se ve abajo. */}
+      {tieneSeccion('eos') && <GrabandoAfuera />}
     </div>
   );
 }

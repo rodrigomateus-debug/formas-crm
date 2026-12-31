@@ -104,8 +104,8 @@ export async function probarIntegraciones(env: Env): Promise<Integracion[]> {
     return r;
   });
 
-  // ElevenLabs (la charla semanal): la clave y cuántos caracteres quedan del mes.
-  await probar('elevenlabs', 'ElevenLabs (charla semanal)', false, !!env.ELEVENLABS_API_KEY, async () => {
+  // ElevenLabs (la charla semanal y la grabación de EOS): la clave y cuántos caracteres quedan del mes.
+  await probar('elevenlabs', 'ElevenLabs (charla semanal y reunión de EOS)', false, !!env.ELEVENLABS_API_KEY, async () => {
     const r = await fetch(`${(env.ELEVENLABS_API_URL || 'https://api.elevenlabs.io').replace(/\/$/, '')}/v1/user/subscription`, { headers: { 'xi-api-key': env.ELEVENLABS_API_KEY! } });
     if (r.status === 401) throw new Error('Rechazó la clave');
     if (!r.ok) throw new Error(`Contestó ${r.status}`);

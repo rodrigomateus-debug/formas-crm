@@ -1,7 +1,7 @@
 // Las reglas de EOS (src/eosReglas.ts): el reloj de la reunión, las semanas del tablero, las rocas y la nota. Sin servidor.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ASUNTOS, atrasoMin, CIERRE, diaSemana, enMeta, esperadoHoy, estadoRoca, finAlSeguir, finDeParte, instanteAr, lunesDe, MINUTOS, nivelNota, reloj, segundosQueQuedan, semanasCerradas, total, verNota } from '../src/eosReglas.ts';
+import { ASUNTOS, atrasoMin, CIERRE, diaSemana, enMeta, esperadoHoy, estadoRoca, finAlSeguir, finDeParte, instanteAr, lunesDe, MINUTOS, nivelNota, reloj, segundosQueQuedan, semanasCerradas, total, verNota, enLineas } from '../src/eosReglas.ts';
 
 const t = (h) => instanteAr('2027-01-11', h), iso = (x) => new Date(x).toISOString();
 const r = { inicio: iso(t('12:00')), fin: iso(t('13:30')), minutos: MINUTOS, paso: 0, paso_desde: iso(t('12:00')), paso_fin: iso(t('12:05')) };
@@ -71,4 +71,13 @@ test('la animación de la nota cambia según el promedio', () => {
   assert.equal(verNota(10), '10');
   assert.equal(reloj(125), '2:05');
   assert.equal(reloj(-61), '−1:01');
+});
+
+test('lo que se habló, en renglones: corta cuando cambia la voz, en un silencio largo y no deja párrafos eternos', () => {
+  const w = (text, start, speaker_id = 'a', type = 'word') => ({ text, start, end: start + 0.3, speaker_id, type });
+  assert.deepEqual(enLineas([w('Hola', 0), w(' ', 0.3, 'a', 'spacing'), w('equipo.', 0.5), w('(risas)', 1, 'a', 'audio_event'), w('Buen', 1.2, 'b'), w('día.', 1.5, 'b'), w('Sigo', 9, 'b')]),
+    [{ s: 0, q: 'a', t: 'Hola equipo.' }, { s: 1, q: 'b', t: 'Buen día.' }, { s: 9, q: 'b', t: 'Sigo' }]);
+  const largo = enLineas(Array.from({ length: 300 }, (_, i) => w(i % 10 === 9 ? 'fin.' : 'palabra', i * 0.4)));
+  assert.ok(largo.length > 5 && largo.every((l) => l.t.length < 520 && l.t.endsWith('fin.')));
+  assert.deepEqual(enLineas([]), []);
 });

@@ -15,7 +15,7 @@ export function MarcaRegistro({ type, id, clave, onChange }: { type: 'contact' |
   const res = useAsync(() => http<Datos>('GET', ruta), [type, id, clave]);
   const [ocupado, setOcupado] = useState(false);
   const d = res.data;
-  if (!d || (!d.marcas.length && !(d.puede && d.opciones.length))) return null;
+  if (!d?.marcas || (!d.marcas.length && !(d.puede && d.opciones.length))) return null;
   const cambiar = async (b: { agregar?: number[]; quitar?: number[] }, listo: string) => {
     setOcupado(true);
     try { await http('POST', ruta, b); toast(listo); res.reload(); onChange?.(); } catch (e) { toast((e as Error).message, true); } finally { setOcupado(false); }

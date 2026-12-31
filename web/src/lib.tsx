@@ -818,6 +818,23 @@ const paths: Record<string, string> = {
   sale: 'M5 12h14M13 6l6 6-6 6',
   entra: 'M19 12H5M11 6l-6 6 6 6',
   vector: 'M5 19C7 9 17 9 19 19M3.5 17.5h3v3h-3zM17.5 17.5h3v3h-3zM10.5 5.5h3v3h-3zM12 8.5v3',
+  // Las partes de EOS y los controles de su reunión (web/src/eos/iconos.tsx).
+  roca: 'M2.5 20 9 8l4 7 2.5-4L21.5 20zM7 11.8l2 1.7 1.7-2.4',
+  diario: 'M4 5h13v13a2 2 0 0 0 2 2H6a2 2 0 0 1-2-2zM17 9h3.5v9a1.8 1.8 0 0 1-3.5 0M7 8.5h7M7 12h7M7 15.5h4',
+  duo: 'M7 10.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM17 10.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 19.5a5 5 0 0 1 10 0a5 5 0 0 1 10 0',
+  pieza: 'M9.5 5a2.2 2.2 0 1 1 4.4 0v1.5H18a1 1 0 0 1 1 1v4.1h-1.4a2.2 2.2 0 1 0 0 4.4H19V20a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7.5a1 1 0 0 1 1-1h3.5z',
+  bandera: 'M5 21V4M5 4.5h13l-3 4.2 3 4.3H5',
+  medalla: 'M12 14.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11zM8.5 13.3 7 21l5-2.6 5 2.6-1.5-7.7',
+  equipo: 'M12 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6.5 19.5a5.5 5.5 0 0 1 11 0M5 11.5a2.2 2.2 0 1 0 0-4.4M19 11.5a2.2 2.2 0 1 1 0-4.4M1.8 17.5a4 4 0 0 1 3.4-3.4M22.2 17.5a4 4 0 0 0-3.4-3.4',
+  diana: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM12 12h.01',
+  video: 'M3 6.5h12v11H3zM15 10.5l6-3.5v10l-6-3.5',
+  avanza: 'M5 6l6 6-6 6M12.5 6l6 6-6 6',
+  siguiente: 'M5 5l10 7-10 7zM19 5v14',
+  seguir: 'M7 4.5l12 7.5-12 7.5z',
+  silencio: 'M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5',
+  vinculo: 'M10 13.5a4 4 0 0 0 5.8.3l3-3a4 4 0 0 0-5.7-5.7l-1.3 1.3M14 10.5a4 4 0 0 0-5.8-.3l-3 3a4 4 0 0 0 5.7 5.7l1.3-1.3',
+  up: 'M6 15l6-6 6 6',
+  mano: 'M17.5 11.5V6.8a1.7 1.7 0 0 0-3.4 0M14.1 10.5V4.7a1.7 1.7 0 0 0-3.4 0v5.8M10.7 11V6.2a1.7 1.7 0 0 0-3.4 0v8.3M17.5 9.3a1.7 1.7 0 0 1 3.4 0v4.9a7 7 0 0 1-7 7h-1.4a7 7 0 0 1-5-2.1l-3.7-3.9a1.7 1.7 0 0 1 2.4-2.4l1.1 1',
 };
 // Con tamaño fijo no se achica nunca: en una fila flex, al lado de un texto largo con «…», el navegador le sacaba ancho
 // y el ícono se veía más chico o desaparecía según el largo del nombre (el ícono del PDV en Producción, 20/11/2026).

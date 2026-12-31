@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { http, useToast } from '../lib';
+import { http, Icon, useToast } from '../lib';
 import { ASISTENCIA, ASUNTOS, CIERRE, DIAS, diaSemana, horaAr, instanteAr, MIN_ASUNTO, NOMBRE_ASISTE, PARTES, reloj, segundosQueQuedan, total, type Asiste } from '../../../src/eosReglas';
 import { diaMes, useAhora, usePersonas, type Eos, type Reunion } from './datos';
+import { ICONO, ICONO_PARTE, Ico } from './iconos';
 import { PanelNota } from './Nota';
 import { AsuntoAbierto, Asuntos, Foto, Noticias, Panel, Reconocimientos, Rocas, Tablero, Titulares, Todos, Uno } from './partes';
 
@@ -9,12 +10,14 @@ import { AsuntoAbierto, Asuntos, Foto, Noticias, Panel, Reconocimientos, Rocas, 
 // quien la conduce (líder, quien toma nota o quien cuida el tiempo) la maneja, y las demás pantallas la siguen.
 
 const MIN = 60_000;
-const Seg = <K extends string>({ ops, value, onChange, label }: { ops: ReadonlyArray<readonly [K, string]>; value: K; onChange: (k: K) => void; label: string }) => (
-  <div className="seg" role="group" aria-label={label}>{ops.map(([k, n]) => <button key={k} type="button" className={value === k ? 'on' : ''} aria-pressed={value === k} onClick={() => onChange(k)}>{n}</button>)}</div>
+const Seg = <K extends string>({ ops, value, onChange, label }: { ops: ReadonlyArray<readonly [K, string, string?]>; value: K; onChange: (k: K) => void; label: string }) => (
+  <div className="seg" role="group" aria-label={label}>{ops.map(([k, n, i]) => <button key={k} type="button" className={value === k ? 'on' : ''} aria-pressed={value === k} onClick={() => onChange(k)}>{i && <Icon name={i} size={15} />}{n}</button>)}</div>
 );
 const SI_NO = [['si', 'Sí'], ['no', 'No']] as const;
-function Llave({ titulo, detalle, on, onChange }: { titulo: string; detalle: string; on: boolean; onChange: (v: boolean) => void }) {
-  return <div className="eq-it"><div className="grow">{titulo}<div className="small muted">{detalle}</div></div><Seg ops={SI_NO} value={on ? 'si' : 'no'} onChange={(k) => onChange(k === 'si')} label={titulo} /></div>;
+// La asistencia, con ícono y color además del nombre.
+const ICONO_ASISTE: Record<Asiste, string> = { presente: 'check', tarde: ICONO.hora, se_fue: 'sale', ausente: 'x' };
+function Llave({ icono, titulo, detalle, on, onChange }: { icono: string; titulo: string; detalle: string; on: boolean; onChange: (v: boolean) => void }) {
+  return <div className="eq-it"><Icon name={icono} size={18} /><div className="grow">{titulo}<div className="small muted">{detalle}</div></div><Seg ops={SI_NO} value={on ? 'si' : 'no'} onChange={(k) => onChange(k === 'si')} label={titulo} /></div>;
 }
 
 // ---------- Los sonidos ----------
@@ -59,26 +62,25 @@ export function Arranque({ t, volver }: { t: Eos; volver: () => void }) {
       <div className="page-head"><h1>Antes de empezar<span className="small">{e.nombre}, {DIAS[diaSemana(t.hoy)]} {diaMes(t.hoy)}</span></h1><button type="button" className="btn" onClick={volver}>Volver</button></div>
       <div className="eq-dos">
         <div className="eq-pila">
-          <Panel titulo="Cómo se juntan hoy">
-            <div className="eq-it"><Seg ops={[['aca', 'Estamos todos acá'], ['distancia', 'Hay alguien a distancia']]} value={modo} onChange={setModo} label="Cómo se juntan hoy" /></div>
-            {modo === 'distancia' && <div className="eq-it eq-envuelve"><div className="grow">Meet de la reunión<div className="small muted">{e.meet_url ? 'Se abre en otra pestaña, para que entre quien está a distancia.' : 'Este equipo no tiene un Meet guardado: se abre uno nuevo.'}</div></div>
+          <Panel icono={ICONO.lugar} titulo="Cómo se juntan hoy">
+            <div className="eq-it"><Seg ops={[['aca', 'Estamos todos acá', ICONO.equipo], ['distancia', 'Hay alguien a distancia', ICONO.distancia]]} value={modo} onChange={setModo} label="Cómo se juntan hoy" /></div>
+            {modo === 'distancia' && <div className="eq-it eq-envuelve"><div className="grow">Meet de la reunión<div className="small muted">{e.meet_url ? 'Se abre en otra pestaña.' : 'No hay uno guardado: se abre uno nuevo.'}</div></div>
               {t.manda && !cambiaMeet && <button type="button" className="btn ghost sm" onClick={() => setCambiaMeet(true)}>{e.meet_url ? 'Cambiar' : 'Guardar uno fijo'}</button>}
-              <a className="btn" href={e.meet_url ?? 'https://meet.google.com/new'} target="_blank" rel="noreferrer">Abrir el Meet</a>
+              <a className="btn" href={e.meet_url ?? 'https://meet.google.com/new'} target="_blank" rel="noreferrer"><Icon name={ICONO.distancia} size={16} />Abrir el Meet</a>
               {cambiaMeet && <form className="row eq-todo" onSubmit={(ev) => { ev.preventDefault(); void t.hacer('PATCH', `/eos/equipos/${e.id}`, { meet_url: meet.trim() }, 'Meet guardado.').then((ok) => ok && setCambiaMeet(false)); }}><input className="input grow" type="url" autoFocus value={meet} onChange={(ev) => setMeet(ev.target.value)} placeholder="https://meet.google.com/…" aria-label="Link del Meet" /><button className="btn">Guardar</button></form>}</div>}
           </Panel>
-          <Panel titulo="Hora de inicio" nota={toca ? `estaba para las ${e.hora}` : `esta reunión es los ${DIAS[e.dia]}, a las ${e.hora}`}>
-            <div className="eq-it"><label className="grow" htmlFor="eq-hora">Empieza a las</label><input id="eq-hora" className="input eq-hora" type="time" value={hora ?? horaAr(ahora)} onChange={(ev) => setHora(ev.target.value || null)} />{toca && <span className={`tag ${tarde ? 'warn' : 'ok'}`}>{tarde ? `${tarde} min tarde` : 'En hora'}</span>}</div>
-            {tarde > 0 && alcanza && <div className="eq-it eq-envuelve"><Seg ops={[['igual', `Terminar ${horaAr(prevista! + dura)} igual`], ['corre', `Correr el final a las ${horaAr(inicio + dura)}`]]} value={fin} onChange={setFin} label="Cuándo termina" /><span className="small muted">{fin === 'igual' ? `Asuntos queda en ${asuntos} minutos.` : 'Todas las partes duran lo de siempre.'}</span></div>}
-            {tarde > 0 && <div className="eq-it small muted">El atraso queda en el historial de reuniones.</div>}
+          <Panel icono={ICONO.hora} titulo="Hora de inicio" nota={toca ? `estaba para las ${e.hora}` : `es los ${DIAS[e.dia]} a las ${e.hora}`}>
+            <div className="eq-it"><label className="grow" htmlFor="eq-hora">Empieza a las</label><input id="eq-hora" className="input eq-hora" type="time" value={hora ?? horaAr(ahora)} onChange={(ev) => setHora(ev.target.value || null)} />{toca && <span className={`tag ${tarde ? 'warn' : 'ok'}`} title={tarde ? 'Queda en el historial de reuniones' : undefined}>{tarde ? `${tarde} min tarde` : 'En hora'}</span>}</div>
+            {tarde > 0 && alcanza && <div className="eq-it eq-envuelve"><Seg ops={[['igual', `Terminar ${horaAr(prevista! + dura)} igual`], ['corre', `Correr el final a las ${horaAr(inicio + dura)}`]]} value={fin} onChange={setFin} label="Cuándo termina" />{fin === 'igual' && <span className="small muted eq-con"><Icon name={ICONO.asuntos} size={14} />Asuntos queda en {asuntos} min</span>}</div>}
           </Panel>
           <section className="panel eq-panel">
-            <Llave titulo="Que avance sola" detalle="Cuando se termina el tiempo pasa a la parte que sigue. Se puede pausar." on={auto} onChange={setAuto} />
-            <Llave titulo="Sonido" detalle="Avisa cuando falta un minuto y en cada cambio. Suena solo en esta compu." on={sonido} onChange={(v) => { setSonido(v); if (v) tono([740]); }} />
+            <Llave icono={ICONO.avanza} titulo="Avanza sola" detalle="Pasa a la parte que sigue cuando se cumple el tiempo." on={auto} onChange={setAuto} />
+            <Llave icono={sonido ? ICONO.sonido : ICONO.silencio} titulo="Sonido" detalle="Suena solo en esta compu." on={sonido} onChange={(v) => { setSonido(v); if (v) tono([740]); }} />
           </section>
         </div>
-        <Panel titulo="Quiénes están" nota="tocá para cambiar">
-          {t.miembros.map((id) => { const s = vino[id] ?? 'presente'; return <div className="eq-it" key={id}><Foto id={id} /><span className="grow">{nombre(id)}</span><button type="button" className={`btn sm eq-asiste ${s}`} aria-label={`${nombre(id)}: ${NOMBRE_ASISTE[s]}. Cambiar`} onClick={() => setVino({ ...vino, [id]: SIGUE[s] })}>{NOMBRE_ASISTE[s]}</button></div>; })}
-          <div className="eq-it">{t.conduce ? <button type="button" className="btn primary eq-grande" disabled={va || !t.miembros.some((id) => (vino[id] ?? 'presente') !== 'ausente')} onClick={empezar}>Empezar</button> : <span className="muted">La empieza quien lidera el equipo, quien toma nota o quien cuida el tiempo.</span>}</div>
+        <Panel icono={ICONO.equipo} titulo="Quiénes están" nota={`${t.miembros.filter((id) => (vino[id] ?? 'presente') !== 'ausente').length} de ${t.miembros.length}`}>
+          {t.miembros.map((id) => { const s = vino[id] ?? 'presente'; return <div className="eq-it" key={id}><Foto id={id} /><span className="grow">{nombre(id)}</span><button type="button" className={`btn sm eq-asiste ${s}`} title="Tocá para cambiar" aria-label={`${nombre(id)}: ${NOMBRE_ASISTE[s]}. Cambiar`} onClick={() => setVino({ ...vino, [id]: SIGUE[s] })}><Icon name={ICONO_ASISTE[s]} size={14} />{NOMBRE_ASISTE[s]}</button></div>; })}
+          <div className="eq-it">{t.conduce ? <button type="button" className="btn primary eq-grande" disabled={va || !t.miembros.some((id) => (vino[id] ?? 'presente') !== 'ausente')} onClick={empezar}><Icon name={ICONO.empezar} size={16} />Empezar</button> : <span className="muted">La empieza quien lidera el equipo, quien toma nota o quien cuida el tiempo.</span>}</div>
         </Panel>
       </div>
     </>
@@ -119,7 +121,7 @@ export function Sala({ t, r, terminada }: { t: Eos; r: Reunion; terminada: () =>
   }, [seg, r.paso, r.auto, r.pausada_at, conduce]);
 
   const asunto = t.asuntos.find((a) => a.id === r.asunto_id), deAsunto = MIN_ASUNTO * 60 - Math.round((Math.min(ahora, r.pausada_at ? Date.parse(r.pausada_at) : ahora) - Date.parse(r.asunto_desde ?? r.paso_desde)) / 1000);
-  const termina = `termina ${horaAr(Date.parse(r.fin))}`, sigue = PARTES[r.paso + 1];
+  const termina = horaAr(Date.parse(r.fin)), sigue = PARTES[r.paso + 1];
   const cancelar = async () => {
     if (!window.confirm('¿Cancelar esta reunión? Se borran la asistencia y la hora. Lo que cargaron queda.')) return;
     try { await http('DELETE', `/eos/reuniones/${r.id}`); terminada(); } catch (e) { toast((e as Error).message, true); }
@@ -138,31 +140,32 @@ export function Sala({ t, r, terminada }: { t: Eos; r: Reunion; terminada: () =>
     () => <Titulares t={t} />,
     () => <div className="eq-dos"><Todos t={t} /><Uno t={t} /></div>,
     () => <div className="eq-dos"><Asuntos t={t} reunion />{asunto ? <AsuntoAbierto key={asunto.id} t={t} a={asunto} tiempo={<span className={deAsunto < 0 ? 'eq-aviso' : 'muted'}>{deAsunto < 0 ? <>pasaron <b className="eq-num">{reloj(-deAsunto)}</b> de los {MIN_ASUNTO} min</> : <>quedan <b className="eq-num">{reloj(deAsunto)}</b> de {MIN_ASUNTO}:00</>}</span>} />
-      : <Panel titulo="Elegí qué tratar"><div className="eq-it muted">{conduce ? 'Tocá un asunto de la lista. Lo ideal es ir por los tres más votados.' : `Lo elige quien conduce la reunión.`}</div></Panel>}</div>,
+      : <Panel icono={ICONO.asuntos} titulo="Elegí qué tratar"><div className="eq-it muted">{conduce ? 'Tocá un asunto de la lista, empezando por los más votados.' : 'Lo elige quien conduce la reunión.'}</div></Panel>}</div>,
     () => <Cierre t={t} r={r} cascada={cascada} setCascada={setCascada} equipos={equipos} setEquipos={setEquipos} terminar={terminar} />,
   ][r.paso];
 
   return (
     <div className="eq-reunion" data-no-interrumpir>
       <aside className="eq-agenda">
-        {PARTES.map((p, i) => <button key={p} type="button" className={i === r.paso ? 'on' : i < r.paso ? 'ya' : ''} aria-current={i === r.paso ? 'step' : undefined} disabled={!conduce} onClick={() => i !== r.paso && maneja({ paso: i, de: r.paso })}><span>{i < r.paso ? '✓ ' : ''}{p}</span><span className="small">{dura(i)} min</span></button>)}
-        <div className="eq-asistencia"><h3>Asistencia</h3>{Object.entries(r.asistencia).map(([id, s]) => <div className="row" key={id}><Foto id={Number(id)} /><span className="small ellipsis grow" title={nombre(Number(id))}>{pila(Number(id))}</span>
-          <button type="button" className={`eq-asiste ${s}`} disabled={!conduce} aria-label={`${nombre(Number(id))}: ${NOMBRE_ASISTE[s]}. Cambiar`} onClick={() => t.hacer('PUT', `/eos/reuniones/${r.id}/asistencia`, { user_id: Number(id), estado: ASISTENCIA[(ASISTENCIA.indexOf(s) + 1) % ASISTENCIA.length] })}>{NOMBRE_ASISTE[s]}</button></div>)}</div>
+        {PARTES.map((p, i) => <button key={p} type="button" className={i === r.paso ? 'on' : i < r.paso ? 'ya' : ''} aria-current={i === r.paso ? 'step' : undefined} disabled={!conduce} onClick={() => i !== r.paso && maneja({ paso: i, de: r.paso })}><Icon name={ICONO_PARTE[i]} size={17} /><span className="grow">{p}</span>{i < r.paso ? <Ico name="check" dice="Ya pasó" /> : <span className="small" title={`${dura(i)} minutos`}>{dura(i)}′</span>}</button>)}
+        <div className="eq-asistencia"><h3><Icon name={ICONO.equipo} size={17} />Asistencia</h3>{Object.entries(r.asistencia).map(([id, s]) => <div className="row" key={id}><Foto id={Number(id)} /><span className="small ellipsis grow" title={nombre(Number(id))}>{pila(Number(id))}</span>
+          <button type="button" className={`eq-asiste ${s}`} disabled={!conduce} title={NOMBRE_ASISTE[s]} aria-label={`${nombre(Number(id))}: ${NOMBRE_ASISTE[s]}. Cambiar`} onClick={() => t.hacer('PUT', `/eos/reuniones/${r.id}/asistencia`, { user_id: Number(id), estado: ASISTENCIA[(ASISTENCIA.indexOf(s) + 1) % ASISTENCIA.length] })}><Icon name={ICONO_ASISTE[s]} size={16} /></button></div>)}</div>
         {conduce && r.paso === 0 && <button type="button" className="eq-cancelar" onClick={cancelar}>Cancelar la reunión</button>}
       </aside>
       <div className="eq-sala">
         <header className="eq-reloj">
           <div className={`eq-tiempo${seg < 0 ? ' mal' : seg <= 60 ? ' poco' : ''}`} role="timer" aria-label="Tiempo que queda de esta parte">{reloj(seg)}</div>
-          <div className="grow"><h1>{PARTES[r.paso]}</h1><div className="muted"><b>{t.equipo.nombre}</b>{r.atraso > 0 && <>, empezó {r.atraso} min tarde</>}, {termina}{r.pausada_at ? ', en pausa' : r.auto && sigue ? seg <= 60 ? <>. <b className="eq-aviso">En {reloj(resta)} pasa a {sigue}</b></> : `, sigue ${sigue}` : ''}</div></div>
+          <div className="grow"><h1><Icon name={ICONO_PARTE[r.paso]} size={24} />{PARTES[r.paso]}</h1><div className="muted eq-datos"><b>{t.equipo.nombre}</b><span className="eq-con"><Ico name={ICONO.cierre} dice="Termina" />{termina}</span>{r.atraso > 0 && <span className="eq-con" title="Empezó más tarde"><Icon name={ICONO.hora} size={14} />{r.atraso} min tarde</span>}
+            {r.pausada_at ? <b className="eq-con"><Icon name="pausa" size={14} />En pausa</b> : r.auto && sigue && (seg <= 60 ? <b className="eq-aviso eq-con"><Icon name={ICONO_PARTE[r.paso + 1]} size={14} />En {reloj(resta)} pasa a {sigue}</b> : <span className="eq-con"><Ico name="sale" dice="Sigue" />{sigue}</span>)}</div></div>
           {conduce && <>
             {seg <= 60 && <button type="button" className="btn" onClick={() => maneja({ mas: 2 })}>+2 min</button>}
-            <button type="button" className="btn" aria-pressed={!!suena} onClick={() => { if (suena) { setLocal(false); sonarAca(null); } else { sonarAca(r.id); setLocal(true); tono([740]); if (!r.sonido) void maneja({ sonido: true }); } }}>Sonido: {suena ? 'sí' : 'no'}</button>
-            {r.paso < CIERRE && <button type="button" className="btn" aria-pressed={r.auto} onClick={() => maneja({ auto: !r.auto })}>Avanza sola: {r.auto ? 'sí' : 'no'}</button>}
-            <button type="button" className="btn" onClick={() => maneja({ pausa: !r.pausada_at })}>{r.pausada_at ? 'Seguir' : 'Pausa'}</button>
-            {r.paso < CIERRE && <button type="button" className={`btn${r.paso === ASUNTOS && asunto ? '' : ' primary'}`} onClick={() => maneja({ paso: r.paso + 1, de: r.paso })}>Siguiente</button>}
+            <button type="button" className="btn icon eq-llave" aria-pressed={!!suena} title={`Sonido: ${suena ? 'sí' : 'no'}`} aria-label="Sonido" onClick={() => { if (suena) { setLocal(false); sonarAca(null); } else { sonarAca(r.id); setLocal(true); tono([740]); if (!r.sonido) void maneja({ sonido: true }); } }}><Icon name={suena ? ICONO.sonido : ICONO.silencio} size={17} /></button>
+            {r.paso < CIERRE && <button type="button" className="btn icon eq-llave" aria-pressed={r.auto} title={`Avanza sola: ${r.auto ? 'sí' : 'no'}`} aria-label="Avanza sola" onClick={() => maneja({ auto: !r.auto })}><Icon name={ICONO.avanza} size={17} /></button>}
+            <button type="button" className="btn" onClick={() => maneja({ pausa: !r.pausada_at })}><Icon name={r.pausada_at ? 'seguir' : 'pausa'} size={16} />{r.pausada_at ? 'Seguir' : 'Pausa'}</button>
+            {r.paso < CIERRE && <button type="button" className={`btn${r.paso === ASUNTOS && asunto ? '' : ' primary'}`} onClick={() => maneja({ paso: r.paso + 1, de: r.paso })}>Siguiente<Icon name="siguiente" size={16} /></button>}
           </>}
         </header>
-        <div className="eq-cuerpo">{cartel ? <button type="button" className="eq-cartel" onClick={() => setCartel(false)} title="Tocá para seguir"><span>{r.paso + 1} de {PARTES.length}</span><b>{PARTES[r.paso]}</b><span>{dura(r.paso)} minutos</span><i><i /></i></button> : cuerpo()}</div>
+        <div className="eq-cuerpo">{cartel ? <button type="button" className="eq-cartel" onClick={() => setCartel(false)} title="Tocá para seguir"><span>{r.paso + 1} de {PARTES.length}</span><Icon name={ICONO_PARTE[r.paso]} size={92} /><b>{PARTES[r.paso]}</b><span>{dura(r.paso)} minutos</span><i><i /></i></button> : cuerpo()}</div>
       </div>
     </div>
   );
@@ -172,10 +175,10 @@ function Cierre({ t, r, cascada, setCascada, equipos, setEquipos, terminar }: { 
   const [ver, setVer] = useState<'final' | 'nota'>('final');
   return (
     <>
-      <div className="row wrap eq-titulo"><Seg ops={[['final', 'To-dos y cascada'], ['nota', 'Nota']]} value={ver} onChange={setVer} label="Cierre" /><span className="grow" />{ver === 'final' && <button type="button" className={`btn${r.conduce ? '' : ' primary'}`} onClick={() => setVer('nota')}>Poner la nota</button>}{r.conduce && <button type="button" className="btn primary" onClick={terminar}>Terminar la reunión</button>}</div>
+      <div className="row wrap eq-titulo"><Seg ops={[['final', 'To-dos y cascada', ICONO.todos], ['nota', 'Nota', ICONO.nota]]} value={ver} onChange={setVer} label="Cierre" /><span className="grow" />{ver === 'final' && <button type="button" className={`btn${r.conduce ? '' : ' primary'}`} onClick={() => setVer('nota')}><Icon name={ICONO.nota} size={16} />Poner la nota</button>}{r.conduce && <button type="button" className="btn primary" onClick={terminar}><Icon name={ICONO.cierre} size={16} />Terminar la reunión</button>}</div>
       {ver === 'nota' ? <PanelNota key={r.id} t={t} r={r} /> : <div className="eq-dos"><Todos t={t} solo="nuevos" />
-        <Panel titulo="Para contarle al resto"><div className="panel-body stack"><textarea className="input" rows={3} value={cascada} onChange={(e) => setCascada(e.target.value)} aria-label="Para contarle al resto" placeholder="Qué tiene que saber el resto de la empresa" maxLength={400} disabled={!r.conduce} />
-          {t.cercanos.length ? <div className="row wrap"><span className="muted">Mandar a los titulares de</span>{t.cercanos.map((e) => <button key={e.id} type="button" className={`chip filtro${equipos.includes(e.id) ? ' on' : ''}`} aria-pressed={equipos.includes(e.id)} disabled={!r.conduce} onClick={() => setEquipos(equipos.includes(e.id) ? equipos.filter((x) => x !== e.id) : [...equipos, e.id])}>{e.nombre}</button>)}</div> : <p className="small muted">Queda en el resumen de la reunión. Cuando haya otros equipos, también se les puede mandar.</p>}</div></Panel></div>}
+        <Panel icono={ICONO.cascada} titulo="Para contarle al resto"><div className="panel-body stack"><textarea className="input" rows={3} value={cascada} onChange={(e) => setCascada(e.target.value)} aria-label="Para contarle al resto" placeholder="Qué tiene que saber el resto de la empresa" maxLength={400} disabled={!r.conduce} />
+          {t.cercanos.length ? <div className="row wrap"><span className="muted eq-con"><Icon name={ICONO.titulares} size={14} />A los titulares de</span>{t.cercanos.map((e) => <button key={e.id} type="button" className={`chip filtro${equipos.includes(e.id) ? ' on' : ''}`} aria-pressed={equipos.includes(e.id)} disabled={!r.conduce} onClick={() => setEquipos(equipos.includes(e.id) ? equipos.filter((x) => x !== e.id) : [...equipos, e.id])}>{e.nombre}</button>)}</div> : <p className="small muted">Queda en el resumen de la reunión.</p>}</div></Panel></div>}
     </>
   );
 }

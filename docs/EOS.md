@@ -77,6 +77,17 @@ Cada reunión tiene su link (`/nota/<clave>`) para compartir en el grupo. Se abr
 - Quien se fue antes o no vino no traba el resultado. Si alguien no puede cargarla, quien conduce corrige su asistencia.
 - El link solo no alcanza: hay que participar de ese equipo.
 
+## Íconos
+
+Regla del 31/12/2026: cada parte de EOS tiene **un ícono, siempre el mismo**, en las pestañas, los títulos, la agenda de la reunión, el
+cartel de cada parte, el origen de un asunto, la nota y la configuración. Salen todos de `web/src/eos/iconos.tsx`, con el mismo trazo que
+los demás del Hub (`Icon`, en `web/src/lib.tsx`). Una parte nueva suma el suyo ahí.
+
+- El ícono acompaña al nombre en lo que se elige o titula. Va **solo** cuando el dato se entiende igual (la hora de fin, la asistencia,
+  el sonido, si un número se carga solo) y siempre con su texto al pasar el mouse y para lectores de pantalla (`Ico`).
+- Las aclaraciones de un título van en `ayuda` (al pasar el mouse), no escritas al lado. Lo que ya dice la foto o el lugar no se repite.
+- Color gris, el del texto: el color sigue siendo solo para estados.
+
 ## El logo
 
 Es una marca registrada y este repositorio es público, así que **no está en el código**: se carga en Configuración → EOS (PNG, WebP o
@@ -95,7 +106,7 @@ Herramientas `eos*` (`src/worker/eosMcp.ts`, ver [CLAUDE.md](CLAUDE.md)), por la
 | `src/worker/eosEquipos.ts` | Equipos, permisos, tablero, rocas, asuntos, to-dos, uno a uno y titulares |
 | `src/worker/eosReunion.ts` | La reunión, la asistencia y la nota |
 | `src/worker/eosNumeros.ts` | Los números que se cargan solos |
-| `web/src/eos/` | Las pantallas |
+| `web/src/eos/` | Las pantallas (`iconos.tsx`, el ícono de cada parte) |
 
 No tiene que ver con «EOS - KPIs», el bloque del Inicio (`src/worker/eos.ts`), que sigue igual.
 

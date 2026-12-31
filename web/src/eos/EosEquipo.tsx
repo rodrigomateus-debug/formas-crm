@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Beta } from '../beta';
 import { filaClic } from '../botones';
-import { AvisoError, Cargando, http, useAsync, useMeta } from '../lib';
+import { AvisoError, Cargando, http, Icon, useAsync, useMeta } from '../lib';
 import { ThCol, totalTexto, useOrden } from '../tablas';
 import { BarraPie } from '../vistas';
 import { DIAS, enMeta, horaAr, NOMBRE_ASISTE, seEspera, verNota } from '../../../src/eosReglas';
@@ -12,6 +12,7 @@ import { PanelNota } from './Nota';
 import { Asuntos, DetalleNumero, Foto, Noticias, Panel, Reconocimientos, Rocas, Tablero, Titulares, Todos, Uno } from './partes';
 import { Arranque, Sala } from './Reunion';
 import { LogoEos } from './Logo';
+import { ICONO, Ico } from './iconos';
 
 // EOS (docs/EOS.md): lo de cada equipo y su reunión semanal. Lo ve solo quien participa; quien está en varios cambia arriba.
 // Todo queda en la dirección (?e=equipo&t=pestaña), así se comparte y vuelve igual al recargar.
@@ -34,9 +35,9 @@ export default function EosEquipoPage() {
     <div className="content">
       <div className="page-head eq-cabeza"><h1><LogoEos v={meta.eos?.logo ?? null} /><Beta de="eos" /></h1>
         {lista.equipos.length > 1 ? <div className="seg eq-equipos" role="group" aria-label="Reunión">{lista.equipos.map((e) => <button key={e.id} type="button" className={e.id === id ? 'on' : ''} aria-pressed={e.id === id} onClick={() => ir({ e: String(e.id), n: null })}>{e.nombre}</button>)}</div> : <h2>{t.equipo.nombre}</h2>}
-        <span className="muted small">{DIAS[t.equipo.dia]} a las {t.equipo.hora}</span><span className="grow" />
-        {(t.conduce || t.reunion) && <button type="button" className="btn primary" onClick={() => ir({ t: 'reunion' })}>{t.reunion ? 'Entrar a la reunión' : 'Empezar la reunión'}</button>}</div>
-      <div className="tabs" role="tablist">{tabs.map(([k, n]) => <button key={k} type="button" role="tab" aria-selected={ve === k} className={`tab${ve === k ? ' on' : ''}`} onClick={() => ir({ t: k === 'tablero' ? null : k, n: null })}>{n}</button>)}</div>
+        <span className="muted small eq-con"><Ico name={ICONO.reuniones} dice="La reunión es los" />{DIAS[t.equipo.dia]} {t.equipo.hora}</span><span className="grow" />
+        {(t.conduce || t.reunion) && <button type="button" className="btn primary" onClick={() => ir({ t: 'reunion' })}><Icon name={ICONO.empezar} size={16} />{t.reunion ? 'Entrar a la reunión' : 'Empezar la reunión'}</button>}</div>
+      <div className="tabs eq-tabs" role="tablist">{tabs.map(([k, n]) => <button key={k} type="button" role="tab" aria-selected={ve === k} className={`tab${ve === k ? ' on' : ''}`} onClick={() => ir({ t: k === 'tablero' ? null : k, n: null })}><Icon name={ICONO[k]} size={16} />{n}</button>)}</div>
       <Pestana key={id} t={t} tab={ve} n={Number(q.get('n')) || null} abrir={(n) => ir({ n: n ? String(n) : null })} recargar={otra} />
     </div>
   );
@@ -69,8 +70,8 @@ function Configurar({ t, recargar }: { t: Eos; recargar: () => void }) {
   const [ver, setVer] = useState<'numeros' | 'equipo'>('numeros');
   return (
     <>
-      <div className="seg eq-titulo" role="group" aria-label="Qué configurar">{([['numeros', 'Números'], ['equipo', 'Equipo y reunión']] as const).map(([k, n]) => <button key={k} type="button" className={ver === k ? 'on' : ''} aria-pressed={ver === k} onClick={() => setVer(k)}>{n}</button>)}</div>
-      {ver === 'numeros' ? <NumerosConfig t={t} /> : <Panel titulo="Equipo y reunión" nota="el líder y de quién depende los cambia quien dirige la empresa"><FormEquipo e={{ ...t.equipo, miembros: t.miembros }} equipos={[]} jefe={false} guardado={recargar} /></Panel>}
+      <div className="seg eq-titulo" role="group" aria-label="Qué configurar">{([['numeros', 'Números', ICONO.tablero], ['equipo', 'Equipo y reunión', ICONO.equipo]] as const).map(([k, n, i]) => <button key={k} type="button" className={ver === k ? 'on' : ''} aria-pressed={ver === k} onClick={() => setVer(k)}><Icon name={i} size={14} />{n}</button>)}</div>
+      {ver === 'numeros' ? <NumerosConfig t={t} /> : <Panel icono={ICONO.equipo} titulo="Equipo y reunión" nota="al líder lo cambia quien dirige la empresa"><FormEquipo e={{ ...t.equipo, miembros: t.miembros }} equipos={[]} jefe={false} guardado={recargar} /></Panel>}
     </>
   );
 }
@@ -90,15 +91,15 @@ function Reuniones({ t, recargar }: { t: Eos; recargar: () => void }) {
   return (
     <div className="eq-pila">
       <div className="eq-dos">
-        <Panel titulo={`Reunión del ${diaMes(r.fecha)}`} nota={`${horaAr(Date.parse(r.inicio))} a ${horaAr(Date.parse(r.terminada_at!))}`} acciones={r.notas.promedio != null ? <span className="tag ok">Nota {verNota(r.notas.promedio)}</span> : <span className="tag warn">{faltan === 1 ? 'Falta 1 nota' : `Faltan ${faltan} notas`}</span>}>
-          <div className="eq-it"><span className="grow">Hora de inicio{r.prevista && <div className="small muted">estaba para las {horaAr(Date.parse(r.prevista))}</div>}</span><span className={`tag ${r.atraso ? 'warn' : 'ok'}`}>{r.atraso ? `${r.atraso} min tarde` : 'En hora'}</span></div>
-          <div className="eq-it eq-envuelve"><span className="grow">Asistencia</span>{Object.entries(r.asistencia).map(([id, e]) => <span key={id} className={seEspera(e) ? '' : 'eq-falta'} title={`${nombre(Number(id))}: ${NOMBRE_ASISTE[e]}`}><Foto id={Number(id)} /></span>)}</div>
-          <div className="eq-it"><span className="grow">Números en meta</span>{r.resumen?.numeros.join(' de ')}</div>
-          {!!r.resumen?.todos[1] && <div className="eq-it"><span className="grow">To-dos hechos</span>{r.resumen.todos.join(' de ')}</div>}
-          <div className="eq-bl"><h3>Asuntos resueltos</h3>{r.resueltos.map((a) => <div className="eq-resuelto" key={a.id}>{a.titulo}{a.solucion && <div className="small muted">{a.solucion}</div>}</div>)}{!r.resueltos.length && <span className="muted">Ninguno.</span>}</div>
-          {r.cascada && <div className="eq-bl"><h3>Para contarle al resto</h3>{r.cascada}</div>}
+        <Panel icono={ICONO.reuniones} titulo={`Reunión del ${diaMes(r.fecha)}`} nota={`${horaAr(Date.parse(r.inicio))} a ${horaAr(Date.parse(r.terminada_at!))}`} acciones={r.notas.promedio != null ? <span className="tag ok sin-punto"><Icon name={ICONO.nota} size={13} />Nota {verNota(r.notas.promedio)}</span> : <span className="tag warn">{faltan === 1 ? 'Falta 1 nota' : `Faltan ${faltan} notas`}</span>}>
+          <div className="eq-it"><Icon name={ICONO.hora} size={16} /><span className="grow">Hora de inicio{r.prevista && <div className="small muted">estaba para las {horaAr(Date.parse(r.prevista))}</div>}</span><span className={`tag ${r.atraso ? 'warn' : 'ok'}`}>{r.atraso ? `${r.atraso} min tarde` : 'En hora'}</span></div>
+          <div className="eq-it eq-envuelve"><Icon name={ICONO.equipo} size={16} /><span className="grow">Asistencia</span>{Object.entries(r.asistencia).map(([id, e]) => <span key={id} className={seEspera(e) ? '' : 'eq-falta'} title={`${nombre(Number(id))}: ${NOMBRE_ASISTE[e]}`}><Foto id={Number(id)} /></span>)}</div>
+          <div className="eq-it"><Icon name={ICONO.tablero} size={16} /><span className="grow">Números en meta</span>{r.resumen?.numeros.join(' de ')}</div>
+          {!!r.resumen?.todos[1] && <div className="eq-it"><Icon name={ICONO.todos} size={16} /><span className="grow">To-dos hechos</span>{r.resumen.todos.join(' de ')}</div>}
+          <div className="eq-bl"><h3><Icon name={ICONO.asuntos} size={16} />Asuntos resueltos</h3>{r.resueltos.map((a) => <div className="eq-resuelto" key={a.id}>{a.titulo}{a.solucion && <div className="small muted">{a.solucion}</div>}</div>)}{!r.resueltos.length && <span className="muted">Ninguno.</span>}</div>
+          {r.cascada && <div className="eq-bl"><h3><Icon name={ICONO.cascada} size={16} />Para contarle al resto</h3>{r.cascada}</div>}
         </Panel>
-        <Panel titulo="Todas las reuniones" nota="tocá una para verla">
+        <Panel icono="history" titulo="Todas las reuniones" ayuda="Tocá una para verla">
           <div className="table-wrap eq-lisa"><table className="grid"><thead><tr><ThCol col="fecha" orden={orden} onOrden={setOrden}>Reunión</ThCol><ThCol col="atraso" orden={orden} onOrden={setOrden} num>Atraso</ThCol><ThCol col="gente" orden={orden} onOrden={setOrden} num>Vinieron</ThCol><ThCol col="todos" orden={orden} onOrden={setOrden} num>To-dos</ThCol><ThCol col="resueltos" orden={orden} onOrden={setOrden} num>Asuntos</ThCol><ThCol col="nota" orden={orden} onOrden={setOrden} num>Nota</ThCol></tr></thead>
             <tbody>{filas.map((x) => <tr key={x.id} className={x.id === r.id ? 'sel' : ''} aria-current={x.id === r.id || undefined} {...filaClic(() => setSel(x.id))}><td>{diaMes(x.fecha)}</td><td className="numcell">{x.atraso ? `${x.atraso} min` : 'En hora'}</td><td className="numcell">{vinieron(x)} de {Object.keys(x.asistencia).length}</td><td className="numcell">{pct(x) == null ? '–' : `${pct(x)} %`}</td><td className="numcell">{x.resumen?.resueltos ?? '–'}</td><td className="numcell">{x.notas.promedio == null ? '–' : verNota(x.notas.promedio)}</td></tr>)}</tbody></table></div>
         </Panel>

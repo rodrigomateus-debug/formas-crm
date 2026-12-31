@@ -1,12 +1,13 @@
 import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { BotonIcono, filaClic } from '../botones';
 import { InputNumero, MultiPick, UserChip } from '../components';
-import { AvisoError, Cargando, http, useAsync, useMeta, useToast } from '../lib';
+import { AvisoError, Cargando, http, Icon, useAsync, useMeta, useToast } from '../lib';
 import { Select } from '../Select';
 import { ThCol, totalTexto, useOrden } from '../tablas';
 import { BarraPie } from '../vistas';
 import { DIAS, MAX_NUMEROS, MINUTOS, PARTES, total } from '../../../src/eosReglas';
 import { usePersonas, verMeta, type Eos, type Equipo, type Numero } from './datos';
+import { ICONO, ICONO_PARTE, Ico } from './iconos';
 import { LogoEos } from './Logo';
 import { ElegirPersona, Foto, Panel, Vacio } from './partes';
 
@@ -29,7 +30,7 @@ function FormNumero({ t, n, fuentes, cerrar }: { t: Eos; n?: Numero; fuentes: Fu
     setVa(false); if (ok) cerrar();
   };
   return (
-    <Panel titulo={n ? 'Editar número' : 'Número nuevo'}>
+    <Panel icono={ICONO.tablero} titulo={n ? 'Editar número' : 'Número nuevo'}>
       <form className="panel-body eq-form" onSubmit={guardar}>
         {fuentes && <div className="field">De dónde sale<Select className="input" value={f.fuente} aria-label="De dónde sale" onChange={(e) => { const x = fuentes.fuentes.find((y) => y.clave === e.target.value); pon({ fuente: e.target.value, ...(x ? { unidad: x.unidad, regla: x.regla, nombre: !f.nombre || fuentes.fuentes.some((y) => y.nombre === f.nombre) ? x.nombre : f.nombre } : {}) }); }}>
           <option value="">Se carga a mano</option>{fuentes.fuentes.map((x) => <option key={x.clave} value={x.clave}>{x.nombre}</option>)}</Select>{de && <span className="small muted">{de.que}</span>}</div>}
@@ -53,11 +54,11 @@ export function NumerosConfig({ t }: { t: Eos }) {
   const n = t.numeros.find((x) => x.id === edita);
   return (
     <div className="eq-dos">
-      <Panel titulo="Números del tablero" nota={`${t.numeros.length} de ${MAX_NUMEROS} como mucho`} acciones={t.numeros.length < MAX_NUMEROS && <button type="button" className="btn" onClick={() => setEdita('nuevo')}>Agregar número</button>}>
+      <Panel icono={ICONO.tablero} titulo="Números del tablero" nota={`${t.numeros.length} de ${MAX_NUMEROS}`} ayuda={`Hasta ${MAX_NUMEROS}`} acciones={t.numeros.length < MAX_NUMEROS && <button type="button" className="btn" onClick={() => setEdita('nuevo')}><Icon name="plus" size={16} />Agregar número</button>}>
         {t.numeros.map((x, i) => (
           <div className={`eq-it${x.id === edita ? ' elegida' : ''}`} key={x.id}><Foto id={x.duenio_id} />
-            <div className="grow"><b>{x.nombre}</b><div className="small muted">{x.fuente ? 'Se carga solo' : 'A mano'}. {x.meta == null ? 'Falta la meta' : `Meta: ${verMeta(x)}`}{x.duenio_id ? '' : '. Falta el responsable'}</div></div>
-            <button type="button" className="btn ghost sm" disabled={!i} title="Subir" aria-label={`Subir ${x.nombre}`} onClick={() => mover(i, -1)}>↑</button><button type="button" className="btn ghost sm" disabled={i === t.numeros.length - 1} title="Bajar" aria-label={`Bajar ${x.nombre}`} onClick={() => mover(i, 1)}>↓</button>
+            <div className="grow"><b>{x.nombre}</b><div className="small muted eq-datos"><Ico name={x.fuente ? ICONO.solo : ICONO.mano} dice={x.fuente ? 'Se carga solo' : 'Se carga a mano'} /><span className="eq-con"><Ico name={ICONO.meta} dice="Meta" />{x.meta == null ? 'Falta la meta' : verMeta(x)}</span>{!x.duenio_id && <span>Falta el responsable</span>}</div></div>
+            <BotonIcono icono="up" titulo={`Subir ${x.nombre}`} chico disabled={!i} onClick={() => mover(i, -1)} /><BotonIcono icono="down" titulo={`Bajar ${x.nombre}`} chico disabled={i === t.numeros.length - 1} onClick={() => mover(i, 1)} />
             <BotonIcono icono="edit" titulo={`Editar ${x.nombre}`} chico onClick={() => setEdita(x.id)} />
             <BotonIcono icono="trash" titulo={`Sacar ${x.nombre}`} chico onClick={() => { if (window.confirm(`¿Sacar «${x.nombre}» del tablero?`)) { setEdita(null); void t.hacer('DELETE', `/eos/numeros/${x.id}`, undefined, 'Número sacado.'); } }} /></div>))}
         {!t.numeros.length && <Vacio>Empezá con pocos: de 5 a 15 números que digan cómo viene la semana.</Vacio>}
@@ -97,7 +98,7 @@ export function FormEquipo({ e, equipos, jefe, guardado, cancelar }: { e?: Armad
         <div className="field">Cuida el tiempo<ElegirPersona ids={todos} value={f.tiempo_id} onChange={(tiempo_id) => pon({ tiempo_id })} label="Cuida el tiempo" vacio="Sin elegir" className="input" /></div>
         <label className="field">Link del Meet<input className="input" type="url" value={f.meet_url} onChange={(x) => pon({ meet_url: x.target.value })} placeholder="https://meet.google.com/…" /></label>
       </div>
-      <div className="field">Minutos de cada parte, {suma} en total<div className="eq-minutos">{PARTES.map((p, i) => <label key={p}><span>{p}</span><input className="input" type="number" min={1} max={180} required value={f.minutos[i] || ''} onChange={(x) => pon({ minutos: f.minutos.map((m, j) => (j === i ? Math.round(Number(x.target.value)) : m)) })} /></label>)}</div></div>
+      <div className="field">Minutos de cada parte, {suma} en total<div className="eq-minutos">{PARTES.map((p, i) => <label key={p}><span className="eq-con"><Icon name={ICONO_PARTE[i]} size={15} />{p}</span><input className="input" type="number" min={1} max={180} required value={f.minutos[i] || ''} onChange={(x) => pon({ minutos: f.minutos.map((m, j) => (j === i ? Math.round(Number(x.target.value)) : m)) })} /></label>)}</div></div>
       <div className="row eq-fin">{jefe && e && <button type="button" className="btn danger" disabled={va} onClick={() => { if (e.activo === 0 || window.confirm(`¿Cerrar «${e.nombre}»? Deja de verse para todos. El historial queda y se puede volver a abrir.`)) void mandar({ activo: e.activo === 0 }, e.activo === 0 ? 'Equipo abierto otra vez.' : 'Equipo cerrado.'); }}>{e.activo === 0 ? 'Volver a abrir' : 'Cerrar el equipo'}</button>}<span className="grow" />
         {cancelar && <button type="button" className="btn" onClick={cancelar}>Cancelar</button>}<button className="btn primary" disabled={va || !f.nombre.trim() || (jefe && !f.lider_id)}>{e ? 'Guardar' : 'Crear equipo'}</button></div>
     </form>
@@ -121,18 +122,18 @@ export default function EosConfig() {
   };
   return (
     <div className="eq-pila">
-      <p className="muted">Cada equipo tiene su reunión, con su tablero, sus rocas y sus asuntos. Lo de adentro lo ven solo los que participan, tampoco los demás administradores.</p>
+      <p className="muted eq-con"><Icon name="lock" size={15} />Lo de cada equipo lo ven solo los que participan, ni siquiera los demás administradores.</p>
       <div className="eq-dos">
-        <Panel titulo="Equipos" acciones={<button type="button" className="btn" onClick={() => setEdita('nuevo')}>Crear equipo</button>}>
+        <Panel icono={ICONO.equipo} titulo="Equipos" acciones={<button type="button" className="btn" onClick={() => setEdita('nuevo')}><Icon name="plus" size={16} />Crear equipo</button>}>
           {data.equipos.length ? <div className="table-wrap eq-lisa"><table className="grid">
             <thead><tr><ThCol col="nombre" orden={orden} onOrden={setOrden}>Equipo</ThCol><ThCol col="lider" orden={orden} onOrden={setOrden}>Líder</ThCol><ThCol col="gente" orden={orden} onOrden={setOrden} num>Personas</ThCol><ThCol col="cuando" orden={orden} onOrden={setOrden}>Reunión</ThCol><ThCol col="padre" orden={orden} onOrden={setOrden}>Depende de</ThCol><ThCol col="estado" orden={orden} onOrden={setOrden}>Estado</ThCol></tr></thead>
             <tbody>{filas.map((x) => <tr key={x.id} className={`fila-clic${x.id === edita ? ' sel' : ''}`} {...filaClic(() => setEdita(x.id))}><td><b>{x.nombre}</b></td><td><UserChip id={x.lider_id} /></td><td className="numcell">{x.miembros.length}</td><td>{DIAS[x.dia]}, {x.hora}</td><td>{data.equipos.find((y) => y.id === x.padre_id)?.nombre ?? <span className="muted">Ninguno</span>}</td><td>{x.activo ? 'Activo' : <span className="muted">Cerrado</span>}</td></tr>)}</tbody>
           </table></div> : <Vacio>Todavía no hay equipos. Creá el primero.</Vacio>}
         </Panel>
-        {edita != null && (edita === 'nuevo' || e) && <Panel titulo={e ? e.nombre : 'Equipo nuevo'}><FormEquipo key={edita} e={e} equipos={data.equipos.filter((x) => x.activo)} jefe guardado={listo} cancelar={() => setEdita(null)} /></Panel>}
+        {edita != null && (edita === 'nuevo' || e) && <Panel icono={ICONO.equipo} titulo={e ? e.nombre : 'Equipo nuevo'}><FormEquipo key={edita} e={e} equipos={data.equipos.filter((x) => x.activo)} jefe guardado={listo} cancelar={() => setEdita(null)} /></Panel>}
       </div>
-      <Panel titulo="Logo del menú" nota="se ve en un solo color">
-        <div className="eq-it eq-envuelve">{data.logo ? <LogoEos v={data.logo} /> : <span className="muted">Sin logo, el menú dice «EOS».</span>}<span className="grow small muted">PNG o WebP con fondo transparente, o SVG. Hasta 100 KB.</span>
+      <Panel icono="image" titulo="Logo del menú" nota="se ve en un solo color">
+        <div className="eq-it eq-envuelve">{data.logo ? <LogoEos v={data.logo} /> : <span className="muted">Sin logo, el menú dice «EOS».</span>}<span className="grow small muted">PNG, WebP o SVG con fondo transparente, hasta 100 KB.</span>
           {data.logo && <button type="button" className="btn ghost danger" onClick={() => void logo(null)}>Sacar</button>}<label className="btn eq-archivo">{data.logo ? 'Cambiar logo' : 'Cargar logo'}<input type="file" accept="image/png,image/webp,image/svg+xml" onChange={elegirLogo} /></label></div>
       </Panel>
       <BarraPie total={totalTexto(data.equipos.length, data.equipos.length, 'equipo', 'equipos')} onRecargar={reload} />

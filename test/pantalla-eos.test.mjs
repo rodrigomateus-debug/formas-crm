@@ -67,6 +67,7 @@ test('preparar un equipo con datos', opciones, async () => {
   const entregas = await num('Entregas a tiempo', caro, 95, [91, 94, 96, 97, 95, 93, 96, 98, 95, 92, 96, 97, 95], { unidad: 'pct' });
   await num('Reclamos abiertos', caro, 4, [3, 5, 4, 2, 3, 6, 4, 3, 2, 4, 5, 3, 2], { regla: 'max' });
   await num('Reuniones con clientes', ana, 8, [null, 9, 7, 8, 10, 8, 6, 9, 8, 11, 8, 7, 9]);
+  enLaBase(`UPDATE eos_numeros SET fuente = CASE nombre WHEN 'Pedidos nuevos' THEN 'pedidos_nuevos' ELSE 'ventas_semana' END WHERE equipo_id = ${eq} AND nombre IN ('Pedidos nuevos', 'Ventas de la semana')`);   // con las 13 semanas ya guardadas, no se recalculan
   const vence = sumarDias(hoy, 60);
   await llamar('POST', `/eos/equipos/${eq}/rocas`, { titulo: 'Catálogo nuevo publicado', hecha_cuando: 'Está en la tienda, con fotos y precios de todas las líneas.', duenio_id: ana.id, empresa: true, vence, hitos: [{ titulo: 'Elegir las líneas', vence: sumarDias(hoy, 5) }, { titulo: 'Sacar las fotos', vence: sumarDias(hoy, 25) }, { titulo: 'Publicarlo', vence }] }, ana);
   await llamar('POST', `/eos/equipos/${eq}/rocas`, { titulo: 'Llegar al 97 % de entregas a tiempo', duenio_id: caro.id, empresa: true, vence, numero_id: entregas, num_desde: 90, num_meta: 97 }, ana);
@@ -99,6 +100,9 @@ test('EOS está en el menú solo para quien participa, y se cambia de equipo arr
     await q.locator('.eq-tablero').waitFor();
     assert.equal(await q.locator('.eq-tablero tbody tr').count(), 5);
     await foto(q, '01-tablero');
+    // Cada pestaña lleva su ícono, y los números que se cargan solos se distinguen (docs/EOS.md, «Íconos»).
+    assert.equal(await q.locator('.eq-tabs .tab > svg').count(), await q.locator('.eq-tabs .tab').count());
+    assert.equal(await q.locator('.eq-tablero').getByRole('img', { name: 'Se carga solo' }).count(), 2);
     // El que falta cargar se carga ahí mismo.
     const falta = q.locator('.eq-tablero tr', { hasText: 'Reuniones con clientes' }).locator('.eq-ahora button');
     assert.equal(await falta.textContent(), 'Cargar');
@@ -139,6 +143,7 @@ test('la reunión: empieza con atraso, avanza sola con su título grande, y se r
     await foto(p, '06-cartel');
     await p.locator('.eq-cartel').click();
     await p.getByText('Terminé el curso').waitFor();
+    assert.equal(await p.locator('.eq-agenda > button:not(.eq-cancelar) > svg').count(), 7);
     await foto(p, '07-buenas-noticias');
     const r = (await llamar('GET', `/eos/equipos/${eq}`, undefined, ana)).reunion;
     assert.ok(r.atraso >= 7 || horaAr(Date.now()) < '00:10', 'queda registrado el atraso');
@@ -174,7 +179,7 @@ test('la reunión: empieza con atraso, avanza sola con su título grande, y se r
     await foto(p, '09-reunion-rocas');
     await p.locator('.eq-agenda button', { hasText: 'To-dos' }).click();
     await p.locator('.eq-cartel').click();
-    await p.getByText('Tarjeta amarilla: van 2 semanas').waitFor();
+    await p.getByText('2 semanas sin resolverse').waitFor();
     await p.getByRole('button', { name: /^Pedir precio.*marcar hecho$/ }).click();
     await p.getByRole('button', { name: /^Pedir precio.*: hecho$/ }).waitFor();
     await foto(p, '10-reunion-todos');

@@ -4,6 +4,7 @@ import { EMPRESA } from '../../../src/empresa';
 import { NIVELES, nivelNota, verNota } from '../../../src/eosReglas';
 import { dibujar, DURA, SE_VE } from './cohete';
 import { diaMes, usePersonas, type Eos, type Notas, type Reunion } from './datos';
+import { ICONO, Ico } from './iconos';
 import { AAsuntos, Foto, Panel, Vacio } from './partes';
 import './eos.css';
 
@@ -45,8 +46,8 @@ export function PanelNota({ t, r, pasada }: { t: Eos; r: Pick<Reunion, 'id' | 'f
     return (
       <div className="eq-dos">
         <section className="panel eq-panel"><Escena nota={n.promedio} vivo={reciente} vuelta={vuelta} alLlegar={() => setLlego(true)} />
-          <div className={`eq-it${llego ? '' : ' eq-espera'}`}><h2 className="grow">{NIVELES[nivelNota(n.promedio)]}</h2><span className="muted">promedio de {n.lista.length} {n.lista.length === 1 ? 'nota' : 'notas'}</span><button type="button" className="btn" onClick={() => { setLlego(false); setVuelta(vuelta + 1); }}>Ver de nuevo</button></div></section>
-        <div className={llego ? '' : 'eq-espera'}><Panel titulo={menos.length ? 'Por qué no fue un 10' : 'Un 10 de todos'}>{[...menos, ...n.lista.filter((x) => x.nota === 10)].map((x) => (
+          <div className={`eq-it${llego ? '' : ' eq-espera'}`}><h2 className="grow">{NIVELES[nivelNota(n.promedio)]}</h2><span className="muted">promedio de {n.lista.length} {n.lista.length === 1 ? 'nota' : 'notas'}</span><button type="button" className="btn" onClick={() => { setLlego(false); setVuelta(vuelta + 1); }}><Icon name="undo" size={15} />Ver de nuevo</button></div></section>
+        <div className={llego ? '' : 'eq-espera'}><Panel icono={ICONO.nota} titulo={menos.length ? 'Por qué no fue un 10' : 'Un 10 de todos'}>{[...menos, ...n.lista.filter((x) => x.nota === 10)].map((x) => (
           <div className="eq-it" key={x.user_id}><Foto id={x.user_id} /><span className={`grow${x.motivo ? '' : ' muted'}`}>{x.motivo ?? nombre(x.user_id)}</span><b className="eq-num">{x.nota}</b>{x.motivo && <AAsuntos t={t} origen="nota" id={null} titulo={`Mejorar la reunión: ${x.motivo}`.slice(0, 200)} />}</div>))}</Panel></div>
       </div>
     );
@@ -55,15 +56,15 @@ export function PanelNota({ t, r, pasada }: { t: Eos; r: Pick<Reunion, 'id' | 'f
   const copiar = () => (navigator.clipboard?.writeText(link) ?? Promise.reject()).then(() => toast('Link copiado.'), () => toast('No se pudo copiar. Seleccionalo y copialo a mano.', true));
   return (
     <div className="eq-dos">
-      <Panel titulo="Nota de la reunión" nota={`cargaron ${n.cargaron.length} de ${n.esperan.length}`}>
-        {n.esperan.map((id) => <div className="eq-it" key={id}><Foto id={id} /><span className="grow">{nombre(id)}</span>{n.cargaron.includes(id) ? <span className="tag ok">Ya cargó</span> : <><span className="tag">Falta</span>
+      <Panel icono={ICONO.nota} titulo="Nota de la reunión" nota={`cargaron ${n.cargaron.length} de ${n.esperan.length}`}>
+        {n.esperan.map((id) => <div className="eq-it" key={id}><Foto id={id} /><span className="grow">{nombre(id)}</span>{n.cargaron.includes(id) ? <span className="tag ok sin-punto"><Icon name="check" size={13} />Ya cargó</span> : <><span className="tag">Falta</span>
           {t.conduce && <button type="button" className="btn ghost sm" title="Se fue antes: no se espera su nota" onClick={() => t.hacer('PUT', `/eos/reuniones/${r.id}/asistencia`, { user_id: id, estado: 'se_fue' })}>Se fue</button>}</>}</div>)}
         {!n.esperan.length && <Vacio>No hay nadie presente. Corregí la asistencia al costado.</Vacio>}
       </Panel>
-      <Panel titulo="El link de hoy"><div className="panel-body stack">
+      <Panel icono="vinculo" titulo="El link de hoy"><div className="panel-body stack">
         <b className="eq-link">{link.replace(/^https?:\/\//, '')}</b>
-        <div className="row wrap"><a className="btn" href={`https://wa.me/?text=${encodeURIComponent(texto)}`} target="_blank" rel="noreferrer"><Icon name="whatsapp" size={16} />Compartir por WhatsApp</a><button type="button" className="btn" onClick={copiar}>Copiar link</button></div>
-        <p className="muted">Cada uno entra desde su celular con su mail del Hub y pone su nota. Acá solo se ve quién ya cargó. Las notas aparecen juntas cuando están todas.</p>
+        <div className="row wrap"><a className="btn" href={`https://wa.me/?text=${encodeURIComponent(texto)}`} target="_blank" rel="noreferrer"><Icon name="whatsapp" size={16} />Compartir por WhatsApp</a><button type="button" className="btn" onClick={copiar}><Icon name="copy" size={16} />Copiar link</button></div>
+        <p className="muted eq-con"><Icon name="lock" size={15} />Las notas aparecen todas juntas, cuando están todas.</p>
       </div></Panel>
     </div>
   );
@@ -93,19 +94,19 @@ export default function NotaEos() {
   const falta = nota != null && nota < 10 && motivo.trim().length < 3;
   return (
     <main className="eq-cel">
-      <header><img src={EMPRESA.logoHub} alt={EMPRESA.nombre} /><h1>Nota de la reunión</h1>{d && <div>{d.equipo}, {diaMes(d.fecha)}</div>}</header>
+      <header><img src={EMPRESA.logoHub} alt={EMPRESA.nombre} /><h1><Icon name={ICONO.nota} size={20} />Nota de la reunión</h1>{d && <div>{d.equipo}, {diaMes(d.fecha)}</div>}</header>
       {!d ? error ? <div className="eq-cel-c"><AvisoError mensaje={error} reintentar={reload} /></div> : <Cargando />
         : vistas && d.notas.promedio != null ? <><Escena nota={d.notas.promedio} vivo={espero.current} alLlegar={() => setLlego(true)} /><div className={`eq-cel-c${llego ? '' : ' eq-espera'}`}><h2>{NIVELES[nivelNota(d.notas.promedio)]}</h2><p className="muted">{d.mia ? `Vos pusiste ${d.mia.nota}.` : 'No cargaste tu nota.'}</p>
           {d.notas.lista.filter((x) => x.motivo).map((x) => <div className="eq-it" key={x.user_id}><Foto id={x.user_id} /><span className="grow">{x.motivo}</span><b className="eq-num">{x.nota}</b></div>)}</div></>
         : !d.puede ? <div className="eq-cel-c"><h2>Esta nota la ponen los que estuvieron</h2><p>Figurás como ausente. Si estuviste, pedile a quien lleva la reunión que corrija la asistencia.</p></div>
-        : d.mia && !cambia ? <div className="eq-cel-c"><h2>Listo, {pila(yo)}. Pusiste {d.mia.nota}.</h2><p>Cargaron {d.notas.cargaron.length} de {d.notas.esperan.length}. Cuando estén todas, aparece el resultado acá y en la pantalla.</p>
+        : d.mia && !cambia ? <div className="eq-cel-c"><h2>Listo, {pila(yo)}. Pusiste {d.mia.nota}.</h2><p>Cargaron {d.notas.cargaron.length} de {d.notas.esperan.length}. Cuando estén todas, aparece el resultado.</p>
           <div className="row wrap">{d.notas.esperan.map((id) => <span key={id} className={d.notas.cargaron.includes(id) ? '' : 'eq-falta'} title={`${nombre(id)}: ${d.notas.cargaron.includes(id) ? 'ya cargó' : 'falta'}`}><Foto id={id} /></span>)}</div>
-          <button type="button" className="btn eq-grande" onClick={() => { setNota(d.mia!.nota); setMotivo(d.mia!.motivo ?? ''); setCambia(true); }}>Cambiar mi nota</button></div>
+          <button type="button" className="btn eq-grande" onClick={() => { setNota(d.mia!.nota); setMotivo(d.mia!.motivo ?? ''); setCambia(true); }}><Icon name="edit" size={16} />Cambiar mi nota</button></div>
         : <form className="eq-cel-c" onSubmit={(e) => { e.preventDefault(); if (nota && !falta && !va) void mandar(); }}><h2>¿Qué nota le ponés, {pila(yo)}?</h2>
           <div className="eq-diez" role="group" aria-label="Nota, del 1 al 10">{Array.from({ length: 10 }, (_, i) => i + 1).map((n) => <button key={n} type="button" className={nota === n ? 'on' : ''} aria-pressed={nota === n} onClick={() => setNota(n)}>{n}</button>)}</div>
           {nota != null && nota < 10 && <label className="field">¿Por qué no un 10?<textarea className="input" rows={3} value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Contalo en una línea" maxLength={400} /></label>}
-          {nota != null && <button className="btn primary eq-grande" disabled={va || falta}>Mandar mi nota</button>}
-          <p className="small muted">Nadie ve tu nota hasta que carguen todos.</p></form>}
+          {nota != null && <button className="btn primary eq-grande" disabled={va || falta}><Icon name="send" size={16} />Mandar mi nota</button>}
+          <p className="small muted eq-con"><Icon name="lock" size={14} />Nadie la ve hasta que carguen todos.</p></form>}
     </main>
   );
 }

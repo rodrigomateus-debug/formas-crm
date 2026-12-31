@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Cargando, esOperaciones, fmtDate, fmtFechaCorta, fmtMoneyExact, fmtNumber, http, ladoComercial, missingFor, qs, safeUrl, soloMira, useAsync, useMeta, useToast, type CrmRecord, type Stage } from '../lib';
+import { Cargando, esOperaciones, fmtDate, fmtFechaCorta, fmtMoneyExact, fmtNumber, http, ladoComercial, missingFor, qs, recordUrl, safeUrl, soloMira, useAsync, useMeta, useToast, type CrmRecord, type Stage } from '../lib';
 import { CreateRecord, Modal, RecordPicker, userOption } from '../components';
 import { MostrarOcultar } from '../botones';
 import { MenuMas, type AccionMas } from '../MenuMas';
@@ -130,58 +130,154 @@ export function CotizacionesCard({ record, onChange, movil = false }: { record: 
   );
 }
 
-// En Negocios: el botón con las que llegaron sin negocio, y la ventana para elegirlo. Sin ninguna, no aparece.
-export function CotizacionesSinNegocio({ onChange }: { onChange: () => void }) {
+interface Sugerencias {
+  nombre: string; pipeline: string | null; empresa: { id: number; nombre: string; dominio: string | null } | null;
+  empresas: Array<{ id: number; nombre: string; igual: boolean; asignada_a: string; asociable: boolean }>;
+  negocios: Array<{ id: number; nombre: string; etapa: string; por: 'empresa' | 'cliente' | 'productos' }>;
+}
+const POR = { empresa: 'misma empresa', cliente: 'mismo cliente', productos: 'casi los mismos productos' };
+
+// Las que llegaron sin negocio: las propias y las de quienes atiende; un administrador arranca con las de todos.
+function useSinNegocio() {
+  const { meta } = useMeta();
+  const admin = meta.me.role === 'admin';
+  const corresponde = !soloMira(meta) && (admin || ladoComercial(meta.me));
+  const [todas, setTodas] = useState(admin);
+  const res = useAsync(() => (corresponde ? http<{ cotizaciones: Cot[] }>('GET', `/cotizaciones${qs({ sin_negocio: 1, todas: todas ? 1 : undefined })}`).catch(() => null) : Promise.resolve(null)), [corresponde, todas]);
+  return { corresponde, admin, todas, setTodas, res, lista: res.data?.cotizaciones ?? [] };
+}
+type SinNegocio = ReturnType<typeof useSinNegocio>;
+
+function Parecidos({ negocios, onUsar }: { negocios: Sugerencias['negocios']; onUsar: (n: Sugerencias['negocios'][number]) => void }) {
+  return (
+    <div className="cot-parecidos">
+      {negocios.map((n) => (
+        <div key={n.id} className="cot-cab">
+          <div className="grow"><a href={recordUrl('deal', n.id)} target="_blank" rel="noreferrer">{n.nombre}</a><div className="small muted">{n.etapa} · {POR[n.por]}</div></div>
+          <button type="button" className="btn sm" onClick={() => onUsar(n)}>Usar este</button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ElegirNegocio({ cot, onElegir }: { cot: Cot; onElegir: (n: { id: number; nombre: string }) => void }) {
+  const sug = useAsync(() => http<Sugerencias>('GET', `/cotizaciones/${cot.id}/sugerencias`).catch(() => null), [cot.id]);
+  return (
+    <div className="stack">
+      {!!sug.data?.negocios.length && <><div className="small muted">Puede ser uno de estos:</div><Parecidos negocios={sug.data.negocios} onUsar={onElegir} /></>}
+      <RecordPicker type="deal" placeholder="Buscar negocio…" onPick={(r) => onElegir({ id: r.id, nombre: r.name })} />
+    </div>
+  );
+}
+
+// Arriba del alta: lo que ya está cargado y podría ser lo mismo, para no duplicar.
+function AntesDeCrear({ cot, s, onUsar }: { cot: Cot; s: Sugerencias; onUsar: (n: { id: number; nombre: string }) => void }) {
+  const iguales = s.empresas.filter((e) => e.igual), de = (e: Sugerencias['empresas'][number]) => `«${e.nombre}» (${e.asignada_a})`;
+  const empresa = !cot.cliente ? 'La tienda no mandó el cliente: completá el nombre y elegí la empresa.'
+    : s.empresa ? null
+    : iguales.length === 1 ? `La empresa «${iguales[0].nombre}» ya está en el Hub y es de ${iguales[0].asignada_a}. No hace falta crearla de nuevo.`
+    : iguales.length ? `Hay ${iguales.length} empresas con ese nombre: ${iguales.map(de).join(', ')}. Elegí cuál en «Asociar con».`
+    : s.empresas.length ? `Empresas con un nombre parecido: ${s.empresas.map(de).join(', ')}.` : null;
+  if (!s.negocios.length && !empresa) return null;
+  return (
+    <div className="cot-antes">
+      {s.negocios.length > 0 && <><b>{s.negocios.length === 1 ? 'Ya hay un negocio abierto que puede ser este' : 'Ya hay negocios abiertos que pueden ser este'}</b><Parecidos negocios={s.negocios} onUsar={onUsar} /></>}
+      {empresa && <p>{empresa}</p>}
+    </div>
+  );
+}
+
+// La ventana para resolverlas: elegir un negocio, crear uno con los datos de la cotización o decir que no corresponde.
+function VentanaSinNegocio({ s, onClose, onChange }: { s: SinNegocio; onClose: () => void; onChange?: () => void }) {
   const { meta } = useMeta();
   const toast = useToast();
+  const [elige, setElige] = useState<number | null>(null);
+  const [crea, setCrea] = useState<{ cot: Cot; s: Sugerencias } | null>(null);
+  const [preparando, setPreparando] = useState<number | null>(null);
+  const { lista, res, todas } = s;
+  const cambiar = async (c: Cot, body: Record<string, unknown>, ok: string, mal?: string) => {
+    try { await http('PATCH', `/cotizaciones/${c.id}`, body); toast(ok); setElige(null); } catch (e) { toast(mal ?? (e as Error).message, true); }
+    res.reload(); onChange?.();
+  };
+  const poner = (c: Cot, n: { id: number; nombre: string }) => cambiar(c, { negocio: n.id }, `Quedó en «${n.nombre}»`);
+  const crear = async (c: Cot) => {
+    setPreparando(c.id);
+    try { setCrea({ cot: c, s: await http<Sugerencias>('GET', `/cotizaciones/${c.id}/sugerencias`) }); } catch (e) { toast((e as Error).message, true); } finally { setPreparando(null); }
+  };
+  if (crea) {
+    const { cot, s: sug } = crea, emp = sug.empresa;
+    return <CreateRecord type="deal" onClose={() => setCrea(null)}
+      defaults={{ dealname: sug.nombre, owner_id: cot.owner_id, ...(cot.owner_id !== meta.me.id && sug.pipeline ? { pipeline: sug.pipeline } : {}) }}
+      asociados={emp ? [{ id: emp.id, type: 'company', name: emp.nombre, props: { domain: emp.dominio } } as unknown as CrmRecord] : []}
+      aviso={<AntesDeCrear cot={cot} s={sug} onUsar={(n) => { setCrea(null); void poner(cot, n); }} />}
+      onCreated={(r) => cambiar(cot, { negocio: r.id }, 'Negocio creado, con su cotización', 'El negocio se creó, pero la cotización no quedó ahí. Ponela con «Elegir negocio».')} />;
+  }
+  return (
+    <Modal title="Cotizaciones sin negocio" onClose={onClose}>
+      <div className="stack">
+        <p className="muted small" style={{ margin: 0 }}>Se hicieron en formas.shop y no quedaron en ningún negocio. Elegí de cuál son o creá uno: el link y el PDF quedan ahí.</p>
+        {s.admin && <label className="row small"><input type="checkbox" checked={todas} onChange={(e) => s.setTodas(e.target.checked)} /> Ver las de todos</label>}
+        {!res.data && <Cargando chico />}
+        {res.data && !lista.length && <div className="empty plain">No queda ninguna sin negocio.</div>}
+        {lista.map((c) => (
+          <div key={c.id} className="cot-sin">
+            <div className="cot-cab">
+              <div className="grow">
+                <a href={safeUrl(c.link)} target="_blank" rel="noreferrer" title="Abrir la cotización en formas.shop">N° {c.numero}</a> · {c.cliente ?? 'Sin cliente'}
+                <div className="small muted">{c.productos[0]?.nombre}{c.productos.length > 1 ? ` y ${c.productos.length - 1} más` : ''}<br />{rango(c, c.moneda)} · {fmtFechaCorta(c.actualizada_at)}
+                  {todas && ` · ${meta.users.find((u) => u.id === c.owner_id)?.name ?? 'sin persona'}`}</div>
+              </div>
+              {c.owner_id != null && elige !== c.id && <><button className="btn sm" onClick={() => setElige(c.id)}>Elegir negocio</button><button className="btn sm" disabled={preparando != null} onClick={() => void crear(c)}>Crear negocio</button></>}
+              <MenuMas items={[{ label: 'No corresponde a un negocio', icon: 'x', onClick: () => void cambiar(c, { descartada: true }, 'Listo: no se vuelve a mostrar') }]} label={`Más de la cotización ${c.numero}`} />
+            </div>
+            {c.owner_id == null ? <div className="small muted">Falta elegir de quién es, en Configuración → Integraciones.</div>
+              : elige === c.id && <ElegirNegocio cot={c} onElegir={(n) => void poner(c, n)} />}
+          </div>
+        ))}
+      </div>
+    </Modal>
+  );
+}
+
+// En Negocios (compu y celular): el botón con las que llegaron sin negocio. Sin ninguna, no aparece.
+export function CotizacionesSinNegocio({ onChange }: { onChange: () => void }) {
   const [params, setParams] = useSearchParams();
   const pedida = params.has('cotizaciones');   // desde la campanita
-  const corresponde = !soloMira(meta) && (meta.me.role === 'admin' || ladoComercial(meta.me));
-  const [todas, setTodas] = useState(false);
+  const s = useSinNegocio();
   const [open, setOpen] = useState(false);
-  const [elige, setElige] = useState<number | null>(null);
-  const [crea, setCrea] = useState<Cot | null>(null);
-  const res = useAsync(() => (corresponde ? http<{ cotizaciones: Cot[] }>('GET', `/cotizaciones${qs({ sin_negocio: 1, todas: todas ? 1 : undefined })}`).catch(() => null) : Promise.resolve(null)), [corresponde, todas]);
   useEffect(() => { if (pedida) { setOpen(true); setParams((p) => { p.delete('cotizaciones'); return p; }, { replace: true }); } }, [pedida, setParams]);
-  const lista = res.data?.cotizaciones ?? [];
-  if (!corresponde || (!lista.length && !open)) return null;
-
-  const cambiar = async (c: Cot, body: Record<string, unknown>, ok: string) => {
-    try { await http('PATCH', `/cotizaciones/${c.id}`, body); toast(ok); setElige(null); res.reload(); onChange(); } catch (e) { toast((e as Error).message, true); }
-  };
+  if (!s.corresponde || (!s.lista.length && !open)) return null;
   return (
     <>
-      <button className="btn" onClick={() => setOpen(true)}>Cotizaciones sin negocio ({lista.length})</button>
-      {open && !crea && (
-        <Modal title="Cotizaciones sin negocio" onClose={() => { setOpen(false); setElige(null); }}>
-          <div className="stack">
-            <p className="muted small" style={{ margin: 0 }}>Las hiciste en formas.shop y no quedaron en ningún negocio. Elegí de cuál son: el link y el PDF quedan en ese negocio.</p>
-            {meta.me.role === 'admin' && <label className="row small"><input type="checkbox" checked={todas} onChange={(e) => setTodas(e.target.checked)} /> Ver las de todos</label>}
-            {!res.data && <Cargando chico />}
-            {res.data && !lista.length && <div className="empty plain">No queda ninguna sin negocio.</div>}
-            {lista.map((c) => (
-              <div key={c.id} className="cot-sin">
-                <div className="cot-cab">
-                  <div className="grow">
-                    <a href={safeUrl(c.link)} target="_blank" rel="noreferrer" title="Abrir la cotización en formas.shop">N° {c.numero}</a> · {c.cliente ?? 'Sin cliente'}
-                    <div className="small muted">{c.productos[0]?.nombre}{c.productos.length > 1 ? ` y ${c.productos.length - 1} más` : ''}<br />{rango(c, c.moneda)} · {fmtFechaCorta(c.actualizada_at)}
-                      {todas && ` · ${meta.users.find((u) => u.id === c.owner_id)?.name ?? 'sin persona'}`}</div>
-                  </div>
-                  {c.owner_id != null && elige !== c.id && <><button className="btn sm" onClick={() => setElige(c.id)}>Elegir negocio</button><button className="btn sm" onClick={() => setCrea(c)}>Crear negocio</button></>}
-                  <MenuMas items={[{ label: 'No corresponde a un negocio', icon: 'x', onClick: () => void cambiar(c, { descartada: true }, 'Listo: no se vuelve a mostrar') }]} label={`Más de la cotización ${c.numero}`} />
-                </div>
-                {c.owner_id == null ? <div className="small muted">Falta elegir de quién es, en Configuración → Integraciones.</div>
-                  : elige === c.id && <RecordPicker type="deal" placeholder="Buscar negocio…" onPick={(r) => void cambiar(c, { negocio: r.id }, `Quedó en «${r.name}»`)} />}
-              </div>
-            ))}
-          </div>
-        </Modal>
-      )}
-      {crea && <CreateRecord type="deal" onClose={() => setCrea(null)}
-        defaults={{ dealname: [crea.cliente, crea.productos[0]?.nombre].filter(Boolean).join(' - '), owner_id: crea.owner_id }}
-        onCreated={(r) => void cambiar(crea, { negocio: r.id }, 'Negocio creado, con su cotización')} />}
+      <button className="btn" onClick={() => setOpen(true)}>Cotizaciones sin negocio ({s.lista.length})</button>
+      {open && <VentanaSinNegocio s={s} onClose={() => { setOpen(false); s.setTodas(s.admin); }} onChange={onChange} />}
     </>
   );
+}
+
+// En el Inicio (compu y celular): cuántas esperan y el botón para resolverlas. Sin ninguna, no aparece.
+export function CotizacionesInicio({ movil }: { movil?: boolean }) {
+  const { meta } = useMeta();
+  const s = useSinNegocio();
+  const [open, setOpen] = useState(false);
+  const n = s.lista.length;
+  if (!s.corresponde || (!n && !open)) return null;
+  const de = new Map<number | null, number>();
+  for (const c of s.lista) de.set(c.owner_id, (de.get(c.owner_id) ?? 0) + 1);
+  const ajenas = [...de.keys()].some((id) => id !== meta.me.id);
+  const personas = [...de].map(([id, k]) => `${meta.users.find((u) => u.id === id)?.name ?? 'Sin persona'} (${k})`).join(', ');
+  return (<>
+    <div className={movil ? 'm-sec charla-inicio' : 'panel charla-inicio'}>
+      <div className="charla-inicio-txt">
+        <h2>{n === 1 ? '1 cotización sin negocio' : `${fmtNumber(n)} cotizaciones sin negocio`}<Beta de="cotizaciones" /></h2>
+        <div className="small muted">{ajenas ? personas : `Las hiciste en formas.shop. Elegí de qué negocio ${n === 1 ? 'es' : 'son'} o creá uno nuevo.`}</div>
+      </div>
+      <button type="button" className="btn" onClick={() => setOpen(true)}>Elegir o crear negocio</button>
+    </div>
+    {/* Afuera de la tarjeta: sus estilos no llegan a la ventana. */}
+    {open && <VentanaSinNegocio s={s} onClose={() => { setOpen(false); s.setTodas(s.admin); }} />}
+  </>);
 }
 
 // Configuración → Integraciones: la conexión con STP.

@@ -592,8 +592,9 @@ const ASOCIABLES: Record<ObjectType, ObjectType[]> = {
 
 // Alta de registro: propiedades del formulario de creación y asociaciones con lo que ya existe. `associateWith` es el
 // registro desde cuya ficha se crea: queda asociado siempre y no se puede quitar.
-export function CreateRecord({ type, onClose, onCreated, associateWith, defaults }: {
-  type: ObjectType; onClose: () => void; onCreated?: (r: CrmRecord) => void; associateWith?: CrmRecord; defaults?: Record<string, any>;
+// `asociados`: empiezan elegidos, pero se pueden quitar. `aviso`: lo que conviene mirar antes de crear, arriba de todo.
+export function CreateRecord({ type, onClose, onCreated, associateWith, defaults, asociados = [], aviso }: {
+  type: ObjectType; onClose: () => void; onCreated?: (r: CrmRecord) => void | Promise<void>; associateWith?: CrmRecord; defaults?: Record<string, any>; asociados?: CrmRecord[]; aviso?: ReactNode;
 }) {
   const { meta } = useMeta();
   const toast = useToast();
@@ -611,7 +612,10 @@ export function CreateRecord({ type, onClose, onCreated, associateWith, defaults
     }
     return init;
   });
-  const [picked, setPicked] = useState<Record<ObjectType, CrmRecord[]>>({ contact: [], company: [], deal: [], order: [] });
+  const [picked, setPicked] = useState<Record<ObjectType, CrmRecord[]>>(() => {
+    const de = (t: ObjectType) => asociados.filter((r) => r.type === t);
+    return { contact: de('contact'), company: de('company'), deal: de('deal'), order: de('order') };
+  });
   const [picking, setPicking] = useState<ObjectType | null>(null);
   const fijo = (t: ObjectType) => (associateWith?.type === t ? [associateWith] : []);
   const elegidos = (t: ObjectType) => [...fijo(t), ...picked[t]];
@@ -667,7 +671,7 @@ export function CreateRecord({ type, onClose, onCreated, associateWith, defaults
       const assoc = [associateWith?.id, ...ASOCIABLES[type].flatMap((t) => picked[t].map((r) => r.id))].filter(Boolean) as number[];
       const rec = await http<CrmRecord>('POST', `/records/${type}`, { props: form, associations: assoc });
       toast(`${OBJECTS[type].single} creado`);
-      onCreated?.(rec);
+      await onCreated?.(rec);
       onClose();
       if (openAfter) navigate(recordUrl(type, rec.id));
     } catch (e) {
@@ -682,6 +686,7 @@ export function CreateRecord({ type, onClose, onCreated, associateWith, defaults
       <button className="btn" disabled={busy} onClick={() => save(false)}>Crear</button>
       <button className="btn primary" disabled={busy} onClick={() => save(true)}>Crear y abrir</button>
     </>}>
+      {aviso}
       {fields.map((p) => (
         <label key={p.name} className="field">{p.label}{p.required || stage?.config.required_props?.includes(p.name) ? ' *' : ''}
           {p.name === 'dealstage'

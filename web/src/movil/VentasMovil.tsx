@@ -9,7 +9,7 @@ import {
 import { EtapaPedido } from '../components';
 import { LlevaProducto } from '../productoBuscado';
 import { useNoLeidosDe } from '../pages/Conversacion';
-import { CotizacionesCard } from '../pages/Cotizaciones';
+import { CotizacionesCard, CotizacionesSinNegocio } from '../pages/Cotizaciones';
 import { CotizadosCard } from '../pages/Cotizados';
 import { LogosCard } from '../pages/Logos';
 import type { DestinoOpcion } from '../pages/Recorridos';
@@ -117,6 +117,7 @@ export function NegociosLista() {
           <button key={k} type="button" className={`chip sm${quien === k ? ' on' : ''}`} aria-pressed={quien === k} onClick={() => cambiar({ quien: k === 'mios' ? null : k })}>{l}</button>
         ))}
       </div>
+      <CotizacionesSinNegocio onChange={carga.recargar} />
       <div className="m-fila">
         <span className="small muted">{lista ? `${total} ${total === 1 ? 'negocio' : 'negocios'}${suma ? ` · ${fmtMoney(suma)}${total > lista.length ? ' en los que se ven' : ''}` : ''}` : ''}</span>
         <span className="grow" />

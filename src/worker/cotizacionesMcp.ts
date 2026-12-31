@@ -1,4 +1,6 @@
 import type { Ctx, Env, User } from './env';
+import { HttpError } from './env';
+import type { Sugerencias } from './cotizacionesSugerencias';
 import { ladoComercial } from './alcance';
 import { llamarApi, type Exec } from './mcpPuente';
 
@@ -30,6 +32,39 @@ export const COTIZACIONES_TOOLS: Tool[] = [
     inputSchema: { type: 'object', properties: { id: { type: 'integer', description: 'El id de cotizaciones_shop (no el número).' }, negocio_id: { type: ['integer', 'null'] }, descartada: { type: 'boolean' } }, required: ['id'] },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'PATCH', `/cotizaciones/${Number(a.id)}`, {
       body: { ...(a.negocio_id !== undefined ? { negocio: a.negocio_id } : {}), ...(a.descartada !== undefined ? { descartada: a.descartada } : {}) } }),
+  },
+  {
+    name: 'cotizacion_shop_sugerencias',
+    description: 'Para una cotización de formas.shop sin negocio: cómo se llamaría el negocio nuevo, en qué pipeline, la empresa (si hay una sola con ese nombre), otras empresas parecidas con quién las tiene asignadas y los negocios '
+      + 'abiertos de la misma comercial que podrían ser la misma venta (por: empresa, cliente o productos). Miralo antes de vincularla o de crear un negocio.',
+    readOnly: true, ver: comercial,
+    inputSchema: { type: 'object', properties: { id: { type: 'integer', description: 'El id de cotizaciones_shop (no el número).' } }, required: ['id'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', `/cotizaciones/${Number(a.id)}/sugerencias`),
+  },
+  {
+    name: 'cotizacion_shop_crear_negocio',
+    description: 'Crea un negocio nuevo desde una cotización de formas.shop sin negocio y la deja ahí, con su PDF. Lo que no se pasa sale de cotizacion_shop_sugerencias (nombre, pipeline y empresa); queda a nombre de la comercial de la '
+      + 'cotización y sin monto (se marca después con cotizacion_shop_monto). Si ya hay un negocio abierto parecido no crea nada y lo devuelve: preguntale a la persona si es ese (cotizacion_shop_vincular) y, si no lo es, '
+      + 'repetí con aunque_haya_parecidos=true.',
+    ver: comercial,
+    inputSchema: { type: 'object', properties: { id: { type: 'integer', description: 'El id de cotizaciones_shop (no el número).' }, nombre: { type: 'string' },
+      asociar: { type: 'array', items: { type: 'integer' }, description: 'Ids de la empresa y los contactos. Sin esto, la empresa sugerida; [] para ninguna.' }, pipeline: { type: 'string', description: 'De list_pipelines.' },
+      propiedades: { type: 'object', description: 'Otras propiedades del negocio (nombre interno → valor), como dealstage. Sin amount.' }, aunque_haya_parecidos: { type: 'boolean' } }, required: ['id'] },
+    run: async (a, ctx, env, _base, exec) => {
+      const id = Number(a.id), s = await llamarApi(env, ctx, exec, 'GET', `/cotizaciones/${id}/sugerencias`) as Sugerencias & { numero: string; owner_id: number | null; estado: string; negocio: { id: number; nombre: string } | null };
+      if (s.negocio) throw new HttpError(400, `Ya está en el negocio «${s.negocio.nombre}» (${s.negocio.id}).`);
+      if (s.estado !== 'vigente') throw new HttpError(400, 'Está anulada en formas.shop.');
+      if (s.owner_id == null) throw new HttpError(400, 'Primero hay que decir de quién es ese mail (stp_mail_persona).');
+      if (s.negocios.length && a.aunque_haya_parecidos !== true) return { creado: false, motivo: 'Ya hay negocios abiertos parecidos: confirmá con la persona si es uno de estos.', negocios: s.negocios };
+      const { amount: _, ...otras } = (a.propiedades ?? {}) as Record<string, unknown>;
+      const deal = await llamarApi(env, ctx, exec, 'POST', '/records/deal', { body: {
+        props: { ...(a.pipeline ?? s.pipeline ? { pipeline: a.pipeline ?? s.pipeline } : {}), ...otras, dealname: a.nombre?.trim() || s.nombre, owner_id: s.owner_id },
+        associations: Array.isArray(a.asociar) ? a.asociar : s.empresa ? [s.empresa.id] : [] } }) as { id: number; name: string };
+      try {
+        const cot = await llamarApi(env, ctx, exec, 'PATCH', `/cotizaciones/${id}`, { body: { negocio: deal.id } });
+        return { creado: true, negocio: { id: deal.id, nombre: deal.name }, cotizacion: cot };
+      } catch (e) { throw new HttpError(500, `El negocio se creó (${deal.id}), pero la cotización no quedó ahí: ${(e as Error).message} Usá cotizacion_shop_vincular con ese negocio, sin crear otro.`); }
+    },
   },
   {
     name: 'cotizacion_shop_monto',

@@ -5095,6 +5095,10 @@ textarea.input.sec-texto { min-height: 280px; font-size: 14px; line-height: 1.5;
 .btn.cot-abrir { justify-self: start; margin: -4px 0 -4px -10px; }
 .panel-body.cot-pie { padding-block: 12px; }
 .cot-sin { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--ui-line); }
+.cot-antes { display: grid; gap: 8px; padding-bottom: 14px; margin-bottom: 14px; border-bottom: 1px solid var(--ui-line); font-size: 13px; }
+.cot-antes p { margin: 0; }
+.cot-parecidos { display: grid; gap: 10px; }
+.cot-parecidos .cot-cab > :last-child { margin-right: 0; }
 .cot-movil .panel-head { padding: 12px 14px; }
 .cot-movil .cot-item { padding-inline: 14px; font-size: 14px; }
 .cot-movil .btn { min-height: 44px; }

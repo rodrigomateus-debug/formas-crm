@@ -312,6 +312,13 @@ export const PROPERTIES: Record<string, PropDef[]> = {
     // «Fecha de creación» del pedido (migración 0173): la del pedido de venta en Finnegans, la misma de «Creado» en Producción.
     ['fecha_pedido', 'Fecha de creación', 'date', 'Pedido', [], { ...RO, description: 'La fecha del pedido de venta en Finnegans (la misma de «Creado» en Producción).' }],
     ['factura_numero', 'Factura', 'string', 'Pedido', [], RO],
+    // Tipo de cliente (tipoCliente.ts, migración 0252).
+    ['tipo_de_cliente', 'Tipo de cliente', 'enum', 'Tipo de cliente', ['Nuevo', 'Recuperado', 'Ya activo', 'No se sabe'], { ...RO, description: 'Nuevo: ni la empresa ni su grupo habían comprado. Ya activo: compraron en los 12 meses anteriores. Recuperado: compraron antes de eso. Se calcula solo y se corrige en la ficha.' }],
+    ['tipo_de_cliente_a_mano', 'Tipo de cliente corregido a mano', 'bool', 'Tipo de cliente', [], { ...RO, description: 'Una persona corrigió el tipo de cliente que había calculado el Hub.' }],
+    ['compra_anterior', 'Compra anterior', 'date', 'Tipo de cliente', [], { ...RO, description: 'La última compra de la empresa o de su grupo antes de este pedido.' }],
+    ['compra_anterior_de', 'Quién compró antes', 'string', 'Tipo de cliente', [], { ...RO, description: 'La empresa o razón social de la compra anterior, si no es la misma del pedido.' }],
+    ['lo_atendia', 'Lo atendía', 'string', 'Tipo de cliente', [], { ...RO, description: 'Quién hizo la compra anterior y en qué unidad, según Finnegans.' }],
+    ['vino_de_darwin', 'Vino de Darwin', 'bool', 'Tipo de cliente', [], { ...RO, description: 'Su negocio tiene una conversación de Darwin.' }],
     ['remito_finnegans', 'Remito en Finnegans', 'string', 'Pedido', [], RO],
     ['remito_finnegans_fecha', 'Fecha del remito', 'date', 'Pedido', [], RO],
     ['hs_billing_address_firstname', 'Nombre (facturación)', 'string', 'Facturación', [], CORE],

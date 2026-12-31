@@ -78,6 +78,10 @@ En este orden: código de Finnegans de la empresa (con el CUIT del saldo o de la
 nombre o razón social (sin la forma societaria) solo si corresponde a un único cliente. Si la empresa no tiene CUIT,
 código o razón social, se completan (nunca se pisan). Las empresas que tenían compras y ya no cruzan se limpian.
 
+## Tipo de cliente de los pedidos
+
+La misma corrida carga cada compra, sin importes, y marca cada pedido como nuevo, recuperado o ya activo: [TIPO-DE-CLIENTE.md](TIPO-DE-CLIENTE.md).
+
 ## Hooks (token de administrador)
 
 - `GET /hooks/clientes/empresas`: las empresas para cruzar.

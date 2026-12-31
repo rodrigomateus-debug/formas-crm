@@ -202,6 +202,17 @@ export const BETA: FuncionBeta[] = [
     ],
   },
   {
+    clave: 'tipo-cliente', nombre: 'Tipo de cliente de los pedidos', desde: '2026-12-31',
+    criterios: [
+      { texto: 'Pedidos con su tipo de cliente', sql: 'SELECT COUNT(*) AS n FROM pedido_tipo_cliente', meta: 500 },
+      // Si corrigen muchos, la regla o los grupos están mal.
+      { texto: 'Pedidos corregidos a mano', pct: true, maximo: true, meta: 10,
+        sql: 'SELECT CASE WHEN COUNT(*) >= 100 THEN CAST(100.0 * SUM(mano IS NOT NULL AND mano != tipo) / COUNT(*) AS INTEGER) END AS n FROM pedido_tipo_cliente' },
+      dias('2026-12-31', 14),
+      sinErrores('tipo-cliente'),
+    ],
+  },
+  {
     clave: 'marcas-cliente', nombre: 'Marcas del cliente', desde: '2026-12-30',
     criterios: [
       { texto: 'Empresas con dos marcas o más', sql: "SELECT COUNT(*) AS n FROM (SELECT company_id FROM marcas_cliente WHERE estado = 'activa' GROUP BY company_id HAVING COUNT(*) >= 2)", meta: 10 },

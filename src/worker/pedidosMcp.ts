@@ -178,6 +178,18 @@ export const PEDIDOS_TOOLS: Tool[] = [
     },
   },
   {
+    name: 'pedido_tipo_cliente',
+    description: 'Si el cliente de un pedido es Nuevo, Recuperado o Ya activo, y por qué: la última compra de la empresa o de su grupo, quién la atendía y si vino de Darwin. Ya activo: compró en los '
+      + '12 meses anteriores; Recuperado: antes de eso; Nuevo: nunca. Se calcula solo. Para corregirlo: `tipo` y `motivo` (obligatorio) y, si se sabe, `empresa_id`, la que ya compraba. '
+      + '`automatico: true` vuelve a lo que calcula el Hub. Corregí solo si el usuario lo pidió y con el motivo que dio. Si dos empresas son del mismo grupo, conviene juntarlas (grupo_empresas_cambiar): '
+      + 'arregla todos sus pedidos. Para listar o contar: search_records y report de order con tipo_de_cliente y vino_de_darwin (true o false).',
+    inputSchema: { type: 'object', properties: { id: ID, tipo: { type: 'string', enum: ['Nuevo', 'Recuperado', 'Ya activo'] }, motivo: { type: 'string' }, empresa_id: { type: 'integer' }, automatico: { type: 'boolean' } }, required: ['id'] },
+    run: (a, ctx, env, _base, exec) => {
+      const ruta = `/records/order/${Number(a.id)}/tipo-cliente`;
+      return a.tipo || a.motivo || a.automatico ? llamarApi(env, ctx, exec, 'PUT', ruta, { body: { tipo: a.tipo, motivo: a.motivo, empresa_id: a.empresa_id, automatico: a.automatico } }) : llamarApi(env, ctx, exec, 'GET', ruta);
+    },
+  },
+  {
     name: 'pedido_np_proveedor',
     description: 'Carga el NP del proveedor de un pedido: el número de pedido o de retiro que da el proveedor, para que Producción, Logística y Depósito '
       + 'sepan qué pedido ir a buscar (lo ven en Producción, en el Cronograma y en Hoy en el depósito). Es el «NP proveedor» de los productos del pedido. '

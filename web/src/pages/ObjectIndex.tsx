@@ -24,6 +24,7 @@ import { RecordPreview } from './RecordPage';
 import { ColumnWidths, EstadoCliente, EstadoEntrega, EtapaPedido, UnidadBadge, UserChip, WhatsAppLink, useColumnResize } from '../components';
 import { BulkBar } from './Bulk';
 import { CotizacionesSinNegocio } from './Cotizaciones';
+import { CeldaCompraAnterior, CeldaTipoCliente, FiltrosTipoCliente } from './TipoCliente';
 import { CobroFilter, cobroDe, conCobro, QuickFilterBar, quickFilters, relacionDe } from './QuickFilters';
 import { AnterioresCelda, AnterioresFilter, PROP_ANTERIORES, anterioresDe, conAnteriores, conFiltroAnteriores } from '../propietariosAnteriores';
 import { Select } from '../Select';
@@ -57,8 +58,11 @@ const conFechaCreacion = (t: ObjectType, v: ViewConfig): ViewConfig => {
   return columns === v.columns ? v : { ...v, columns };
 };
 // El perfil de quien mira (lo pone IndexFor al dibujarse): las columnas por defecto de Pedidos dependen de él.
-const perfil = { ventas: false, listado: false };
-const columnasPorDefecto = (t: ObjectType) => (t === 'order' && perfil.ventas ? PEDIDOS_VENTAS : DEFAULT_COLUMNS[t]);
+const perfil = { ventas: false, listado: false, tipoCliente: false };
+const columnasPorDefecto = (t: ObjectType) => (t === 'order' ? conTipo(perfil.ventas ? PEDIDOS_VENTAS : DEFAULT_COLUMNS[t]) : DEFAULT_COLUMNS[t]);
+// «Tipo de cliente» de los pedidos (TipoCliente.tsx), al lado de la etapa. A Producción, Logística y Depósito no se les suma.
+const conTipo = (cols: string[]) => (perfil.tipoCliente ? cols.flatMap((c) => (c === 'hs_pipeline_stage' ? [c, 'tipo_de_cliente'] : [c])) : cols);
+const conColumnaTipo = (v: ViewConfig) => (perfil.tipoCliente ? conColumnaUnaVez(v, 'tipo_de_cliente', 'crm.view.order.tipo-cliente', ['hs_pipeline_stage']) : v);
 
 // `owner` es de las vistas viejas (un solo propietario); ahora van `owners` (varios) y `dates` (filtros rápidos de fecha).
 interface ViewConfig {
@@ -124,10 +128,15 @@ const porProducto = (type: ObjectType, q: string) => (type === 'order' && q ? 1 
 const urlLista = (type: ObjectType, q: string, groups: Filter[][], c: ViewConfig, limit: number, offset: number) => `/records/${type}${qs({
   q, por_producto: porProducto(type, q), groups: groups.length ? groups : undefined, sort: c.sort, dir: c.dir, limit, offset, listado: type === 'company' ? 1 : undefined, with: c.columns.includes('__company') ? 'company' : undefined,
 })}`;
+// Las columnas de Pedidos que se suman una sola vez quedan guardadas en el navegador: si no, a la carga siguiente ya no estaban.
+function guardada(antes: ViewConfig, v: ViewConfig): ViewConfig {
+  if (v.columns.join() !== antes.columns.join()) try { localStorage.setItem(storeKey('order'), JSON.stringify(v)); } catch { /* sin almacenamiento */ }
+  return v;
+}
 function loadLocal(t: ObjectType): ViewConfig {
   try {
     const v = JSON.parse(localStorage.getItem(storeKey(t)) ?? '');
-    if (v && Array.isArray(v.columns)) return withOwners(t === 'order' ? conColumnaFecha(conColumnaOc(columnasVentas(conColumnaProduccion(conFechaCreacion(t, v))))) : t === 'company' ? conColumnasCompras(relacionConImpresores(t, v)) : relacionConImpresores(t, v));
+    if (v && Array.isArray(v.columns)) return withOwners(t === 'order' ? guardada(v, conColumnaTipo(conColumnaFecha(conColumnaOc(columnasVentas(conColumnaProduccion(conFechaCreacion(t, v))))))) : t === 'company' ? conColumnasCompras(relacionConImpresores(t, v)) : relacionConImpresores(t, v));
   } catch { /* sin vista guardada */ }
   return { groups: [], columns: columnasPorDefecto(t), sort: 'hs_lastmodifieddate', dir: 'desc' };
 }
@@ -231,6 +240,7 @@ function IndexFor({ type }: { type: ObjectType }) {
   const sinCrearPedidos = type === 'order' && !meta.crea_pedidos;   // los pedidos vienen de Finnegans (pedidosAMano.ts)
   const soloMiraEmpresas = esOperaciones(meta.me);   // Producción y Logística en Empresas: solo proveedores e impresores, para mirar
   perfil.ventas = esVentas(meta.me);
+  perfil.tipoCliente = !esOperaciones(meta.me) && tieneSeccion('deals') && !!propOf(meta, 'order', 'tipo_de_cliente');
   const listado = perfil.listado = type === 'company' && !!meta.listado_empresas;   // ve todas las empresas y de quién es cada una
   const toast = useToast();
   const [params, setParams] = useSearchParams();
@@ -616,6 +626,7 @@ function IndexFor({ type }: { type: ObjectType }) {
     <>
       <div className="qf"><ChipFiltro on={sinNegocio} onClick={toggleSinNegocio}
         title="Pedidos que no están en ningún negocio (para control)">Sin negocio</ChipFiltro></div>
+      <FiltrosTipoCliente groups={cfg.groups} onChange={(groups) => setCfg((c) => ({ ...c, groups }))} />
       <CobroFilter value={cobroDe(cfg.groups)} onChange={(v) => setCfg((c) => ({ ...c, groups: conCobro(c.groups, v) }))} />
       <div className="qf"><ChipFiltro on={sinFacturar} onClick={toggleSinFacturar}
         title="Pedidos que en Finnegans tienen algo por facturar: sin factura o facturados en parte (los anulados y los que no tienen dato de Finnegans no entran)">Sin facturar</ChipFiltro></div>
@@ -849,6 +860,8 @@ const FilaLista = memo(function FilaLista({ type, r, columns, seleccionada, enVi
           : col === '__tags' ? <td key={col}><TagChips meta={meta} ids={r.tags} small />{!r.tags?.length && <span className="muted">—</span>}</td>
           : col === '__unidad' ? <UnidadCell key={col} type={type} record={r} onSaved={(nr) => guardarCelda(r.id, nr)} />
           : col === '__produccion' ? <CeldaProduccion key={col} p={p} r={r} />
+          : type === 'order' && col === 'tipo_de_cliente' ? <CeldaTipoCliente key={col} r={r} />
+          : type === 'order' && col === 'compra_anterior' ? <CeldaCompraAnterior key={col} r={r} />
           : col === '__oc' ? <CeldaOc key={col} p={p} />
           : col === '__responsable' ? <CeldaResponsable key={col} p={p} r={r} />
           : col === '__cobro' ? <td key={col} className="ped-prod"><span className="ped-cobro"><Saldo r={r} />{adjuntos && <Adjuntos r={{ ...r, adjuntos } as CrmRecord} />}</span></td>

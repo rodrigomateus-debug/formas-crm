@@ -18,7 +18,8 @@ empresa y cambia con el tiempo: el tipo de cliente es de cada pedido y dice cóm
   consultó: todo lo que compre por ese negocio lleva el mismo tipo. Un pedido posterior por otro negocio ya sale «Ya activo».
 - **Qué compras se miran**: las de cada empresa del pedido y de su negocio, las de su grupo ([GRUPOS.md](GRUPOS.md)), con todas sus
   razones sociales, y las del CUIT y la razón social del propio pedido. En todas las unidades. Si el pedido no tiene CUIT en el Hub, vale el de su compra en
-  Finnegans; si tampoco, o si es la empresa la que no lo tiene, el de las compras con ese nombre cuando es uno solo.
+  Finnegans; si tampoco, o si es la empresa la que no lo tiene, el de las compras con ese nombre cuando es uno solo. El pedido sin
+  empresa asociada llega por ese CUIT a la empresa que lo tiene, y a su grupo.
 - Las del mismo día no cuentan (es la misma compra en dos pedidos). Los pedidos anulados y los de Beneficios al personal no cuentan ni
   llevan tipo.
 
@@ -54,6 +55,7 @@ El link al pedido anterior aparece solo si esa persona lo puede abrir.
 
 ## Límites
 
+- Al armar un grupo, los pedidos sin empresa asociada se recalculan a la mañana siguiente, no en el momento.
 - Si dos empresas son del mismo dueño y nadie las juntó en un grupo, el Hub no puede saberlo.
 - Hasta marzo de 2023 la historia son facturas y no dice quién vendió; de 2017 a 2019 hay ventas de Corporate sin CUIT que no están.
 - El Hub de Soutex usa el mismo código y no carga compras: ahí no aparece nada.

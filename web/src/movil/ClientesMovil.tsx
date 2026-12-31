@@ -1,4 +1,5 @@
 import { InformacionEmpresa } from '../pages/InformacionEmpresa';
+import { MarcaRegistro } from '../pages/MarcaRegistro';
 import { MarcasEmpresa } from '../pages/Marcas';
 import { AvisoLimitada, EmpresaResumen, pedirFicha } from '../pages/EmpresaResumen';
 import { useEffect, useState } from 'react';
@@ -180,6 +181,7 @@ export function FichaCliente({ tipo }: { tipo: Tipo }) {
         </div>
       </div>
 
+      {tipo === 'contact' && <MarcaRegistro type="contact" id={r.id} clave={[r.props.jobtitle, r.props.email, ...(a.company ?? []).map((c) => c.id)].join()} onChange={cambio} />}
       <div className="m-acciones">
         <Accion icono="call" texto="Llamar" falta="Sin teléfono" href={tel(fono)} onClick={() => marcarContacto(ref, 'call')} />
         <Accion icono="whatsapp" texto="WhatsApp" falta="Sin celular" href={whatsappUrl(fono)} nueva onClick={() => marcarContacto(ref, 'whatsapp')} />

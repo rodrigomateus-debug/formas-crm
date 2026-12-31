@@ -12,6 +12,7 @@ interface Tool {
 const cambia = (u: User) => !esOperaciones(u) && !esMarketing(u) && u.role !== 'viewer';
 const EMPRESA = { type: 'integer', description: 'El id de la empresa en el Hub (search_records, object_type company).' };
 const NOMBRES = { type: 'array', maxItems: 60, items: { type: 'string' } };
+const PARES = { type: 'array', maxItems: 2000, items: { type: 'object', properties: { id: { type: 'integer' }, marcas: { type: 'array', items: { type: 'integer' } } }, required: ['id', 'marcas'] } };
 const id = (v: unknown, que: string) => { const n = Number(v); if (!Number.isInteger(n) || n <= 0) throw new HttpError(400, `Falta \`${que}\`.`); return n; };
 
 export const MARCAS_TOOLS: Tool[] = [
@@ -19,10 +20,10 @@ export const MARCAS_TOOLS: Tool[] = [
     name: 'marcas_ver',
     description: 'Las marcas de una empresa cliente: unidades de negocio de la misma empresa, con logos propios. No son sus razones sociales (grupo_empresas) ni las marcas de los productos. '
       + 'Trae también las de las empresas que se miden junto con ella y, a quien las puede confirmar, las `propuestas`. Sin `empresa_id`: las propuestas que faltan confirmar en las empresas del usuario '
-      + '(`todas: true`, solo administradores: en todas).',
+      + '(`todas: true`, solo administradores: en todas). Con `marca_id` y `que` (contactos, negocios o bocetos): los de esa marca que ve el usuario.',
     readOnly: true,
-    inputSchema: { type: 'object', properties: { empresa_id: EMPRESA, todas: { type: 'boolean' } } },
-    run: async (a, ctx, env, _b, exec) => a.empresa_id === undefined
+    inputSchema: { type: 'object', properties: { empresa_id: EMPRESA, todas: { type: 'boolean' }, marca_id: { type: 'integer' }, que: { type: 'string', enum: ['contactos', 'negocios', 'bocetos'] } } },
+    run: async (a, ctx, env, _b, exec) => a.marca_id !== undefined ? llamarApi(env, ctx, exec, 'GET', `/marcas/${id(a.marca_id, 'marca_id')}/registros`, { query: { que: a.que ?? 'negocios' } }) : a.empresa_id === undefined
       ? llamarApi(env, ctx, exec, 'GET', `/marcas/pendientes${a.todas ? '?todas=1' : ''}`) : llamarApi(env, ctx, exec, 'GET', `/records/company/${id(a.empresa_id, 'empresa_id')}/marcas`),
   },
   {
@@ -40,6 +41,30 @@ export const MARCAS_TOOLS: Tool[] = [
       if (a.marca_id === undefined) return llamarApi(env, ctx, exec, 'POST', `/records/company/${id(a.empresa_id, 'empresa_id')}/marcas`, { body: { agregar: a.agregar, descartar: a.descartar, proponer: a.proponer, origen: a.origen } });
       const ruta = `/marcas/${id(a.marca_id, 'marca_id')}`;
       return a.quitar === true ? llamarApi(env, ctx, exec, 'DELETE', ruta) : llamarApi(env, ctx, exec, 'PATCH', ruta, { body: { nombre: a.nombre } });
+    },
+  },
+  {
+    name: 'marca_de_registro',
+    description: 'De qué marcas del cliente es un contacto o un negocio (pueden ser varias). Sin cambios, muestra las que tiene, las `sugeridas` con su motivo y las `opciones` (las marcas de su empresa). '
+      + '`agregar` y `quitar`: listas de ids o nombres; quitar una sugerida hace que no se sugiera más. Las sugeridas no valen hasta que el usuario las confirma. Para muchos juntos: marcas_ordenar. '
+      + 'Para buscarlos: search_records por nombre de la marca, o con el filtro `marcas`.',
+    ver: cambia,
+    inputSchema: { type: 'object', properties: { type: { type: 'string', enum: ['contact', 'deal'] }, id: { type: 'integer' }, agregar: { type: 'array', items: { type: ['integer', 'string'] } }, quitar: { type: 'array', items: { type: ['integer', 'string'] } } }, required: ['type', 'id'] },
+    run: async (a, ctx, env, _b, exec) => {
+      if (!['contact', 'deal'].includes(a.type)) throw new HttpError(400, '`type` es contact o deal.');
+      const ruta = `/records/${a.type}/${id(a.id, 'id')}/marcas`;
+      return a.agregar || a.quitar ? llamarApi(env, ctx, exec, 'POST', ruta, { body: { agregar: a.agregar, quitar: a.quitar } }) : llamarApi(env, ctx, exec, 'GET', ruta);
+    },
+  },
+  {
+    name: 'marcas_ordenar',
+    description: 'Los contactos y negocios de una empresa que todavía no tienen marca y el Hub reconoce por el nombre, el cargo, el mail, el logo o el contacto. Sin cambios, los lista con la marca que propone y el motivo '
+      + '(`sin_pista`: cuántos no reconoce). Para confirmarlos en lote: `asignar` y `descartar`, listas de { id, marcas: [ids] }. Mostrale la lista al usuario antes de asignar.',
+    ver: cambia,
+    inputSchema: { type: 'object', properties: { empresa_id: EMPRESA, asignar: PARES, descartar: PARES }, required: ['empresa_id'] },
+    run: async (a, ctx, env, _b, exec) => {
+      const ruta = `/records/company/${id(a.empresa_id, 'empresa_id')}/marcas/ordenar`;
+      return a.asignar || a.descartar ? llamarApi(env, ctx, exec, 'POST', ruta, { body: { asignar: a.asignar, descartar: a.descartar } }) : llamarApi(env, ctx, exec, 'GET', ruta);
     },
   },
   {

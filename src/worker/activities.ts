@@ -166,6 +166,13 @@ const VINCULOS = `(SELECT group_concat(json_object('id', r.id, 'type', r.object_
   FROM activity_links l JOIN records r ON r.id = l.record_id WHERE l.activity_id = a.id) AS links`;
 const SELECT_ACTIVITY = `SELECT a.*, ${VINCULOS} FROM activities a`;
 
+// Una página de actividades: primero se eligen los ids (con el orden y el límite) y recién ahí se leen enteras y con sus
+// fichas. En un solo paso, SQLite arma las fichas de miles que después quedan afuera del límite: para mostrar 25 de
+// una empresa grande leía decenas de miles de filas. `orden` termina en a.id para que el empate salga siempre igual.
+const paginaSql = (where: string, orden: string, limite: string) => `WITH pagina AS MATERIALIZED (
+    SELECT a.id FROM activities a WHERE ${where} ORDER BY ${orden} LIMIT ${limite}
+  ) SELECT a.*, ${VINCULOS} FROM pagina p CROSS JOIN activities a ON a.id = p.id ORDER BY ${orden}`;
+
 export async function getActivity(db: D1Database, id: number) {
   const row = await db.prepare(`${SELECT_ACTIVITY} WHERE a.id = ?`).bind(id).first<ActivityRow & { links: string | null }>();
   if (!row) throw new HttpError(404, `No existe la actividad ${id}.`);
@@ -238,14 +245,14 @@ export async function timeline(db: D1Database, registro: number | Pick<RecordRow
   const typeSql = types.length ? `AND ${types.some((t) => t === 'note' || t === 'linkedin') ? tipo : 'a.type'} IN (${types.map((t) => `'${t}'`).join(', ')})` : opts.types?.includes('campana') ? 'AND 0' : '';
   const before = opts.before ?? '9999';
   const limit = Math.min(opts.limit ?? 50, 200);
-  const { results } = await db.prepare(
-    `${SELECT_ACTIVITY} WHERE a.archived = 0 ${typeSql} ${mails} AND COALESCE(a.due_at, a.occurred_at) < ?2
+  const { results } = await db.prepare(paginaSql(
+    `a.archived = 0 ${typeSql} ${mails} AND COALESCE(a.due_at, a.occurred_at) < ?2
      AND a.id IN (SELECT l.activity_id FROM activity_links l WHERE ${scope})
-     AND (?4 IS NULL OR a.subject LIKE ?4 OR a.body LIKE ?4) AND (?5 IS NULL OR a.owner_id = ?5)
-     ORDER BY COALESCE(json_extract(a.meta, '$.pinned'), 0) DESC, CASE WHEN a.type = 'task' AND a.status != 'COMPLETED' THEN 0 ELSE 1 END,
-       COALESCE(CASE WHEN a.type = 'task' THEN a.due_at END, a.occurred_at) DESC
-     LIMIT ${limit}`,
-  ).bind(recordId, before, JSON.stringify(opts.hiddenPipelines ?? []), opts.q?.trim() ? likeContiene(opts.q.trim()) : null, opts.owner ?? null).all<ActivityRow & { links: string | null }>();
+     AND (?4 IS NULL OR a.subject LIKE ?4 OR a.body LIKE ?4) AND (?5 IS NULL OR a.owner_id = ?5)`,
+    `COALESCE(json_extract(a.meta, '$.pinned'), 0) DESC, CASE WHEN a.type = 'task' AND a.status != 'COMPLETED' THEN 0 ELSE 1 END,
+       COALESCE(CASE WHEN a.type = 'task' THEN a.due_at END, a.occurred_at) DESC, a.id`,
+    String(limit),
+  )).bind(recordId, before, JSON.stringify(opts.hiddenPipelines ?? []), opts.q?.trim() ? likeContiene(opts.q.trim()) : null, opts.owner ?? null).all<ActivityRow & { links: string | null }>();
   const changes = limitada ? { results: [] } : await db.prepare(
     `SELECT c.*, COALESCE(c.actor, u.name) AS user_name FROM changes c LEFT JOIN users u ON u.id = c.user_id
      WHERE c.record_id = ? AND c.prop IN ('dealstage', 'pipeline', 'owner_id', 'lifecyclestage', 'archived', 'merged', 'amount', 'hs_pipeline_stage', 'factura_numero', 'direccion_entrega')
@@ -335,7 +342,14 @@ export async function listTasks(db: D1Database, ctx: Ctx, q: TaskQuery) {
   const binds: unknown[] = [];
   const owner = q.owner ?? ctx.user.id;
   if (owner !== 'all') {
-    if (q.participa) { where.push('(a.owner_id = ? OR a.id IN (SELECT activity_id FROM tarea_colaboradores WHERE user_id = ?))'); binds.push(owner, owner); }
+    // Las suyas y en las que colabora, cada una por su índice: con un OR, SQLite recorría todas las tareas del Hub. El estado
+    // va también adentro porque el índice por responsable es solo de las abiertas (0187).
+    if (q.participa) {
+      const estado = (q.status ?? 'open') === 'open' ? "AND o.status != 'COMPLETED'" : q.status === 'done' ? "AND o.status = 'COMPLETED'" : '';
+      where.push(`a.id IN (SELECT o.id FROM activities o WHERE o.type = 'task' AND o.archived = 0 ${estado} AND o.owner_id = ?
+        UNION SELECT c.activity_id FROM tarea_colaboradores c WHERE c.user_id = ?)`);
+      binds.push(owner, owner);
+    }
     else { where.push('a.owner_id = ?'); binds.push(owner); }
   }
   // Perfil Ventas: sus tareas y las de los registros que ve (alcance.ts).
@@ -367,7 +381,7 @@ export async function listTasks(db: D1Database, ctx: Ctx, q: TaskQuery) {
     return { results: [], total: total ?? 0, today_end: end.toISOString(), today_start: start.toISOString() };
   }
   const [list, count] = await db.batch([
-    db.prepare(`${SELECT_ACTIVITY} WHERE ${where.join(' AND ')} ORDER BY ${ordenTareas(q.orden, q.dir)} LIMIT ${limit} OFFSET ${q.offset ?? 0}`).bind(...binds),
+    db.prepare(paginaSql(where.join(' AND '), ordenTareas(q.orden, q.dir), `${limit} OFFSET ${q.offset ?? 0}`)).bind(...binds),
     contar,
   ]);
   const rows = (list.results as unknown as Array<ActivityRow & { links: string | null }>).map(shape);

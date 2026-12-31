@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { Cargando, cabecerasVerComo, http, Icon, recordUrl, useAsync, useMeta, useToast, type CrmRecord } from '../lib';
+import { Cargando, cabecerasVerComo, esMarketing, http, Icon, recordUrl, useAsync, useMeta, useToast, type CrmRecord } from '../lib';
 import { Beta } from '../beta';
 import { contarEnvio } from '../sinGuardar';
 import { Modal } from '../components';
@@ -9,11 +9,12 @@ import { MenuMas } from '../MenuMas';
 import { BotonArchivos, SoltarBocetos } from './Bocetos';
 import { ACEPTA_LOGOS, LogoVisor, TarjetaLogo, subirLogo, useLogos, type Logo } from './Logos';
 import { MarcaNombre, type Marca } from './MarcaNombre';
+import { DeLaMarca, OrdenarAnterior, type Que } from './MarcaTodo';
 
 // «Marcas» en la ficha de la empresa (docs/MARCAS.md): las unidades de negocio de un mismo cliente, cada una con sus logos y su imagen. No son
 // las razones sociales («Empresas del grupo») ni las marcas de los productos.
 interface Propuesta { nombre: string; origen: string | null }
-interface Datos { empresa_id: number; empresa: string; marcas: Array<Marca & { logos: number }>; propuestas: Propuesta[]; puede: boolean }
+interface Datos { empresa_id: number; empresa: string; marcas: Array<Marca & { logos: number; contactos: number; negocios: number }>; propuestas: Propuesta[]; puede: boolean }
 const PNG = 'image/png,image/jpeg,image/webp';
 const confirmadas = (n: number) => (n ? `${n} ${n === 1 ? 'marca confirmada' : 'marcas confirmadas'}` : 'Listo');
 
@@ -26,6 +27,8 @@ export function MarcasEmpresa({ empresa, onChange }: { empresa: CrmRecord; onCha
   const [nueva, setNueva] = useState('');
   const [ocupado, setOcupado] = useState(false);
   const [ver, setVer] = useState<Logo | null>(null);
+  const [queVer, setQueVer] = useState<Record<number, Que>>({});   // qué se mira de cada marca; sin elegir, sus logos
+  const [version, setVersion] = useState(0);
   const [renombrar, setRenombrar] = useState<Marca | null>(null);
   const d = res.data;
   if (!d) return <div className="panel-body">{res.error ? <p role="alert">{res.error} <button className="btn sm" onClick={res.reload}>Reintentar</button></p> : <Cargando />}</div>;
@@ -33,7 +36,7 @@ export function MarcasEmpresa({ empresa, onChange }: { empresa: CrmRecord; onCha
   const puedeLogos = meta.me.role !== 'viewer' && !meta.real_user;
   const hacer = async (que: () => Promise<Datos>, listo: string) => {
     setOcupado(true);
-    try { await que(); toast(listo); res.reload(); logos.reload(); onChange(); return true; } catch (e) { toast((e as Error).message, true); return false; } finally { setOcupado(false); }
+    try { await que(); toast(listo); res.reload(); logos.reload(); setVersion((v) => v + 1); onChange(); return true; } catch (e) { toast((e as Error).message, true); return false; } finally { setOcupado(false); }
   };
   const agregar = async () => { if (nueva.trim() && await hacer(() => http<Datos>('POST', base, { agregar: [nueva] }), `Marca ${nueva.trim()} agregada`)) setNueva(''); };
   const subir = async (files: File[], marca: Marca | null) => {
@@ -51,7 +54,7 @@ export function MarcasEmpresa({ empresa, onChange }: { empresa: CrmRecord; onCha
     return data;
   }, `${m.nombre} se muestra con su imagen`);
   const quitar = (m: Marca) => {
-    if (!confirm(`¿Quitar la marca ${m.nombre}? Sus logos quedan como generales de la empresa. Si la agregás de nuevo, vuelve con su imagen.`)) return;
+    if (!confirm(`¿Quitar la marca ${m.nombre}? Sus logos quedan como generales de la empresa, y sus contactos y negocios, sin marca. Si la agregás de nuevo, vuelve con su imagen, sus contactos y sus negocios.`)) return;
     void hacer(() => http<Datos>('DELETE', `/marcas/${m.id}`), `${m.nombre} quitada`);
   };
 
@@ -74,7 +77,8 @@ export function MarcasEmpresa({ empresa, onChange }: { empresa: CrmRecord; onCha
         <input className="input" value={nueva} maxLength={80} aria-label="Nueva marca" placeholder="Nueva marca" onChange={(e) => setNueva(e.target.value)} />
         <button className="btn" disabled={ocupado || !nueva.trim()}><Icon name="plus" size={14} />Agregar</button><Beta de="marcas-cliente" />
       </form>}
-      {!d.marcas.length && !d.propuestas.length && <p className="muted">{d.puede ? 'Si le vendés a varias marcas de esta empresa, agregalas acá: cada una junta sus logos.' : 'No tiene marcas cargadas.'}</p>}
+      {!d.marcas.length && !d.propuestas.length && <p className="muted">{d.puede ? 'Si le vendés a varias marcas de esta empresa, agregalas acá: cada una junta sus logos, contactos, negocios y bocetos.' : 'No tiene marcas cargadas.'}</p>}
+      {d.puede && !!d.marcas.length && <OrdenarAnterior empresaId={empresa.id} version={version} onListo={() => { res.reload(); setVersion((v) => v + 1); onChange(); }} />}
       {d.marcas.map((m) => (
         <section key={m.id} className="marca" aria-label={m.nombre}>
           <div className="marca-cab">
@@ -92,7 +96,13 @@ export function MarcasEmpresa({ empresa, onChange }: { empresa: CrmRecord; onCha
                 ]} />
               </>}>{null}</BotonArchivos>}
           </div>
-          {grilla(todos.filter((l) => l.marca_id === m.id), m)}
+          <div className="seg marca-que" role="group" aria-label={`Qué ver de ${m.nombre}`}>
+            {([['logos', 'Logos', todos.filter((l) => l.marca_id === m.id).length], ['contactos', 'Contactos', m.contactos], ['negocios', 'Negocios', m.negocios], ...(esMarketing(meta.me) ? [] : [['bocetos', 'Bocetos', 0]])] as Array<[Que | 'logos', string, number]>).map(([k, t, n]) => {
+              const on = (queVer[m.id] ?? 'logos') === k;
+              return <button key={k} type="button" className={on ? 'on' : ''} aria-pressed={on} onClick={() => setQueVer((v) => { const s = { ...v }; if (k === 'logos') delete s[m.id]; else s[m.id] = k; return s; })}>{t}{n > 0 && <span className="muted"> {n}</span>}</button>;
+            })}
+          </div>
+          {queVer[m.id] ? <DeLaMarca marca={m} que={queVer[m.id]} version={version} /> : grilla(todos.filter((l) => l.marca_id === m.id), m)}
         </section>
       ))}
       {!!d.marcas.length && !!generales.length && <section className="marca" aria-label="Logos generales">

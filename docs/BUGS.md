@@ -357,6 +357,10 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **Qué cuidar.** Si la prueba necesita varios números, sortear uno solo y sumarle 1, 2, 3 (los de
   no conformidades de a 100: el Hub usa el siguiente al más alto). Si dos archivos eligen el mismo
   rango, `test/pruebas-por-partes.test.mjs` falla y dice cuál es el próximo libre.
+- **También por un número adentro de otro (31/12/2026).** `test/pedidos.test.mjs` usaba un PDV de 5 cifras y la búsqueda de
+  pedidos encuentra también los números que lo contienen: con el PDV 74311 aparecía el 1374311 de otra prueba, y caían cuatro
+  pruebas juntas. Se confirmó cargando ese pedido a propósito. Ahora sortea uno de 7 cifras, y si falla dice qué pedido
+  encontró. Para un rango nuevo, usar 7 cifras.
 - **También por la hora (23/12/2026).** `test/darwin.test.mjs` fallaba siempre entre las 5 y las 6 de la mañana de Buenos
   Aires: usa mensajes de hace 30 y 29 horas y espera un solo resumen del día, pero en esa franja caen a los dos lados de la
   medianoche (son dos días y dos resúmenes, que es lo correcto). Ahora los corre para que sean del mismo día (#537). Si una

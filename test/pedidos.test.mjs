@@ -8,7 +8,7 @@ import { googleFalso } from './google-falso.mjs';
 
 const BASE = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
-const PDV = String(70000 + Math.floor(Math.random() * 10000));
+const PDV = String(2000000 + Math.floor(Math.random() * 9000));
 const PDV_ML = String(Number(PDV) + 1);
 const PDV_B = String(Number(PDV) + 2);
 const PDV_C = String(Number(PDV) + 3);   // de una vendedora que todavía no tiene usuario en el CRM
@@ -131,7 +131,7 @@ test('pedidos desde ClickUp: alta, regla de la vendedora, estado por artículos,
   assert.equal(o.props.pedido_finnegans, `PEDVTASTP - ${PDV}`);
   assert.ok(o.props.owner_id, 'con la vendedora');
   assert.equal((await api('GET', `/records/order/${o.id}`)).data.associations.company[0].id, comp.id, 'empresa por CUIT');
-  assert.equal((await api('GET', `/records/order?q=${encodeURIComponent(`PDV ${PDV_ML}`)}`)).data.total, 0, 'Mercado Libre no crea pedidos');
+  assert.deepEqual((await api('GET', `/records/order?q=${encodeURIComponent(`PDV ${PDV_ML}`)}`)).data.results.map((x) => x.name), [], 'Mercado Libre no crea pedidos');
   // Un pedido que entró antes que su empresa: cuando la empresa aparece en el CRM, la sincronización lo asocia.
   const b = (await api('GET', `/records/order?q=${encodeURIComponent(`PDV ${PDV_B}`)}`)).data.results[0];
   assert.equal((await api('GET', `/records/order/${b.id}`)).data.associations.company.length, 0, 'sin empresa todavía');

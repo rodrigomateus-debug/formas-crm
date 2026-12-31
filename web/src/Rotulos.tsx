@@ -14,7 +14,7 @@ import './rotulos.css';
 // La ventana «Rótulos» (23/12/2026; docs/ROTULOS.md): los rótulos de las cajas de una entrega, uno por bulto, para la Zebra.
 // La abren Depósito y el Cronograma con la clave de la tarjeta. Viene todo cargado; lo que se corrige acá vale solo para esta
 // impresión. La vista previa es la misma hoja que se imprime.
-interface Destino { nombre: string; destinatario: string; contacto: string; calle: string; localidad: string; expreso: string; productos: ProductoRotulo[]; avisos: string[] }
+interface Destino { bultos?: number | null; renglones?: RenglonRotulo[]; nombre: string; destinatario: string; contacto: string; calle: string; localidad: string; expreso: string; productos: ProductoRotulo[]; avisos: string[] }
 interface Datos { pdv: string; unidad: string; destinos: Destino[]; renglones: RenglonRotulo[]; bultos: number | null; avisos: string[]; cliente?: DatosCliente }
 type Campos = Pick<DatosRotulo, 'destinatario' | 'contacto' | 'calle' | 'localidad' | 'expreso'>;
 const camposDe = (d: Destino): Campos => ({ destinatario: d.destinatario, contacto: d.contacto, calle: d.calle, localidad: d.localidad, expreso: d.expreso });
@@ -44,7 +44,7 @@ export function Rotulos({ tarjeta, onCerrar }: { tarjeta: string; onCerrar: () =
     let vivo = true;
     http<Datos>('GET', `/deposito/rotulos?tarjeta=${encodeURIComponent(tarjeta)}`).then((d) => {
       if (!vivo) return;
-      setDatos(d); setCampos(camposDe(d.destinos[0])); setAbierto(incompleto(d.destinos[0])); setBultos(d.bultos ? String(d.bultos) : '');
+      setDatos(d); setCampos(camposDe(d.destinos[0])); setAbierto(incompleto(d.destinos[0])); setBultos(String(d.destinos[0].bultos ?? d.bultos ?? ''));
     }, (e: Error) => vivo && setError(e.message));
     return () => { vivo = false; };
   }, [tarjeta]);
@@ -54,7 +54,7 @@ export function Rotulos({ tarjeta, onCerrar }: { tarjeta: string; onCerrar: () =
   const d = datos?.destinos[destino];
   const n = Number(bultos) || 0;
   const rotulo: DatosRotulo | null = datos && campos ? { ...campos, pdv: datos.pdv, unidad: datos.unidad, fragil, oc: cliente.oc } : null;
-  const cajas = useMemo(() => (datos && d ? armarBultos(cliente.conCodigo(d.productos), datos.renglones, n, { repartir, manual: manual && aReparto(manual) }) : []), [datos, d, n, repartir, manual, cliente.codigos]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cajas = useMemo(() => (datos && d ? armarBultos(cliente.conCodigo(d.productos), d.renglones ?? datos.renglones, n, { repartir, manual: manual && aReparto(manual) }) : []), [datos, d, n, repartir, manual, cliente.codigos]); // eslint-disable-line react-hooks/exhaustive-deps
   const falta = rotulo && d ? faltaRotulo(rotulo, n) || (manual ? faltaReparto(d.productos, n, aReparto(manual)) : '') : '';
   // Lo que pide el cliente y falta: frena, salvo que se diga por qué se imprime igual (docs/CLIENTE-PIDE.md).
   const pide = d && campos ? [{ calle: campos.calle, productos: d.productos }] : [];
@@ -70,7 +70,7 @@ export function Rotulos({ tarjeta, onCerrar }: { tarjeta: string; onCerrar: () =
   useEffect(() => { const t = window.setTimeout(() => setHtmlVista(html), htmlVista ? 250 : 0); return () => window.clearTimeout(t); }, [html]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const cambiar = (c: Partial<Campos>) => setCampos((x) => (x ? { ...x, ...c } : x));
-  const elegirDestino = (i: number) => { setDestino(i); setCampos(camposDe(datos!.destinos[i])); setAbierto(incompleto(datos!.destinos[i])); setBultos(''); setCual(0); setManual(null); };
+  const elegirDestino = (i: number) => { setDestino(i); setCampos(camposDe(datos!.destinos[i])); setAbierto(incompleto(datos!.destinos[i])); setBultos(String(datos!.destinos[i].bultos ?? '')); setCual(0); setVer(1); setManual(null); };
   const cambiarBultos = (v: string) => { setBultos(v.replace(/\D/g, '').slice(0, 3)); setCual(0); setVer(1); setManual(null); };
   const cambiarPapel = (m: MedidaRotulo) => { setMedida(m); guardarPapel(m); };
   const mandar = async (motivo?: string) => {
@@ -118,7 +118,7 @@ export function Rotulos({ tarjeta, onCerrar }: { tarjeta: string; onCerrar: () =
                   {MEDIDAS_ROTULO.map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}
                 </Select></label>
             </div>
-            {d && <RepartoBultos productos={d.productos} renglones={datos.renglones} bultos={n} repartir={repartir} manual={manual} onRepartir={setRepartir} onManual={setManual} />}
+            {d && <RepartoBultos productos={d.productos} renglones={d.renglones ?? datos.renglones} bultos={n} repartir={repartir} manual={manual} onRepartir={setRepartir} onManual={setManual} />}
             <label className="rot-fragil"><input type="checkbox" checked={fragil} onChange={(e) => setFragil(e.target.checked)} />Frágil</label>
             <p className="rot-nota">{n > MAX_ROTULOS ? falta : 'Lo que cambies acá vale solo para esta impresión, salvo la orden de compra y los códigos del cliente, que quedan guardados.'}</p>
             <PideCliente c={cliente} calles={[campos.calle]} />

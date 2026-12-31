@@ -122,9 +122,17 @@ Lo que antes era la planilla con colores. En cada producto de la tarjeta, dos bo
   cierra, lo dice («Faltan 2.000…»), pero igual se guarda.
 - Abajo, **«Bultos totales»**: la suma de los productos. Si van combinados (un bulto con varios productos), «Poner el total
   a mano»: ese es el total, y «Volver a la suma de los productos» lo saca.
-- Se guarda solo, en renglones (`deposito_bultos`, migración 0153): los de un producto llevan su id; los del total a mano,
-  ninguno. El total por medida va a `cronograma_bultos` (la Ruta, el Cronograma y la camioneta no cambian).
-- Si alguien cambia los bultos desde la Ruta o el Cronograma, el detalle se borra y ese total queda como «a mano».
+- **Dos destinos el mismo día.** Cada fila identifica su lugar. Por ejemplo, 60 remeras para Norte en 4 cajas y 40 para Sur en 2.
+  La tarjeta suma 6 y muestra el reparto. Cada parada y sus rótulos reciben sus propias cajas. Cambiar Norte a 5 deja Sur en 2.
+  [Ver la carga de los dos destinos](capturas/bultos-por-destino.png).
+- El detalle (`deposito_bultos`) y los totales por medida (`cronograma_bultos`) se guardan juntos. En entregas con direcciones,
+  cada renglón de un producto queda en su movimiento `tarea:entrega@dir`. Los totales generales y combinados siguen siendo de la tarjeta entera.
+- **Para corregir un conteo con detalle**, abrí «Hoy en el depósito» y cambiá la fila correspondiente. En la tarjeta del Cronograma,
+  «Se edita en Depósito» lleva directo a esa entrega, aunque sea de otro día.
+  Por el conector, leé `deposito_dia` y pasá la lista completa a `deposito_bultos`. Una lista vacía quita los bultos de la tarjeta.
+  Con detalle, un total suelto idéntico se ignora y uno distinto se rechaza sin tocar los datos.
+- Los totales anteriores sin detalle se conservan. Si había una carga vieja agrupada, revisá el reparto en la mesa y guardá los renglones
+  para que las paradas reflejen el conteo. El Hub no reconstruye lo que se borró antes.
 
 ## El total de bultos del PDV (Rodrigo 16/12/2026)
 

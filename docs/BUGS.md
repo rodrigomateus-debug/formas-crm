@@ -51,6 +51,7 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 | Mostrar un dato que puede faltar | La lista sirva sin él: lo que no lo tiene va aparte o resumido, no como «Sin dato» repetido | [30](#30-nueve-renglones-de-lo-recomendó-sin-dato) |
 | Reconocer algo por cómo empieza su id | Los id al azar no puedan empezar igual | [31](#31-una-entrega-nueva-del-rotulador-aparecía-cerrada) |
 | Traer opciones de otro sistema | La etiqueta diga lo mismo que el valor guardado, y qué campos se copian solos | [32](#32-clientes-de-la-ejecutiva-contados-como-referidos) |
+| Cambiar bultos | Un total suelto no reemplace el detalle ni se use para rotular dos destinos | [33](#33-el-total-borraba-el-detalle-de-bultos-y-se-perdía-el-reparto) |
 
 ## Base de datos (D1)
 
@@ -527,6 +528,18 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   (`migrations/0249_referido_y_ejecutiva.sql`). Solo cambiaron de valor los que tenían otra señal de ser referidos.
 - **Qué cuidar.** Si el valor guardado y la etiqueta de una opción no dicen lo mismo, averiguar por qué antes de usarla para contar.
 - **Pruebas.** `test/referido-ejecutiva.test.mjs` y `test/referidos.test.mjs`.
+
+### 33. El total borraba el detalle de bultos y se perdía el reparto
+
+- **Qué pasó.** Se reprodujo con un pedido ficticio. Depósito anotó 4 cajas para un lugar y 2 para otro el mismo día.
+  La Ruta cargaba 6 en el primer movimiento y los dos rótulos volvían a pedir la cantidad. Guardar un total por fuera de la mesa borraba los renglones.
+- **Por qué.** La tarjeta juntaba las entregas del día. El guardado siempre concentraba el total en una clave y borraba el detalle.
+  La mesa lo reponía en una segunda operación. Una prueba anterior incluso esperaba ese borrado.
+- **Cómo se arregló.** El conteo por producto se guarda con su movimiento y destino en la misma transacción que el detalle.
+  Cronograma deja la corrección de los renglones a Depósito. Las dos vistas de impresión usan el mismo reparto.
+- **Qué cuidar.** Una caja combinada o un total viejo sin reparto no dicen a qué lugar van. No inferirlo por el porcentaje de unidades.
+  Probar también dos medidas, un cambio de día y la edición del total desde una pantalla que quedó abierta o desde el conector.
+- **Pruebas.** `test/deposito.test.mjs`, `test/rotulador.test.mjs`, `test/rotulos.test.mjs` y `test/pantalla-bultos.test.mjs`.
 
 ## Para sumar una entrada
 

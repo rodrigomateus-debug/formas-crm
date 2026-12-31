@@ -14,9 +14,8 @@ import { conRenglones, tarjetasDeposito, veDeposito } from './deposito';
 import { lugar, mapsConfigurado, sugerencias } from './direcciones';
 import { likeContiene, likeEmpieza, sinTildesSql } from './like';
 import { guardarDestino } from './recorridos';
-import { destinoDe, limpio, pdvRotulo, proveedoresDe, renglonesRotulo, sinParada, totalesDe, unidadRotulo, type DestinoRotulo } from './rotulos';
+import { destinoDe, limpio, pdvRotulo, proveedoresDe, bultosPorDestino, sinParada, totalesDe, unidadRotulo, type DestinoRotulo } from './rotulos';
 import { armarBultos, faltaReparto, faltaRotulo, htmlEntregas, MAX_ROTULOS, medidaRotulo, totalRenglones, type DatosRotulo, type ProductoRotulo, type RenglonRotulo, type Reparto } from '../../web/src/rotulo';
-import { totalBultos } from '../../web/src/bultos';
 import { bultosPara } from '../../web/src/porBulto';
 import { conEntranAntes } from './entran';
 
@@ -80,10 +79,8 @@ export async function pdvParaRotular(env: Env, user: User, q: unknown) {
       return { d: { ...d, propuesto: p.interior && !p.expreso ? p.expreso_propuesto?.nombre : undefined }, hecha: p.movimientos.filter((m) => ids.has(m.id)).every((m) => m.hecho) };
     });
     if (!destinos.length) destinos.push({ d: sinParada(t, t.productos.every((p) => p.ids.every((id) => retira.has(id))), proveedores, totales), hecha: t.hecho });
-    // Con varios lugares el mismo día, los bultos anotados son de todos juntos: no se sabe cuántos van a cada uno.
-    const uno = destinos.length === 1;
-    const renglones = uno ? renglonesRotulo(t) : [];
-    for (const { d, hecha } of destinos) entregas.push({ ...d, fecha: t.fecha === SIN_FECHA ? null : t.fecha, hecha, renglones, bultos: uno ? totalBultos(t.bultos) || totalRenglones(renglones) || null : null });
+    const reparto = bultosPorDestino(t, destinos.map(({ d }) => d));
+    destinos.forEach(({ d, hecha }, i) => entregas.push({ ...d, fecha: t.fecha === SIN_FECHA ? null : t.fecha, hecha, ...reparto[i] }));
   }
   const unidad = unidadRotulo(cab.unidad);
   const del_cliente = await clienteParaRotular(env, user, cab.record_id, limpio(cab.cliente), entregas, unidad === 'Corporate');

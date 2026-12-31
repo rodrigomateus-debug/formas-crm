@@ -334,15 +334,29 @@ test('perfil Depósito: control por producto, cuántos llegaron, bultos y verifi
   r = await bul([{ cantidad: 2, medida: '40x30', productos: [taza.id], por_bulto: [lleva - 3, 3] }]);
   assert.deepEqual(r.data.renglones[0].por_bulto, [lleva - 3, 3], JSON.stringify(r.data));
   for (const mal of [{ por_bulto: [1] }, { por_bulto: [0, 5] }, { por_bulto: 'x' }, { por_bulto: [1, 2], por_caja: 3 }, { por_bulto: [1, 2], productos: [] }]) assert.equal((await bul([{ cantidad: 2, medida: '40x30', productos: [taza.id], ...mal }])).status, 400, JSON.stringify(mal));
-  // Si Logística cambia los bultos desde el Cronograma, el detalle deja de valer.
-  assert.equal((await call('POST', '/cronograma/bultos', { claves: entra.productos.flatMap((p) => p.ids), c40: 4 }, L)).status, 200);
+  // El total solo no alcanza para reemplazar el detalle, ni siquiera si se conserva la cantidad y cambia la medida.
+  const claves = entra.productos.flatMap((p) => p.ids).reverse();
+  const total = (b) => call('POST', '/cronograma/bultos', { claves, ...b }, L);
+  assert.equal((await total({ c40: 2 })).status, 200, 'repetir lo mismo es inocuo');
+  for (const b of [{ c40: 4 }, { c60: 2 }, {}]) {
+    const cambio = await total(b);
+    assert.equal(cambio.status, 409, JSON.stringify(cambio.data));
+    assert.match(cambio.data.error, /Depósito/i);
+  }
+  assert.equal((await call('POST', '/deposito/bultos', { tarjeta: entra.clave, otros: 1 }, D)).status, 409);
+  const cambioMcp = await mcp(await tokenDe(lu))('tools/call', { name: 'cronograma_accion', arguments: { accion: 'bultos', datos: { claves, c40: 8 } } });
+  assert.ok(cambioMcp.isError);
+  assert.match(cambioMcp.content[0].text, /Depósito/i);
   conR = (await call('GET', `/deposito/dia?fecha=${DIA}`, undefined, D)).data.tarjetas.find((t) => t.clave === entra.clave);
-  assert.deepEqual(conR.bultos, { c40: 4, c60: 0, otros: 0 });
-  assert.equal(conR.renglones, null);
+  assert.deepEqual(conR.bultos, { c40: 2, c60: 0, otros: 0 });
+  assert.deepEqual(conR.renglones, r.data.renglones);
   // Desde Claude, lo mismo.
   const conMcp = await mcp(await tokenDe(dep))('tools/call', { name: 'deposito_bultos', arguments: { tarjeta: entra.clave, renglones: [{ cantidad: 5, medida: '40x30', productos: [taza.id] }] } });
   assert.ok(!conMcp.isError, JSON.stringify(conMcp));
   assert.equal((await bul([])).status, 200);   // lista vacía: se sacan
+
+  assert.equal((await total({ c60: 1 })).status, 200, 'sin detalle se puede volver a editar el total');
+  assert.equal((await total({})).status, 200);
 
   // La «Foto real» de cada producto al salir o al entrar (Rodrigo 16/12/2026; opcional): va al chat interno y la ve Producción.
   const subirFoto = async () => { const f = new FormData(); f.set('archivo', new File([png], 'real.png', { type: 'image/png' }));

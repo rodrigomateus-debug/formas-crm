@@ -315,3 +315,53 @@ test('rotulador: entrar con el código del Depósito vuelve al Rotulador', async
   assert.ok(!/volver/.test((await entrar('//otro.sitio')).headers.get('location')), 'solo adentro del Hub');
   assert.match(await (await fetch(`${CRM}/login?error=codigo&volver=${encodeURIComponent('/rotulador/')}`)).text(), /name="volver" value="\/rotulador\/"/);
 });
+
+test('dos destinos el mismo día: los bultos de la mesa llegan a cada parada y a sus rótulos', async () => {
+  const p = await pdv(7, [['Remera inventada', 100, hoy]]);
+  enLaBase(`INSERT INTO line_items (record_id, position, code, name, quantity, source, status, clickup_task)
+    VALUES (${p.id}, 0, 'REM', 'Remera inventada', 100, 'clickup', 'pdv', '${p.t}x0')`);
+  await api('PUT', `/records/order/${p.id}/direcciones`, {
+    direcciones: [{ nombre: 'Norte', direccion: DIR }, { nombre: 'Sur', direccion: 'Otra Inventada 15, C1000 CABA, Argentina' }],
+    cantidades: [60, 40].map((cantidad, direccion) => ({ direccion, clave: 'REM', cantidad })),
+  });
+  const leer = async () => (await api('GET', `/deposito/dia?fecha=${hoy}`, undefined, D)).tarjetas.find((t) => t.pdv === p.n);
+  const t = await leer(), tarjeta = t.clave;
+  const [norte, sur] = [...t.productos].sort((a, b) => b.cantidad - a.cantidad);
+  assert.deepEqual([norte.cantidad, sur.cantidad], [60, 40]);
+  const guardar = (renglones) => api('POST', '/deposito/bultos', { tarjeta, renglones }, D);
+  const entrega = async () => (await pedir(p.n)).data.entregas;
+  const cantidades = async () => Object.fromEntries((await entrega()).map((e) => [e.nombre, e.bultos]));
+  const hoja = (destino) => llamar('GET', `/deposito/rotulos/hoja?${new URLSearchParams({ tarjeta, destino })}`, undefined, D);
+  // Un total viejo en el primer movimiento no dice adónde van las cajas.
+  await api('POST', '/cronograma/bultos', { claves: [norte.id, sur.id], c40: 6 });
+  assert.deepEqual(await cantidades(), { Norte: null, Sur: null });
+  const primero = { medida: '40x30', cantidad: 4, productos: [norte.id] };
+  const segundo = { medida: '60x40', cantidad: 2, productos: [sur.id], por_bulto: [35, 5] };
+  await guardar([segundo, primero]);
+  assert.deepEqual(await cantidades(), { Norte: 4, Sur: 2 });
+  assert.deepEqual([norte.destino, sur.destino], ['Norte', 'Sur']);
+  const rot = await api('GET', `/deposito/rotulos?tarjeta=${encodeURIComponent(tarjeta)}`, undefined, D);
+  assert.equal(rot.bultos, null, 'el total común nunca se imprime en las dos paradas');
+  for (const [i, d] of rot.destinos.entries()) {
+    assert.deepEqual(d.renglones.map((r) => r.productos), [[d.nombre === 'Norte' ? norte.id : sur.id]]);
+    const html = (await hoja(i)).data;
+    assert.equal(rotulos(html), d.nombre === 'Norte' ? 4 : 2);
+    if (d.nombre === 'Sur') assert.match(html, /<b>35<\/b>/);
+  }
+  await guardar([{ ...primero, cantidad: 5 }, segundo]);
+  assert.deepEqual(await cantidades(), { Norte: 5, Sur: 2 });
+  const ruta = await api('GET', `/cronograma/ruta?fecha=${hoy}`);
+  const ms = ruta.paradas.flatMap((x) => x.movimientos).filter((m) => m.pdv_task === p.t);
+  assert.deepEqual(ms.find((m) => m.id === norte.id)?.bultos, { c40: 5, c60: 0, otros: 0 });
+  assert.deepEqual(ms.find((m) => m.id === sur.id)?.bultos, { c40: 0, c60: 2, otros: 0 });
+  assert.deepEqual((await leer()).bultos, { c40: 5, c60: 2, otros: 0 });
+  const surId = sur.dir;
+  const otroDia = new Date(Date.parse(hoy) + 86400000).toISOString().slice(0, 10);
+  enLaBase(`UPDATE entrega_direcciones SET fecha = '${otroDia}' WHERE id = ${surId}`);
+  assert.deepEqual((await entrega()).map((e) => [e.fecha, e.bultos]), [[hoy, 5], [otroDia, 2]]);
+  enLaBase(`UPDATE entrega_direcciones SET fecha = NULL WHERE id = ${surId}`);
+  // Las combinadas a mano mandan aunque su cantidad coincida con la suma.
+  await guardar([primero, segundo, { cantidad: 6, medida: '40x30' }]);
+  assert.deepEqual(await cantidades(), { Norte: null, Sur: null });
+  assert.equal((await hoja(0)).status, 400);
+});

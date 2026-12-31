@@ -2,6 +2,7 @@ import { esBeneficio } from '../../web/src/beneficiosRegla';
 import Anthropic from '@anthropic-ai/sdk';
 import { conAdjuntos, type AdjuntoEnc } from './encargoAdjuntos';
 import { hoyDePrueba } from './reloj';
+import type { RenglonBultos } from './deposito';
 import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { Budget } from './budget';
@@ -122,6 +123,7 @@ export interface Movimiento {
   parte?: number; partes?: number; motivo_division?: string | null;
   notas?: NotaLogistica[];   // las anotaciones de logística: las de este movimiento y las de siempre de ese lugar (logistica.ts)
   enviado?: { cantidad: number; motivo: string | null; por: string | null } | null;   // lo que realmente se mandó o llegó, si no es la cantidad del pedido (demasía)
+  bultos_detallados?: true;  // se corrigen desde la mesa, no desde el total
   bultos?: Bultos | null;    // los bultos que anotó Logística (cronograma_bultos); la tarjeta muestra la suma de los suyos
   bultos_pdv?: TotalBultos;  // el total del PDV, sumado de todas sus tarjetas: lo que sale y lo que entra (produccion.ts, bultosDePdvs)
   foto?: string | null;      // la foto del producto, la misma que en el pedido y en Producción (fotosDeArticulos)
@@ -368,7 +370,7 @@ export async function entregasDePdv(db: D1Database, pdvTask: string) {
   const movs = (await repartirEntregas(db, armar(filas, new Map(), new Map(hechos.map((h) => [`${h.task_id}:${h.tipo}`, h])), new Map(), '0000-00-00', '9999-12-31')
     .filter((m) => m.tipo === 'entrega'), new Map()));
   const bultos = await bultosDe(db, movs.map((m) => m.id));
-  for (const m of movs) { const b = bultos.get(m.id); if (b) m.bultos = b; }
+  for (const m of movs) { const b = bultos.get(m.id); if (b) Object.assign(m, b); }
   return movs;
 }
 
@@ -440,7 +442,7 @@ async function ponerExtras(db: D1Database, movs: Movimiento[]) {
     const e = enviados.get(m.id);
     if (e) m.enviado = { cantidad: e.cantidad, motivo: e.motivo, por: e.por };
     const b = bul.get(m.id);
-    if (b) m.bultos = b;
+    if (b) Object.assign(m, b);
     const t = porPdv.get(m.pdv_task);
     if (t) m.bultos_pdv = t;
     const f = fotos.get(m.task_id);
@@ -455,23 +457,29 @@ async function ponerExtras(db: D1Database, movs: Movimiento[]) {
 // cualquier tarjeta: entregas, ingresos, retiros, egresos y encargos. Por medida: las cajas que más se usan (40x30 y
 // 60x40), con las que se calcula si la carga entra en la camioneta (cargaDeRecorrido), y las de otra medida. Se guarda
 // por movimiento («task_id:tipo», o «task_id:tipo@dir») o por encargo («enc:id»): lo de una tarjeta queda en su primer
-// movimiento y la tarjeta muestra la suma de los suyos, así sigue a la tarjeta si se pasa a otro día y, si dos tarjetas
-// se juntan, se suman.
+// movimiento salvo que Depósito haya contado por producto y destino. Cada parada lleva sus propios movimientos.
+// Al cambiar de día los bultos los siguen y, si se juntan tarjetas, se suman.
 export interface Bultos { c40: number; c60: number; otros: number }
 export const sumarBultos = (a: Bultos, b?: Bultos | null): Bultos => (b ? { c40: a.c40 + b.c40, c60: a.c60 + b.c60, otros: a.otros + b.otros } : a);
 const CLAVE_BULTOS = /^(?:([^:@\s]{1,40}):(entrega|ingreso|retiro_proveedor|egreso|retiro_impresor|ingreso_impresor)(?:@(\d{1,12}))?|enc:(\d{1,12}))$/;
 async function bultosDe(db: D1Database, claves: string[]) {
   const ks = [...new Set(claves)];
-  if (!ks.length) return new Map<string, Bultos>();
-  const { results } = await db.prepare('SELECT clave, c40, c60, otros FROM cronograma_bultos WHERE clave IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ks))
-    .all<Bultos & { clave: string }>();
-  return new Map(results.map((r) => [r.clave, { c40: r.c40, c60: r.c60, otros: r.otros }]));
+  const mapa = new Map<string, { bultos: Bultos; bultos_detallados?: true }>();
+  if (!ks.length) return mapa;
+  const { results } = await db.prepare(`SELECT b.clave, b.c40, b.c60, b.otros, d.clave AS detalle
+      FROM cronograma_bultos b LEFT JOIN deposito_bultos d ON d.clave = b.clave
+      WHERE b.clave IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(ks))
+    .all<Bultos & { clave: string; detalle: string | null }>();
+  for (const { clave, c40, c60, otros, detalle } of results) {
+    mapa.set(clave, { bultos: { c40, c60, otros }, ...(detalle ? { bultos_detallados: true } : {}) });
+  }
+  return mapa;
 }
 // Guarda los bultos de una tarjeta: `claves` son las de sus movimientos (o la de su encargo); `c40`, `c60` y `otros`, cuántas
 // cajas de cada medida. Todo en 0 (o vacío), se sacan.
-// `desdeDeposito`: la mesa de Depósito (deposito.ts ya controló que lo ve y que la tarjeta es suya).
-export async function guardarBultos(env: Env, ctx: Ctx, b: { claves?: unknown; c40?: unknown; c60?: unknown; otros?: unknown }, desdeDeposito = false) {
-  if (!desdeDeposito) exigir(ctx);
+// `mesa` solo lo arma deposito.ts después de validar la tarjeta, los permisos y cada producto. Nunca sale del cuerpo de la API.
+export async function guardarBultos(env: Env, ctx: Ctx, b: { claves?: unknown; c40?: unknown; c60?: unknown; otros?: unknown }, mesa?: { renglones?: RenglonBultos[] }) {
+  if (!mesa) exigir(ctx);
   const claves = Array.isArray(b.claves) ? [...new Set(b.claves.map(String))] : [];
   if (!claves.length || claves.length > 200) throw new HttpError(400, 'Faltan los movimientos de la tarjeta.');
   const partes = claves.map((k) => CLAVE_BULTOS.exec(k));
@@ -482,7 +490,9 @@ export async function guardarBultos(env: Env, ctx: Ctx, b: { claves?: unknown; c
     if (!Number.isInteger(n) || n < 0 || n > 9999) throw new HttpError(400, 'Los bultos son números enteros (de 0 a 9999).');
     return n;
   };
-  const nuevo: Bultos = { c40: cant(b.c40), c60: cant(b.c60), otros: cant(b.otros) };
+  const rs = mesa?.renglones;
+  const nuevo = rs ? sumaRenglones(rs) : { c40: cant(b.c40), c60: cant(b.c60), otros: cant(b.otros) };
+  if (nuevo.c40 > 9999 || nuevo.c60 > 9999 || nuevo.otros > 9999) throw new HttpError(400, 'Son demasiados bultos: revisá las cantidades.');
   const db = env.DB;
   // Que existan: los artículos en producción y los encargos.
   const tareas = [...new Set(partes.map((x) => x![1]).filter(Boolean))], encargos = [...new Set(partes.map((x) => x![4]).filter(Boolean).map(Number))];
@@ -492,15 +502,55 @@ export async function guardarBultos(env: Env, ctx: Ctx, b: { claves?: unknown; c
   ]);
   if ((ts?.n ?? 0) !== tareas.length || (es?.n ?? 0) !== encargos.length) throw new HttpError(404, 'No está esa tarjeta (puede que la hayan cambiado): actualizá la pantalla.');
   const vacio = !nuevo.c40 && !nuevo.c60 && !nuevo.otros;
-  const primera = [...claves].sort()[0];
-  await db.batch([
-    db.prepare('DELETE FROM cronograma_bultos WHERE clave IN (SELECT value FROM json_each(?))').bind(JSON.stringify(claves)),
-    // El detalle en renglones del depósito (deposito.ts) deja de valer: si viene de la mesa, lo vuelve a escribir.
-    db.prepare('DELETE FROM deposito_bultos WHERE clave IN (SELECT value FROM json_each(?))').bind(JSON.stringify(claves)),
-    ...(vacio ? [] : [db.prepare('INSERT INTO cronograma_bultos (clave, c40, c60, otros, user_id, at) VALUES (?, ?, ?, ?, ?, ?)')
-      .bind(primera, nuevo.c40, nuevo.c60, nuevo.otros, ctx.user.id, now())]),
-  ]);
+  const primera = [...claves].sort()[0], ids = JSON.stringify(claves), at = now();
+  if (rs) {
+    // Una entrega a varios lugares tiene un movimiento por producto y dirección (tarea:entrega@dir).
+    // Los totales a mano son de toda la tarjeta: no se pueden repartir por porcentajes.
+    const porProducto = partes.every((p) => p![2] === 'entrega' && p![3]) && rs.every((r) => r.productos.length === 1);
+    const grupos = new Map<string, RenglonBultos[]>();
+    for (const r of rs) {
+      const k = porProducto ? r.productos[0] : primera;
+      if (!grupos.has(k)) grupos.set(k, []);
+      grupos.get(k)!.push(r);
+    }
+    const filas = JSON.stringify([...grupos].map(([clave, renglones]) => ({ clave, renglones, ...sumaRenglones(renglones) })));
+    // El detalle y sus totales cambian juntos, incluso al vaciar la tarjeta. Una sola tanda, sin consultas por producto.
+    await db.batch([
+      db.prepare('DELETE FROM cronograma_bultos WHERE clave IN (SELECT value FROM json_each(?))').bind(ids),
+      db.prepare('DELETE FROM deposito_bultos WHERE clave IN (SELECT value FROM json_each(?))').bind(ids),
+      db.prepare(`INSERT INTO cronograma_bultos (clave, c40, c60, otros, user_id, at)
+        SELECT value->>'$.clave', value->>'$.c40', value->>'$.c60', value->>'$.otros', ?, ? FROM json_each(?)`).bind(ctx.user.id, at, filas),
+      db.prepare(`INSERT INTO deposito_bultos (clave, renglones, user_id, at)
+        SELECT value->>'$.clave', value->>'$.renglones', ?, ? FROM json_each(?)`).bind(ctx.user.id, at, filas),
+    ]);
+  } else {
+    // No alcanza con consultar antes de guardar: entre la lectura y el DELETE podría escribir la mesa.
+    // Dentro del mismo batch, si hay detalle, las dos escrituras quedan sin filas. Repetir el mismo total es inocuo.
+    const hayDetalle = 'EXISTS (SELECT 1 FROM deposito_bultos WHERE clave IN (SELECT value FROM json_each(?)))';
+    const [antes] = await db.batch<Bultos & { detalle: number }>([
+      db.prepare(`SELECT ${hayDetalle} AS detalle, sum(c40) AS c40, sum(c60) AS c60, sum(otros) AS otros
+        FROM cronograma_bultos WHERE clave IN (SELECT value FROM json_each(?))`).bind(ids, ids),
+      db.prepare(`DELETE FROM cronograma_bultos WHERE clave IN (SELECT value FROM json_each(?)) AND NOT ${hayDetalle}`).bind(ids, ids),
+      ...(vacio ? [] : [db.prepare(`INSERT INTO cronograma_bultos (clave, c40, c60, otros, user_id, at)
+        SELECT ?, ?, ?, ?, ?, ? WHERE NOT ${hayDetalle}`).bind(primera, nuevo.c40, nuevo.c60, nuevo.otros, ctx.user.id, at, ids)]),
+    ]);
+    const previo = antes.results[0];
+    if (previo.detalle) {
+      if (previo.c40 !== nuevo.c40 || previo.c60 !== nuevo.c60 || previo.otros !== nuevo.otros) {
+        throw new HttpError(409, 'Depósito ya detalló estos bultos. Corregilos en «Hoy en el depósito» para conservar el detalle.');
+      }
+      return { bultos: nuevo, clave: primera, conDetalle: true };
+    }
+  }
   return { bultos: vacio ? null : nuevo, clave: vacio ? null : primera };
+}
+
+// Si hay bultos combinados o un total a mano, esos renglones mandan. Los de cada producto quedan como detalle.
+export function sumaRenglones(rs: RenglonBultos[]): Bultos {
+  const manual = rs.filter((r) => r.productos.length !== 1);
+  const suma = { c40: 0, c60: 0, otros: 0 };
+  for (const r of manual.length ? manual : rs) suma[r.medida === '40x30' ? 'c40' : r.medida === '60x40' ? 'c60' : 'otros'] += r.cantidad;
+  return suma;
 }
 
 // La cantidad que realmente se mandó (o llegó) en un egreso, un ingreso o un retiro (pedido de Producción del 19/11/2026):
@@ -2320,7 +2370,7 @@ export async function encargosEntre(db: D1Database, desde: string, hasta: string
   // Las anotaciones de logística de siempre del lugar al que va cada encargo (por su empresa, su lugar de la libreta o su nombre).
   const notas = await notasPara(db, encs.map((e) => ({ destino: { company_id: e.company_id, lugar_id: e.lugar_id, nombre: e.destino } })));
   const bultos = await bultosDe(db, encs.map((e) => `enc:${e.id}`));
-  encs.forEach((e, i) => { if (notas[i].length) e.anotaciones = notas[i]; const b = bultos.get(`enc:${e.id}`); if (b) e.bultos = b; });
+  encs.forEach((e, i) => { if (notas[i].length) e.anotaciones = notas[i]; const b = bultos.get(`enc:${e.id}`); if (b) e.bultos = b.bultos; });
   return conAdjuntos(db, encs);
 }
 export async function lugaresPorId(db: D1Database, ids: Array<number | null>) {

@@ -42,6 +42,8 @@ const LISTOS = ['listo para entergar', 'listo para entregar', 'parcial entregado
 export interface ProductoDeposito {
   piezas?: string[];         // un artículo desglosado sale armado: qué lleva (kits.ts)
   sin_logo?: true;           // se entrega liso (sinLogo.ts)
+  dir?: number;              // id de dirección, incluso si dos destinos tienen el mismo nombre
+  destino?: string;          // lugar de esta fila si la tarjeta tiene varios destinos
   id: string;                // el movimiento («tarea:tipo» o «tarea:tipo@dir»), la clave de su control y sus bultos
   nombre: string;            // el producto, sin el talle
   cantidad: number | null;   // la que va (si se anotó una demasía, esa)
@@ -166,7 +168,7 @@ export function tarjetasDeposito(movs: Movimiento[]): TarjetaDeposito[] {
     t.pedido_id ??= m.record_id ?? null;
     t.evento = t.evento || m.evento;
     t.hecho = t.hecho && m.hecho;
-    // Los bultos quedan en la primera clave de la tarjeta (guardarBultos): se suman los que haya.
+    // La tarjeta suma los bultos de todos sus movimientos, incluso si salen a distintas paradas.
     if (m.bultos) t.bultos = t.bultos ? { c40: t.bultos.c40 + m.bultos.c40, c60: t.bultos.c60 + m.bultos.c60, otros: t.bultos.otros + m.bultos.otros } : { ...m.bultos };
     for (const n of m.notas ?? []) if (n.texto && !t.notas.includes(n.texto)) t.notas.push(n.texto);
     for (const a of m.avisos ?? []) if (a && !t.avisos.includes(a)) t.avisos.push(a);
@@ -188,11 +190,19 @@ export function tarjetasDeposito(movs: Movimiento[]): TarjetaDeposito[] {
       continue;
     }
     const p: ProductoDeposito = {
+      ...(m.dir ? { dir: m.dir, destino: m.sitio || `Destino ${(m.dir_n ?? 0) + 1}` } : {}),
       id: m.id, nombre: (g ? m.producto : null) || m.articulo || 'Producto', cantidad: cant, talles: g ? [{ id: m.id, talle: m.talle!, cantidad: cant }] : null, ids: [m.id], control: null,
       foto: m.foto ?? null, listo, hecho: m.hecho, falta, np: m.np ?? null, ...(m.piezas ? { piezas: m.piezas } : {}),
     };
     if (g) grupos.set(g, p);
     t.productos.push(p);
+  }
+  for (const t of out.values()) {
+    // En la tarjeta de varios destinos el primero no representa a los demás.
+    if (!t.productos[0]?.dir) continue;
+    const dirs = new Set(t.productos.map((p) => p.dir));
+    if (dirs.size > 1) { t.sitio = `${dirs.size} destinos`; t.parte = null; }
+    else for (const p of t.productos) { delete p.destino; delete p.dir; }
   }
   // Por día, después por el grupo en el que se muestra (el mismo de la pantalla: así cada grupo sale una sola vez), por hora
   // fijada (sin hora, al final) y por lo que dice el título.
@@ -656,19 +666,9 @@ async function llegado(env: Env, ctx: Ctx, t: TarjetaDeposito, p: ProductoDeposi
 export async function bultosDeposito(env: Env, ctx: Ctx, input: { tarjeta?: unknown; c40?: unknown; c60?: unknown; otros?: unknown; renglones?: unknown }) {
   const t = await tarjetaActual(env.DB, ctx.user, input.tarjeta);
   const claves = t.productos.flatMap((p) => p.ids);
-  if (input.renglones === undefined) return { ...(await guardarBultos(env, ctx, { claves, c40: input.c40, c60: input.c60, otros: input.otros }, true)), renglones: null };
+  if (input.renglones === undefined) return { ...(await guardarBultos(env, ctx, { claves, c40: input.c40, c60: input.c60, otros: input.otros }, {})), renglones: null };
   const renglones = leerRenglones(t, input.renglones);
-  // El total: si hay renglones a mano (sin producto, o con varios: bultos combinados), son esos; si no, la suma de los de
-  // cada producto (Rodrigo 16/12/2026: «bultos totales abajo, que es la suma de los productos o se pone ahí»).
-  const manual = renglones.filter((r) => r.productos.length !== 1);
-  const suma = { c40: 0, c60: 0, otros: 0 };
-  for (const r of manual.length ? manual : renglones) suma[r.medida === '40x30' ? 'c40' : r.medida === '60x40' ? 'c60' : 'otros'] += r.cantidad;
-  if (suma.c40 > 9999 || suma.c60 > 9999 || suma.otros > 9999) throw new HttpError(400, 'Son demasiados bultos: revisá las cantidades.');
-  const res = await guardarBultos(env, ctx, { claves, ...suma }, true);
-  if (res.clave && renglones.length) {
-    await env.DB.prepare('INSERT OR REPLACE INTO deposito_bultos (clave, renglones, user_id, at) VALUES (?, ?, ?, ?)')
-      .bind(res.clave, JSON.stringify(renglones), ctx.user.id, now()).run();
-  }
+  const res = await guardarBultos(env, ctx, { claves }, { renglones });
   // Vacío si no hay nada que recordar (todo genérico): la base rechaza un lote sin sentencias.
   const recuerdo = recordarEntran(env.DB, ctx.user.id, t.productos, renglones);
   if (recuerdo.length) await env.DB.batch(recuerdo);

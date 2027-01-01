@@ -3,8 +3,8 @@
 Pedido de Dirección del 31/12/2026: la reunión semanal de EOS (la «L10») adentro del Hub, en lugar de una planilla. Cada equipo tiene
 su tablero de números, sus rocas, sus asuntos y su reunión, y el Hub carga solo lo que ya sabe.
 
-Está en **beta**: ya andan la reunión con sus cuatro roles, la grabación con el repaso de Claude, lo de cada uno en su Inicio y los vínculos
-con el resto del Hub. Lo que falta está al final.
+Está en **beta**: ya andan la reunión con sus cuatro roles, la grabación con el repaso de Claude, lo de cada uno en su Inicio, los vínculos
+con el resto del Hub y lo que cambia poco (Responsables, Personas, la Visión y The Formas Way). Lo que falta está al final.
 
 ## Quién lo ve
 
@@ -18,7 +18,8 @@ Con «Ver como», quien mira también tiene que participar de ese equipo.
 | Superadmins | Crear y cerrar equipos, elegir el líder y de quién depende (Configuración → EOS), y el logo. Si no participan de un equipo, ven solo cómo está armado |
 | Líder del equipo | Todo lo de su equipo: quiénes participan, día y hora, minutos de cada parte, números, rocas de todos y rocas de la empresa |
 | A quien le toca dirigir, ser policía o tomar nota | Conducir esa reunión y, desde que se sabe que le toca, cargar cualquier número |
-| Cualquiera que participe | Asuntos, to-dos, uno a uno y titulares; su voto; sus números y sus rocas; empezar la reunión y conducir la que empezó |
+| Cualquiera que participe | Asuntos, to-dos, uno a uno y titulares; su voto; sus números y sus rocas; empezar la reunión y conducir la que empezó; Responsables y la Visión |
+| Responsable de un proceso | Ese proceso de The Formas Way. Mientras no tiene responsable, cualquiera que participe |
 | Administradores, y quienes tienen el Inicio de Dirección, si participan | Además, elegir los números que carga el Hub, porque muestran resultados de la empresa |
 | Depósito y «Solo mira» | No participan |
 
@@ -34,8 +35,8 @@ quién lo ve es cambiar esa función.
 Se arma en **Configuración → EOS**: nombre, líder, quiénes participan, día y hora, de qué
 equipo depende y el link del Meet. Los minutos de cada parte vienen puestos (5, 5, 5, 5, 5, 55 y 10) y se pueden cambiar.
 
-El equipo que no depende de ninguno es el de Dirección, el único que tiene rocas de la empresa. Si alguien sale de un equipo, sus números, rocas y to-dos quedan sin
-responsable, para reasignarlos.
+El equipo que no depende de ninguno es el de Dirección, el único que tiene rocas de la empresa. Si alguien sale de un equipo, sus números, rocas, procesos y to-dos quedan sin
+responsable, para reasignarlos. Su función en Responsables sigue a su nombre hasta que se cambie.
 
 ## Qué hay adentro
 
@@ -178,6 +179,44 @@ abierto en EOS sobre esa ficha. El botón y la lista aparecen solo a quien parti
 tarde primero. Lo que no está en el perfil de quien mira se cuenta sin decir qué es. El número quedó fijo el lunes y la lista se arma en el momento, así que puede
 no dar justo: la pantalla lo aclara. La venta probable no tiene lista, porque sale de todos los negocios abiertos.
 
+## Lo que cambia poco
+
+Cuatro pestañas **por equipo, igual que todo lo demás: las ve y las cambia solo quien está en esa reunión** (regla de Dirección, 31/12/2026).
+La que está vacía no se muestra: se empieza con el «+» que queda al final de las pestañas.
+
+### Responsables
+
+Un diagrama que se arma arrastrando. **Primero la función y después quién la cubre**, de a una persona. Alguien puede tener dos funciones, y
+una función puede quedar sin cubrir. También puede cubrirla alguien que no usa el Hub, con su nombre.
+
+- **Mover:** una función se lleva las que tiene debajo. Si se suelta sobre otra, pasa a depender de ella; nunca de una que está debajo suyo.
+- **Conectar:** desde los puntitos sale una flecha hacia otra función con la que trabaja, con lo que le pasa o le pide. Hay una sola entre dos.
+- **Poner una persona:** se arrastra desde la tira de abajo.
+- **Deshacer**, con el botón o Ctrl+Z, sirve para todo lo anterior. «Ordenar» acomoda todo solo.
+- **Lo mismo se hace sin arrastrar**, desde el panel de la función. En el celular es una lista.
+
+Al tocar una función se ve por qué responde, sus números y sus rocas. **No dice si la persona está en el lugar indicado**: eso no va en el Hub
+sin una decisión aparte. Un cambio entra entero o no entra, así dos personas a la vez no dejan el diagrama a medias. La que cubría alguien
+que dejó de usar el Hub queda marcada para pasársela a otro.
+
+### Personas
+
+La misma información en una lista: función, equipos de EOS, a quién reporta y cuántos números y rocas tiene a cargo. Arriba avisa qué función
+está sin cubrir, quién tiene más de tres rocas y, a los superadmins, quién tiene una función y no está en ningún equipo. Desde ahí se da una
+función o una roca y se suma a alguien a un equipo, si quien mira lo lidera. Cada uno ve solo los equipos en los que está; los superadmins, que
+los arman, todos. No hay evaluaciones, sueldos ni comentarios de nadie.
+
+### La Visión
+
+En una página: valores, foco, meta a 10 años, estrategia de marketing y foto a 3 años; el plan del año, con las rocas que responden a cada
+meta; y los asuntos de largo plazo. Un reconocimiento puede ir por uno de los valores.
+
+### The Formas Way
+
+Los procesos clave, de 6 a 10. Cada uno con los pasos que no se saltean, un responsable, el link al detalle si existe y, si se puede, el número
+del tablero donde se ve si se sigue. Un paso puede llevar a la pantalla del Hub donde se hace. Desde un asunto se marca qué proceso falló, y
+ahí se cuenta cuántas veces pasó este trimestre. Lo que escribe Claude queda como borrador hasta que alguien lo revisa.
+
 ## Lo de cada uno
 
 Pedido de Dirección del 31/12/2026: una pestaña **EOS en el Inicio**, con lo de cada persona y de todos sus equipos juntos. La ve solo quien
@@ -186,7 +225,11 @@ menú de la foto («EOS, lo tuyo»).
 
 - **Tu parte para la reunión**: el número de la semana que cerró, si no lo carga el Hub, y los to-dos e hitos propios que vencen hasta ese
   día. Se resuelve ahí mismo. Los to-dos que vencen después están abajo, sin contar.
-- **Sus números, rocas y uno a uno**, cada uno con el link a su equipo, y cómo viene cada equipo en total. De los demás no se ve nada más.
+- **Sus números, según su función.** Los que tiene a cargo y, hasta llegar a cinco, los que carga el Hub y le sirven a su función en
+  Responsables (`numerosDeInicio`, `src/eosReglas.ts`); si no tiene función, según su perfil. Cada uno puede elegir otros, hasta cinco, sin
+  cambiárselos a nadie. La función decide qué se ve primero, no qué se puede ver: son siempre números de sus equipos.
+- **Sus rocas y uno a uno**, cada uno con el link a su equipo. Quien está en más de un equipo ve además cómo viene cada uno: números en meta,
+  rocas en camino y la última nota. De los to-dos de los demás no se ve nada.
 - **Anotar algo**: un asunto, un titular o un reconocimiento, sin esperar a la reunión.
 - **La pregunta de la semana**, si quien lidera puso una en «Configurar». Es opcional, y la respuesta queda en Asuntos. Vuelve a aparecer
   después de cada reunión.
@@ -257,19 +300,21 @@ Herramientas `eos*` (`src/worker/eosMcp.ts`, ver [CLAUDE.md](CLAUDE.md)), por la
 | `src/worker/eosMail.ts` | El resumen de la reunión por mail |
 | `migrations/0257_eos_vinculos.sql`, `src/worker/eosVinculos.ts`, `src/worker/eosVinculosApi.ts`, `src/eosLinks.ts` | Los vínculos: quién ve qué, buscar, archivos, y qué links valen |
 | `src/worker/eosDetras.ts` | Qué hay detrás de un número |
+| `migrations/0258_eos_responsables.sql`, `src/worker/eosFijo.ts` | Responsables, la Visión y The Formas Way |
+| `src/eosDiagrama.ts` | El diagrama: dónde va cada función, por dónde pasan las líneas y quién puede depender de quién |
 | `src/worker/eosCambios.ts` | Guardar un cambio y dejar quién lo hizo |
-| `web/src/eos/` | Las pantallas (`iconos.tsx`, el ícono de cada parte; `grabar.ts`, el micrófono y lo que falta mandar; `Repaso.tsx`; `Roles.tsx`; `vinculos.tsx`; `Ficha.tsx`, «Llevar a la reunión»; `Detras.tsx`, un número por dentro) |
+| `web/src/eos/` | Las pantallas (`iconos.tsx`, el ícono de cada parte; `grabar.ts`, el micrófono y lo que falta mandar; `Repaso.tsx`; `Roles.tsx`; `vinculos.tsx`; `Ficha.tsx`, «Llevar a la reunión»; `Detras.tsx`, un número por dentro; `Responsables.tsx`, `Personas.tsx`, `Vision.tsx`, `Procesos.tsx`) |
 
 No tiene que ver con «EOS - KPIs», el bloque del Inicio (`src/worker/eos.ts`), que sigue igual.
 
 Cada cambio queda en `eos_cambios` con quién, cuándo, desde dónde y en qué reunión. De una nota queda que se cargó, no cuánto fue.
 
 Pruebas: `test/eos-reglas.test.mjs`, `test/eos-equipos.test.mjs`, `test/eos-repaso.test.mjs` (con ElevenLabs y Claude simulados),
-`test/eos-mio.test.mjs` (con Google simulado), `test/eos-links.test.mjs`, `test/eos-vinculos.test.mjs`, `test/pantalla-eos.test.mjs`,
-`test/pantalla-eos-inicio.test.mjs` y `test/pantalla-eos-vinculos.test.mjs`. Para probar los avisos a
+`test/eos-mio.test.mjs` (con Google simulado), `test/eos-links.test.mjs`, `test/eos-vinculos.test.mjs`, `test/eos-fijo.test.mjs`,
+`test/pantalla-eos.test.mjs`, `test/pantalla-eos-inicio.test.mjs`, `test/pantalla-eos-vinculos.test.mjs` y `test/pantalla-eos-fijo.test.mjs`
+(arrastra con el mouse de verdad). Para probar los avisos a
 cualquier hora: `POST /hooks/eos/avisos?ahora=<fecha y hora>`, con una clave de administrador.
 
 ## Lo que falta
 
-1. Responsables, con el Inicio según la función de cada uno, Visión y procesos clave.
-2. El cierre del trimestre.
+El cierre del trimestre: revisar las rocas, elegir las que siguen y el informe de los tres meses.

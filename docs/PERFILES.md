@@ -776,5 +776,8 @@ ve solo los suyos. No lo ven los administradores que no participan, ni por el me
 - **Vínculos**: los suma y los saca cualquiera que participe (los de una roca, su responsable o el líder), y solo de fichas y documentos que su perfil le deja ver. De
   una ficha fuera de su perfil se ve nada más que el nombre. Los archivos, solo quien participa. **«Llevar a la reunión»** y lo que hay en EOS sobre una ficha aparecen
   en ella solo a quien participa, y solo con lo de sus equipos.
+- **Responsables, Personas, la Visión y The Formas Way**: los ve solo quien participa de ese equipo, y los cambia cualquiera de ellos; un proceso, su
+  responsable o el líder. En Personas, cada uno ve los equipos en los que está; los superadmins, todos. La función de alguien cambia qué números ve
+  primero en su Inicio, no sus permisos.
 - **Depósito y «Solo mira»** no participan. Los perfiles con versión de celular ven lo suyo y ponen la nota desde el teléfono, y el resto en la versión completa.
 - **«Ver como»**: hace falta que quien mira también participe de ese equipo.

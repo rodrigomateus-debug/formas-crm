@@ -99,7 +99,7 @@ test('la pestaña aparece solo para quien participa, y el Inicio abre como siemp
     assert.deepEqual(await q.locator('.inicio-pestanas [role=tab]').evaluateAll((xs) => xs.map((x) => [x.firstChild.textContent, x.getAttribute('aria-selected')])), [['Comercial', 'true'], ['Producción y entregas', 'false'], ['EOS', 'false']]);
     await q.getByRole('tab', { name: /^EOS/ }).click();
     await q.getByText('Confirmar el lugar de la capacitación').waitFor();
-    assert.equal(await q.locator('.eq-panel', { hasText: 'Tus reuniones de EOS' }).getByRole('link', { name: 'Abrir' }).count(), 2);
+    assert.equal(await q.locator('.eq-panel', { hasText: 'Cómo viene cada equipo' }).locator('tbody tr').getByRole('link').count(), 2);
     await entra(q, 'Dirección');
     await foto(q, '01-direccion');
     await q.getByRole('tab', { name: 'Comercial' }).click();

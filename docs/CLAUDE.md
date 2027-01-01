@@ -193,7 +193,15 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   terminar), `eos_repaso` (lo que propone Claude y, si se pide, lo que se habló), `eos_repaso_decidir`, `eos_grabacion_manejar` (pausar,
   repasar de nuevo, borrar), `eos_nota_poner` y, para superadmins, `eos_equipos`, `eos_equipo_guardar` y `eos_logo_guardar`. Lo ve y lo maneja solo quien
   participa del equipo, sea administrador o no; las notas de una reunión no salen hasta que cargaron todos, y el repaso lo ven
-  los que estuvieron. Empezar a grabar queda en la pantalla (usa el micrófono de esa compu).
+  los que estuvieron. Empezar a grabar queda en la pantalla (usa el micrófono de esa compu). Lo de cada uno: `eos_mio` (qué le falta para la
+  próxima reunión, sus to-dos, rocas, números y uno a uno), `eos_recordatorio` (pasar un to-do o un hito propio a sus Tareas, o sacarlo),
+  `eos_uno_horarios` (ratos libres de los dos) y `eos_uno_agendar` (manda la invitación, solo con el horario elegido por la persona).
+  Vínculos: las de guardar reciben `vinculos` al anotar; `eos_vincular` (a algo ya anotado: una ficha, un documento, un link o un archivo),
+  `eos_vinculo_cambiar` (renombrar o sacar), `eos_de_una_ficha` (qué hay abierto en EOS sobre un registro) y `eos_numero_detalle` (qué hay detrás
+  de un número del tablero). De una ficha fuera del perfil sale solo el nombre. Lo que cambia poco: `eos_fijo` (Responsables, la Visión y The
+  Formas Way de un equipo), `eos_responsables_guardar` (funciones, personas y flechas, todo junto), `eos_vision_guardar`, `eos_meta_guardar` (el plan
+  del año), `eos_proceso_guardar` y `eos_inicio_numeros` (qué números ve cada uno en su Inicio). El trimestre: `eos_trimestre` (el informe, las rocas a
+  cerrar y las que siguen) y `eos_roca_cerrar` (hecha o no, y si pasa, se achica o se baja).
 - **No conformidades** (`noConformidadesMcp.ts`, [NO-CONFORMIDADES.md](NO-CONFORMIDADES.md)): `no_conformidades` (la lista,
   con filtros), `no_conformidad` (completa, con productos, archivos e historial), `no_conformidad_articulos` (los productos
   del pedido para elegir los afectados), `no_conformidad_cargar`, `no_conformidad_editar`, `no_conformidad_tomar` («La tomo»), `no_conformidad_nota` (bitácora), `no_conformidad_parecidas`, `no_conformidades_alertas` (por producto), `no_conformidades_numeros` y `no_conformidades_avisos` (quién

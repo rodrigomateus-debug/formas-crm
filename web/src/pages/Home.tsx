@@ -1,7 +1,8 @@
 import { tieneSeccion } from '../../../src/empresa';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Cargando } from '../lib';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import { importarConRecarga } from '../recargaVersion';
 import { UnidadFilter } from './QuickFilters';
 import { saludoDe, http, qs, useMeta, esVentas, esOperaciones, esMarketing, atiende, useAsync, fmtMoney, fmtDate, recordUrl, stageOf, type Activity, type CrmRecord } from '../lib';
 import { UserChip, userOption } from '../components';
@@ -35,13 +36,31 @@ interface Dash {
   tasks: { overdue: number; today: number; open: number };
 }
 
+const InicioEos = lazy(importarConRecarga(() => import('../eos/InicioEos')));
+
+// El Inicio de cada perfil. Con más de una vista, pestañas arriba: las de Dirección y la de EOS, para quien participa de alguna
+// reunión (docs/EOS.md). El Inicio abre siempre como siempre; EOS va en la dirección (`/?eos=1`) y muestra un número si falta algo.
 export default function Home() {
-  const { meta } = useMeta();
-  if (!tieneSeccion('deals')) return <InicioSimple />;
+  const { meta } = useMeta(), [q, setQ] = useSearchParams();
   // Dirección (Configuración → Usuarios): resultados de todo el equipo, sin tareas (InicioDireccion.tsx), y una pestaña con
   // el Inicio de Producción. Producción y Logística: su Inicio, con sus tareas (InicioProduccion.tsx).
-  if (meta.me.direccion) return <InicioConPestanas />;
-  return esOperaciones(meta.me) ? <InicioProduccion /> : <InicioEquipo />;
+  const negocios = tieneSeccion('deals'), direccion = negocios && !!meta.me.direccion, participa = tieneSeccion('eos') && !!meta.eos?.participa, enEos = participa && q.get('eos') === '1';
+  const [vista, setVista] = useState<'comercial' | 'produccion'>(() => { try { return localStorage.getItem('crm.inicio.vista') === 'produccion' ? 'produccion' : 'comercial'; } catch { return 'comercial'; } });
+  const falta = useAsync(() => participa ? http<{ cuantos: number }>('GET', '/eos/mio/falta') : Promise.resolve(null), [participa]), n = falta.data?.cuantos ?? 0;
+  const elegir = (v: 'comercial' | 'produccion') => { setVista(v); try { localStorage.setItem('crm.inicio.vista', v); } catch { /* sin almacenamiento */ } if (enEos) setQ({}); };
+  const inicio = !negocios ? <InicioSimple /> : direccion ? (vista === 'comercial' ? <InicioDireccion /> : <InicioProduccion tareas={false} />) : esOperaciones(meta.me) ? <InicioProduccion /> : <InicioEquipo />;
+  if (!direccion && !participa) return inicio;
+  const pestana = (k: string, nombre: string, on: boolean, ir: () => void, cuantos = 0) => <button key={k} type="button" role="tab" aria-selected={on} className={`chip${on ? ' on' : ''}`} onClick={ir}>{nombre}{cuantos > 0 && <span className="inicio-falta" title={cuantos === 1 ? 'Te falta 1 cosa para la reunión' : `Te faltan ${cuantos} cosas para la reunión`}>{cuantos}</span>}</button>;
+  return (
+    <>
+      <div className="inicio-pestanas" role="tablist" aria-label="Inicio">
+        {direccion ? <>{pestana('comercial', 'Comercial', !enEos && vista === 'comercial', () => elegir('comercial'))}{pestana('produccion', 'Producción y entregas', !enEos && vista === 'produccion', () => elegir('produccion'))}</>
+          : pestana('inicio', 'Inicio', !enEos, () => setQ({}))}
+        {participa && pestana('eos', 'EOS', enEos, () => setQ({ eos: '1' }), n)}
+      </div>
+      {enEos ? <Suspense fallback={<div className="content"><Cargando /></div>}><InicioEos alCambiar={falta.reload} /></Suspense> : inicio}
+    </>
+  );
 }
 
 // Una empresa sin negocios ni pedidos (src/empresa.ts): las tareas y los accesos a lo que usa.
@@ -70,19 +89,6 @@ function InicioSimple() {
         )) : tasks.loading ? <Cargando texto="Buscando tus tareas…" /> : <div className="empty">No tenés tareas para hoy.</div>}
       </div>
     </div>
-  );
-}
-
-function InicioConPestanas() {
-  const [vista, setVista] = useState<'comercial' | 'produccion'>(() => { try { return localStorage.getItem('crm.inicio.vista') === 'produccion' ? 'produccion' : 'comercial'; } catch { return 'comercial'; } });
-  const elegir = (v: 'comercial' | 'produccion') => { setVista(v); try { localStorage.setItem('crm.inicio.vista', v); } catch { /* sin almacenamiento */ } };
-  return (
-    <>
-      <div className="inicio-pestanas" role="tablist" aria-label="Inicio">
-        {(['comercial', 'produccion'] as const).map((v) => <button key={v} type="button" role="tab" aria-selected={vista === v} className={`chip${vista === v ? ' on' : ''}`} onClick={() => elegir(v)}>{v === 'comercial' ? 'Comercial' : 'Producción y entregas'}</button>)}
-      </div>
-      {vista === 'comercial' ? <InicioDireccion /> : <InicioProduccion tareas={false} />}
-    </>
   );
 }
 

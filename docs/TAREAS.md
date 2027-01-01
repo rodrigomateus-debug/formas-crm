@@ -27,6 +27,8 @@ una conversación en cada tarea, sin perder la relación con el resto del Hub.
 
 ## Lo que sigue igual (relación con el resto del Hub)
 
+- Un to-do o un hito de EOS que alguien pasó a sus recordatorios es una tarea más, y va junto con EOS: tildar una tilda el otro
+  ([EOS.md](EOS.md), «A mis recordatorios»).
 - Una tarea sigue siendo una actividad (`activities`, type `task`) con su responsable en `owner_id`: el resumen de la
   mañana, «te asignaron una tarea», el inicio, la API compatible con HubSpot y Claude la ven como siempre.
 - Las relaciones son las de siempre (`activity_links`): la tarea aparece en la actividad de cada pedido, negocio, empresa y

@@ -11,6 +11,7 @@ import { agruparItems, enLinea, estadoItem, lineaItem, lineaMovido, masProductos
 import { ponerItems } from './itemsPedido';
 import { bloquePdv, linkMail, MAX_EN_LISTA, pdvsParaAvisos, urlPdv, verPdv, type ParteDePdv, type PdvDeAviso } from './pdvMail';
 import { fotosConPropias } from './produccion';
+import { diaCorto, enPalabras, paraAvisarHoy } from './eosFalta';
 
 // Avisos por mail del CRM, por Gmail con la cuenta de servicio (permiso gmail.send en la delegación de dominio):
 // - Resumen del día: a la mañana (días hábiles), las tareas que vencen hoy y las vencidas de cada persona.
@@ -37,7 +38,7 @@ const grupoMail = (kind: string) => (CAMBIOS_ENTREGA.includes(kind) ? 'cambio' :
 export interface AvisosConfig { enabled: boolean; resumen: boolean; asignaciones: boolean; hora: number; desde: string }
 export const DEFAULT_AVISOS = (): AvisosConfig => ({ enabled: true, resumen: true, asignaciones: true, hora: 8, desde: '' });
 export const SEND_SCOPE = 'https://www.googleapis.com/auth/gmail.send';
-const APP_URL = (env: Env) => (env.APP_URL ?? 'https://formas-crm.rodrigo-mateus.workers.dev').replace(/\/$/, '');
+export const APP_URL = (env: Env) => (env.APP_URL ?? 'https://formas-crm.rodrigo-mateus.workers.dev').replace(/\/$/, '');
 const ART = -3 * 3600_000;   // Buenos Aires
 const PATHS: Record<string, string> = { contact: 'contacts', company: 'companies', deal: 'deals', order: 'orders' };
 
@@ -95,7 +96,7 @@ export function armarMail(from: string, to: string, subject: string, text: strin
   ].join('\r\n');
 }
 
-async function enviar(env: Env, cfg: AvisosConfig, to: string, subject: string, text: string, html: string, b: Budget) {
+export async function enviar(env: Env, cfg: AvisosConfig, to: string, subject: string, text: string, html: string, b: Budget) {
   const from = cfg.desde || to;
   b.take();
   b.take();
@@ -115,7 +116,7 @@ export async function mandarPorGmail(env: Env, from: string, to: string, subject
 }
 
 const recorte = (s: string, n = 200) => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
-const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]!));
+export const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]!));
 const fecha = (iso: string | null) => (iso ? new Date(Date.parse(iso) + ART).toISOString().slice(0, 10).split('-').reverse().slice(0, 2).join('/') : '');
 
 // ---------- Mail de cambios de entrega ----------
@@ -135,16 +136,16 @@ const diaMailCorto = (d: string | null | undefined) => (d ? diaMail(d).replace(/
 // (Apple Mail, Outlook); la app de Gmail los oscurece sola.
 const mayuscula = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const LETRA = "font-family:Poppins,'Helvetica Neue',Helvetica,Arial,sans-serif";
-const gris = (t: string) => `<span class="gris" style="color:#5b5f7a">${esc(t)}</span>`;
+export const gris = (t: string) => `<span class="gris" style="color:#5b5f7a">${esc(t)}</span>`;
 const antesMail = (t: string) => `<span class="gris" style="color:#5b5f7a;text-decoration:line-through">${esc(t)}</span>`;
-const fuerte = (t: string) => `<span style="font-weight:600">${esc(t)}</span>`;
-const renglon = (k: string, v: string) => `<tr><td class="gris dato" width="152" style="width:152px;padding:3px 16px 3px 0;color:#5b5f7a;vertical-align:top">${esc(k)}</td><td style="padding:3px 0;vertical-align:top">${v}</td></tr>`;
-const tabla = (html: string) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin-top:10px;font-size:14px;line-height:21px">${html}</table>`;
-const seccion = (html: string) => `<div class="linea" style="border-top:1px solid #dfe2eb;padding:20px 0 22px">${html}</div>`;
-const tituloMail = (t: string) => `<p style="margin:0;font-size:18px;line-height:25px;font-weight:600">${esc(t)}</p>`;
+export const fuerte = (t: string) => `<span style="font-weight:600">${esc(t)}</span>`;
+export const renglon = (k: string, v: string) => `<tr><td class="gris dato" width="152" style="width:152px;padding:3px 16px 3px 0;color:#5b5f7a;vertical-align:top">${esc(k)}</td><td style="padding:3px 0;vertical-align:top">${v}</td></tr>`;
+export const tabla = (html: string) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin-top:10px;font-size:14px;line-height:21px">${html}</table>`;
+export const seccion = (html: string) => `<div class="linea" style="border-top:1px solid #dfe2eb;padding:20px 0 22px">${html}</div>`;
+export const tituloMail = (t: string) => `<p style="margin:0;font-size:18px;line-height:25px;font-weight:600">${esc(t)}</p>`;
 // El pedido, con el PDV y el cliente si su nombre no los dice.
 const pedidoMail = (pedido: string, extra: string, chico: boolean) => `<p style="margin:0${chico ? ' 0 3px' : ''};font-size:${chico ? 14 : 16}px;line-height:${chico ? 21 : 23}px${chico ? '' : ';font-weight:600'}">${chico ? gris([pedido, extra].filter(Boolean).join(' · ')) : `${esc(pedido)}${extra ? ` <span class="gris" style="color:#5b5f7a;font-weight:400">· ${esc(extra)}</span>` : ''}`}</p>`;
-const documentoMail = (intro: string, html: string, pie = '') => `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark">
+export const documentoMail = (intro: string, html: string, pie = '') => `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark">
 <style>@media (max-width:480px){.dato{width:120px!important}}@media (prefers-color-scheme: dark){.fondo{background:#14162b!important}.tinta{color:#eef0ff!important}.gris{color:#b6badb!important}.link{color:#a9b0ff!important}.falta{color:#ff9c95!important}.linea{border-color:#2a2d4a!important}.hueco{background:#1c1f3a!important}}</style></head>
 <body class="fondo" style="margin:0;padding:0;background:#ffffff"><div class="tinta" style="max-width:560px;margin:0 auto;padding:24px 20px;${LETRA};font-size:14px;line-height:22px;color:#12143a">
 <p style="margin:0 0 24px">${esc(intro)}</p>${html}
@@ -442,6 +443,8 @@ async function resumenes(env: Env, cfg: AvisosConfig, b: Budget, now: Date, forc
   const listos = st.fecha === hoy && !force ? st.listos : [];
   const finDelDia = new Date(Date.parse(`${hoy}T23:59:59.999Z`) - ART).toISOString();
   const { results: users } = await db.prepare('SELECT * FROM users WHERE active = 1 AND avisos_mail = 1 AND deleted_at IS NULL ORDER BY id').all<User>();
+  // EOS (eosFalta.ts): el día hábil anterior a la reunión, lo que le falta a cada uno; ese día, los números que siguen vacíos.
+  const eos = await paraAvisarHoy(db, now.getTime()).catch((e) => { console.error('avisos: eos', (e as Error).message); return []; });
   let n = 0;
   try {
     for (const u of users) {
@@ -455,15 +458,20 @@ async function resumenes(env: Env, cfg: AvisosConfig, b: Budget, now: Date, forc
       const totalVencidas = vencidas.length < 15 ? vencidas.length
         : (await db.prepare(`SELECT COUNT(*) AS n FROM activities a WHERE a.type = 'task' AND a.archived = 0 AND a.status != 'COMPLETED' AND a.owner_id = ? AND a.due_at < ?`)
           .bind(u.id, inicioDelDia).first<{ n: number }>())!.n;
-      if (deHoy.length || vencidas.length) {
+      // Lo que pasó a sus recordatorios y ya está entre las tareas de este mail no se repite.
+      const yaEstan = new Set([...deHoy, ...vencidas].map((t) => t.id));
+      const deEos = eos.filter((x) => x.user_id === u.id).map((x) => ({ ...x, filas: x.filas.filter((f) => !f.tarea_id || !yaEstan.has(f.tarea_id)) })).filter((x) => x.filas.length);
+      const lineasEos = deEos.map((x): Linea => ({ titulo: `${x.equipo.nombre}, ${x.equipo.fecha === hoy ? 'hoy' : `el ${diaCorto(x.equipo.fecha)}`} a las ${x.equipo.hora}`, detalle: x.filas.slice(0, 6).map((f) => f.titulo).join(' · ') + (x.filas.length > 6 ? ` y ${x.filas.length - 6} más` : ''), url: `${APP_URL(env)}/?eos=1` }));
+      if (deHoy.length || vencidas.length || deEos.length) {
         const pdvs = await pdvsDeTareas(db, u, [...deHoy, ...vencidas].map((t) => t.id));
         const linea = (t: TareaRow): Linea => ({ pdvs: pdvs.get(t.id), titulo: t.subject || 'Tarea', detalle: [t.rec_name, t.due_at && (t.due_at < inicioDelDia ? `venció el ${fecha(t.due_at)}` : '')].filter(Boolean).join(' · '), url: tareaUrl(env, t) });
         const partes = [deHoy.length && `${deHoy.length} para hoy`, totalVencidas && `${totalVencidas} vencida${totalVencidas > 1 ? 's' : ''}`].filter(Boolean).join(' y ');
+        const asunto = partes ? `Tus tareas en ${EMPRESA.hub}: ${partes}` : `Para la reunión de EOS te falta: ${enPalabras(deEos.flatMap((x) => x.filas))}`;
         const masVencidas = totalVencidas > vencidas.length
           ? [{ titulo: `y ${totalVencidas - vencidas.length} vencidas más`, detalle: '', url: `${APP_URL(env)}/tasks` }] : [];
-        const { text, html } = cuerpo(env, `Hola ${saludoDe(u)}, estas son tus tareas de hoy en ${EMPRESA.hub}.`,
-          [['Para hoy', deHoy.map(linea)], ['Vencidas', [...vencidas.map(linea), ...masVencidas]]].filter(([, ls]) => ls.length) as Array<[string, Linea[]]>);
-        await enviar(env, cfg, u.email, `Tus tareas en ${EMPRESA.hub}: ${partes}`, text, html, b);
+        const { text, html } = cuerpo(env, partes ? `Hola ${saludoDe(u)}, estas son tus tareas de hoy en ${EMPRESA.hub}.` : `Hola ${saludoDe(u)}, esto te falta para la reunión de EOS.`,
+          [['Para hoy', deHoy.map(linea)], ['Vencidas', [...vencidas.map(linea), ...masVencidas]], ['Para la reunión de EOS', lineasEos]].filter(([, ls]) => ls.length) as Array<[string, Linea[]]>);
+        await enviar(env, cfg, u.email, asunto, text, html, b);
         n++;
       }
       listos.push(u.id);

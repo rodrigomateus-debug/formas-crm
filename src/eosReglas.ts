@@ -19,8 +19,39 @@ export const instanteAr = (dia: string, hora: string) => Date.parse(`${dia}T${ho
 export const diaSemana = (dia: string) => ((new Date(`${dia}T12:00:00Z`).getUTCDay() + 6) % 7) + 1;
 export const lunesDe = (dia: string) => sumarDias(dia, 1 - diaSemana(dia));
 
+// El trimestre de un día: «2027-02-10» es el primero de 2027.
+export function trimestreDe(dia: string) {
+  const anio = Number(dia.slice(0, 4)), n = Math.floor((Number(dia.slice(5, 7)) - 1) / 3) + 1, m = (x: number) => String(x).padStart(2, '0');
+  return { anio, n, desde: `${anio}-${m(n * 3 - 2)}-01`, hasta: `${anio}-${['03-31', '06-30', '09-30', '12-31'][n - 1]}` };
+}
+
+export type Trimestre = ReturnType<typeof trimestreDe>;
+export const claveTrimestre = (t: Trimestre) => `${t.anio}-${t.n}`;
+export const verTrimestre = (t: Trimestre) => `T${t.n} ${t.anio}`;
+export const trimestreSiguiente = (t: Trimestre) => trimestreDe(sumarDias(t.hasta, 1));
+export const trimestreAnterior = (t: Trimestre) => trimestreDe(sumarDias(t.desde, -1));
+// «2027-1», como viaja en la dirección y en el conector.
+export const trimestreDeClave = (c: unknown) => { const m = /^(20\d\d)-([1-4])$/.exec(String(c ?? '')); return m ? trimestreDe(`${m[1]}-${String(Number(m[2]) * 3).padStart(2, '0')}-01`) : null; };
+// Cuál se está cerrando: el que pasó, mientras le quede una roca sin cerrar y durante las primeras semanas del que sigue (la
+// trimestral suele ser después de que termina). Después, el de hoy.
+export const DIAS_CIERRE = 21;
+export function trimestreACerrar(hoy: string, rocas: Array<{ vence: string; estado: string }>): Trimestre {
+  const t = trimestreDe(hoy), a = trimestreAnterior(t), deAntes = rocas.filter((r) => r.vence < t.desde);
+  return deAntes.some((r) => r.estado === 'abierta') || (hoy < sumarDias(t.desde, DIAS_CIERRE) && deAntes.some((r) => r.vence >= a.desde)) ? a : t;
+}
+// A qué trimestre pasa una roca que no se hizo: al que sigue del suyo o, si ese también ya pasó, al de hoy.
+export const pasaA = (vence: string, hoy: string) => { const s = trimestreSiguiente(trimestreDe(vence)); return s.hasta < hoy ? trimestreDe(hoy) : s; };
+export const SIGUE = ['pasa', 'achica', 'baja'] as const;
+export type Sigue = (typeof SIGUE)[number];
+
 // Las últimas semanas cerradas (lunes a domingo), la más nueva primero. El lunes a la mañana ya cuenta la que terminó anoche.
 export const semanasCerradas = (hoy: string, n = SEMANAS) => Array.from({ length: n }, (_, i) => sumarDias(lunesDe(hoy), -7 * (i + 1)));
+
+// Cuándo es la próxima reunión de un equipo que se junta los `dia`. `yaFue`: la de hoy ya terminó.
+export function proximaFecha(hoy: string, dia: number, yaFue: boolean) {
+  const falta = (dia - diaSemana(hoy) + 7) % 7;
+  return sumarDias(hoy, falta === 0 && yaFue ? 7 : falta);
+}
 
 export function enMeta(valor: number | null | undefined, meta: number | null | undefined, regla: string) {
   if (valor == null || meta == null) return null;
@@ -47,6 +78,19 @@ export function estadoRoca(r: RocaRegla, hoy: string, valor?: { valor: number; h
     if (sube ? valor.valor < tocaba : valor.valor > tocaba) return 'fuera';
   }
   return r.riesgo ? 'riesgo' : 'camino';
+}
+
+// ---------- La parte de cada uno ----------
+// Lo que a alguien le falta para la reunión: sus números de la semana que cerró, si no los carga el Hub, y sus to-dos e hitos que
+// vencen hasta ese día. El mismo criterio, en SQL, está en FALTA (src/worker/eosFalta.ts).
+interface DeAlguien { duenio_id: number | null }
+interface Vence { vence: string; hecho_at: string | null }
+export function loQueFalta<N extends DeAlguien & { fuente: string | null; valores: Array<number | null> }, T extends DeAlguien & Vence, R extends DeAlguien & { estado: string; hitos: Vence[] }>(
+  de: { numeros: N[]; todos: T[]; rocas: R[] }, quien: number, hasta: string) {
+  const falta = (x: Vence) => !x.hecho_at && x.vence <= hasta;
+  const numeros = de.numeros.filter((n) => n.duenio_id === quien && !n.fuente && n.valores[0] == null), todos = de.todos.filter((t) => t.duenio_id === quien && falta(t));
+  const hitos = de.rocas.filter((r) => r.duenio_id === quien && r.estado === 'abierta').flatMap((r) => r.hitos.filter(falta) as Array<R['hitos'][number]>);
+  return { numeros, todos, hitos, cuantos: numeros.length + todos.length + hitos.length };
 }
 
 // ---------- El reloj de la reunión ----------
@@ -162,4 +206,26 @@ export function otraPersona(puestos: Reparto, rol: Rol, gente: number[], ultima:
     return { r, cuesta: 10 * gente.filter((x) => cuantos(r, x) > tope).length + ROLES.filter((x) => r[x] != null && r[x] === ultima[x]).length + azar() / 2 };
   });
   return van.length ? van.reduce((a, b) => (b.cuesta < a.cuesta ? b : a)).r : null;
+}
+
+// ---------- El Inicio de cada uno ----------
+
+// Las áreas de una función (Responsables) y, de lo que carga solo el Hub, qué números mira primero cada una.
+export const AREAS = [['direccion', 'Dirección'], ['ventas', 'Ventas'], ['produccion', 'Producción y logística'], ['administracion', 'Administración'], ['marketing', 'Marketing']] as const;
+export type Area = (typeof AREAS)[number][0];
+export const EN_INICIO = 5;
+const PRIMERO: Record<Area, string[]> = {
+  direccion: ['ventas_mes', 'venta_probable', 'entregas_a_tiempo', 'nc_abiertas', 'ventas_semana'],
+  ventas: ['ventas_mes', 'ventas_semana', 'pedidos_nuevos', 'negocios_nuevos', 'venta_probable'],
+  produccion: ['entregas_a_tiempo', 'pedidos_entregados', 'nc_abiertas', 'pedidos_nuevos'],
+  administracion: ['ventas_mes', 'ventas_semana'],
+  marketing: ['negocios_nuevos', 'pedidos_nuevos'],
+};
+// Los números que ve alguien en su Inicio. Si los eligió, esos. Si no, los que tiene a cargo y, hasta llegar a cinco, los de sus áreas.
+// Los que tiene a cargo no se cortan: son los que tiene que mirar.
+export function numerosDeInicio<N extends { id: number; duenio_id: number | null; fuente: string | null }>(ns: N[], yo: number, areas: Area[], elegidos: number[] | null): N[] {
+  if (elegidos) return ns.filter((n) => elegidos.includes(n.id));
+  const mios = ns.filter((n) => n.duenio_id === yo), orden = [...new Set(areas.flatMap((a) => PRIMERO[a]))];
+  const otros = ns.filter((n) => n.duenio_id !== yo && n.fuente != null && orden.includes(n.fuente)).sort((a, b) => orden.indexOf(a.fuente!) - orden.indexOf(b.fuente!));
+  return [...mios, ...otros.slice(0, Math.max(0, EN_INICIO - mios.length))];
 }

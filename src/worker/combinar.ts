@@ -43,6 +43,7 @@ export const PASA: Regla[] = [
   { tabla: 'charla_propuestas', col: 'record_id', tipos: TODOS, que: 'Propuestas de la charla semanal' },
   { tabla: 'no_conformidades', col: 'record_id', tipos: TODOS, que: 'No conformidades' },
   { tabla: 'encargos', col: 'record_id', tipos: TODOS, que: 'Encargos de Recorridos' },
+  { tabla: 'eos_vinculos', col: 'record_id', tipos: TODOS, que: 'Vínculos de EOS', unica: ['cosa', 'cosa_id'], borrarResto: true },
   { tabla: 'logistica_notas', col: 'record_id', tipos: TODOS, que: 'Notas de Logística' },
   { tabla: 'festejos_cierres', col: 'record_id', tipos: TODOS, que: 'Festejos de cierres' },
   // Producción y depósito. El PDV tiene que ir sí o sí: Producción no muestra los de un pedido archivado.

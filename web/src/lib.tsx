@@ -827,14 +827,23 @@ const paths: Record<string, string> = {
   vector: 'M5 19C7 9 17 9 19 19M3.5 17.5h3v3h-3zM17.5 17.5h3v3h-3zM10.5 5.5h3v3h-3zM12 8.5v3',
   // Las partes de EOS y los controles de su reunión (web/src/eos/iconos.tsx).
   roca: 'M2.5 20 9 8l4 7 2.5-4L21.5 20zM7 11.8l2 1.7 1.7-2.4',
+  organigrama: 'M9 3.5h6v4.5H9zM3 16h6v4.5H3zM15 16h6v4.5h-6zM12 8v4M6 16v-4h12v4',
+  credencial: 'M3.5 5.5h17v13h-17zM8.7 11.6a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6zM5.8 15.8a3 3 0 0 1 5.8 0M14.5 10h3M14.5 13.8h3',
+  horizonte: 'M2.5 18.5h19M6.2 18.5a5.8 5.8 0 0 1 11.6 0M12 5v3.4M4.4 9.4l2.2 2M19.6 9.4l-2.2 2',
+  escalera: 'M3 20.5h4.5V16H12v-4.5h4.5V7H21M4 11l5-5M5.5 5.5H9.3v3.8',
+  corazon: 'M12 20s-7.8-4.7-7.8-10.3A4.2 4.2 0 0 1 12 7.4a4.2 4.2 0 0 1 7.8 2.3C19.8 15.3 12 20 12 20z',
   diario: 'M4 5h13v13a2 2 0 0 0 2 2H6a2 2 0 0 1-2-2zM17 9h3.5v9a1.8 1.8 0 0 1-3.5 0M7 8.5h7M7 12h7M7 15.5h4',
   duo: 'M7 10.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM17 10.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 19.5a5 5 0 0 1 10 0a5 5 0 0 1 10 0',
   pieza: 'M9.5 5a2.2 2.2 0 1 1 4.4 0v1.5H18a1 1 0 0 1 1 1v4.1h-1.4a2.2 2.2 0 1 0 0 4.4H19V20a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7.5a1 1 0 0 1 1-1h3.5z',
+  cuarto: 'M11 4.1A8.5 8.5 0 1 0 19.9 13H11zM14.5 3.2a8.5 8.5 0 0 1 6.3 6.3h-6.3z',
   bandera: 'M5 21V4M5 4.5h13l-3 4.2 3 4.3H5',
   // Los roles de la reunión: una brújula (dirige), un escudo (policía) y una taza (housekeeping). Quien toma nota lleva el lápiz.
   brujula: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.8 8.2l-2.3 5.3-5.3 2.3 2.3-5.3z',
   escudo: 'M12 3l7.5 2.7v5.5c0 4.5-3 7.8-7.5 9.8-4.5-2-7.5-5.3-7.5-9.8V5.7zM8.8 11.9l2.3 2.3 4.1-4.5',
   taza: 'M4 9.5h12V15a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 11h1.5a2.6 2.6 0 0 1 0 5.2H16M8 3.5v2.5M12 3.5v2.5',
+  // Un despertador (a mis recordatorios) y la pregunta de la semana.
+  despertador: 'M12 20.5a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM12 10v3.7l2.4 1.4M3.2 7.2 6.6 4M20.8 7.2 17.4 4',
+  pregunta: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.4 9.6a2.6 2.6 0 1 1 3.8 2.3c-.8.4-1.2.9-1.2 1.8M12 16.8h.01',
   medalla: 'M12 14.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11zM8.5 13.3 7 21l5-2.6 5 2.6-1.5-7.7',
   equipo: 'M12 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6.5 19.5a5.5 5.5 0 0 1 11 0M5 11.5a2.2 2.2 0 1 0 0-4.4M19 11.5a2.2 2.2 0 1 1 0-4.4M1.8 17.5a4 4 0 0 1 3.4-3.4M22.2 17.5a4 4 0 0 0-3.4-3.4',
   diana: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM12 12h.01',

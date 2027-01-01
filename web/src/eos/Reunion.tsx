@@ -8,6 +8,7 @@ import * as grabadora from './grabar';
 import { PanelNota } from './Nota';
 import { Repaso } from './Repaso';
 import { PanelRoles, RolesFila, RolesSala } from './Roles';
+import { DetalleNumero } from './Detras';
 import { AsuntoAbierto, Asuntos, Foto, Noticias, Panel, Reconocimientos, Rocas, Seg, Tablero, Titulares, Todos, Uno } from './partes';
 
 // La reunión semanal (docs/EOS.md): cómo se empieza, el reloj con sus siete partes y el cierre. El tiempo lo lleva el servidor;
@@ -155,7 +156,7 @@ export function Sala({ t, r, terminada }: { t: Eos; r: Reunion; terminada: () =>
   const dura = (i: number) => (i === r.paso ? Math.max(1, Math.round((Date.parse(r.paso_fin) - Date.parse(r.paso_desde)) / MIN)) : i === ASUNTOS && r.paso < ASUNTOS ? Math.max(1, Math.round((Date.parse(r.fin) - Date.parse(r.paso_fin)) / MIN) - total(r.minutos.filter((_, j) => j > r.paso && j !== ASUNTOS))) : r.minutos[i]);
   const cuerpo = [
     () => <div className="eq-dos"><Noticias t={t} /><Reconocimientos t={t} /></div>,
-    () => <Tablero t={t} reunion />,
+    () => <TableroSala t={t} />,
     () => <Rocas t={t} reunion />,
     () => <Titulares t={t} />,
     () => <div className="eq-dos"><Todos t={t} /><Uno t={t} /></div>,
@@ -192,6 +193,12 @@ export function Sala({ t, r, terminada }: { t: Eos; r: Reunion; terminada: () =>
       </div>
     </div>
   );
+}
+
+// Tocar un número muestra qué hay detrás, ahí mismo.
+function TableroSala({ t }: { t: Eos }) {
+  const [id, setId] = useState<number | null>(null), n = t.numeros.find((x) => x.id === id);
+  return n ? <DetalleNumero key={n.id} t={t} n={n} volver={() => setId(null)} /> : <Tablero t={t} reunion abrir={setId} />;
 }
 
 function Cierre({ t, r, cascada, setCascada, equipos, setEquipos, terminar }: { t: Eos; r: Reunion; cascada: string; setCascada: (s: string) => void; equipos: number[]; setEquipos: (e: number[]) => void; terminar: () => void }) {

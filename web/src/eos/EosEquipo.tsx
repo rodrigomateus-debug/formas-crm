@@ -9,7 +9,9 @@ import { DIAS, enMeta, horaAr, NOMBRE_ASISTE, seEspera, verNota } from '../../..
 import { FormEquipo, NumerosConfig } from './Configurar';
 import { diaMes, useEquipo, usePersonas, type Eos, type EquipoCorto, type Reunion } from './datos';
 import { PanelNota } from './Nota';
-import { Asuntos, DetalleNumero, Foto, Noticias, Panel, Reconocimientos, Rocas, Tablero, Titulares, Todos, Uno } from './partes';
+import { DetalleNumero } from './Detras';
+import { Chips, type Vinculo } from './vinculos';
+import { Asuntos, Foto, Noticias, Panel, Reconocimientos, Rocas, Tablero, Titulares, Todos, Uno } from './partes';
 import { Arranque, Sala } from './Reunion';
 import { LogoEos } from './Logo';
 import { ICONO, Ico } from './iconos';
@@ -80,7 +82,7 @@ function Configurar({ t, recargar }: { t: Eos; recargar: () => void }) {
 
 // ---------- Las reuniones que ya pasaron ----------
 
-type Pasada = Pick<Reunion, 'id' | 'fecha' | 'prevista' | 'inicio' | 'terminada_at' | 'atraso' | 'asistencia' | 'roles' | 'resumen' | 'cascada' | 'notas' | 'nota_clave' | 'notas_at' | 'grabacion'> & { resueltos: Array<{ id: number; titulo: string; solucion: string | null }> };
+type Pasada = Pick<Reunion, 'id' | 'fecha' | 'prevista' | 'inicio' | 'terminada_at' | 'atraso' | 'asistencia' | 'roles' | 'resumen' | 'cascada' | 'notas' | 'nota_clave' | 'notas_at' | 'grabacion'> & { resueltos: Array<{ id: number; titulo: string; solucion: string | null; vinculos?: Vinculo[] }> };
 function resumenRepaso(g: NonNullable<Reunion['grabacion']>) {
   if (!g.mia) return 'Lo ven solo quienes estuvieron.';
   if (g.estado === 'error') return g.detalle ?? 'No se pudo hacer.';
@@ -108,7 +110,7 @@ function Reuniones({ t, recargar }: { t: Eos; recargar: () => void }) {
           {!!Object.keys(r.roles).length && <div className="eq-it eq-envuelve"><Icon name={ICONO.roles} size={16} /><span className="grow">Roles</span><RolesFila roles={r.roles} /></div>}
           <div className="eq-it"><Icon name={ICONO.tablero} size={16} /><span className="grow">Números en meta</span>{r.resumen?.numeros.join(' de ')}</div>
           {!!r.resumen?.todos[1] && <div className="eq-it"><Icon name={ICONO.todos} size={16} /><span className="grow">To-dos hechos</span>{r.resumen.todos.join(' de ')}</div>}
-          <div className="eq-bl"><h3><Icon name={ICONO.asuntos} size={16} />Asuntos resueltos</h3>{r.resueltos.map((a) => <div className="eq-resuelto" key={a.id}>{a.titulo}{a.solucion && <div className="small muted">{a.solucion}</div>}</div>)}{!r.resueltos.length && <span className="muted">Ninguno.</span>}</div>
+          <div className="eq-bl"><h3><Icon name={ICONO.asuntos} size={16} />Asuntos resueltos</h3>{r.resueltos.map((a) => <div className="eq-resuelto" key={a.id}>{a.titulo}{a.solucion && <div className="small muted">{a.solucion}</div>}<Chips vs={a.vinculos} texto={a.titulo} /></div>)}{!r.resueltos.length && <span className="muted">Ninguno.</span>}</div>
           {r.cascada && <div className="eq-bl"><h3><Icon name={ICONO.cascada} size={16} />Para contarle al resto</h3>{r.cascada}</div>}
           {r.grabacion && <div className="eq-it eq-envuelve"><Icon name={ICONO.repaso} size={16} /><span className="grow">Repaso de Claude<div className="small muted">{resumenRepaso(r.grabacion)}</div></span>{r.grabacion.mia && <button type="button" className="btn sm" aria-pressed={ver === 'repaso'} onClick={() => setVer(ver === 'repaso' ? null : 'repaso')}>Ver el repaso</button>}{r.grabacion.mia && r.grabacion.hay_texto && <button type="button" className="btn sm" aria-pressed={ver === 'texto'} onClick={() => setVer(ver === 'texto' ? null : 'texto')}>Ver lo que se habló</button>}</div>}
         </Panel>

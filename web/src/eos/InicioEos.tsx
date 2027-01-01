@@ -62,7 +62,7 @@ function TuParte({ e, hoy, hacer }: { e: Mio; hoy: string; hacer: Hacer }) {
       {e.todos.map((x) => <RenglonTodo key={x.id} x={x} hoy={hoy} hacer={hacer}><Recordar hacer={hacer} cosa="todos" x={x} conTexto /></RenglonTodo>)}
       {!cuantos && !e.todos.length && <Vacio>No te falta nada.</Vacio>}
       {e.pregunta && (e.contestada ? <div className="eq-it"><Icon name={ICONO.pregunta} size={18} /><span className="grow muted">{e.pregunta}</span><span className="small muted eq-con"><Icon name={ICONO.asuntos} size={14} />En Asuntos</span></div>
-        : <div className="eq-pregunta"><div className="eq-con"><Icon name={ICONO.pregunta} size={18} />{e.pregunta}</div><Agregar que="Opcional. Queda en Asuntos" onAgregar={(titulo) => hacer('POST', `/eos/equipos/${e.id}/asuntos`, { titulo, origen: 'pregunta' }, 'Quedó en Asuntos.')} /></div>)}
+        : <div className="eq-pregunta"><div className="eq-con"><Icon name={ICONO.pregunta} size={18} />{e.pregunta}</div><Agregar que="Opcional. Queda en Asuntos" cosa="asunto" hacer={hacer} onAgregar={(titulo, _, vinculos) => hacer('POST', `/eos/equipos/${e.id}/asuntos`, { titulo, origen: 'pregunta', vinculos }, 'Quedó en Asuntos.')} /></div>)}
     </Panel>
   );
 }
@@ -95,11 +95,11 @@ const QUE = [['asunto', 'Asunto', ICONO.asuntos], ['titular', 'Titular', ICONO.t
 const DICHO = { asunto: 'Quedó en Asuntos', titular: 'Quedó en Titulares', reconocimiento: 'Quedó para la reunión, y le avisa' };
 function Anotar({ es, hacer, personas }: { es: Mio[]; hacer: Hacer; personas: number[] }) {
   const [que, setQue] = useState<(typeof QUE)[number][0]>('asunto'), [id, setId] = useState(es[0].id), e = es.find((x) => x.id === id) ?? es[0];
-  const sumar = (texto: string, para_id: number | null) => hacer('POST', `/eos/equipos/${e.id}/${que === 'asunto' ? 'asuntos' : 'titulares'}`, que === 'asunto' ? { titulo: texto } : { tipo: que, texto, ...(para_id ? { para_id } : {}) }, `${DICHO[que]}${es.length > 1 ? `, en ${e.nombre}` : ''}.`);
+  const sumar = (texto: string, para_id: number | null, vinculos: unknown[]) => hacer('POST', `/eos/equipos/${e.id}/${que === 'asunto' ? 'asuntos' : 'titulares'}`, que === 'asunto' ? { titulo: texto, vinculos } : { tipo: que, texto, vinculos, ...(para_id ? { para_id } : {}) }, `${DICHO[que]}${es.length > 1 ? `, en ${e.nombre}` : ''}.`);
   return (
     <Panel icono={ICONO.mano} titulo="Anotar algo" ayuda="Para no esperar a la reunión" acciones={es.length > 1 && <Select className="input eq-persona" value={e.id} onChange={(ev) => setId(Number(ev.target.value))} aria-label="Para qué reunión">{es.map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}</Select>}>
       <div className="eq-it"><Seg ops={QUE} value={que} onChange={setQue} label="Qué es" /></div>
-      <Agregar key={que} que={que === 'reconocimiento' ? 'Por qué' : que === 'titular' ? 'En una línea' : 'Qué hay que resolver'} personas={que === 'reconocimiento' ? personas : undefined} onAgregar={sumar} />
+      <Agregar key={que} que={que === 'reconocimiento' ? 'Por qué' : que === 'titular' ? 'En una línea' : 'Qué hay que resolver'} personas={que === 'reconocimiento' ? personas : undefined} cosa={que === 'asunto' ? 'asunto' : 'titular'} hacer={hacer} onAgregar={sumar} />
     </Panel>
   );
 }

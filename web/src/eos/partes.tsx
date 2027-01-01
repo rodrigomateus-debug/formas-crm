@@ -7,7 +7,9 @@ import { Cargando, http, Icon, useAsync, useToast } from '../lib';
 import { escribirNumero, leerNumero } from '../numeros';
 import { Select } from '../Select';
 import { DIAS_AMARILLA, DIAS_TODO, enMeta, esperadoHoy, sumarDias, type EstadoRoca } from '../../../src/eosReglas';
+import type { CosaEos } from '../../../src/eosLinks';
 import { ICONO, Ico } from './iconos';
+import { BotonArchivo, CampoVinculos, Chips, Editar, paraMandar, subir, usePendientes, useSoltarArchivos, useVinculos, VinculosGrandes, type Vinculo } from './vinculos';
 import { cuando, diaMes, dm, usePersonas, verMeta, verValor, type Asunto, type Eos, type Hacer, type Numero, type Roca, type Titular, type Todo, type Uno as Tema } from './datos';
 
 // Las partes de EOS (docs/EOS.md): tablero, rocas, asuntos, to-dos, uno a uno y titulares. Son las mismas en la pantalla del
@@ -32,21 +34,24 @@ export function ElegirPersona({ ids, value, onChange, label, vacio, className = 
   );
 }
 
-// Un renglón para sumar algo a la lista: se escribe y Enter. `personas`: además, de quién es o para quién.
-export function Agregar({ que, personas, inicial = null, antes, onAgregar }: { que: string; personas?: number[]; inicial?: number | null; antes?: ReactNode; onAgregar: (texto: string, persona: number | null) => Promise<unknown> }) {
-  const [texto, setTexto] = useState(''), [quien, setQuien] = useState<number | null>(inicial), [va, setVa] = useState(false);
+// Un renglón para sumar algo a la lista: se escribe y Enter. `personas`: además, de quién es o para quién. `cosa`: qué se anota, para
+// subirle los archivos. Con «/» se vincula una ficha, y se pueden pegar links y archivos (vinculos.tsx).
+export function Agregar({ que, personas, inicial = null, antes, cosa, hacer, onAgregar }: { que: string; personas?: number[]; inicial?: number | null; antes?: ReactNode; cosa: CosaEos; hacer: Hacer; onAgregar: (texto: string, persona: number | null, vinculos: unknown[]) => Promise<any> }) {
+  const [texto, setTexto] = useState(''), [quien, setQuien] = useState<number | null>(inicial), [va, setVa] = useState(false), { ps, sumar, archivos, chips, vaciar } = usePendientes(), { encima, props } = useSoltarArchivos(archivos);
   const mandar = async (e: FormEvent) => {
     e.preventDefault();
     if (!texto.trim() || va) return;
     setVa(true);
-    if (await onAgregar(texto.trim(), quien)) { setTexto(''); setQuien(inicial); }
+    const r = await onAgregar(texto.trim(), quien, paraMandar(ps));
+    if (r) { setTexto(''); setQuien(inicial); vaciar(); if (r.id) await subir(ps, cosa, r.id, hacer); }
     setVa(false);
   };
   return (
-    <form className={`eq-it eq-agregar${antes ? ' eq-dosrenglones' : ''}`} onSubmit={mandar}>
-      <input className="input grow" value={texto} onChange={(e) => setTexto(e.target.value)} placeholder={que} aria-label={que} maxLength={200} />
+    <form className={`eq-it eq-agregar${antes ? ' eq-dosrenglones' : ''}${ps.length ? ' eq-envuelve' : ''}${encima ? ' encima' : ''}`} onSubmit={mandar} {...props}>
+      <CampoVinculos que={que} texto={texto} onTexto={setTexto} onElegir={sumar} />
       {antes}{personas && <ElegirPersona ids={personas} value={quien} onChange={setQuien} label={antes ? 'La otra persona' : 'Persona'} />}
-      <BotonIcono icono="plus" titulo="Agregar" type="submit" className="eq-mas" disabled={va || !texto.trim()} />
+      <BotonArchivo onArchivos={archivos} /><BotonIcono icono="plus" titulo="Agregar" type="submit" className="eq-mas" disabled={va || !texto.trim()} />
+      {chips}
     </form>
   );
 }
@@ -103,29 +108,6 @@ export function Tablero({ t, reunion, abrir }: { t: Eos; reunion?: boolean; abri
     </div>
   );
 }
-export function DetalleNumero({ t, n, volver }: { t: Eos; n: Numero; volver: () => void }) {
-  const { nombre } = usePersonas(), va = enMeta(n.valores[0], n.meta, n.regla), vs = [...n.valores].reverse(), sem = [...t.semanas].reverse();
-  const W = 560, H = 130, ancho = W / vs.length, max = Math.max(...vs.map((v) => v ?? 0), n.meta ?? 0, 1) * 1.08, y = (v: number) => H - (Math.max(0, v) / max) * H;
-  return (
-    <>
-      <div className="row wrap eq-titulo"><button type="button" className="btn" onClick={volver} aria-label="Volver al tablero"><Icon name="chevron" size={14} />Tablero</button><h2>{n.nombre}</h2>
-        {n.valores[0] == null ? <span className="tag bad">Falta cargar</span> : va == null ? null : <span className={`tag ${va ? 'ok' : 'bad'}`}>{va ? 'En meta' : 'Fuera de meta'}</span>}
-        <span className="grow" /><AAsuntos t={t} origen="numero" id={n.id} titulo={`${n.nombre}: ${n.valores[0] == null ? 'falta cargar' : 'fuera de meta'}`} /></div>
-      <div className="eq-dos">
-        <Panel icono={ICONO.tablero} titulo="Últimas 13 semanas" nota={<span className="eq-con"><Ico name={ICONO.meta} dice="Meta" />{verMeta(n)}</span>}>
-          <div className="panel-body"><svg viewBox={`0 0 ${W} ${H + 20}`} className="eq-barras" role="img" aria-label={`${n.nombre}: ${vs.map((v, i) => `semana del ${dm(sem[i])}, ${v == null ? 'sin dato' : verValor(v, n.unidad)}`).join('; ')}`}>
-            {vs.map((v, i) => v != null && <rect key={sem[i]} x={i * ancho + 5} width={ancho - 10} y={Math.min(y(v), H - 2)} height={Math.max(2, H - y(v))} rx="3" className={enMeta(v, n.meta, n.regla) === false ? 'mal' : ''}><title>{`Semana del ${dm(sem[i])}: ${verValor(v, n.unidad)}`}</title></rect>)}
-            {n.meta != null && <line x1="0" x2={W} y1={y(n.meta)} y2={y(n.meta)} />}
-            {[0, 6, 12].map((i) => <text key={i} x={i * ancho + ancho / 2} y={H + 15} textAnchor="middle">{dm(sem[i])}</text>)}
-          </svg></div>
-        </Panel>
-        <Panel icono={n.fuente ? ICONO.solo : ICONO.mano} titulo={n.fuente ? 'Se carga solo' : 'Se carga a mano'}>
-          <div className="eq-it"><Foto id={n.duenio_id} /><span className="grow">{n.duenio_id ? nombre(n.duenio_id) : 'Falta elegir quién'}<div className="small muted">{n.fuente ? 'Los lunes a las 9, con lo que hay en el Hub.' : 'Antes de cada reunión.'}</div></span></div>
-        </Panel>
-      </div>
-    </>
-  );
-}
 
 // ---------- Rocas ----------
 
@@ -146,6 +128,7 @@ export function LineaRoca({ t, r, abrir, a, accion, elegida }: { t: Pick<Eos, 'h
           <div className={`eq-barra${r.va === 'fuera' ? ' mal' : ''}`}><i style={{ width: `${pct(r.valor)}%` }} />{toca != null && <u style={{ left: `${pct(toca)}%` }} />}</div>
         </> : <div className="small muted">{r.hitos.length ? <>{r.hitos.filter((h) => h.hecho_at).length} de {r.hitos.length} hitos. {sigue ? <>{vencido ? <b className="eq-mal">Vencido</b> : 'Sigue'}: {sigue.titulo}, {diaMes(sigue.vence)}</> : 'Todo hecho'}</> : 'Sin hitos'}</div>}
         {r.riesgo && abierta(r) && <div className="small eq-aviso eq-con"><Ico name={ICONO.riesgo} dice="En riesgo" />{r.riesgo}</div>}
+        {!abrir && <Chips vs={r.vinculos} texto={r.titulo} />}
       </div>
       <div className="eq-der"><span className={`tag ${VA[r.va][0]}`}>{VA[r.va][1]}</span>{abrir ? <span className="small muted eq-con"><Ico name="calendar" dice="Vence" />{diaMes(r.vence)}</span> : accion}</div>
     </div>
@@ -201,6 +184,7 @@ function DetalleRoca({ t, r, editar }: { t: Eos; r: Roca; editar: () => void }) 
         : <div className="eq-bl"><h3><Icon name={ICONO.hitos} size={15} />Hitos</h3>{!r.hitos.length && <span className="muted">Sin hitos, el estado sale solo de la fecha.</span>}{r.hitos.map((h) => (
           <div className="row eq-hito" key={h.id}><button type="button" className={`check-round${h.hecho_at ? ' on' : ''}`} disabled={!r.edita} aria-pressed={!!h.hecho_at} aria-label={`${h.titulo}: ${h.hecho_at ? 'hecho' : 'marcar hecho'}`} onClick={() => t.hacer('PATCH', `/eos/hitos/${h.id}`, { hecho: !h.hecho_at })}>{h.hecho_at && <Icon name="check" size={12} />}</button>
             <span className={`grow${h.hecho_at ? ' eq-hecho' : ''}`}>{h.titulo}</span><span className={`small ${!h.hecho_at && h.vence < t.hoy ? 'eq-mal' : 'muted'}`}>{diaMes(h.vence)}</span>{r.duenio_id === yo && abierta(r) && <Recordar hacer={t.hacer} cosa="hitos" x={h} />}</div>))}</div>}
+      {(!!r.vinculos?.length || (r.edita && abierta(r))) && <div className="eq-bl"><h3><Icon name={ICONO.vincular} size={15} />Vinculado</h3>{r.edita && abierta(r) ? <Editar cosa="roca" id={r.id} vs={r.vinculos ?? []} hacer={t.hacer} /> : <Chips vs={r.vinculos} />}</div>}
       {abierta(r) && <div className="eq-bl">
         {r.riesgo && <p className="eq-aviso eq-con"><Ico name={ICONO.riesgo} dice="En riesgo" /><span>{r.riesgo}</span> {r.edita && <button type="button" className="btn ghost sm" onClick={() => cambiar({ riesgo: '' })}>Ya no</button>}</p>}
         {r.va === 'fuera' || r.va === 'riesgo' ? <AAsuntos t={t} origen="roca" id={r.id} titulo={r.titulo} />
@@ -235,12 +219,12 @@ export function Rocas({ t, reunion, inicial = null }: { t: Eos; reunion?: boolea
 
 export function Todos({ t, solo }: { t: Eos; solo?: 'nuevos' }) {
   const { yo } = usePersonas();
-  const lista = solo ? t.todos.filter((x) => x.reunion_id && x.reunion_id === t.reunion?.id) : t.todos, crear = (titulo: string, duenio_id: number | null) => t.hacer('POST', `/eos/equipos/${t.equipo.id}/todos`, { titulo, duenio_id: duenio_id ?? yo });
+  const lista = solo ? t.todos.filter((x) => x.reunion_id && x.reunion_id === t.reunion?.id) : t.todos, crear = (titulo: string, duenio_id: number | null, vinculos: unknown[]) => t.hacer('POST', `/eos/equipos/${t.equipo.id}/todos`, { titulo, duenio_id: duenio_id ?? yo, vinculos });
   return (
     <Panel icono={ICONO.todos} titulo={solo ? 'To-dos de hoy' : 'To-dos'} nota={solo ? (lista.length ? `${lista.length}` : '') : `${lista.filter((x) => x.hecho_at).length} de ${lista.length} hechos`}>
       {lista.map((x) => <LineaTodo key={x.id} t={t} id={x.id} />)}
       {!lista.length && <Vacio>{solo ? 'En esta reunión no quedaron to-dos nuevos.' : 'No hay to-dos pendientes.'}</Vacio>}
-      <Agregar que={`Agregar un to-do, vence en ${DIAS_TODO} días`} personas={t.miembros} inicial={yo} onAgregar={crear} />
+      <Agregar que={`Agregar un to-do, vence en ${DIAS_TODO} días`} personas={t.miembros} inicial={yo} cosa="todo" hacer={t.hacer} onAgregar={crear} />
     </Panel>
   );
 }
@@ -259,38 +243,43 @@ export const Tilde = ({ hecho, titulo, puede = true, onClick }: { hecho: boolean
   <button type="button" className={`check-round${hecho ? ' on' : ''}`} disabled={!puede} aria-pressed={hecho} aria-label={`${titulo}: ${hecho ? 'hecho' : 'marcar hecho'}`} onClick={onClick}>{hecho && <Icon name="check" size={12} />}</button>
 );
 // Un to-do: igual en el equipo, en la reunión y en el Inicio. `children`: lo que se suma al final.
-export function RenglonTodo({ x, hoy, hacer, children }: { x: Todo; hoy: string; hacer: Hacer; children?: ReactNode }) {
-  const vencido = !x.hecho_at && x.vence < hoy;
+export function RenglonTodo({ x, hoy, hacer, arriba, children }: { x: Todo; hoy: string; hacer: Hacer; arriba?: Vinculo[]; children?: ReactNode }) {
+  const vencido = !x.hecho_at && x.vence < hoy, v = useVinculos({ cosa: 'todo', id: x.id, vs: x.vinculos, texto: x.titulo, hacer, puede: !x.hecho_at, arriba });
   return (
+    <>
     <div className="eq-it">
       <Tilde hecho={!!x.hecho_at} titulo={x.titulo} onClick={() => hacer('PATCH', `/eos/todos/${x.id}`, { hecho: !x.hecho_at })} />
-      <span className={`grow${x.hecho_at ? ' eq-hecho' : ''}`}>{x.titulo}</span>
-      <SelectorFecha className={`btn ghost sm${vencido ? ' danger' : ''}`} label={`Cuándo vence «${x.titulo}»${vencido ? ', vencido' : ''}`} title={vencido ? 'Vencido' : 'Vence'} valor={x.vence} onElegir={(vence) => vence && void hacer('PATCH', `/eos/todos/${x.id}`, { vence })}>{vencido && <Icon name="alert" size={14} />}{diaMes(x.vence)}</SelectorFecha>
+      <div className="grow"><span className={x.hecho_at ? 'eq-hecho' : ''}>{x.titulo}</span>{v.chips}</div>
+      {v.boton}<SelectorFecha className={`btn ghost sm${vencido ? ' danger' : ''}`} label={`Cuándo vence «${x.titulo}»${vencido ? ', vencido' : ''}`} title={vencido ? 'Vencido' : 'Vence'} valor={x.vence} onElegir={(vence) => vence && void hacer('PATCH', `/eos/todos/${x.id}`, { vence })}>{vencido && <Icon name="alert" size={14} />}{diaMes(x.vence)}</SelectorFecha>
       {children}
     </div>
+    {v.edicion}
+    </>
   );
 }
-export function LineaTodo({ t, id }: { t: Eos; id: number }) {
+export function LineaTodo({ t, id, arriba }: { t: Eos; id: number; arriba?: Vinculo[] }) {
   const x = t.todos.find((y) => y.id === id), { yo } = usePersonas();
   if (!x) return null;
-  return <RenglonTodo x={x} hoy={t.hoy} hacer={t.hacer}>{x.duenio_id === yo && <Recordar hacer={t.hacer} cosa="todos" x={x} />}<Foto id={x.duenio_id} /><Borrar t={t} ruta="todos" id={x.id} de={null} que="este to-do" /></RenglonTodo>;
+  return <RenglonTodo x={x} hoy={t.hoy} hacer={t.hacer} arriba={arriba}>{x.duenio_id === yo && <Recordar hacer={t.hacer} cosa="todos" x={x} />}<Foto id={x.duenio_id} /><Borrar t={t} ruta="todos" id={x.id} de={null} que="este to-do" /></RenglonTodo>;
 }
 
 // Un tema de a dos. Lo agenda cualquiera de los dos; los demás ven cuándo es.
 export function RenglonUno({ x, ahora, hacer, equipo }: { x: Tema; ahora: string; hacer: Hacer; equipo?: string }) {
   const { yo, nombre } = usePersonas(), [abierto, setAbierto] = useState(false);
   const dias = Math.floor((Date.parse(ahora) - Date.parse(x.created_at)) / 86_400_000), amarilla = dias >= DIAS_AMARILLA, mio = x.a_id === yo || x.b_id === yo;
+  const v = useVinculos({ cosa: 'uno', id: x.id, vs: x.vinculos, texto: x.titulo, hacer });
   const va = x.agendado_at && Date.parse(x.agendado_at) > Date.parse(ahora) ? x.agendado_at : null, hace = dias >= 7 ? (amarilla ? `${Math.floor(dias / 7)} semanas sin resolverse` : 'Una semana') : '';
   return (
     <>
       <div className="eq-it">
         {amarilla && <span className="eq-tarjeta" role="img" aria-label="Tarjeta amarilla" title="Tarjeta amarilla: dos semanas o más sin resolverse" />}
-        <div className="grow">{x.titulo}{(hace || equipo) && <div className={`small ${amarilla ? 'eq-aviso' : 'muted'}`}>{[hace, equipo].filter(Boolean).join(', ')}</div>}</div>
-        <span className="row" title={`${nombre(x.a_id)} y ${nombre(x.b_id)}`}><Foto id={x.a_id} /><Foto id={x.b_id} /></span>
+        <div className="grow">{x.titulo}{(hace || equipo) && <div className={`small ${amarilla ? 'eq-aviso' : 'muted'}`}>{[hace, equipo].filter(Boolean).join(', ')}</div>}{v.chips}</div>
+        {v.boton}<span className="row" title={`${nombre(x.a_id)} y ${nombre(x.b_id)}`}><Foto id={x.a_id} /><Foto id={x.b_id} /></span>
         {va && (x.agendado_url && mio ? <a className="tag ok sin-punto" href={x.agendado_url} target="_blank" rel="noreferrer" title="Ver en Google Calendar"><Icon name={ICONO.agendar} size={13} />{cuando(va)}</a> : <span className="tag ok sin-punto"><Icon name={ICONO.agendar} size={13} />{cuando(va)}</span>)}
         {mio && <button type="button" className={`btn sm${va ? ' ghost' : ''}`} aria-expanded={abierto} onClick={() => setAbierto(!abierto)}>{!va && <Icon name={ICONO.agendar} size={14} />}{va ? 'Cambiar' : 'Agendar'}</button>}
         <BotonIcono icono="check" titulo="Ya lo hablaron" chico onClick={() => hacer('PATCH', `/eos/uno/${x.id}`, { resuelto: true }, 'Uno a uno resuelto.')} />
       </div>
+      {v.edicion}
       {abierto && mio && <Horarios x={x} hacer={hacer} listo={() => setAbierto(false)} />}
     </>
   );
@@ -323,7 +312,7 @@ export function Uno({ t }: { t: Eos }) {
     <Panel icono={ICONO.uno} titulo="Uno a uno" ayuda="Temas que se resuelven de a dos, fuera de la reunión">
       {t.uno.map((x) => <RenglonUno key={x.id} x={x} ahora={t.ahora} hacer={t.hacer} />)}
       {!t.uno.length && <Vacio>No hay temas pendientes de a dos.</Vacio>}
-      <Agregar que="Tema para verlo de a dos" antes={<><ElegirPersona ids={t.miembros} value={a} onChange={setA} label="Una persona" /><span className="muted">con</span></>} personas={t.miembros.filter((id) => id !== a)} onAgregar={(titulo, b_id) => t.hacer('POST', `/eos/equipos/${t.equipo.id}/uno`, { titulo, a_id: a, b_id })} />
+      <Agregar que="Tema para verlo de a dos" antes={<><ElegirPersona ids={t.miembros} value={a} onChange={setA} label="Una persona" /><span className="muted">con</span></>} personas={t.miembros.filter((id) => id !== a)} cosa="uno" hacer={t.hacer} onAgregar={(titulo, b_id, vinculos) => t.hacer('POST', `/eos/equipos/${t.equipo.id}/uno`, { titulo, a_id: a, b_id, vinculos })} />
     </Panel>
   );
 }
@@ -331,40 +320,48 @@ export function Uno({ t }: { t: Eos }) {
 // ---------- Asuntos ----------
 
 const DE_DONDE: Record<string, [string, string]> = { numero: [ICONO.tablero, 'Del tablero'], roca: [ICONO.rocas, 'De una roca'], titular: [ICONO.titulares, 'De un titular'], uno: [ICONO.uno, 'De un uno a uno'], nota: [ICONO.nota, 'De la nota'], pregunta: [ICONO.pregunta, 'De la pregunta de la semana'] };
-export function Asuntos({ t, reunion }: { t: Eos; reunion?: boolean }) {
-  const [plazo, setPlazo] = useState<Asunto['plazo']>('semana');
-  const suyos = t.asuntos.filter((a) => a.plazo === plazo), tratando = reunion ? t.reunion?.asunto_id : null, maneja = reunion && t.conduce;
-  const votar = (a: Asunto) => (maneja ? t.hacer('PATCH', `/eos/asuntos/${a.id}`, { votos_sala: a.votos_sala + 1 }) : t.hacer('PUT', `/eos/asuntos/${a.id}/voto`, { voto: !a.mi_voto }));
+function FilaAsunto({ t, a, reunion }: { t: Eos; a: Asunto; reunion?: boolean }) {
+  const tratando = reunion ? t.reunion?.asunto_id : null, maneja = reunion && t.conduce, v = useVinculos({ cosa: 'asunto', id: a.id, vs: a.vinculos, texto: a.titulo, hacer: t.hacer });
+  const votar = (x: Asunto) => (maneja ? t.hacer('PATCH', `/eos/asuntos/${x.id}`, { votos_sala: x.votos_sala + 1 }) : t.hacer('PUT', `/eos/asuntos/${x.id}/voto`, { voto: !x.mi_voto }));
   return (
-    <Panel icono={ICONO.asuntos} titulo="Asuntos" ayuda={plazo === 'semana' ? 'Primero los más votados' : 'Se tratan en la trimestral'} acciones={<div className="seg" role="group" aria-label="Qué asuntos">{([['semana', 'Semana'], ['trimestre', 'Trimestre']] as const).map(([k, n]) => <button key={k} type="button" className={plazo === k ? 'on' : ''} aria-pressed={plazo === k} onClick={() => setPlazo(k)}>{n}</button>)}</div>}>
-      {suyos.map((a) => (
-        <div className={`eq-it${a.id === tratando ? ' elegida' : ''}`} key={a.id}>
-          {plazo === 'semana' && !a.resuelto_at && <span className="row eq-votos">
+    <>
+        <div className={`eq-it${a.id === tratando ? ' elegida' : ''}`}>
+          {a.plazo === 'semana' && !a.resuelto_at && <span className="row eq-votos">
             <button type="button" className={`btn sm${!maneja && a.mi_voto ? ' eq-voto' : ''}`} aria-pressed={maneja ? undefined : a.mi_voto} title={maneja ? 'Sumar un voto de la sala' : a.mi_voto ? 'Sacar mi voto' : 'Votar'} aria-label={`${maneja ? 'Sumar un voto' : 'Votar'}, tiene ${a.votos}`} onClick={() => votar(a)}><Icon name="up" size={14} />{a.votos}</button>
             {maneja && a.votos_sala > 0 && <button type="button" className="btn ghost sm" title="Sacar un voto de la sala" aria-label="Sacar un voto" onClick={() => t.hacer('PATCH', `/eos/asuntos/${a.id}`, { votos_sala: a.votos_sala - 1 })}>−</button>}
           </span>}
-          <div className="grow">{maneja && !a.resuelto_at && plazo === 'semana' ? <button type="button" className="eq-lk" aria-pressed={a.id === tratando} onClick={() => t.hacer('PATCH', `/eos/reuniones/${t.reunion!.id}`, { asunto_id: a.id })}>{a.titulo}</button> : <span className={a.resuelto_at ? 'eq-hecho' : 'eq-fuerte'}>{a.titulo}</span>}
+          <div className="grow">{maneja && !a.resuelto_at && a.plazo === 'semana' ? <button type="button" className="eq-lk" aria-pressed={a.id === tratando} onClick={() => t.hacer('PATCH', `/eos/reuniones/${t.reunion!.id}`, { asunto_id: a.id })}>{a.titulo}</button> : <span className={a.resuelto_at ? 'eq-hecho' : 'eq-fuerte'}>{a.titulo}</span>}
             {a.resuelto_at ? <div className="small muted eq-con"><Icon name="check" size={13} />Resuelto</div> : DE_DONDE[a.origen ?? ''] && <div className="small muted eq-con"><Icon name={DE_DONDE[a.origen!][0]} size={13} />{DE_DONDE[a.origen!][1]}</div>}
-            {!reunion && a.detalle && <div className="small">{a.detalle}</div>}</div>
-          {plazo === 'trimestre' && <button type="button" className="btn sm" onClick={() => t.hacer('PATCH', `/eos/asuntos/${a.id}`, { plazo: 'semana' }, 'Pasó a los de la semana.')}>Tratar esta semana</button>}
-          <Foto id={a.de_id} />{!reunion && <Borrar t={t} ruta="asuntos" id={a.id} de={a.de_id} que="este asunto" />}
+            {!reunion && a.detalle && <div className="small">{a.detalle}</div>}{v.chips}</div>
+          {a.plazo === 'trimestre' && <button type="button" className="btn sm" onClick={() => t.hacer('PATCH', `/eos/asuntos/${a.id}`, { plazo: 'semana' }, 'Pasó a los de la semana.')}>Tratar esta semana</button>}
+          {!reunion && !a.resuelto_at && v.boton}<Foto id={a.de_id} />{!reunion && <Borrar t={t} ruta="asuntos" id={a.id} de={a.de_id} que="este asunto" />}
         </div>
-      ))}
+        {v.edicion}
+    </>
+  );
+}
+export function Asuntos({ t, reunion }: { t: Eos; reunion?: boolean }) {
+  const [plazo, setPlazo] = useState<Asunto['plazo']>('semana');
+  const suyos = t.asuntos.filter((a) => a.plazo === plazo);
+  return (
+    <Panel icono={ICONO.asuntos} titulo="Asuntos" ayuda={plazo === 'semana' ? 'Primero los más votados' : 'Se tratan en la trimestral'} acciones={<div className="seg" role="group" aria-label="Qué asuntos">{([['semana', 'Semana'], ['trimestre', 'Trimestre']] as const).map(([k, n]) => <button key={k} type="button" className={plazo === k ? 'on' : ''} aria-pressed={plazo === k} onClick={() => setPlazo(k)}>{n}</button>)}</div>}>
+      {suyos.map((a) => <FilaAsunto key={a.id} t={t} a={a} reunion={reunion} />)}
       {!suyos.length && <Vacio>{plazo === 'semana' ? 'No hay asuntos pendientes.' : 'No hay asuntos para el trimestre.'}</Vacio>}
-      <Agregar que="Sumar un asunto" onAgregar={(titulo) => t.hacer('POST', `/eos/equipos/${t.equipo.id}/asuntos`, { titulo, plazo })} />
+      <Agregar que="Sumar un asunto" cosa="asunto" hacer={t.hacer} onAgregar={(titulo, _, vinculos) => t.hacer('POST', `/eos/equipos/${t.equipo.id}/asuntos`, { titulo, plazo, vinculos })} />
     </Panel>
   );
 }
 // El que se está tratando: qué se resolvió y quién hace qué.
 export function AsuntoAbierto({ t, a, tiempo }: { t: Eos; a: Asunto; tiempo: ReactNode }) {
-  const { yo } = usePersonas(), [sol, setSol] = useState(a.solucion ?? '');
+  const { yo } = usePersonas(), [sol, setSol] = useState(a.solucion ?? ''), v = useVinculos({ cosa: 'asunto', id: a.id, vs: a.vinculos, texto: a.titulo, hacer: t.hacer });
   useEffect(() => { setSol(a.solucion ?? ''); }, [a.id]);   // eslint-disable-line react-hooks/exhaustive-deps
   const cambio = sol.trim() !== (a.solucion ?? '').trim(), guardar = () => (cambio ? t.hacer('PATCH', `/eos/asuntos/${a.id}`, { solucion: sol.trim() }) : Promise.resolve(true)), suyos = t.todos.filter((x) => x.asunto_id === a.id);
   return (
-    <Panel icono={ICONO.asuntos} titulo={a.titulo} acciones={tiempo}>
+    <Panel icono={ICONO.asuntos} titulo={a.titulo} acciones={<>{tiempo}{v.boton}</>}>
+      {v.edicion || <VinculosGrandes vs={a.vinculos ?? []} />}
       <div className="eq-bl">{a.detalle && <p className="muted">{a.detalle}</p>}<label className="field">Solución<textarea className="input" rows={2} value={sol} onChange={(e) => setSol(e.target.value)} onBlur={() => void guardar()} placeholder="Qué se decidió" /></label></div>
-      {suyos.map((x) => <LineaTodo key={x.id} t={t} id={x.id} />)}
-      <Agregar que="Quién hace qué" personas={t.miembros} inicial={yo} onAgregar={(titulo, duenio_id) => t.hacer('POST', `/eos/equipos/${t.equipo.id}/todos`, { titulo, duenio_id: duenio_id ?? yo, asunto_id: a.id })} />
+      {suyos.map((x) => <LineaTodo key={x.id} t={t} id={x.id} arriba={a.vinculos} />)}
+      <Agregar que="Quién hace qué" personas={t.miembros} inicial={yo} cosa="todo" hacer={t.hacer} onAgregar={(titulo, duenio_id, vinculos) => t.hacer('POST', `/eos/equipos/${t.equipo.id}/todos`, { titulo, duenio_id: duenio_id ?? yo, asunto_id: a.id, vinculos })} />
       <div className="eq-it eq-fin"><button type="button" className="btn" onClick={() => t.hacer('PATCH', `/eos/asuntos/${a.id}`, { plazo: 'trimestre', solucion: sol.trim() }, 'Quedó para la trimestral.')}>Dejar para el trimestre</button>
         <button type="button" className="btn primary" onClick={() => t.hacer('PATCH', `/eos/asuntos/${a.id}`, { solucion: sol.trim(), resuelto: true })}><Icon name="check" size={16} />Resuelto, el que sigue</button></div>
     </Panel>
@@ -373,21 +370,21 @@ export function AsuntoAbierto({ t, a, tiempo }: { t: Eos; a: Asunto; tiempo: Rea
 
 // ---------- Titulares, buenas noticias y reconocimientos ----------
 
-const sumarTitular = (t: Eos, tipo: string) => (texto: string, para_id: number | null) => t.hacer('POST', `/eos/equipos/${t.equipo.id}/titulares`, { tipo, texto, ...(para_id ? { para_id } : {}) });
+const sumarTitular = (t: Eos, tipo: string) => (texto: string, para_id: number | null, vinculos: unknown[]) => t.hacer('POST', `/eos/equipos/${t.equipo.id}/titulares`, { tipo, texto, vinculos, ...(para_id ? { para_id } : {}) });
 function LineaTitular({ t, x, asuntos }: { t: Eos; x: Titular; asuntos?: boolean }) {
-  const { nombre } = usePersonas();
-  return <div className="eq-it"><Foto id={x.tipo === 'reconocimiento' ? x.para_id : x.de_id} /><div className="grow">{x.tipo === 'reconocimiento' && <b>{nombre(x.para_id)}: </b>}{x.texto}{x.tipo === 'cascada' ? <div className="small muted eq-con"><Ico name={ICONO.cascada} dice="Lo contó" size={13} />{x.de_equipo ?? 'Otro equipo'}</div> : x.tipo === 'reconocimiento' && <div className="small muted">De {nombre(x.de_id)}</div>}</div>
-    {asuntos && <AAsuntos t={t} origen="titular" id={x.id} titulo={x.texto} />}<Borrar t={t} ruta="titulares" id={x.id} de={x.de_id} que="este titular" /></div>;
+  const { nombre } = usePersonas(), v = useVinculos({ cosa: 'titular', id: x.id, vs: x.vinculos, texto: x.texto, hacer: t.hacer });
+  return <><div className="eq-it"><Foto id={x.tipo === 'reconocimiento' ? x.para_id : x.de_id} /><div className="grow">{x.tipo === 'reconocimiento' && <b>{nombre(x.para_id)}: </b>}{x.texto}{x.tipo === 'cascada' ? <div className="small muted eq-con"><Ico name={ICONO.cascada} dice="Lo contó" size={13} />{x.de_equipo ?? 'Otro equipo'}</div> : x.tipo === 'reconocimiento' && <div className="small muted">De {nombre(x.de_id)}</div>}{v.chips}</div>
+    {v.boton}{asuntos && <AAsuntos t={t} origen="titular" id={x.id} titulo={x.texto} />}<Borrar t={t} ruta="titulares" id={x.id} de={x.de_id} que="este titular" /></div>{v.edicion}</>;
 }
 export function Titulares({ t }: { t: Eos }) {
   const lista = t.titulares.filter((x) => x.tipo === 'titular' || x.tipo === 'cascada');
-  return <Panel icono={ICONO.titulares} titulo="Titulares" ayuda="Clientes, equipo y proveedores, en una línea">{lista.map((x) => <LineaTitular key={x.id} t={t} x={x} asuntos />)}{!lista.length && <Vacio>Todavía no hay titulares para esta reunión.</Vacio>}<Agregar que="Agregar un titular" onAgregar={sumarTitular(t, 'titular')} /></Panel>;
+  return <Panel icono={ICONO.titulares} titulo="Titulares" ayuda="Clientes, equipo y proveedores, en una línea">{lista.map((x) => <LineaTitular key={x.id} t={t} x={x} asuntos />)}{!lista.length && <Vacio>Todavía no hay titulares para esta reunión.</Vacio>}<Agregar que="Agregar un titular" cosa="titular" hacer={t.hacer} onAgregar={sumarTitular(t, 'titular')} /></Panel>;
 }
 export function Noticias({ t }: { t: Eos }) {
   const lista = t.titulares.filter((x) => x.tipo === 'noticia');
-  return <Panel icono={ICONO.noticias} titulo="Buenas noticias" ayuda="Una cada uno, personal o del trabajo">{lista.map((x) => <LineaTitular key={x.id} t={t} x={x} />)}{!lista.length && <Vacio>Una cada uno, personal o del trabajo.</Vacio>}<Agregar que="Agregar una buena noticia" onAgregar={sumarTitular(t, 'noticia')} /></Panel>;
+  return <Panel icono={ICONO.noticias} titulo="Buenas noticias" ayuda="Una cada uno, personal o del trabajo">{lista.map((x) => <LineaTitular key={x.id} t={t} x={x} />)}{!lista.length && <Vacio>Una cada uno, personal o del trabajo.</Vacio>}<Agregar que="Agregar una buena noticia" cosa="titular" hacer={t.hacer} onAgregar={sumarTitular(t, 'noticia')} /></Panel>;
 }
 export function Reconocimientos({ t }: { t: Eos }) {
   const { pueden, yo } = usePersonas(), lista = t.titulares.filter((x) => x.tipo === 'reconocimiento');
-  return <Panel icono={ICONO.reconocimientos} titulo="Reconocimientos" nota={<span className="eq-con"><Icon name="bell" size={13} />le avisa</span>} ayuda="Le llega un aviso a esa persona">{lista.map((x) => <LineaTitular key={x.id} t={t} x={x} />)}{!lista.length && <Vacio>A quién, y por qué. Puede ser de otro equipo.</Vacio>}<Agregar que="Por qué" personas={pueden.map((u) => u.id).filter((id) => id !== yo)} onAgregar={sumarTitular(t, 'reconocimiento')} /></Panel>;
+  return <Panel icono={ICONO.reconocimientos} titulo="Reconocimientos" nota={<span className="eq-con"><Icon name="bell" size={13} />le avisa</span>} ayuda="Le llega un aviso a esa persona">{lista.map((x) => <LineaTitular key={x.id} t={t} x={x} />)}{!lista.length && <Vacio>A quién, y por qué. Puede ser de otro equipo.</Vacio>}<Agregar que="Por qué" personas={pueden.map((u) => u.id).filter((id) => id !== yo)} cosa="titular" hacer={t.hacer} onAgregar={sumarTitular(t, 'reconocimiento')} /></Panel>;
 }

@@ -34,7 +34,7 @@ export async function detras(db: D1Database, user: User, n: { fuente: string | n
   const todos = await registrosDe(db, n.fuente!, n.fuente_unidad, semana), ven = await idsVisibles(db, user, todos.map((r) => r.id)), suyos = todos.filter((r) => ven.has(r.id));
   const etapa = suyos.some((r) => r.objeto === 'order') ? await etapasDePedido(db) : null, tiempo = n.fuente === 'entregas_a_tiempo', ventas = n.fuente!.startsWith('ventas_');
   const filas = suyos.map((r): Detras => ({ id: r.id, objeto: r.objeto, nombre: r.nombre || 'Sin nombre', url: `/${r.objeto === 'order' ? 'orders' : 'deals'}/${r.id}`, dia: r.dia, monto: r.monto, pactada: tiempo ? r.pactada : null, tarde: tiempo && !!r.pactada && r.dia > r.pactada,
-    detalle: [r.pdv && !r.nombre.includes(r.pdv) && `PDV ${r.pdv}`, r.objeto === 'order' ? etapa!(r.etapa, r.unidad) : r.etapa].filter(Boolean).join(' · ') || null, persona: r.persona }));
+    detalle: [r.pdv && !r.nombre.includes(r.pdv) && `PDV ${r.pdv}`, tiempo ? null : r.objeto === 'order' ? etapa!(r.etapa, r.unidad) : r.etapa].filter(Boolean).join(' · ') || null, persona: r.persona }));
   // Primero lo que explica el número: lo que llegó tarde, o lo más grande.
   filas.sort((a, b) => Number(b.tarde) - Number(a.tarde) || (ventas ? (b.monto ?? 0) - (a.monto ?? 0) : 0) || (b.dia ?? '').localeCompare(a.dia ?? '') || b.id - a.id);
   return { semana, filas: filas.slice(0, MAX), total: todos.length, ocultos: todos.length - suyos.length };

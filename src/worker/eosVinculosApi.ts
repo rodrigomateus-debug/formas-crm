@@ -7,7 +7,7 @@ import { archivoDeJson } from './encargoAdjuntos';
 import { guardar } from './eosCambios';
 import { detras } from './eosDetras';
 import { cuerpo, entrar, filaDe, misEquipos, type Cuerpo } from './eosEquipos';
-import { clave, leerNuevos, nombreCorto, poner, TABLA_DE, textoDeTarea, vinculosDe, type Nuevo, type Vinculo } from './eosVinculos';
+import { clave, leerNuevos, nombreCorto, plata, poner, TABLA_DE, textoDeTarea, vinculosDe, type Nuevo, type Vinculo } from './eosVinculos';
 import { searchRecords } from './records';
 import { COSAS, MAX_VINCULOS, type CosaEos } from '../eosLinks';
 
@@ -56,7 +56,7 @@ eosVinculosApi.get('/eos/buscar', async (c) => {
   return c.json({ encontrados: [
     ...por.flatMap((l, i) => l.map((r) => {
       const t = TIPOS[i], p = r.props, pdv = dato(p, 'pdv_finnegans');
-      return { tipo: 'registro', registro: r.id, objeto: t, nombre: r.name, detalle: String((t === 'order' ? pdv && !r.name.includes(String(pdv)) && `PDV ${pdv}` : t === 'contact' ? dato(p, 'company', 'email') : t === 'company' ? dato(p, 'domain') : '') || '') || null };
+      return { tipo: 'registro', registro: r.id, objeto: t, nombre: r.name, detalle: String((t === 'order' ? pdv && !r.name.includes(String(pdv)) && `PDV ${pdv}` : t === 'contact' ? dato(p, 'company', 'email') : t === 'company' ? dato(p, 'domain') : plata(p.amount)) || '') || null };
     })),
     ...docs.map((d) => ({ tipo: 'documento', documento: d.id, nombre: d.nombre, detalle: null })),
   ] });

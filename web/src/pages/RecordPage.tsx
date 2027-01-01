@@ -1,6 +1,7 @@
 import { BENEFICIO, esBeneficio } from '../beneficiosRegla';
 import { BeneficioDelPedido, type Beneficio } from './Beneficios';
 import { ChipBeneficio } from '../components';
+import { useEosFicha } from '../eos/Ficha';
 import { EMPRESA } from '../../../src/empresa';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ProductsCard } from './ProductosPedido';
@@ -298,6 +299,7 @@ function LeftPanel({ type, record, associations, onChange, produccion, soloVer }
   const keyProps = ((pipeKeys?.length ? pipeKeys : keyPropsFor(meta, type)).map((n) => propOf(meta, type, n)).filter(Boolean) as Property[])
     .filter((p) => !(type === 'deal' && p.name === 'link_a_darwin'));
   const [cfgKeys, setCfgKeys] = useState(false);
+  const eos = useEosFicha(record.id, record.name);
   return (
     <>
       <div className="rec-head">
@@ -358,7 +360,9 @@ function LeftPanel({ type, record, associations, onChange, produccion, soloVer }
               href={`https://claude.ai/new?q=${encodeURIComponent(`Prepará mi reunión con ${record.name} (${OBJECTS[type].single.toLowerCase()} ${record.id} de ${EMPRESA.hub}). Usá la herramienta preparar_reunion del conector ${EMPRESA.hub} y armame: un resumen corto de la relación, qué compró y cuándo, los temas abiertos, los riesgos (deuda vencida, si está en riesgo o perdido, pedidos atrasados), los próximos pasos y un borrador de mail de seguimiento en castellano rioplatense.`)}`}
               target="_blank" rel="noreferrer">Preparar reunión con Claude</a>
           )}
+          {eos.boton}
         </div>
+        {eos.panel}
       </div>
       <details className="prop-group" open>
         <summary>Acerca de {type === 'deal' ? 'este negocio' : type === 'company' ? 'esta empresa' : type === 'order' ? 'este pedido' : 'este contacto'}

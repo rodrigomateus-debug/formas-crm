@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { http, leerDeFondo, useAsync, useMeta, useToast, type User } from '../lib';
 import { verNumero } from '../numeros';
+import type { Vinculo } from './vinculos';
 import { diaAr, DIAS, diaSemana, horaAr, type Asiste, type EstadoRoca, type Reparto, type Rol } from '../../../src/eosReglas';
 
 // Lo que usan todas las pantallas de EOS (docs/EOS.md): los tipos de lo que contesta el servidor, el equipo abierto (que se
@@ -13,12 +14,13 @@ export interface Hito { id: number; roca_id: number; titulo: string; vence: stri
 export interface Roca {
   id: number; equipo_id: number; empresa: number; titulo: string; hecha_cuando: string | null; duenio_id: number | null; desde: string; vence: string; numero_id: number | null;
   num_desde: number | null; num_meta: number | null; estado: string; riesgo: string | null; hitos: Hito[]; valor: number | null; al: string | null; va: EstadoRoca; edita: boolean;
+  vinculos?: Vinculo[];
   unidad?: Numero['unidad'];   // en el Inicio, la de su número, que puede ser de otra persona
 }
-export interface Asunto { id: number; titulo: string; detalle: string | null; plazo: 'semana' | 'trimestre'; de_id: number | null; origen: string | null; origen_id: number | null; votos_sala: number; solucion: string | null; resuelto_at: string | null; reunion_id: number | null; created_at: string; votos: number; mi_voto: boolean }
-export interface Todo { id: number; titulo: string; duenio_id: number | null; vence: string; hecho_at: string | null; asunto_id: number | null; reunion_id: number | null; tarea_id: number | null }
-export interface Uno { id: number; titulo: string; a_id: number; b_id: number; created_at: string; agendado_at: string | null; agendado_url: string | null }
-export interface Titular { id: number; tipo: 'titular' | 'noticia' | 'reconocimiento' | 'cascada'; texto: string; de_id: number | null; para_id: number | null; de_equipo: string | null; created_at: string }
+export interface Asunto { vinculos?: Vinculo[]; id: number; titulo: string; detalle: string | null; plazo: 'semana' | 'trimestre'; de_id: number | null; origen: string | null; origen_id: number | null; votos_sala: number; solucion: string | null; resuelto_at: string | null; reunion_id: number | null; created_at: string; votos: number; mi_voto: boolean }
+export interface Todo { vinculos?: Vinculo[]; id: number; titulo: string; duenio_id: number | null; vence: string; hecho_at: string | null; asunto_id: number | null; reunion_id: number | null; tarea_id: number | null }
+export interface Uno { vinculos?: Vinculo[]; id: number; titulo: string; a_id: number; b_id: number; created_at: string; agendado_at: string | null; agendado_url: string | null }
+export interface Titular { vinculos?: Vinculo[]; id: number; tipo: 'titular' | 'noticia' | 'reconocimiento' | 'cascada'; texto: string; de_id: number | null; para_id: number | null; de_equipo: string | null; created_at: string }
 export interface Notas { esperan: number[]; cargaron: number[]; vistas: boolean; promedio: number | null; lista: Array<{ user_id: number; nota: number; motivo: string | null }> }
 export interface UnRol { rol: Rol; user_id: number; a_mano: number }
 export interface Resumen { numeros: [number, number]; todos: [number, number]; resueltos: number }

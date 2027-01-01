@@ -20,16 +20,17 @@ import { LogoEos } from './Logo';
 import { ICONO, Ico } from './iconos';
 import { PanelRoles, RolesArriba, RolesFila } from './Roles';
 import { LoHablado, Repaso } from './Repaso';
+import { Trimestre } from './Trimestre';
 import { Vision } from './Vision';
 import { MenuMas } from '../MenuMas';
 
 // EOS (docs/EOS.md): lo de cada equipo y su reunión semanal. Lo ve solo quien participa; quien está en varios cambia arriba.
 // Todo queda en la dirección (?e=equipo&t=pestaña), así se comparte y vuelve igual al recargar.
 
-const TABS = [['tablero', 'Tablero'], ['rocas', 'Rocas'], ['asuntos', 'Asuntos'], ['todos', 'To-dos'], ['titulares', 'Titulares'], ['responsables', 'Responsables'], ['personas', 'Personas'], ['vision', 'Visión'], ['procesos', WAY], ['reuniones', 'Reuniones'], ['configurar', 'Configurar']] as const;
+const TABS = [['tablero', 'Tablero'], ['rocas', 'Rocas'], ['asuntos', 'Asuntos'], ['todos', 'To-dos'], ['titulares', 'Titulares'], ['responsables', 'Responsables'], ['personas', 'Personas'], ['vision', 'Visión'], ['procesos', WAY], ['trimestre', 'Trimestre'], ['reuniones', 'Reuniones'], ['configurar', 'Configurar']] as const;
 type Tab = (typeof TABS)[number][0] | 'reunion';
 // Lo que cambia poco no se muestra mientras está vacío: se empieza con el «+» del final.
-const vacia = (t: Eos, k: string) => (k === 'responsables' || k === 'personas' ? !t.fijo.funciones.length : k === 'vision' ? !t.fijo.metas.length && !Object.values(t.fijo.vision ?? {}).some((x) => x?.length) : k === 'procesos' && !t.fijo.procesos.length);
+const vacia = (t: Eos, k: string) => (k === 'responsables' || k === 'personas' ? !t.fijo.funciones.length : k === 'vision' ? !t.fijo.metas.length && !Object.values(t.fijo.vision ?? {}).some((x) => x?.length) : k === 'trimestre' ? !t.rocas.length : k === 'procesos' && !t.fijo.procesos.length);
 
 export default function EosEquipoPage() {
   const { meta } = useMeta(), [q, setQ] = useSearchParams();
@@ -41,14 +42,14 @@ export default function EosEquipoPage() {
   if (!lista.equipos.length) return <div className="content"><div className="panel"><div className="empty">Todavía no participás de ninguna reunión de EOS.{meta.eos?.configura && <Link className="btn" to="/settings?tab=eos">Armar equipos</Link>}</div></div></div>;
   if (!t || t.equipo.id !== id) return <div className="content">{falla ? <><AvisoError mensaje={falla} reintentar={otra} /><button type="button" className="btn" onClick={() => ir({ e: null, t: null })}>Ir a mi equipo</button></> : <Cargando />}</div>;
   if (tab === 'reunion') return t.reunion ? <div className="content flush eq-lleno"><Sala key={t.reunion.id} t={t} r={t.reunion} terminada={() => ir({ t: 'reuniones' })} /></div> : <div className="content"><Arranque key={id} t={t} volver={() => ir({ t: null })} /></div>;
-  const tabs = TABS.filter(([k]) => (k !== 'configurar' || t.manda) && (k === tab || !vacia(t, k))), faltan = TABS.filter(([k]) => k !== 'personas' && !tabs.some(([x]) => x === k) && vacia(t, k)), ve = tabs.some(([k]) => k === tab) ? tab : 'tablero';
+  const tabs = TABS.filter(([k]) => (k !== 'configurar' || t.manda) && (k === tab || !vacia(t, k))), faltan = TABS.filter(([k]) => k !== 'personas' && k !== 'trimestre' && !tabs.some(([x]) => x === k) && vacia(t, k)), ve = tabs.some(([k]) => k === tab) ? tab : 'tablero';
   return (
     <div className="content">
       <div className="page-head eq-cabeza"><h1><LogoEos v={meta.eos?.logo ?? null} /><Beta de="eos" /></h1>
         {lista.equipos.length > 1 ? <div className="seg eq-equipos" role="group" aria-label="Reunión">{lista.equipos.map((e) => <button key={e.id} type="button" className={e.id === id ? 'on' : ''} aria-pressed={e.id === id} onClick={() => ir({ e: String(e.id), n: null })}>{e.nombre}</button>)}</div> : <h2>{t.equipo.nombre}</h2>}
         <span className="muted small eq-con"><Ico name={ICONO.reuniones} dice="La reunión es los" />{DIAS[t.equipo.dia]} {t.equipo.hora}</span><RolesArriba t={t} abrir={() => ir({ t: 'reuniones', n: null })} /><span className="grow" />
         <button type="button" className="btn primary" onClick={() => ir({ t: 'reunion' })}><Icon name={ICONO.empezar} size={16} />{t.reunion ? 'Entrar a la reunión' : 'Empezar la reunión'}</button></div>
-      <div className="tabs eq-tabs" role="tablist">{tabs.map(([k, n]) => <button key={k} type="button" role="tab" aria-selected={ve === k} className={`tab${ve === k ? ' on' : ''}`} onClick={() => ir({ t: k === 'tablero' ? null : k, n: null })}><Icon name={ICONO[k]} size={16} />{n}</button>)}
+      <div className="tabs eq-tabs" role="tablist">{tabs.map(([k, n]) => <button key={k} type="button" role="tab" aria-selected={ve === k} {...(k === 'configurar' ? { title: n, 'aria-label': n } : {})} className={`tab${ve === k ? ' on' : ''}`} onClick={() => ir({ t: k === 'tablero' ? null : k, n: null })}><Icon name={ICONO[k]} size={16} />{k !== 'configurar' && n}</button>)}
         {!!faltan.length && <MenuMas items={faltan.map(([k, n]) => ({ label: n, icon: ICONO[k], onClick: () => ir({ t: k, n: null }) }))} boton={{ className: 'tab add', title: 'Sumar una parte', contenido: <Icon name="plus" size={16} /> }} label="Sumar una parte" ancho={220} />}</div>
       <Pestana key={id} t={t} tab={ve} n={Number(q.get('n')) || null} abrir={(n) => ir({ n: n ? String(n) : null })} recargar={otra} />
     </div>
@@ -79,6 +80,7 @@ function Pestana({ t, tab, n, abrir, recargar }: { t: Eos; tab: Tab; n: number |
       {tab === 'personas' && <Personas t={t} recargar={recargar} />}
       {tab === 'vision' && <Vision t={t} />}
       {tab === 'procesos' && <Procesos t={t} inicial={n} />}
+      {tab === 'trimestre' && <Trimestre t={t} recargar={recargar} />}
       {tab === 'reuniones' && <Reuniones t={t} recargar={recargar} />}
       {tab === 'configurar' && t.manda && <Configurar t={t} recargar={recargar} />}
       {pie[tab] && <BarraPie total={pie[tab]} onRecargar={recargar} />}

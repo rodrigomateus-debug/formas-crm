@@ -109,11 +109,11 @@ test('Responsables, la Visión y The Formas Way los ve y los cambia solo quien p
 
 test('en Personas, cada uno ve solo los equipos en los que está; quien los arma, todos', async () => {
   const nuestros = (f) => f.equipos.lista.filter((q) => [eq, otro].includes(q.id)).map((q) => [q.id, q.manda, [...q.miembros].sort((a, b) => a - b)]);
-  const de = await fijo(ana), dos = await fijo(beto);
+  const de = await fijo(ana), dos = await fijo(beto), ids = (...us) => us.map((u) => u.id).sort((a, b) => a - b);   // se crean a la vez: el orden de los ids cambia
   assert.equal(de.equipos.todos, false);
-  assert.deepEqual(nuestros(de), [[eq, true, [ana.id, beto.id]]]);
+  assert.deepEqual(nuestros(de), [[eq, true, ids(ana, beto)]]);
   assert.deepEqual(de.equipos.lista.map((q) => q.id), [eq], 'de los demás equipos no sale ni el nombre');
-  assert.deepEqual(nuestros(dos), [[eq, false, [ana.id, beto.id]], [otro, false, [beto.id, caro.id]]]);
+  assert.deepEqual(nuestros(dos), [[eq, false, ids(ana, beto)], [otro, false, ids(beto, caro)]]);
   // Un superadmin que participa de uno los ve todos, para poder sumar gente; el contenido del otro sigue sin verlo.
   enLaBase(`UPDATE users SET superadmin = 1 WHERE id = ${jefa.id}`);
   await ok('PATCH', `/eos/equipos/${eq}`, { miembros: [ana.id, beto.id, jefa.id] }, ana);

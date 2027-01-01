@@ -779,5 +779,7 @@ ve solo los suyos. No lo ven los administradores que no participan, ni por el me
 - **Responsables, Personas, la Visión y The Formas Way**: los ve solo quien participa de ese equipo, y los cambia cualquiera de ellos; un proceso, su
   responsable o el líder. En Personas, cada uno ve los equipos en los que está; los superadmins, todos. La función de alguien cambia qué números ve
   primero en su Inicio, no sus permisos.
+- **El trimestre**: el informe y las rocas los ve solo quien participa de ese equipo. Una roca la cierra su responsable o el líder; cómo sigue una de la empresa, solo el
+  líder de Dirección. De las notas va el promedio, nunca la de cada uno.
 - **Depósito y «Solo mira»** no participan. Los perfiles con versión de celular ven lo suyo y ponen la nota desde el teléfono, y el resto en la versión completa.
 - **«Ver como»**: hace falta que quien mira también participe de ese equipo.

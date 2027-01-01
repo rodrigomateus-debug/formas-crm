@@ -4,7 +4,7 @@ Pedido de Dirección del 31/12/2026: la reunión semanal de EOS (la «L10») ade
 su tablero de números, sus rocas, sus asuntos y su reunión, y el Hub carga solo lo que ya sabe.
 
 Está en **beta**: ya andan la reunión con sus cuatro roles, la grabación con el repaso de Claude, lo de cada uno en su Inicio, los vínculos
-con el resto del Hub y lo que cambia poco (Responsables, Personas, la Visión y The Formas Way). Lo que falta está al final.
+con el resto del Hub, lo que cambia poco (Responsables, Personas, la Visión y The Formas Way) y el cierre del trimestre.
 
 ## Quién lo ve
 
@@ -217,6 +217,28 @@ Los procesos clave, de 6 a 10. Cada uno con los pasos que no se saltean, un resp
 del tablero donde se ve si se sigue. Un paso puede llevar a la pantalla del Hub donde se hace. Desde un asunto se marca qué proceso falló, y
 ahí se cuenta cuántas veces pasó este trimestre. Lo que escribe Claude queda como borrador hasta que alguien lo revisa.
 
+## El trimestre
+
+La pestaña **Trimestre** es la reunión trimestral entera, en el orden en que se hace. Aparece cuando el equipo tiene rocas. Arriba se elige el
+trimestre: abre el que toca cerrar, que es el que pasó mientras le quede una roca abierta o durante las tres primeras semanas del que sigue.
+
+1. **El informe** sale solo de lo cargado y no se guarda: rocas hechas, asuntos resueltos (de los que se resolvieron o quedaron pendientes),
+   to-dos a tiempo (reunión por reunión), nota promedio (solo de las reuniones en las que cargaron todos) y números en meta (más de la mitad
+   de las semanas, con la meta de hoy). «Número por número» los abre.
+2. **Cerrar las rocas**: hecha o no hecha, sin porcentajes. Otra vez el mismo botón la vuelve a abrir. La que no se hizo **pasa** al trimestre que
+   sigue, **se achica** (pasa con otro título: lo que sí se puede hacer) o **se baja**.
+3. **La Visión**, para repasarla.
+4. **Los asuntos largos**, los que se dejaron para esta reunión. Se tratan ahí mismo o pasan a los de la semana.
+5. **Las rocas que siguen**: las que pasaron y las nuevas.
+
+La que pasa es **otra roca**, unida a la de antes (`viene_de`), así el informe de cada trimestre no cambia. Se lleva responsable, número (arranca
+del último valor), los hitos que faltaban con la fecha del cierre, la meta si es del mismo año, y los vínculos. La que se achica empieza sin
+hitos. Cambiar de idea no deja dos ni borra lo que le cargaron: la que se retiró no se muestra en ningún lado y vuelve si hace falta. Si la que
+siguió ya se cerró, la de antes no se toca.
+
+La cierra su responsable o quien lidera. Cómo sigue una de la empresa lo decide quien lidera, y desde ahí solo esa persona la cambia. Como
+siempre, las de la empresa se ven solo en Dirección. En **Rocas**, cuando a alguna le faltan dos semanas o menos, aparece «Cerrar el trimestre».
+
 ## Lo de cada uno
 
 Pedido de Dirección del 31/12/2026: una pestaña **EOS en el Inicio**, con lo de cada persona y de todos sus equipos juntos. La ve solo quien
@@ -302,19 +324,16 @@ Herramientas `eos*` (`src/worker/eosMcp.ts`, ver [CLAUDE.md](CLAUDE.md)), por la
 | `src/worker/eosDetras.ts` | Qué hay detrás de un número |
 | `migrations/0258_eos_responsables.sql`, `src/worker/eosFijo.ts` | Responsables, la Visión y The Formas Way |
 | `src/eosDiagrama.ts` | El diagrama: dónde va cada función, por dónde pasan las líneas y quién puede depender de quién |
+| `migrations/0259_eos_trimestre.sql`, `src/worker/eosTrimestre.ts` | El trimestre: el informe, el cierre y las que siguen |
 | `src/worker/eosCambios.ts` | Guardar un cambio y dejar quién lo hizo |
-| `web/src/eos/` | Las pantallas (`iconos.tsx`, el ícono de cada parte; `grabar.ts`, el micrófono y lo que falta mandar; `Repaso.tsx`; `Roles.tsx`; `vinculos.tsx`; `Ficha.tsx`, «Llevar a la reunión»; `Detras.tsx`, un número por dentro; `Responsables.tsx`, `Personas.tsx`, `Vision.tsx`, `Procesos.tsx`) |
+| `web/src/eos/` | Las pantallas (`iconos.tsx`, el ícono de cada parte; `grabar.ts`, el micrófono y lo que falta mandar; `Repaso.tsx`; `Roles.tsx`; `vinculos.tsx`; `Ficha.tsx`, «Llevar a la reunión»; `Detras.tsx`, un número por dentro; `Responsables.tsx`, `Personas.tsx`, `Vision.tsx`, `Procesos.tsx`; `Trimestre.tsx`) |
 
 No tiene que ver con «EOS - KPIs», el bloque del Inicio (`src/worker/eos.ts`), que sigue igual.
 
 Cada cambio queda en `eos_cambios` con quién, cuándo, desde dónde y en qué reunión. De una nota queda que se cargó, no cuánto fue.
 
 Pruebas: `test/eos-reglas.test.mjs`, `test/eos-equipos.test.mjs`, `test/eos-repaso.test.mjs` (con ElevenLabs y Claude simulados),
-`test/eos-mio.test.mjs` (con Google simulado), `test/eos-links.test.mjs`, `test/eos-vinculos.test.mjs`, `test/eos-fijo.test.mjs`,
-`test/pantalla-eos.test.mjs`, `test/pantalla-eos-inicio.test.mjs`, `test/pantalla-eos-vinculos.test.mjs` y `test/pantalla-eos-fijo.test.mjs`
-(arrastra con el mouse de verdad). Para probar los avisos a
+`test/eos-mio.test.mjs` (con Google simulado), `test/eos-links.test.mjs`, `test/eos-vinculos.test.mjs`, `test/eos-fijo.test.mjs`, `test/eos-trimestre.test.mjs`,
+`test/pantalla-eos.test.mjs`, `test/pantalla-eos-inicio.test.mjs`, `test/pantalla-eos-vinculos.test.mjs`, `test/pantalla-eos-trimestre.test.mjs` y
+`test/pantalla-eos-fijo.test.mjs` (arrastra con el mouse de verdad). Para probar los avisos a
 cualquier hora: `POST /hooks/eos/avisos?ahora=<fecha y hora>`, con una clave de administrador.
-
-## Lo que falta
-
-El cierre del trimestre: revisar las rocas, elegir las que siguen y el informe de los tres meses.

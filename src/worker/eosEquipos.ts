@@ -115,7 +115,7 @@ export async function filaDe<T extends { equipo_id: number }>(env: Env, ctx: Ctx
   if (!fila) throw new HttpError(404, `No existe ${que}.`);
   return { fila, e: await entrar(env, ctx, fila.equipo_id) };
 }
-async function cambiarFila(env: Env, ctx: Ctx, tabla: string, id: number, equipoId: number, set: Cuerpo, cambio: Omit<Cambio, 'cosa_id'>, antes: D1PreparedStatement[] = [], despues: D1PreparedStatement[] = []) {
+export async function cambiarFila(env: Env, ctx: Ctx, tabla: string, id: number, equipoId: number, set: Cuerpo, cambio: Omit<Cambio, 'cosa_id'>, antes: D1PreparedStatement[] = [], despues: D1PreparedStatement[] = []) {
   const k = Object.keys(set);
   if (!k.length && !antes.length) throw new HttpError(400, 'No hay nada para cambiar.');
   await guardar(env.DB, ctx, equipoId, [...antes, ...(k.length ? [env.DB.prepare(`UPDATE ${tabla} SET ${k.map((x) => `${x} = ?`).join(', ')} WHERE id = ?`).bind(...k.map((x) => set[x]), id)] : []), ...despues], { ...cambio, cosa_id: id });
@@ -270,7 +270,7 @@ eosEquiposApi.get('/eos/equipos/:id/pulso', async (c) => {
 });
 
 interface Num { id: number; nombre: string; duenio_id: number | null; meta: number | null; regla: string; unidad: string; fuente: string | null; fuente_unidad: string | null; orden: number }
-interface Roca { id: number; equipo_id: number; empresa: number; titulo: string; duenio_id: number | null; desde: string; vence: string; numero_id: number | null; num_desde: number | null; num_meta: number | null; estado: string; riesgo: string | null }
+export interface Roca { id: number; equipo_id: number; empresa: number; titulo: string; duenio_id: number | null; desde: string; vence: string; numero_id: number | null; num_desde: number | null; num_meta: number | null; estado: string; riesgo: string | null; hecha_cuando: string | null; meta_id: number | null; sigue: string | null; viene_de: number | null; cerrada_at: string | null }
 interface Titular { id: number; tipo: string; texto: string; de_id: number | null; para_id: number | null; created_at: string; de_equipo: string | null }
 interface Hito { id: number; roca_id: number; titulo: string; vence: string; hecho_at: string | null; tarea_id: number | null }
 
@@ -281,7 +281,7 @@ export async function todoDe(env: Env, ctx: Ctx, e: Entrada, ahora = Date.now())
   const cerradas = sumarDias(hoy, -100), semana = new Date(ahora - 7 * 86_400_000).toISOString();
   const [val, roc, hit, asu, vot, tod, uno, tit, reu, eq] = await db.batch([
     db.prepare('SELECT v.numero_id, v.semana, v.valor FROM eos_valores v JOIN eos_numeros n ON n.id = v.numero_id WHERE n.equipo_id = ? AND n.archivado_at IS NULL AND v.semana >= ? AND v.valor IS NOT NULL').bind(id, semanas[SEMANAS - 1]),
-    db.prepare("SELECT * FROM eos_rocas WHERE equipo_id = ? AND (estado = 'abierta' OR cerrada_at >= ?) ORDER BY empresa DESC, vence, id").bind(id, cerradas),
+    db.prepare(`SELECT * FROM eos_rocas r WHERE equipo_id = ? AND (estado = 'abierta' OR cerrada_at >= ?) AND NOT ${RETIRADA} ORDER BY empresa DESC, vence, id`).bind(id, cerradas),
     db.prepare(`SELECT h.id, h.roca_id, h.titulo, h.vence, h.hecho_at, ${TAREA_VIVA('h')} AS tarea_id FROM eos_hitos h JOIN eos_rocas r ON r.id = h.roca_id WHERE r.equipo_id = ? AND (r.estado = 'abierta' OR r.cerrada_at >= ?) ORDER BY h.vence, h.id`).bind(id, cerradas),
     db.prepare(`SELECT id, titulo, detalle, plazo, de_id, origen, origen_id, proceso_id, votos_sala, solucion, resuelto_at, reunion_id, created_at FROM eos_asuntos
       WHERE equipo_id = ? AND archivado_at IS NULL AND (resuelto_at IS NULL OR resuelto_at >= ?) ORDER BY created_at, id`).bind(id, semana),
@@ -419,7 +419,19 @@ async function datosRoca(env: Env, e: Entrada, d: Cuerpo) {
   return set;
 }
 const hitosDe = (v: unknown) => (Array.isArray(v) ? v : []).slice(0, 20).map((h: Cuerpo) => ({ id: h.id ? Number(h.id) : null, titulo: texto(h.titulo, 'el hito', 160), vence: fecha(h.vence, 'Fecha del hito') }));
-const esSuya = (ctx: Ctx, e: Entrada, r: Roca) => { if (!e.manda && r.duenio_id !== ctx.user.id) throw new HttpError(403, 'La cambia su responsable o quien lidera el equipo.'); };
+export const esSuya = (ctx: Ctx, e: Entrada, r: Roca) => { if (!e.manda && r.duenio_id !== ctx.user.id) throw new HttpError(403, 'La cambia su responsable o quien lidera el equipo.'); };
+
+// La que siguió en otro trimestre (eosTrimestre.ts) y después no: se cambió cómo terminó la primera. Queda guardada por si vuelven
+// atrás, y no se muestra en ningún lado. `r` es la fila de eos_rocas.
+export const RETIRADA = "(r.viene_de IS NOT NULL AND r.estado = 'baja' AND COALESCE((SELECT p.sigue FROM eos_rocas p WHERE p.id = r.viene_de), 'baja') = 'baja')";
+export const laQueSigue = (db: D1Database, id: number) => db.prepare('SELECT * FROM eos_rocas WHERE viene_de = ? ORDER BY id DESC LIMIT 1').bind(id).first<Roca>();
+// Una roca cambia de estado y ya había seguido en otra: la que siguió se retira. Si esa ya se cerró, no se toca nada.
+export async function retirarLaQueSigue(db: D1Database, fila: Roca): Promise<D1PreparedStatement[]> {
+  const otra = fila.sigue === 'pasa' || fila.sigue === 'achica' ? await laQueSigue(db, fila.id) : null;
+  if (!otra || otra.estado === 'baja') return [];
+  if (otra.estado !== 'abierta') throw new HttpError(409, 'La roca con la que siguió ya se cerró: no se puede cambiar cómo terminó esta.');
+  return [...soltar(db, 'hito', 'hecho_at IS NULL AND roca_id = ?', otra.id), db.prepare("UPDATE eos_rocas SET estado = 'baja', cerrada_at = ? WHERE id = ?").bind(now(), otra.id)];
+}
 
 eosEquiposApi.post('/eos/equipos/:id/rocas', async (c) => {
   const ctx = c.get('ctx'), d = await cuerpo(c), db = c.env.DB, at = now();
@@ -444,6 +456,10 @@ eosEquiposApi.patch('/eos/rocas/:id', async (c) => {
   if (hay(d, 'estado')) {
     if (!['abierta', 'hecha', 'no_hecha', 'baja'].includes(String(d.estado))) throw new HttpError(400, 'Estado: abierta, hecha, no_hecha o baja.');
     set.estado = d.estado; set.cerrada_at = d.estado === 'abierta' ? null : now();
+    if (fila.sigue && d.estado !== fila.estado) {
+      if (fila.empresa && !e.manda) throw new HttpError(403, 'Cómo sigue una roca de la empresa lo decide quien lidera el equipo.');
+      antes.push(...await retirarLaQueSigue(db, fila)); set.sigue = null;
+    }
   }
   // Los recordatorios de sus hitos (eosTareas.ts) son de su responsable: si cambia, o la roca se cierra, se sacan.
   if ((hay(set, 'duenio_id') && set.duenio_id !== fila.duenio_id) || (set.estado && set.estado !== 'abierta')) antes.push(...soltar(db, 'hito', 'hecho_at IS NULL AND roca_id = ?', fila.id));

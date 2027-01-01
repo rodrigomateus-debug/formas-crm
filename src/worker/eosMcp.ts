@@ -98,6 +98,20 @@ export const EOS_TOOLS: Tool[] = [
     run: guarda('rocas'),
   },
   {
+    name: 'eos_trimestre',
+    description: 'EOS: el trimestre de un equipo. «informe»: rocas hechas, asuntos resueltos, to-dos a tiempo, nota promedio y números en meta (pares [bien, total]), con «detalle» de cada número. «cerrar»: las rocas del trimestre y cómo terminó cada una. «nuevas»: las del que sigue. '
+      + 'Sin trimestre, el que toca cerrar. Las notas van promediadas y solo de las reuniones en que ya cargaron todos. Solo lo ve quien participa.',
+    readOnly: true, inputSchema: obj({ equipo: EQUIPO, trimestre: { type: 'string', description: 'Año y número: 2027-1. Los que hay están en «otros».' } }, ['equipo']),
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', `/eos/equipos/${a.equipo}/trimestre${a.trimestre ? `?de=${encodeURIComponent(String(a.trimestre))}` : ''}`),
+  },
+  {
+    name: 'eos_roca_cerrar',
+    description: 'EOS: cerrar una roca al terminar el trimestre: hecha true o false, o null para volver a abrirla. Si no se hizo, sigue dice cómo: pasa (al trimestre que sigue, con los hitos que faltaban), achica (pasa con otro titulo: lo que sí se puede hacer) o baja. '
+      + 'La que pasa es una roca nueva, unida a esta. La cierra su responsable o quien lidera; cómo sigue una de la empresa, solo quien lidera. Preguntale a la persona antes: no lo decidas vos. Las rocas nuevas, con eos_roca_guardar.',
+    inputSchema: obj({ id: N, hecha: { type: ['boolean', 'null'] }, sigue: { type: 'string', enum: ['pasa', 'achica', 'baja'] }, titulo: T }, ['id', 'hecha']),
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'PUT', `/eos/rocas/${a.id}/cierre`, { body: menos(a, 'id') }),
+  },
+  {
     name: 'eos_hito_marcar', description: 'EOS: marcar un hito de una roca como hecho, o sacarle la marca.',
     inputSchema: obj({ id: N, hecho: B }, ['id', 'hecho']),
     run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'PATCH', `/eos/hitos/${a.id}`, { body: { hecho: a.hecho } }),

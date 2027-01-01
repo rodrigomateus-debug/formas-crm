@@ -116,6 +116,8 @@ export const Estado = ({ va }: { va: EstadoRoca }) => <span className={`tag ${VA
 const abierta = (r: Roca) => r.estado === 'abierta';
 const unidadDe = (t: Pick<Eos, 'numeros'>, r: Roca) => r.unidad ?? t.numeros.find((n) => n.id === r.numero_id)?.unidad ?? 'n';
 // `abrir` la muestra al lado; `a`, lleva a donde está. `accion`: lo que se puede hacer desde ahí.
+// De una roca ya cerrada no se dice qué le faltaba sino qué pasó con ella.
+const COMO_SIGUE: Record<string, string> = { pasa: 'Pasó de trimestre', achica: 'Pasó más chica', baja: 'Se bajó' };
 export function LineaRoca({ t, r, abrir, a, accion, elegida }: { t: Pick<Eos, 'hoy' | 'numeros'>; r: Roca; abrir?: () => void; a?: string; accion?: ReactNode; elegida?: boolean }) {
   const sigue = r.hitos.find((h) => !h.hecho_at), vencido = sigue && sigue.vence < t.hoy, u = unidadDe(t, r), toca = r.al ? esperadoHoy(r, r.al) : null;
   const largo = r.num_desde != null && r.num_meta != null ? (r.num_meta - r.num_desde) || 1 : null, pct = (v: number | null) => (largo == null || v == null ? 0 : Math.max(0, Math.min(100, ((v - r.num_desde!) / largo) * 100)));
@@ -127,11 +129,11 @@ export function LineaRoca({ t, r, abrir, a, accion, elegida }: { t: Pick<Eos, 'h
         {r.numero_id ? <>
           <div className="small muted">{r.valor == null ? `Todavía sin dato. Meta: ${verValor(r.num_meta, u)}.` : `Va en ${verValor(r.valor, u)} y tocaba ${verValor(toca, u)}. Meta: ${verValor(r.num_meta, u)}.`}</div>
           <div className={`eq-barra${r.va === 'fuera' ? ' mal' : ''}`}><i style={{ width: `${pct(r.valor)}%` }} />{toca != null && <u style={{ left: `${pct(toca)}%` }} />}</div>
-        </> : <div className="small muted">{r.hitos.length ? <>{r.hitos.filter((h) => h.hecho_at).length} de {r.hitos.length} hitos. {sigue ? <>{vencido ? <b className="eq-mal">Vencido</b> : 'Sigue'}: {sigue.titulo}, {diaMes(sigue.vence)}</> : 'Todo hecho'}</> : 'Sin hitos'}</div>}
+        </> : <div className="small muted">{r.hitos.length ? <>{r.hitos.filter((h) => h.hecho_at).length} de {r.hitos.length} hitos. {!abierta(r) ? COMO_SIGUE[r.sigue ?? ''] : sigue ? <>{vencido ? <b className="eq-mal">Vencido</b> : 'Sigue'}: {sigue.titulo}, {diaMes(sigue.vence)}</> : 'Todo hecho'}</> : 'Sin hitos'}</div>}
         {r.riesgo && abierta(r) && <div className="small eq-aviso eq-con"><Ico name={ICONO.riesgo} dice="En riesgo" />{r.riesgo}</div>}
         {!abrir && <Chips vs={r.vinculos} texto={r.titulo} />}
       </div>
-      <div className="eq-der"><Estado va={r.va} />{abrir ? <span className="small muted eq-con"><Ico name="calendar" dice="Vence" />{diaMes(r.vence)}</span> : accion}</div>
+      <div className="eq-der">{abierta(r) && r.desde > t.hoy ? <span className="tag">Empieza el {diaMes(r.desde)}</span> : <Estado va={r.va} />}{abrir ? <span className="small muted eq-con"><Ico name="calendar" dice="Vence" />{diaMes(r.vence)}</span> : accion}</div>
     </div>
   );
 }
@@ -205,11 +207,13 @@ export function Rocas({ t, reunion, inicial = null }: { t: Eos; reunion?: boolea
     const deHoy = t.rocas.filter(abierta);
     return <div className="panel eq-panel">{deHoy.map((x) => <LineaRoca key={x.id} t={t} r={x} accion={(x.va === 'fuera' || x.va === 'riesgo') && <AAsuntos t={t} origen="roca" id={x.id} titulo={x.titulo} />} />)}{!deHoy.length && <Vacio>Todavía no hay rocas de este trimestre.</Vacio>}</div>;
   }
+  const cerrar = t.rocas.some((x) => abierta(x) && x.vence <= sumarDias(t.hoy, 14));
   const lista = (rs: Roca[], vacio: string) => rs.map((x) => <LineaRoca key={x.id} t={t} r={x} elegida={!form && x.id === r?.id} abrir={() => { setForm(null); setSel(x.id); }} />).concat(rs.length ? [] : [<Vacio key="v">{vacio}</Vacio>]);
   const agregar = <button type="button" className="btn" onClick={() => setForm('nueva')}><Icon name="plus" size={16} />Agregar roca</button>;
   return (
     <div className="eq-dos">
       <div className="eq-pila">
+        {cerrar && <div className="eq-avisos eq-solo"><Icon name={ICONO.trimestre} size={16} /><span>Hay rocas que ya vencen</span><Link className="btn sm" to={`/eos?e=${t.equipo.id}&t=trimestre`}>Cerrar el trimestre</Link></div>}
         {!t.equipo.padre_id && <Panel icono={ICONO.empresa} titulo="De la empresa" ayuda={`Las ven solo los que participan de ${t.equipo.nombre}`} acciones={agregar}>{lista(abiertas.filter((x) => x.empresa), 'Todavía no hay rocas de la empresa.')}</Panel>}
         <Panel icono={ICONO.equipo} titulo={`De ${t.equipo.nombre}`} ayuda="Las ven los que participan" acciones={!!t.equipo.padre_id && agregar}>{lista(abiertas.filter((x) => !x.empresa), 'Todavía no hay rocas del equipo.')}</Panel>
       </div>
@@ -356,7 +360,7 @@ export function Asuntos({ t, reunion }: { t: Eos; reunion?: boolean }) {
   );
 }
 // El que se está tratando: qué se resolvió y quién hace qué.
-export function AsuntoAbierto({ t, a, tiempo }: { t: Eos; a: Asunto; tiempo: ReactNode }) {
+export function AsuntoAbierto({ t, a, tiempo, largo }: { t: Eos; a: Asunto; tiempo?: ReactNode; largo?: boolean }) {
   const { yo } = usePersonas(), [sol, setSol] = useState(a.solucion ?? ''), v = useVinculos({ cosa: 'asunto', id: a.id, vs: a.vinculos, texto: a.titulo, hacer: t.hacer });
   useEffect(() => { setSol(a.solucion ?? ''); }, [a.id]);   // eslint-disable-line react-hooks/exhaustive-deps
   const cambio = sol.trim() !== (a.solucion ?? '').trim(), guardar = () => (cambio ? t.hacer('PATCH', `/eos/asuntos/${a.id}`, { solucion: sol.trim() }) : Promise.resolve(true)), suyos = t.todos.filter((x) => x.asunto_id === a.id);
@@ -367,8 +371,8 @@ export function AsuntoAbierto({ t, a, tiempo }: { t: Eos; a: Asunto; tiempo: Rea
         {!!t.fijo.procesos.length && <div className="field eq-fallo">¿Falló un proceso?<Select className="input" value={a.proceso_id ?? ''} onChange={(e) => void t.hacer('PATCH', `/eos/asuntos/${a.id}`, { proceso_id: Number(e.target.value) || null })} aria-label="Qué proceso falló"><option value="">Ninguno</option>{t.fijo.procesos.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}</Select></div>}</div>
       {suyos.map((x) => <LineaTodo key={x.id} t={t} id={x.id} arriba={a.vinculos} />)}
       <Agregar que="Quién hace qué" personas={t.miembros} inicial={yo} cosa="todo" hacer={t.hacer} onAgregar={(titulo, duenio_id, vinculos) => t.hacer('POST', `/eos/equipos/${t.equipo.id}/todos`, { titulo, duenio_id: duenio_id ?? yo, asunto_id: a.id, vinculos })} />
-      <div className="eq-it eq-fin"><button type="button" className="btn" onClick={() => t.hacer('PATCH', `/eos/asuntos/${a.id}`, { plazo: 'trimestre', solucion: sol.trim() }, 'Quedó para la trimestral.')}>Dejar para el trimestre</button>
-        <button type="button" className="btn primary" onClick={() => t.hacer('PATCH', `/eos/asuntos/${a.id}`, { solucion: sol.trim(), resuelto: true })}><Icon name="check" size={16} />Resuelto, el que sigue</button></div>
+      <div className="eq-it eq-fin">{largo ? <button type="button" className="btn" onClick={() => t.hacer('PATCH', `/eos/asuntos/${a.id}`, { plazo: 'semana', solucion: sol.trim() }, 'Pasó a los de la semana.')}>Tratar esta semana</button> : <button type="button" className="btn" onClick={() => t.hacer('PATCH', `/eos/asuntos/${a.id}`, { plazo: 'trimestre', solucion: sol.trim() }, 'Quedó para la trimestral.')}>Dejar para el trimestre</button>}
+        <button type="button" className="btn primary" onClick={() => t.hacer('PATCH', `/eos/asuntos/${a.id}`, { solucion: sol.trim(), resuelto: true })}><Icon name="check" size={16} />{largo ? 'Resuelto' : 'Resuelto, el que sigue'}</button></div>
     </Panel>
   );
 }

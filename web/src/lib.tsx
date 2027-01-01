@@ -835,6 +835,7 @@ const paths: Record<string, string> = {
   diario: 'M4 5h13v13a2 2 0 0 0 2 2H6a2 2 0 0 1-2-2zM17 9h3.5v9a1.8 1.8 0 0 1-3.5 0M7 8.5h7M7 12h7M7 15.5h4',
   duo: 'M7 10.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM17 10.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 19.5a5 5 0 0 1 10 0a5 5 0 0 1 10 0',
   pieza: 'M9.5 5a2.2 2.2 0 1 1 4.4 0v1.5H18a1 1 0 0 1 1 1v4.1h-1.4a2.2 2.2 0 1 0 0 4.4H19V20a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7.5a1 1 0 0 1 1-1h3.5z',
+  cuarto: 'M11 4.1A8.5 8.5 0 1 0 19.9 13H11zM14.5 3.2a8.5 8.5 0 0 1 6.3 6.3h-6.3z',
   bandera: 'M5 21V4M5 4.5h13l-3 4.2 3 4.3H5',
   // Los roles de la reunión: una brújula (dirige), un escudo (policía) y una taza (housekeeping). Quien toma nota lleva el lápiz.
   brujula: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.8 8.2l-2.3 5.3-5.3 2.3 2.3-5.3z',

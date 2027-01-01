@@ -25,6 +25,25 @@ export function trimestreDe(dia: string) {
   return { anio, n, desde: `${anio}-${m(n * 3 - 2)}-01`, hasta: `${anio}-${['03-31', '06-30', '09-30', '12-31'][n - 1]}` };
 }
 
+export type Trimestre = ReturnType<typeof trimestreDe>;
+export const claveTrimestre = (t: Trimestre) => `${t.anio}-${t.n}`;
+export const verTrimestre = (t: Trimestre) => `T${t.n} ${t.anio}`;
+export const trimestreSiguiente = (t: Trimestre) => trimestreDe(sumarDias(t.hasta, 1));
+export const trimestreAnterior = (t: Trimestre) => trimestreDe(sumarDias(t.desde, -1));
+// «2027-1», como viaja en la dirección y en el conector.
+export const trimestreDeClave = (c: unknown) => { const m = /^(20\d\d)-([1-4])$/.exec(String(c ?? '')); return m ? trimestreDe(`${m[1]}-${String(Number(m[2]) * 3).padStart(2, '0')}-01`) : null; };
+// Cuál se está cerrando: el que pasó, mientras le quede una roca sin cerrar y durante las primeras semanas del que sigue (la
+// trimestral suele ser después de que termina). Después, el de hoy.
+export const DIAS_CIERRE = 21;
+export function trimestreACerrar(hoy: string, rocas: Array<{ vence: string; estado: string }>): Trimestre {
+  const t = trimestreDe(hoy), a = trimestreAnterior(t), deAntes = rocas.filter((r) => r.vence < t.desde);
+  return deAntes.some((r) => r.estado === 'abierta') || (hoy < sumarDias(t.desde, DIAS_CIERRE) && deAntes.some((r) => r.vence >= a.desde)) ? a : t;
+}
+// A qué trimestre pasa una roca que no se hizo: al que sigue del suyo o, si ese también ya pasó, al de hoy.
+export const pasaA = (vence: string, hoy: string) => { const s = trimestreSiguiente(trimestreDe(vence)); return s.hasta < hoy ? trimestreDe(hoy) : s; };
+export const SIGUE = ['pasa', 'achica', 'baja'] as const;
+export type Sigue = (typeof SIGUE)[number];
+
 // Las últimas semanas cerradas (lunes a domingo), la más nueva primero. El lunes a la mañana ya cuenta la que terminó anoche.
 export const semanasCerradas = (hoy: string, n = SEMANAS) => Array.from({ length: n }, (_, i) => sumarDias(lunesDe(hoy), -7 * (i + 1)));
 

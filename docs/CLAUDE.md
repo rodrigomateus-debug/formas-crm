@@ -200,7 +200,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   `eos_vinculo_cambiar` (renombrar o sacar), `eos_de_una_ficha` (qué hay abierto en EOS sobre un registro) y `eos_numero_detalle` (qué hay detrás
   de un número del tablero). De una ficha fuera del perfil sale solo el nombre. Lo que cambia poco: `eos_fijo` (Responsables, la Visión y The
   Formas Way de un equipo), `eos_responsables_guardar` (funciones, personas y flechas, todo junto), `eos_vision_guardar`, `eos_meta_guardar` (el plan
-  del año), `eos_proceso_guardar` y `eos_inicio_numeros` (qué números ve cada uno en su Inicio).
+  del año), `eos_proceso_guardar` y `eos_inicio_numeros` (qué números ve cada uno en su Inicio). El trimestre: `eos_trimestre` (el informe, las rocas a
+  cerrar y las que siguen) y `eos_roca_cerrar` (hecha o no, y si pasa, se achica o se baja).
 - **No conformidades** (`noConformidadesMcp.ts`, [NO-CONFORMIDADES.md](NO-CONFORMIDADES.md)): `no_conformidades` (la lista,
   con filtros), `no_conformidad` (completa, con productos, archivos e historial), `no_conformidad_articulos` (los productos
   del pedido para elegir los afectados), `no_conformidad_cargar`, `no_conformidad_editar`, `no_conformidad_tomar` («La tomo»), `no_conformidad_nota` (bitácora), `no_conformidad_parecidas`, `no_conformidades_alertas` (por producto), `no_conformidades_numeros` y `no_conformidades_avisos` (quién

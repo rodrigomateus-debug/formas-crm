@@ -69,7 +69,7 @@ test('lo que está vacío no ocupa una pestaña: se empieza con el «+», y la p
   const [ctx, p] = await abrir(beto);
   await p.goto(`${CRM}/eos?e=${dir}`);
   await p.getByRole('tab', { name: 'Tablero' }).waitFor();
-  assert.deepEqual(await p.getByRole('tab').allInnerTexts(), ['Tablero', 'Rocas', 'Asuntos', 'To-dos', 'Titulares', 'Reuniones']);
+  assert.deepEqual(await p.getByRole('tab').allInnerTexts(), ['Tablero', 'Rocas', 'Asuntos', 'To-dos', 'Titulares', 'Trimestre', 'Reuniones']);
   await p.getByRole('button', { name: 'Sumar una parte' }).click();
   assert.deepEqual((await p.getByRole('menuitem').allInnerTexts()).map((x) => x.trim()), ['Responsables', 'Visión', 'The Formas Way']);
   await p.getByRole('menuitem', { name: 'Responsables' }).click();
@@ -185,7 +185,7 @@ test('en 14 pulgadas entra, y en el celular es una lista que también se edita',
 test('Personas: quién hace qué, qué falta cubrir y quién no está en ningún equipo; desde ahí se la suma', opciones, async () => {
   const [ctx, p] = await abrir(dire);
   await p.goto(`${CRM}/eos?e=${dir}&t=personas`);
-  const fila = (n) => p.locator('table.eq-gente tbody tr').filter({ has: p.locator('td:first-child', { hasText: n }) });
+  const fila = (n) => p.locator('table.eq-gente tbody tr').filter({ has: p.locator('td:first-child', { hasText: CAPTURAS || n === 'Taller Norte' ? n : `${n} ${RUN}` }) });
   await fila('Eva Luna').waitFor();
   assert.match(await fila('Caro Vega').innerText(), /Operaciones[\s\S]*Dirección[\s\S]*Ana Ruiz/);
   assert.match(await fila('Beto Sosa').innerText(), /Ventas y marketing y Corporate/);
@@ -273,12 +273,18 @@ test('The Formas Way: los pasos con su pantalla, un número que dice si se sigue
   await p.getByRole('tab', { name: 'Asuntos' }).click();
   await p.locator('.eq-it', { hasText: 'Dos entregas llegaron al día siguiente' }).getByText('Entregar').waitFor();
   await ctx.close();
-  // Con las once pestañas, en 14 pulgadas sigue entrando todo.
+  // Con las doce pestañas, en 14 pulgadas entran todas sin correr la barra.
   const [c2, q] = await abrir(dire, 1280, 640);
   await q.goto(`${CRM}/eos?e=${dir}`);
   await q.getByRole('tab', { name: 'Configurar' }).waitFor();
-  assert.equal(await q.getByRole('tab').count(), 11);
-  await entra(q, 'las once pestañas');
+  assert.equal(await q.getByRole('tab').count(), 12);
+  await entra(q, 'las doce pestañas');
+  for (const ancho of [1280, 1366, 1440]) {
+    await q.setViewportSize({ width: ancho, height: 700 });
+    await q.waitForTimeout(150);
+    const [a, b] = await q.getByRole('tablist').first().evaluate((x) => [x.scrollWidth, x.clientWidth]);
+    assert.ok(a <= b, `las pestañas no entran en ${ancho}: ${a} de ${b}`);
+  }
   await foto(q, '13-pestanas-14-pulgadas');
   await c2.close();
 });

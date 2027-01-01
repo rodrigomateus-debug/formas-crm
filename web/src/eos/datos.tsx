@@ -13,7 +13,7 @@ export interface Numero { id: number; nombre: string; duenio_id: number | null; 
 export interface Hito { id: number; roca_id: number; titulo: string; vence: string; hecho_at: string | null; tarea_id: number | null }
 export interface Roca {
   id: number; equipo_id: number; empresa: number; titulo: string; hecha_cuando: string | null; duenio_id: number | null; desde: string; vence: string; numero_id: number | null;
-  num_desde: number | null; num_meta: number | null; meta_id: number | null; estado: string; riesgo: string | null; hitos: Hito[]; valor: number | null; al: string | null; va: EstadoRoca; edita: boolean;
+  num_desde: number | null; num_meta: number | null; meta_id: number | null; viene_de: number | null; sigue: string | null; estado: string; riesgo: string | null; hitos: Hito[]; valor: number | null; al: string | null; va: EstadoRoca; edita: boolean;
   vinculos?: Vinculo[];
   unidad?: Numero['unidad'];   // en el Inicio, la de su número, que puede ser de otra persona
 }

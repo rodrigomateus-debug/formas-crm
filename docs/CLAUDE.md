@@ -54,7 +54,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
 - **Ficha extendida** (`fichaMcp.ts`): `compras_empresa` (cuánto compró y cuántos pedidos por año, [CLIENTES.md](CLIENTES.md)), `propietarios_anteriores` ([PROPIETARIOS_ANTERIORES.md](PROPIETARIOS_ANTERIORES.md)), `referidos`, `cargar_referido`, `grupo_empresas`, `grupo_empresas_cambiar`, `grupos_lista`,
   `grupo_razon_social`,
   `bocetos`, `boceto_preparar` (el link para hacer o repetir uno), `boceto_cambiar`, `logos`, `logo_cambiar` (también «Va sin logo»), `productos_logo_boceto`, `producto_foto` (cambiar la foto de un producto en un pedido, o volver a la original), `notas_de_producto`, `nota_de_producto`, `clonar_registro`,
-  `editar_en_lote` y `archivar_registro` (administradores y managers). Subir archivos (bocetos, logos, fotos), quitar
+  `editar_en_lote` y `archivar_registro` (administradores y managers). Intermediarios de compra (`intermediariosMcp.ts`): `intermediarios`,
+  `cliente_final_negocio` y `cliente_final_pedido` ([INTERMEDIARIOS.md](INTERMEDIARIOS.md)). Subir archivos (bocetos, logos, fotos), quitar
   bocetos y logos y borrar notas quedan en pantalla.
 - **Bocetos desde Claude** (`bocetosClaude.ts`, 23/12/2026): `bocetos_buscar` (por cliente, PDV, producto o archivo, entre lo que cada
   uno ve), `boceto_archivo` (vista previa y link para bajar el original; también logos y adjuntos), `boceto_mandar` (mail desde la

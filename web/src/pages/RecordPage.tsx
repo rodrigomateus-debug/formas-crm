@@ -30,6 +30,7 @@ import { Select, useFloating } from '../Select';
 import { TipoClienteCard } from './TipoCliente';
 import { OcClienteCard, OcClienteFila } from './OcCliente';
 import { RemitosCard } from './Remitos';
+import { ClienteFinalCard, IntermediarioCard, esIntermediario } from './Intermediarios';
 import { NcDePedido } from './NoConformidades';
 import { MuestrasCard } from './RecorridosMuestras';
 import { CotizacionesCard } from './Cotizaciones';
@@ -115,6 +116,9 @@ export default function RecordPage() {
           {type === 'deal' && <CotizacionesCard record={record} onChange={refresh} />}
           {type === 'deal' && <FacturarCard record={record} />}
           {type === 'deal' && <BocetosNegocioCard dealId={record.id} empresas={claveEmpresas(associations)} />}
+          {/* Intermediarios de compra (Intermediarios.tsx): el cliente final del negocio o pedido; en la empresa, sus marcas o por quién compra. */}
+          {(type === 'deal' || type === 'order') && <ClienteFinalCard record={record} onChange={refresh} />}
+          {type === 'company' && <IntermediarioCard record={record} />}
           {/* Muestras atadas (RecorridosMuestras.tsx): solo si hay alguna que la persona ve. */}
           {(type === 'company' || type === 'deal') && !esMarketing(yo) && <MuestrasCard tipo={type} id={record.id} />}
           {/* Encargos al recorrido atados a este negocio o pedido (Recorridos.tsx): verlos y pedir uno nuevo ya atado. */}
@@ -323,6 +327,7 @@ function LeftPanel({ type, record, associations, onChange, produccion, soloVer }
             {(type === 'company' || type === 'contact') && <MarcasRelacion props={record.props} />}
             {(type === 'contact' || type === 'deal') && <MarcaRegistro type={type} id={record.id} clave={[record.name, record.props.jobtitle, record.props.email, claveEmpresas(associations), (associations?.contact ?? []).map((x) => x.id).join()].join('|')} onChange={onChange} />}
             <TagChips meta={meta} ids={record.tags} />
+            {type === 'company' && esIntermediario(record.props.intermediario) && <span className="tag info" style={{ marginTop: 6 }} title="Compra a nombre de marcas: su venta se suma a cada cliente final">Intermediario de compra</span>}
             {soloVer && <div className="rec-solo-ver small" title={`Lo ves por tu permiso para ver lo de otras personas (o porque está asociado a lo tuyo). Lo cambia${soloVer.de ? ` ${soloVer.de}` : ' quien lo tiene'} o un administrador.`}>
               <Icon name="eye" size={13} />Solo para ver{soloVer.de ? ` · es de ${soloVer.de}` : ''}</div>}</div>
           <RecordMenu items={[

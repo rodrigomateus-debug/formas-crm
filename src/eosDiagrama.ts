@@ -60,6 +60,14 @@ export function lineaFlecha(p: Lugares, de: number, hasta: number): { d: string;
   const y = Math.max(...[...p.values()].filter((q) => q[0] + ANCHO > Math.min(ax, bx) && q[0] < Math.max(ax, bx)).map((q) => q[1])) + ALTO + 26;
   return { d: `M${ax - s * 30} ${a[1] + ALTO}V${y - 10}Q${ax - s * 30} ${y} ${ax - s * 20} ${y}H${bx + s * 20}Q${bx + s * 30} ${y} ${bx + s * 30} ${y - 10}V${b[1] + ALTO + 3}`, x: (ax + bx) / 2, y };
 }
+// Dónde escribir lo que dice una flecha sin tapar ninguna función. Si cerca no hay lugar, no va en el diagrama: se lee al costado.
+export const ALTO_TEXTO = 24, anchoTexto = (texto: string) => Math.min(260, Math.ceil(texto.length * 6.6) + 20);
+export function lugarTexto(p: Lugares, g: { x: number; y: number } | null, texto: string): Lugar | null {
+  if (!g || !texto) return null;
+  const w = anchoTexto(texto) / 2, h = ALTO_TEXTO / 2, libre = (y: number) => ![...p.values()].some((q) => g.x + w > q[0] && g.x - w < q[0] + ANCHO && y + h > q[1] && y - h < q[1] + ALTO);
+  for (let dy = 0; dy <= ALTO; dy += 6) for (const y of [g.y + dy, g.y - dy]) if (libre(y)) return [g.x, y];
+  return null;
+}
 // Cuánto ocupa todo, para que entre justo en la pantalla.
 export function medida(p: Lugares) {
   const v = [...p.values()];

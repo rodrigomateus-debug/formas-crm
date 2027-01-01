@@ -3,7 +3,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { enLaBase } from './enLaBase.mjs';
-import { ALTO, ANCHO, acomodar, debajo, lineaDepende, lineaFlecha, medida, puedeDepender } from '../src/eosDiagrama.ts';
+import { ALTO, ANCHO, acomodar, debajo, anchoTexto, lineaDepende, lineaFlecha, lugarTexto, medida, puedeDepender } from '../src/eosDiagrama.ts';
 import { numerosDeInicio, trimestreDe } from '../src/eosReglas.ts';
 
 const BASE = process.env.CRM_URL ?? 'http://localhost:8787';
@@ -52,6 +52,15 @@ test('las líneas salen de una función y llegan a la otra, esté donde esté', 
   assert.equal(lineaFlecha(p, 1, 9), null);
   assert.equal(lineaDepende(p.get(1), undefined), '');
 });
+test('lo que dice una flecha nunca tapa una función: si no entra cerca, no se escribe en el diagrama', () => {
+  const juntas = new Map([[1, [0, 0]], [2, [ANCHO + 36, 0]]]), tapa = (p, [x, y], t) => [...p.values()].some(([a, b]) => x + anchoTexto(t) / 2 > a && x - anchoTexto(t) / 2 < a + ANCHO && y + 12 > b && y - 12 < b + ALTO);
+  const t = 'le avisa qué hay que entregar', l = lugarTexto(juntas, lineaFlecha(juntas, 1, 2), t);
+  assert.ok(l && !tapa(juntas, l, t), 'corre el texto para arriba o para abajo');
+  const llenas = new Map([1, 2, 3].flatMap((n) => [[n, [0, (n - 2) * (ALTO + 14)]], [n + 3, [ANCHO + 60, (n - 2) * (ALTO + 14)]]]));
+  assert.equal(lugarTexto(llenas, lineaFlecha(llenas, 2, 5), t), null);
+  assert.ok(lugarTexto(llenas, lineaFlecha(llenas, 2, 5), 'ok'), 'un texto corto entra entre las dos');
+  assert.equal(lugarTexto(llenas, null, t), null);
+});
 test('el trimestre de cada día', () => {
   assert.deepEqual(trimestreDe('2027-01-01'), { anio: 2027, n: 1, desde: '2027-01-01', hasta: '2027-03-31' });
   assert.deepEqual(trimestreDe('2027-06-30'), { anio: 2027, n: 2, desde: '2027-04-01', hasta: '2027-06-30' });
@@ -96,6 +105,24 @@ test('Responsables, la Visión y The Formas Way los ve y los cambia solo quien p
   const suyo = await fijo(beto, otro);
   assert.deepEqual([suyo.funciones, suyo.metas, suyo.procesos, suyo.vision], [[], [], [], null]);
   assert.equal((await fijo(beto)).metas[0].titulo, 'Crecer');
+});
+
+test('en Personas, cada uno ve solo los equipos en los que está; quien los arma, todos', async () => {
+  const nuestros = (f) => f.equipos.lista.filter((q) => [eq, otro].includes(q.id)).map((q) => [q.id, q.manda, [...q.miembros].sort((a, b) => a - b)]);
+  const de = await fijo(ana), dos = await fijo(beto);
+  assert.equal(de.equipos.todos, false);
+  assert.deepEqual(nuestros(de), [[eq, true, [ana.id, beto.id]]]);
+  assert.deepEqual(de.equipos.lista.map((q) => q.id), [eq], 'de los demás equipos no sale ni el nombre');
+  assert.deepEqual(nuestros(dos), [[eq, false, [ana.id, beto.id]], [otro, false, [beto.id, caro.id]]]);
+  // Un superadmin que participa de uno los ve todos, para poder sumar gente; el contenido del otro sigue sin verlo.
+  enLaBase(`UPDATE users SET superadmin = 1 WHERE id = ${jefa.id}`);
+  await ok('PATCH', `/eos/equipos/${eq}`, { miembros: [ana.id, beto.id, jefa.id] }, ana);
+  const todos = await fijo(jefa);
+  assert.equal(todos.equipos.todos, true);
+  assert.deepEqual(nuestros(todos).map((q) => [q[0], q[1]]), [[eq, true], [otro, true]]);
+  await no(404, 'GET', `/eos/equipos/${otro}/fijo`, undefined, jefa);
+  await ok('PATCH', `/eos/equipos/${eq}`, { miembros: [ana.id, beto.id] }, ana);
+  enLaBase(`UPDATE users SET superadmin = 0 WHERE id = ${jefa.id}`);
 });
 
 test('una función es de una sola persona: del Hub, aunque no participe, o con su nombre; y puede quedar sin cubrir', async () => {

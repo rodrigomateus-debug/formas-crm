@@ -827,6 +827,11 @@ const paths: Record<string, string> = {
   vector: 'M5 19C7 9 17 9 19 19M3.5 17.5h3v3h-3zM17.5 17.5h3v3h-3zM10.5 5.5h3v3h-3zM12 8.5v3',
   // Las partes de EOS y los controles de su reunión (web/src/eos/iconos.tsx).
   roca: 'M2.5 20 9 8l4 7 2.5-4L21.5 20zM7 11.8l2 1.7 1.7-2.4',
+  organigrama: 'M9 3.5h6v4.5H9zM3 16h6v4.5H3zM15 16h6v4.5h-6zM12 8v4M6 16v-4h12v4',
+  credencial: 'M3.5 5.5h17v13h-17zM8.7 11.6a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6zM5.8 15.8a3 3 0 0 1 5.8 0M14.5 10h3M14.5 13.8h3',
+  horizonte: 'M2.5 18.5h19M6.2 18.5a5.8 5.8 0 0 1 11.6 0M12 5v3.4M4.4 9.4l2.2 2M19.6 9.4l-2.2 2',
+  escalera: 'M3 20.5h4.5V16H12v-4.5h4.5V7H21M4 11l5-5M5.5 5.5H9.3v3.8',
+  corazon: 'M12 20s-7.8-4.7-7.8-10.3A4.2 4.2 0 0 1 12 7.4a4.2 4.2 0 0 1 7.8 2.3C19.8 15.3 12 20 12 20z',
   diario: 'M4 5h13v13a2 2 0 0 0 2 2H6a2 2 0 0 1-2-2zM17 9h3.5v9a1.8 1.8 0 0 1-3.5 0M7 8.5h7M7 12h7M7 15.5h4',
   duo: 'M7 10.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM17 10.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 19.5a5 5 0 0 1 10 0a5 5 0 0 1 10 0',
   pieza: 'M9.5 5a2.2 2.2 0 1 1 4.4 0v1.5H18a1 1 0 0 1 1 1v4.1h-1.4a2.2 2.2 0 1 0 0 4.4H19V20a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7.5a1 1 0 0 1 1-1h3.5z',

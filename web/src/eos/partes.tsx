@@ -36,7 +36,7 @@ export function ElegirPersona({ ids, value, onChange, label, vacio, className = 
 
 // Un renglón para sumar algo a la lista: se escribe y Enter. `personas`: además, de quién es o para quién. `cosa`: qué se anota, para
 // subirle los archivos. Con «/» se vincula una ficha, y se pueden pegar links y archivos (vinculos.tsx).
-export function Agregar({ que, personas, inicial = null, antes, cosa, hacer, onAgregar }: { que: string; personas?: number[]; inicial?: number | null; antes?: ReactNode; cosa: CosaEos; hacer: Hacer; onAgregar: (texto: string, persona: number | null, vinculos: unknown[]) => Promise<any> }) {
+export function Agregar({ que, personas, inicial = null, antes, despues, cosa, hacer, onAgregar }: { que: string; personas?: number[]; inicial?: number | null; antes?: ReactNode; despues?: ReactNode; cosa: CosaEos; hacer: Hacer; onAgregar: (texto: string, persona: number | null, vinculos: unknown[]) => Promise<any> }) {
   const [texto, setTexto] = useState(''), [quien, setQuien] = useState<number | null>(inicial), [va, setVa] = useState(false), { ps, sumar, archivos, chips, vaciar } = usePendientes(), { encima, props } = useSoltarArchivos(archivos);
   const mandar = async (e: FormEvent) => {
     e.preventDefault();
@@ -47,9 +47,9 @@ export function Agregar({ que, personas, inicial = null, antes, cosa, hacer, onA
     setVa(false);
   };
   return (
-    <form className={`eq-it eq-agregar${antes ? ' eq-dosrenglones' : ''}${ps.length ? ' eq-envuelve' : ''}${encima ? ' encima' : ''}`} onSubmit={mandar} {...props}>
+    <form className={`eq-it eq-agregar${antes || despues ? ' eq-dosrenglones' : ''}${ps.length ? ' eq-envuelve' : ''}${encima ? ' encima' : ''}`} onSubmit={mandar} {...props}>
       <CampoVinculos que={que} texto={texto} onTexto={setTexto} onElegir={sumar} />
-      {antes}{personas && <ElegirPersona ids={personas} value={quien} onChange={setQuien} label={antes ? 'La otra persona' : 'Persona'} />}
+      {antes}{personas && <ElegirPersona ids={personas} value={quien} onChange={setQuien} label={antes ? 'La otra persona' : 'Persona'} />}{despues}
       <BotonArchivo onArchivos={archivos} /><BotonIcono icono="plus" titulo="Agregar" type="submit" className="eq-mas" disabled={va || !texto.trim()} />
       {chips}
     </form>
@@ -112,6 +112,7 @@ export function Tablero({ t, reunion, abrir }: { t: Eos; reunion?: boolean; abri
 // ---------- Rocas ----------
 
 const VA: Record<EstadoRoca, [string, string]> = { camino: ['ok', 'En camino'], riesgo: ['warn', 'En riesgo'], fuera: ['bad', 'Fuera de camino'], hecha: ['ok', 'Hecha'], no_hecha: ['bad', 'No hecha'], baja: ['', 'Se bajó'] };
+export const Estado = ({ va }: { va: EstadoRoca }) => <span className={`tag ${VA[va][0]}`}>{VA[va][1]}</span>;
 const abierta = (r: Roca) => r.estado === 'abierta';
 const unidadDe = (t: Pick<Eos, 'numeros'>, r: Roca) => r.unidad ?? t.numeros.find((n) => n.id === r.numero_id)?.unidad ?? 'n';
 // `abrir` la muestra al lado; `a`, lleva a donde está. `accion`: lo que se puede hacer desde ahí.
@@ -130,21 +131,21 @@ export function LineaRoca({ t, r, abrir, a, accion, elegida }: { t: Pick<Eos, 'h
         {r.riesgo && abierta(r) && <div className="small eq-aviso eq-con"><Ico name={ICONO.riesgo} dice="En riesgo" />{r.riesgo}</div>}
         {!abrir && <Chips vs={r.vinculos} texto={r.titulo} />}
       </div>
-      <div className="eq-der"><span className={`tag ${VA[r.va][0]}`}>{VA[r.va][1]}</span>{abrir ? <span className="small muted eq-con"><Ico name="calendar" dice="Vence" />{diaMes(r.vence)}</span> : accion}</div>
+      <div className="eq-der"><Estado va={r.va} />{abrir ? <span className="small muted eq-con"><Ico name="calendar" dice="Vence" />{diaMes(r.vence)}</span> : accion}</div>
     </div>
   );
 }
 interface HitoForm { id?: number; titulo: string; vence: string }
 function FormRoca({ t, r, cerrar }: { t: Eos; r?: Roca; cerrar: (id?: number) => void }) {
   const { yo } = usePersonas(), trimestre = finDeTrimestre(t.hoy);
-  const [f, setF] = useState({ titulo: r?.titulo ?? '', hecha_cuando: r?.hecha_cuando ?? '', duenio_id: r ? r.duenio_id : yo as number | null, empresa: !!r?.empresa, vence: r?.vence ?? trimestre, numero_id: r?.numero_id ?? null, num_desde: r?.num_desde ?? null, num_meta: r?.num_meta ?? null });
-  const [medir, setMedir] = useState<'hitos' | 'numero'>(r?.numero_id ? 'numero' : 'hitos');
+  const [f, setF] = useState({ titulo: r?.titulo ?? '', hecha_cuando: r?.hecha_cuando ?? '', duenio_id: r ? r.duenio_id : yo as number | null, empresa: !!r?.empresa, vence: r?.vence ?? trimestre, numero_id: r?.numero_id ?? null, num_desde: r?.num_desde ?? null, num_meta: r?.num_meta ?? null, meta_id: r?.meta_id ?? null });
+  const metas = t.fijo.metas.filter((m) => m.anio >= Number(t.hoy.slice(0, 4)) || m.id === r?.meta_id), [medir, setMedir] = useState<'hitos' | 'numero'>(r?.numero_id ? 'numero' : 'hitos');
   const [hitos, setHitos] = useState<HitoForm[]>(r?.hitos.map((h) => ({ id: h.id, titulo: h.titulo, vence: h.vence })) ?? [{ titulo: '', vence: trimestre }]);
   const [va, setVa] = useState(false), pon = (x: Partial<typeof f>) => setF((a) => ({ ...a, ...x })), num = t.numeros.find((n) => n.id === f.numero_id);
   const guardar = async (e: FormEvent) => {
     e.preventDefault(); setVa(true);
     const con = medir === 'numero' && f.numero_id;
-    const d = { titulo: f.titulo, hecha_cuando: f.hecha_cuando, vence: f.vence, ...(t.manda ? { duenio_id: f.duenio_id, ...(t.equipo.padre_id ? {} : { empresa: f.empresa }) } : {}), numero_id: con || null, num_desde: con ? f.num_desde : null, num_meta: con ? f.num_meta : null, hitos: medir === 'hitos' ? hitos.filter((h) => h.titulo.trim()) : [] };
+    const d = { titulo: f.titulo, hecha_cuando: f.hecha_cuando, vence: f.vence, meta_id: f.meta_id, ...(t.manda ? { duenio_id: f.duenio_id, ...(t.equipo.padre_id ? {} : { empresa: f.empresa }) } : {}), numero_id: con || null, num_desde: con ? f.num_desde : null, num_meta: con ? f.num_meta : null, hitos: medir === 'hitos' ? hitos.filter((h) => h.titulo.trim()) : [] };
     const ok = await t.hacer(r ? 'PATCH' : 'POST', r ? `/eos/rocas/${r.id}` : `/eos/equipos/${t.equipo.id}/rocas`, d, r ? 'Roca guardada.' : 'Roca agregada.');
     setVa(false); if (ok) cerrar(r?.id ?? ok.id);
   };
@@ -157,6 +158,7 @@ function FormRoca({ t, r, cerrar }: { t: Eos; r?: Roca; cerrar: (id?: number) =>
           {t.manda && <div className="field">Responsable<ElegirPersona ids={t.miembros} value={f.duenio_id} onChange={(duenio_id) => pon({ duenio_id })} label="Responsable" className="input" /></div>}
           <div className="field">Vence<SelectorFecha className="input fecha-btn" label="Vence" valor={f.vence} onElegir={(vence) => vence && pon({ vence })}>{diaMes(f.vence)}</SelectorFecha></div>
           {t.manda && !t.equipo.padre_id && <div className="field">De quién es<div className="seg" role="group" aria-label="De quién es"><button type="button" className={f.empresa ? '' : 'on'} aria-pressed={!f.empresa} onClick={() => pon({ empresa: false })}>Del equipo</button><button type="button" className={f.empresa ? 'on' : ''} aria-pressed={f.empresa} onClick={() => pon({ empresa: true })}>De la empresa</button></div></div>}
+          {!!metas.length && <div className="field">A qué meta del año responde<Select className="input" value={f.meta_id ?? ''} onChange={(e) => pon({ meta_id: Number(e.target.value) || null })} aria-label="A qué meta del año responde"><option value="">Ninguna</option>{metas.map((m) => <option key={m.id} value={m.id}>{m.titulo}</option>)}</Select></div>}
           <div className="field">Cómo se mide<div className="seg" role="group" aria-label="Cómo se mide"><button type="button" className={medir === 'hitos' ? 'on' : ''} aria-pressed={medir === 'hitos'} onClick={() => setMedir('hitos')}>Con hitos</button><button type="button" className={medir === 'numero' ? 'on' : ''} aria-pressed={medir === 'numero'} disabled={!t.numeros.length} onClick={() => setMedir('numero')}>Con un número</button></div></div>
         </div>
         {medir === 'numero' ? <div className="eq-campos">
@@ -176,10 +178,11 @@ function FormRoca({ t, r, cerrar }: { t: Eos; r?: Roca; cerrar: (id?: number) =>
 const finDeTrimestre = (dia: string) => { const a = Number(dia.slice(0, 4)), q = Math.floor((Number(dia.slice(5, 7)) - 1) / 3); const f = ['03-31', '06-30', '09-30', '12-31'][q]; return `${a}-${f}` < sumarDias(dia, 14) ? (q === 3 ? `${a + 1}-03-31` : `${a}-${['06-30', '09-30', '12-31'][q]}`) : `${a}-${f}`; };
 function DetalleRoca({ t, r, editar }: { t: Eos; r: Roca; editar: () => void }) {
   const [motivo, setMotivo] = useState(''), { yo } = usePersonas();
-  const cambiar = (d: unknown, dicho?: string) => t.hacer('PATCH', `/eos/rocas/${r.id}`, d, dicho);
+  const cambiar = (d: unknown, dicho?: string) => t.hacer('PATCH', `/eos/rocas/${r.id}`, d, dicho), meta = t.fijo.metas.find((m) => m.id === r.meta_id);
   return (
     <Panel icono={ICONO.rocas} titulo={r.titulo} acciones={r.edita && <BotonIcono icono="edit" titulo="Editar la roca" chico onClick={editar} />}>
       {r.hecha_cuando && <div className="eq-bl"><h3><Icon name={ICONO.meta} size={15} />Está terminada cuando</h3>{r.hecha_cuando}</div>}
+      {meta && <div className="eq-bl"><h3><Icon name={ICONO.vision} size={15} />Responde a la meta de {meta.anio}</h3><Link className="eq-lk" to={`/eos?e=${t.equipo.id}&t=vision`}>{meta.titulo}</Link></div>}
       {r.numero_id ? <div className="eq-bl"><h3><Icon name={ICONO.tablero} size={15} />Se mide sola</h3>Con «{t.numeros.find((n) => n.id === r.numero_id)?.nombre ?? 'un número que ya no está'}», de {verValor(r.num_desde, unidadDe(t, r))} a {verValor(r.num_meta, unidadDe(t, r))} hasta el {diaMes(r.vence)}.</div>
         : <div className="eq-bl"><h3><Icon name={ICONO.hitos} size={15} />Hitos</h3>{!r.hitos.length && <span className="muted">Sin hitos, el estado sale solo de la fecha.</span>}{r.hitos.map((h) => (
           <div className="row eq-hito" key={h.id}><button type="button" className={`check-round${h.hecho_at ? ' on' : ''}`} disabled={!r.edita} aria-pressed={!!h.hecho_at} aria-label={`${h.titulo}: ${h.hecho_at ? 'hecho' : 'marcar hecho'}`} onClick={() => t.hacer('PATCH', `/eos/hitos/${h.id}`, { hecho: !h.hecho_at })}>{h.hecho_at && <Icon name="check" size={12} />}</button>
@@ -191,7 +194,7 @@ function DetalleRoca({ t, r, editar }: { t: Eos; r: Roca; editar: () => void }) 
           : r.edita && <form className="row" onSubmit={(e) => { e.preventDefault(); if (motivo.trim()) void cambiar({ riesgo: motivo.trim() }).then((ok) => ok && setMotivo('')); }}><input className="input grow" value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="¿Qué puede salir mal?" aria-label="Por qué está en riesgo" /><button className="btn" disabled={!motivo.trim()} title="Avisar que está en riesgo"><Icon name={ICONO.riesgo} size={15} />En riesgo</button></form>}
       </div>}
       {r.edita && <div className="eq-bl"><h3><Icon name={ICONO.cierre} size={15} />{abierta(r) ? 'Cerrarla' : 'Cerrada'}</h3><div className="row wrap">{abierta(r) ? ([['hecha', 'Hecha'], ['no_hecha', 'No hecha'], ['baja', 'Se baja']] as const).map(([estado, n]) => <button key={estado} type="button" className="btn" onClick={() => cambiar({ estado }, 'Roca cerrada.')}>{n}</button>)
-        : <><span className={`tag ${VA[r.va][0]}`}>{VA[r.va][1]}</span><button type="button" className="btn" onClick={() => cambiar({ estado: 'abierta' }, 'Roca abierta otra vez.')}>Volver a abrir</button></>}</div></div>}
+        : <><Estado va={r.va} /><button type="button" className="btn" onClick={() => cambiar({ estado: 'abierta' }, 'Roca abierta otra vez.')}>Volver a abrir</button></>}</div></div>}
     </Panel>
   );
 }
@@ -321,7 +324,7 @@ export function Uno({ t }: { t: Eos }) {
 
 const DE_DONDE: Record<string, [string, string]> = { numero: [ICONO.tablero, 'Del tablero'], roca: [ICONO.rocas, 'De una roca'], titular: [ICONO.titulares, 'De un titular'], uno: [ICONO.uno, 'De un uno a uno'], nota: [ICONO.nota, 'De la nota'], pregunta: [ICONO.pregunta, 'De la pregunta de la semana'] };
 function FilaAsunto({ t, a, reunion }: { t: Eos; a: Asunto; reunion?: boolean }) {
-  const tratando = reunion ? t.reunion?.asunto_id : null, maneja = reunion && t.conduce, v = useVinculos({ cosa: 'asunto', id: a.id, vs: a.vinculos, texto: a.titulo, hacer: t.hacer });
+  const fallo = t.fijo.procesos.find((p) => p.id === a.proceso_id), tratando = reunion ? t.reunion?.asunto_id : null, maneja = reunion && t.conduce, v = useVinculos({ cosa: 'asunto', id: a.id, vs: a.vinculos, texto: a.titulo, hacer: t.hacer });
   const votar = (x: Asunto) => (maneja ? t.hacer('PATCH', `/eos/asuntos/${x.id}`, { votos_sala: x.votos_sala + 1 }) : t.hacer('PUT', `/eos/asuntos/${x.id}/voto`, { voto: !x.mi_voto }));
   return (
     <>
@@ -332,6 +335,7 @@ function FilaAsunto({ t, a, reunion }: { t: Eos; a: Asunto; reunion?: boolean })
           </span>}
           <div className="grow">{maneja && !a.resuelto_at && a.plazo === 'semana' ? <button type="button" className="eq-lk" aria-pressed={a.id === tratando} onClick={() => t.hacer('PATCH', `/eos/reuniones/${t.reunion!.id}`, { asunto_id: a.id })}>{a.titulo}</button> : <span className={a.resuelto_at ? 'eq-hecho' : 'eq-fuerte'}>{a.titulo}</span>}
             {a.resuelto_at ? <div className="small muted eq-con"><Icon name="check" size={13} />Resuelto</div> : DE_DONDE[a.origen ?? ''] && <div className="small muted eq-con"><Icon name={DE_DONDE[a.origen!][0]} size={13} />{DE_DONDE[a.origen!][1]}</div>}
+            {fallo && <div className="small muted eq-con"><Ico name={ICONO.procesos} dice="Falló este proceso" size={13} />{fallo.nombre}</div>}
             {!reunion && a.detalle && <div className="small">{a.detalle}</div>}{v.chips}</div>
           {a.plazo === 'trimestre' && <button type="button" className="btn sm" onClick={() => t.hacer('PATCH', `/eos/asuntos/${a.id}`, { plazo: 'semana' }, 'Pasó a los de la semana.')}>Tratar esta semana</button>}
           {!reunion && !a.resuelto_at && v.boton}<Foto id={a.de_id} />{!reunion && <Borrar t={t} ruta="asuntos" id={a.id} de={a.de_id} que="este asunto" />}
@@ -359,7 +363,8 @@ export function AsuntoAbierto({ t, a, tiempo }: { t: Eos; a: Asunto; tiempo: Rea
   return (
     <Panel icono={ICONO.asuntos} titulo={a.titulo} acciones={<>{tiempo}{v.boton}</>}>
       {v.edicion || <VinculosGrandes vs={a.vinculos ?? []} />}
-      <div className="eq-bl">{a.detalle && <p className="muted">{a.detalle}</p>}<label className="field">Solución<textarea className="input" rows={2} value={sol} onChange={(e) => setSol(e.target.value)} onBlur={() => void guardar()} placeholder="Qué se decidió" /></label></div>
+      <div className="eq-bl">{a.detalle && <p className="muted">{a.detalle}</p>}<label className="field">Solución<textarea className="input" rows={2} value={sol} onChange={(e) => setSol(e.target.value)} onBlur={() => void guardar()} placeholder="Qué se decidió" /></label>
+        {!!t.fijo.procesos.length && <div className="field eq-fallo">¿Falló un proceso?<Select className="input" value={a.proceso_id ?? ''} onChange={(e) => void t.hacer('PATCH', `/eos/asuntos/${a.id}`, { proceso_id: Number(e.target.value) || null })} aria-label="Qué proceso falló"><option value="">Ninguno</option>{t.fijo.procesos.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}</Select></div>}</div>
       {suyos.map((x) => <LineaTodo key={x.id} t={t} id={x.id} arriba={a.vinculos} />)}
       <Agregar que="Quién hace qué" personas={t.miembros} inicial={yo} cosa="todo" hacer={t.hacer} onAgregar={(titulo, duenio_id, vinculos) => t.hacer('POST', `/eos/equipos/${t.equipo.id}/todos`, { titulo, duenio_id: duenio_id ?? yo, asunto_id: a.id, vinculos })} />
       <div className="eq-it eq-fin"><button type="button" className="btn" onClick={() => t.hacer('PATCH', `/eos/asuntos/${a.id}`, { plazo: 'trimestre', solucion: sol.trim() }, 'Quedó para la trimestral.')}>Dejar para el trimestre</button>
@@ -370,10 +375,10 @@ export function AsuntoAbierto({ t, a, tiempo }: { t: Eos; a: Asunto; tiempo: Rea
 
 // ---------- Titulares, buenas noticias y reconocimientos ----------
 
-const sumarTitular = (t: Eos, tipo: string) => (texto: string, para_id: number | null, vinculos: unknown[]) => t.hacer('POST', `/eos/equipos/${t.equipo.id}/titulares`, { tipo, texto, vinculos, ...(para_id ? { para_id } : {}) });
+const sumarTitular = (t: Eos, tipo: string, valor?: string) => (texto: string, para_id: number | null, vinculos: unknown[]) => t.hacer('POST', `/eos/equipos/${t.equipo.id}/titulares`, { tipo, texto, vinculos, ...(para_id ? { para_id } : {}), ...(valor ? { valor } : {}) });
 function LineaTitular({ t, x, asuntos }: { t: Eos; x: Titular; asuntos?: boolean }) {
   const { nombre } = usePersonas(), v = useVinculos({ cosa: 'titular', id: x.id, vs: x.vinculos, texto: x.texto, hacer: t.hacer });
-  return <><div className="eq-it"><Foto id={x.tipo === 'reconocimiento' ? x.para_id : x.de_id} /><div className="grow">{x.tipo === 'reconocimiento' && <b>{nombre(x.para_id)}: </b>}{x.texto}{x.tipo === 'cascada' ? <div className="small muted eq-con"><Ico name={ICONO.cascada} dice="Lo contó" size={13} />{x.de_equipo ?? 'Otro equipo'}</div> : x.tipo === 'reconocimiento' && <div className="small muted">De {nombre(x.de_id)}</div>}{v.chips}</div>
+  return <><div className="eq-it"><Foto id={x.tipo === 'reconocimiento' ? x.para_id : x.de_id} /><div className="grow">{x.tipo === 'reconocimiento' && <b>{nombre(x.para_id)}: </b>}{x.texto}{x.tipo === 'cascada' ? <div className="small muted eq-con"><Ico name={ICONO.cascada} dice="Lo contó" size={13} />{x.de_equipo ?? 'Otro equipo'}</div> : x.tipo === 'reconocimiento' && <div className="small muted eq-datos"><span>De {nombre(x.de_id)}</span>{x.valor && <span className="eq-con"><Ico name={ICONO.valores} dice="Por este valor" size={13} />{x.valor}</span>}</div>}{v.chips}</div>
     {v.boton}{asuntos && <AAsuntos t={t} origen="titular" id={x.id} titulo={x.texto} />}<Borrar t={t} ruta="titulares" id={x.id} de={x.de_id} que="este titular" /></div>{v.edicion}</>;
 }
 export function Titulares({ t }: { t: Eos }) {
@@ -385,6 +390,8 @@ export function Noticias({ t }: { t: Eos }) {
   return <Panel icono={ICONO.noticias} titulo="Buenas noticias" ayuda="Una cada uno, personal o del trabajo">{lista.map((x) => <LineaTitular key={x.id} t={t} x={x} />)}{!lista.length && <Vacio>Una cada uno, personal o del trabajo.</Vacio>}<Agregar que="Agregar una buena noticia" cosa="titular" hacer={t.hacer} onAgregar={sumarTitular(t, 'noticia')} /></Panel>;
 }
 export function Reconocimientos({ t }: { t: Eos }) {
-  const { pueden, yo } = usePersonas(), lista = t.titulares.filter((x) => x.tipo === 'reconocimiento');
-  return <Panel icono={ICONO.reconocimientos} titulo="Reconocimientos" nota={<span className="eq-con"><Icon name="bell" size={13} />le avisa</span>} ayuda="Le llega un aviso a esa persona">{lista.map((x) => <LineaTitular key={x.id} t={t} x={x} />)}{!lista.length && <Vacio>A quién, y por qué. Puede ser de otro equipo.</Vacio>}<Agregar que="Por qué" personas={pueden.map((u) => u.id).filter((id) => id !== yo)} cosa="titular" hacer={t.hacer} onAgregar={sumarTitular(t, 'reconocimiento')} /></Panel>;
+  const { pueden, yo } = usePersonas(), lista = t.titulares.filter((x) => x.tipo === 'reconocimiento'), valores = t.fijo.vision?.valores ?? [], [valor, setValor] = useState('');
+  const sumar: ReturnType<typeof sumarTitular> = async (...a) => { const r = await sumarTitular(t, 'reconocimiento', valor)(...a); if (r) setValor(''); return r; };
+  return <Panel icono={ICONO.reconocimientos} titulo="Reconocimientos" nota={<span className="eq-con"><Icon name="bell" size={13} />le avisa</span>} ayuda="Le llega un aviso a esa persona">{lista.map((x) => <LineaTitular key={x.id} t={t} x={x} />)}{!lista.length && <Vacio>A quién, y por qué. Puede ser de otro equipo.</Vacio>}<Agregar que="Por qué" personas={pueden.map((u) => u.id).filter((id) => id !== yo)} cosa="titular" hacer={t.hacer} onAgregar={sumar}
+    despues={!!valores.length && <Select className="input eq-persona" value={valor} onChange={(e) => setValor(e.target.value)} aria-label="Por qué valor"><option value="">Sin valor</option>{valores.map((v) => <option key={v} value={v}>{v}</option>)}</Select>} /></Panel>;
 }

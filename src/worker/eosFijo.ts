@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { esMarketing, esOperaciones, esVentas } from './alcance';
+import { esSuperadmin } from './auth';
 import { guardar } from './eosCambios';
 import { cuerpo, deEllos, entrar, filaDe, hay, numero, opcional, texto, type Cuerpo, type Entrada } from './eosEquipos';
 import { MENU } from './menu';
@@ -30,8 +31,8 @@ const renglones = (v: string | null) => (v ? v.split('\n') : []);
 const PANTALLAS = MENU.flatMap((g) => g.secciones.map(({ nombre, ruta, ve }) => ({ nombre, ruta, ve })));
 
 export async function fijoDe(env: Env, ctx: Ctx, e: Entrada, ahora = Date.now()) {
-  const db = env.DB, id = e.equipo.id, desde = new Date(instanteAr(trimestreDe(diaAr(ahora)).desde, '00:00')).toISOString();
-  const [fun, fle, vis, met, pro, fal] = await db.batch([
+  const db = env.DB, id = e.equipo.id, todos = esSuperadmin(env, ctx.user), desde = new Date(instanteAr(trimestreDe(diaAr(ahora)).desde, '00:00')).toISOString();
+  const [fun, fle, vis, met, pro, fal, eqs] = await db.batch([
     // `se_fue`: la cubría alguien que ya no usa el Hub. Hay que pasársela a otro.
     db.prepare(`SELECT f.id, f.padre_id, f.nombre, f.user_id, f.persona, f.hace, f.area, f.x, f.y, CASE WHEN f.user_id IS NOT NULL AND (u.id IS NULL OR u.active = 0 OR u.deleted_at IS NOT NULL) THEN 1 ELSE 0 END AS se_fue
       FROM eos_funciones f LEFT JOIN users u ON u.id = f.user_id WHERE f.equipo_id = ? AND f.archivado_at IS NULL ORDER BY f.id`).bind(id),
@@ -40,8 +41,13 @@ export async function fijoDe(env: Env, ctx: Ctx, e: Entrada, ahora = Date.now())
     db.prepare('SELECT id, anio, titulo FROM eos_metas WHERE equipo_id = ? ORDER BY anio, orden, id').bind(id),
     db.prepare('SELECT * FROM eos_procesos WHERE equipo_id = ? AND archivado_at IS NULL ORDER BY orden, id').bind(id),
     db.prepare('SELECT a.proceso_id, a.id, a.titulo FROM eos_asuntos a JOIN eos_procesos p ON p.id = a.proceso_id WHERE p.equipo_id = ? AND a.archivado_at IS NULL AND a.created_at >= ? ORDER BY a.created_at DESC').bind(id, desde),
+    // Para Personas: en qué equipos está cada uno. Solo los equipos de quien mira; un superadmin, que es quien los arma, todos.
+    db.prepare(`SELECT q.id, q.nombre, q.lider_id, m.user_id FROM eos_equipos q JOIN eos_miembros m ON m.equipo_id = q.id JOIN users u ON u.id = m.user_id AND u.active = 1 AND u.deleted_at IS NULL
+      WHERE q.activo = 1 AND (?1 = 1 OR q.id IN (SELECT equipo_id FROM eos_miembros WHERE user_id = ?2)) ORDER BY q.padre_id IS NOT NULL, q.nombre, q.id`).bind(todos ? 1 : 0, ctx.user.id),
   ]);
   const v = vis.results[0] as unknown as Record<'valores' | 'foco' | 'meta_10' | 'marketing' | 'foto_3', string | null> | undefined, fallas = fal.results as Array<{ proceso_id: number; id: number; titulo: string }>;
+  const equipos: Array<{ id: number; nombre: string; manda: boolean; miembros: number[] }> = [];
+  for (const q of eqs.results as Array<{ id: number; nombre: string; lider_id: number; user_id: number }>) { if (equipos.at(-1)?.id !== q.id) equipos.push({ id: q.id, nombre: q.nombre, manda: todos || q.lider_id === ctx.user.id, miembros: [] }); equipos.at(-1)!.miembros.push(q.user_id); }
   return {
     funciones: (fun.results as unknown as Array<Funcion & { se_fue: number }>).map((f) => ({ ...f, hace: renglones(f.hace), se_fue: !!f.se_fue })),
     flechas: fle.results as unknown as Flecha[],
@@ -53,6 +59,8 @@ export async function fijoDe(env: Env, ctx: Ctx, e: Entrada, ahora = Date.now())
       pasos: (JSON.parse(p.pasos) as Array<{ texto: string; ruta: string | null }>).map((x) => { const s = PANTALLAS.find((y) => y.ruta === x.ruta); return { texto: x.texto, ruta: s?.ruta ?? null, pantalla: s?.nombre ?? null, abre: !!s?.ve(ctx.user) }; }),
       fallas: fallas.filter((f) => f.proceso_id === p.id).map((f) => ({ id: f.id, titulo: f.titulo })), edita: editaProceso(ctx, e, p),
     })),
+    // `todos`: están todos los equipos, así que quien no figura en ninguno no está en EOS.
+    equipos: { todos, lista: equipos },
   };
 }
 eosFijoApi.get('/eos/equipos/:id/fijo', async (c) => {

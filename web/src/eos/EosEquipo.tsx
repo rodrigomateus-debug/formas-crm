@@ -12,17 +12,24 @@ import { PanelNota } from './Nota';
 import { DetalleNumero } from './Detras';
 import { Chips, type Vinculo } from './vinculos';
 import { Asuntos, Foto, Noticias, Panel, Reconocimientos, Rocas, Tablero, Titulares, Todos, Uno } from './partes';
+import { Personas } from './Personas';
+import { Procesos, WAY } from './Procesos';
+import { Responsables } from './Responsables';
 import { Arranque, Sala } from './Reunion';
 import { LogoEos } from './Logo';
 import { ICONO, Ico } from './iconos';
 import { PanelRoles, RolesArriba, RolesFila } from './Roles';
 import { LoHablado, Repaso } from './Repaso';
+import { Vision } from './Vision';
+import { MenuMas } from '../MenuMas';
 
 // EOS (docs/EOS.md): lo de cada equipo y su reunión semanal. Lo ve solo quien participa; quien está en varios cambia arriba.
 // Todo queda en la dirección (?e=equipo&t=pestaña), así se comparte y vuelve igual al recargar.
 
-const TABS = [['tablero', 'Tablero'], ['rocas', 'Rocas'], ['asuntos', 'Asuntos'], ['todos', 'To-dos'], ['titulares', 'Titulares'], ['reuniones', 'Reuniones'], ['configurar', 'Configurar']] as const;
+const TABS = [['tablero', 'Tablero'], ['rocas', 'Rocas'], ['asuntos', 'Asuntos'], ['todos', 'To-dos'], ['titulares', 'Titulares'], ['responsables', 'Responsables'], ['personas', 'Personas'], ['vision', 'Visión'], ['procesos', WAY], ['reuniones', 'Reuniones'], ['configurar', 'Configurar']] as const;
 type Tab = (typeof TABS)[number][0] | 'reunion';
+// Lo que cambia poco no se muestra mientras está vacío: se empieza con el «+» del final.
+const vacia = (t: Eos, k: string) => (k === 'responsables' || k === 'personas' ? !t.fijo.funciones.length : k === 'vision' ? !t.fijo.metas.length && !Object.values(t.fijo.vision ?? {}).some((x) => x?.length) : k === 'procesos' && !t.fijo.procesos.length);
 
 export default function EosEquipoPage() {
   const { meta } = useMeta(), [q, setQ] = useSearchParams();
@@ -34,14 +41,15 @@ export default function EosEquipoPage() {
   if (!lista.equipos.length) return <div className="content"><div className="panel"><div className="empty">Todavía no participás de ninguna reunión de EOS.{meta.eos?.configura && <Link className="btn" to="/settings?tab=eos">Armar equipos</Link>}</div></div></div>;
   if (!t || t.equipo.id !== id) return <div className="content">{falla ? <><AvisoError mensaje={falla} reintentar={otra} /><button type="button" className="btn" onClick={() => ir({ e: null, t: null })}>Ir a mi equipo</button></> : <Cargando />}</div>;
   if (tab === 'reunion') return t.reunion ? <div className="content flush eq-lleno"><Sala key={t.reunion.id} t={t} r={t.reunion} terminada={() => ir({ t: 'reuniones' })} /></div> : <div className="content"><Arranque key={id} t={t} volver={() => ir({ t: null })} /></div>;
-  const tabs = TABS.filter(([k]) => k !== 'configurar' || t.manda), ve = tabs.some(([k]) => k === tab) ? tab : 'tablero';
+  const tabs = TABS.filter(([k]) => (k !== 'configurar' || t.manda) && (k === tab || !vacia(t, k))), faltan = TABS.filter(([k]) => k !== 'personas' && !tabs.some(([x]) => x === k) && vacia(t, k)), ve = tabs.some(([k]) => k === tab) ? tab : 'tablero';
   return (
     <div className="content">
       <div className="page-head eq-cabeza"><h1><LogoEos v={meta.eos?.logo ?? null} /><Beta de="eos" /></h1>
         {lista.equipos.length > 1 ? <div className="seg eq-equipos" role="group" aria-label="Reunión">{lista.equipos.map((e) => <button key={e.id} type="button" className={e.id === id ? 'on' : ''} aria-pressed={e.id === id} onClick={() => ir({ e: String(e.id), n: null })}>{e.nombre}</button>)}</div> : <h2>{t.equipo.nombre}</h2>}
         <span className="muted small eq-con"><Ico name={ICONO.reuniones} dice="La reunión es los" />{DIAS[t.equipo.dia]} {t.equipo.hora}</span><RolesArriba t={t} abrir={() => ir({ t: 'reuniones', n: null })} /><span className="grow" />
         <button type="button" className="btn primary" onClick={() => ir({ t: 'reunion' })}><Icon name={ICONO.empezar} size={16} />{t.reunion ? 'Entrar a la reunión' : 'Empezar la reunión'}</button></div>
-      <div className="tabs eq-tabs" role="tablist">{tabs.map(([k, n]) => <button key={k} type="button" role="tab" aria-selected={ve === k} className={`tab${ve === k ? ' on' : ''}`} onClick={() => ir({ t: k === 'tablero' ? null : k, n: null })}><Icon name={ICONO[k]} size={16} />{n}</button>)}</div>
+      <div className="tabs eq-tabs" role="tablist">{tabs.map(([k, n]) => <button key={k} type="button" role="tab" aria-selected={ve === k} className={`tab${ve === k ? ' on' : ''}`} onClick={() => ir({ t: k === 'tablero' ? null : k, n: null })}><Icon name={ICONO[k]} size={16} />{n}</button>)}
+        {!!faltan.length && <MenuMas items={faltan.map(([k, n]) => ({ label: n, icon: ICONO[k], onClick: () => ir({ t: k, n: null }) }))} boton={{ className: 'tab add', title: 'Sumar una parte', contenido: <Icon name="plus" size={16} /> }} label="Sumar una parte" ancho={220} />}</div>
       <Pestana key={id} t={t} tab={ve} n={Number(q.get('n')) || null} abrir={(n) => ir({ n: n ? String(n) : null })} recargar={otra} />
     </div>
   );
@@ -50,11 +58,15 @@ export default function EosEquipoPage() {
 function Pestana({ t, tab, n, abrir, recargar }: { t: Eos; tab: Tab; n: number | null; abrir: (n: number | null) => void; recargar: () => void }) {
   const num = t.numeros.find((x) => x.id === n), fuera = t.numeros.filter((x) => enMeta(x.valores[0], x.meta, x.regla) === false).length, faltan = t.numeros.filter((x) => x.valores[0] == null).length;
   const rocas = t.rocas.filter((r) => r.estado === 'abierta'), hechos = t.todos.filter((x) => x.hecho_at).length, pend = t.asuntos.filter((a) => !a.resuelto_at);
+  const { funciones, flechas, procesos, metas } = t.fijo, solas = funciones.filter((f) => f.se_fue || (!f.user_id && !f.persona)).length, escribir = procesos.filter((p) => !p.pasos.length).length;
   const pie: Partial<Record<Tab, string>> = {
     tablero: `${totalTexto(t.numeros.length, t.numeros.length, 'número', 'números')}${fuera ? `, ${fuera} fuera de meta` : ''}${faltan ? `, ${faltan} sin cargar` : ''}`,
     rocas: `${totalTexto(rocas.length, rocas.length, 'roca abierta', 'rocas abiertas')}, ${rocas.filter((r) => r.va === 'camino').length} en camino`,
     asuntos: `${totalTexto(pend.length, pend.length, 'asunto', 'asuntos')}, ${pend.filter((a) => a.plazo === 'trimestre').length} del trimestre, ${t.uno.length} uno a uno`,
     todos: `${totalTexto(t.todos.length, t.todos.length, 'to-do', 'to-dos')}, ${t.todos.length - hechos} por hacer`,
+    responsables: `${totalTexto(funciones.length, funciones.length, 'función', 'funciones')}${solas ? `, ${solas} sin cubrir` : ''}${flechas.length ? `, ${totalTexto(flechas.length, flechas.length, 'flecha', 'flechas')}` : ''}`,
+    vision: totalTexto(metas.length, metas.length, 'meta', 'metas'),
+    procesos: `${totalTexto(procesos.length, procesos.length, 'proceso', 'procesos')}${escribir ? `, ${escribir} sin escribir` : ''}`,
   };
   return (
     <>
@@ -63,6 +75,10 @@ function Pestana({ t, tab, n, abrir, recargar }: { t: Eos; tab: Tab; n: number |
       {tab === 'asuntos' && <div className="eq-dos"><Asuntos t={t} /><Uno t={t} /></div>}
       {tab === 'todos' && <Todos t={t} />}
       {tab === 'titulares' && <div className="eq-dos"><Titulares t={t} /><div className="eq-pila"><Noticias t={t} /><Reconocimientos t={t} /></div></div>}
+      {tab === 'responsables' && <Responsables t={t} inicial={n} />}
+      {tab === 'personas' && <Personas t={t} recargar={recargar} />}
+      {tab === 'vision' && <Vision t={t} />}
+      {tab === 'procesos' && <Procesos t={t} inicial={n} />}
       {tab === 'reuniones' && <Reuniones t={t} recargar={recargar} />}
       {tab === 'configurar' && t.manda && <Configurar t={t} recargar={recargar} />}
       {pie[tab] && <BarraPie total={pie[tab]} onRecargar={recargar} />}

@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router-dom';
 import { ACEPTA, pesoLindo, useSoltarArchivos } from '../adjuntosEncargo';
 import { BotonIcono } from '../botones';
-import { achicarImagen, http, Icon, useToast, type ObjectType } from '../lib';
+import { achicarImagen, Cargando, http, Icon, useToast, type ObjectType } from '../lib';
 import { useFloating } from '../Select';
 import { buscando, linkSano, MAX_VINCULOS, nombreDeLink, registroDeLink, type CosaEos } from '../../../src/eosLinks';
 import { ICONO } from './iconos';
@@ -74,7 +74,7 @@ export function CampoVinculos({ texto, onTexto, onElegir, que, dice = que, solo,
       {abierto && createPortal(
         <div ref={pop} id={idLista} role="listbox" aria-label="Qué vincular" className="popover eq-buscar" style={style} onMouseDown={(e) => e.preventDefault()}>
           {lista.map((x, j) => <button key={`${x.tipo}${x.registro ?? x.documento}`} id={`${idLista}-${j}`} type="button" role="option" aria-selected={j === i} className={`opt${j === i ? ' on' : ''}`} tabIndex={-1} onMouseEnter={() => setI(j)} onClick={() => elegir(x)}><Icon name={iconoDe(x)} size={15} /><span className="grow ellipsis">{x.nombre}</span>{x.detalle && <span className="small muted ellipsis">{x.detalle}</span>}</button>)}
-          {!lista.length && <div className="small muted">{q.length < 2 ? 'Escribí el nombre de un pedido, negocio, empresa, contacto o documento' : hay?.q === q ? `No hay nada con «${q}»` : 'Buscando…'}</div>}
+          {!lista.length && (q.length < 2 || hay?.q === q ? <div className="small muted">{q.length < 2 ? 'Escribí el nombre de un pedido, negocio, empresa, contacto o documento' : `No hay nada con «${q}»`}</div> : <Cargando chico texto="Buscando…" />)}
         </div>, document.body)}
     </>
   );

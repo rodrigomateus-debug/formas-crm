@@ -221,7 +221,7 @@ export const BETA: FuncionBeta[] = [
         sql: "SELECT CAST(100.0 * COUNT(v.valor) / NULLIF(COUNT(*), 0) AS INTEGER) AS n FROM eos_numeros n JOIN eos_equipos e ON e.id = n.equipo_id AND e.activo = 1 LEFT JOIN eos_valores v ON v.numero_id = n.id AND v.semana = date('now', '-3 hours', 'weekday 0', '-13 days') WHERE n.archivado_at IS NULL" },
       { texto: 'Asuntos resueltos', sql: 'SELECT COUNT(*) AS n FROM eos_asuntos WHERE resuelto_at IS NOT NULL', meta: 25 },
       { texto: 'El repaso de Claude al final de la reunión', hecho: true },
-      { texto: 'EOS en el Inicio de cada uno', hecho: false },
+      { texto: 'EOS en el Inicio de cada uno', hecho: true },
       dias('2026-12-31', 28),
       sinErrores('/eos/'),
     ],

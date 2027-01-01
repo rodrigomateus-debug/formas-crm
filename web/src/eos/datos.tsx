@@ -1,22 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { http, leerDeFondo, useAsync, useMeta, useToast, type User } from '../lib';
 import { verNumero } from '../numeros';
-import type { Asiste, EstadoRoca, Reparto, Rol } from '../../../src/eosReglas';
+import { diaAr, DIAS, diaSemana, horaAr, type Asiste, type EstadoRoca, type Reparto, type Rol } from '../../../src/eosReglas';
 
 // Lo que usan todas las pantallas de EOS (docs/EOS.md): los tipos de lo que contesta el servidor, el equipo abierto (que se
 // actualiza solo cuando otro cambia algo) y cómo se escriben los números y las fechas.
 
-export interface Equipo { id: number; nombre: string; lider_id: number; padre_id: number | null; dia: number; hora: string; minutos: number[]; meet_url: string | null; version: number }
+export interface Equipo { id: number; nombre: string; lider_id: number; padre_id: number | null; dia: number; hora: string; minutos: number[]; meet_url: string | null; pregunta: string | null; version: number }
 export interface EquipoCorto { id: number; nombre: string; lider_id: number; dia: number; hora: string; reunion_id: number | null }
 export interface Numero { id: number; nombre: string; duenio_id: number | null; meta: number | null; regla: 'min' | 'max'; unidad: 'n' | 'pesos' | 'pct'; fuente: string | null; fuente_unidad: string | null; orden: number; valores: Array<number | null> }
-export interface Hito { id: number; roca_id: number; titulo: string; vence: string; hecho_at: string | null }
+export interface Hito { id: number; roca_id: number; titulo: string; vence: string; hecho_at: string | null; tarea_id: number | null }
 export interface Roca {
   id: number; equipo_id: number; empresa: number; titulo: string; hecha_cuando: string | null; duenio_id: number | null; desde: string; vence: string; numero_id: number | null;
   num_desde: number | null; num_meta: number | null; estado: string; riesgo: string | null; hitos: Hito[]; valor: number | null; al: string | null; va: EstadoRoca; edita: boolean;
+  unidad?: Numero['unidad'];   // en el Inicio, la de su número, que puede ser de otra persona
 }
 export interface Asunto { id: number; titulo: string; detalle: string | null; plazo: 'semana' | 'trimestre'; de_id: number | null; origen: string | null; origen_id: number | null; votos_sala: number; solucion: string | null; resuelto_at: string | null; reunion_id: number | null; created_at: string; votos: number; mi_voto: boolean }
-export interface Todo { id: number; titulo: string; duenio_id: number | null; vence: string; hecho_at: string | null; asunto_id: number | null; reunion_id: number | null }
-export interface Uno { id: number; titulo: string; a_id: number; b_id: number; created_at: string }
+export interface Todo { id: number; titulo: string; duenio_id: number | null; vence: string; hecho_at: string | null; asunto_id: number | null; reunion_id: number | null; tarea_id: number | null }
+export interface Uno { id: number; titulo: string; a_id: number; b_id: number; created_at: string; agendado_at: string | null; agendado_url: string | null }
 export interface Titular { id: number; tipo: 'titular' | 'noticia' | 'reconocimiento' | 'cascada'; texto: string; de_id: number | null; para_id: number | null; de_equipo: string | null; created_at: string }
 export interface Notas { esperan: number[]; cargaron: number[]; vistas: boolean; promedio: number | null; lista: Array<{ user_id: number; nota: number; motivo: string | null }> }
 export interface UnRol { rol: Rol; user_id: number; a_mano: number }
@@ -39,8 +40,18 @@ export interface Todo1 {
 export interface Eos extends Todo1 { desfase: number; hacer: Hacer; graba_at: string | null }
 export type Hacer = (method: string, path: string, body?: unknown, dicho?: string) => Promise<any>;
 
+// Guardar y volver a leer, contando qué pasó.
+export function useHacer(reload: () => void): Hacer {
+  const toast = useToast(), leer = useRef(reload);
+  leer.current = reload;
+  return useCallback(async (method, path, body, dicho) => {
+    try { const r = await http(method, path, body); if (dicho) toast(dicho); leer.current(); return r; } catch (e) { toast((e as Error).message, true); leer.current(); return null; }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+}
+
 export function useEquipo(id: number | null) {
-  const toast = useToast(), [graba_at, setGrabaAt] = useState<string | null>(null);
+  const [graba_at, setGrabaAt] = useState<string | null>(null);
   const { data, error, loading, reload } = useAsync(async () => {
     if (id == null) return null;
     const d = await http<Todo1>('GET', `/eos/equipos/${id}`);
@@ -57,10 +68,7 @@ export function useEquipo(id: number | null) {
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, enCurso]);
-  const hacer: Hacer = useCallback(async (method, path, body, dicho) => {
-    try { const r = await http(method, path, body); if (dicho) toast(dicho); reload(); return r; } catch (e) { toast((e as Error).message, true); reload(); return null; }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const hacer = useHacer(reload);
   return { t: data ? { ...data, hacer, graba_at } as Eos : null, error, loading, reload };
 }
 
@@ -102,3 +110,5 @@ export const verMeta = (n: Pick<Numero, 'meta' | 'regla' | 'unidad'>) => (n.meta
 export const dm = (dia: string) => `${Number(dia.slice(8, 10))}/${Number(dia.slice(5, 7))}`;
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 export const diaMes = (dia: string) => `${Number(dia.slice(8, 10))} ${MESES[Number(dia.slice(5, 7)) - 1]}`;
+// «lun 4/1, 10:00»: cuándo es algo agendado.
+export const cuando = (iso: string) => { const t = Date.parse(iso), d = diaAr(t); return `${DIAS[diaSemana(d)].slice(0, 3)} ${dm(d)}, ${horaAr(t)}`; };

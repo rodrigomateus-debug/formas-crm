@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { http, Icon, useToast } from '../lib';
-import { ASISTENCIA, ASUNTOS, CIERRE, DIAS, diaSemana, horaAr, instanteAr, MIN_ASUNTO, NOMBRE_ASISTE, NOMBRE_ROL, PARTES, reloj, segundosQueQuedan, total, type Asiste, type Rol } from '../../../src/eosReglas';
+import { ASISTENCIA, ASUNTOS, CIERRE, DIAS, diaSemana, horaAr, instanteAr, loQueFalta, MIN_ASUNTO, NOMBRE_ASISTE, NOMBRE_ROL, PARTES, reloj, segundosQueQuedan, total, type Asiste, type Rol } from '../../../src/eosReglas';
 import { diaMes, useAhora, usePersonas, type Eos, type Reunion } from './datos';
 import { ICONO, ICONO_PARTE, ICONO_ROL, Ico } from './iconos';
 import { AvisoGraba, Grabando, PanelMic, quiereGrabar, recordarGrabar } from './Grabacion';
@@ -8,18 +8,21 @@ import * as grabadora from './grabar';
 import { PanelNota } from './Nota';
 import { Repaso } from './Repaso';
 import { PanelRoles, RolesFila, RolesSala } from './Roles';
-import { AsuntoAbierto, Asuntos, Foto, Noticias, Panel, Reconocimientos, Rocas, Tablero, Titulares, Todos, Uno } from './partes';
+import { AsuntoAbierto, Asuntos, Foto, Noticias, Panel, Reconocimientos, Rocas, Seg, Tablero, Titulares, Todos, Uno } from './partes';
 
 // La reunión semanal (docs/EOS.md): cómo se empieza, el reloj con sus siete partes y el cierre. El tiempo lo lleva el servidor;
 // quien la conduce (líder, y a quienes les tocó dirigir, ser policía o tomar nota) la maneja, y las demás pantallas la siguen.
 
 const MIN = 60_000;
-const Seg = <K extends string>({ ops, value, onChange, label }: { ops: ReadonlyArray<readonly [K, string, string?]>; value: K; onChange: (k: K) => void; label: string }) => (
-  <div className="seg" role="group" aria-label={label}>{ops.map(([k, n, i]) => <button key={k} type="button" className={value === k ? 'on' : ''} aria-pressed={value === k} onClick={() => onChange(k)}>{i && <Icon name={i} size={15} />}{n}</button>)}</div>
-);
 const SI_NO = [['si', 'Sí'], ['no', 'No']] as const;
 // La asistencia, con ícono y color además del nombre.
 const ICONO_ASISTE: Record<Asiste, string> = { presente: 'check', tarde: ICONO.hora, se_fue: 'sale', ausente: 'x' };
+// Si llegó con lo suyo listo: números cargados, y to-dos e hitos que vencían hasta hoy.
+function SuParte({ t, id }: { t: Eos; id: number }) {
+  const f = loQueFalta(t, id, t.hoy), n = (x: unknown[], uno: string, varios: string) => x.length && `${x.length} ${x.length === 1 ? uno : varios}`;
+  if (!f.cuantos) return <Ico className="eq-ok" name={ICONO.todos} dice="Llegó con su parte lista" size={16} />;
+  return <span className="small muted eq-nw" title={`Le falta: ${[n(f.numeros, 'número', 'números'), n(f.todos, 'to-do', 'to-dos'), n(f.hitos, 'hito', 'hitos')].filter(Boolean).join(', ')}`}>{f.cuantos === 1 ? 'Falta 1' : `Faltan ${f.cuantos}`}</span>;
+}
 function Llave({ icono, titulo, detalle, on, onChange }: { icono: string; titulo: string; detalle: string; on: boolean; onChange: (v: boolean) => void }) {
   return <div className="eq-it"><Icon name={icono} size={18} /><div className="grow">{titulo}<div className="small muted">{detalle}</div></div><Seg ops={SI_NO} value={on ? 'si' : 'no'} onChange={(k) => onChange(k === 'si')} label={titulo} /></div>;
 }
@@ -90,7 +93,7 @@ export function Arranque({ t, volver }: { t: Eos; volver: () => void }) {
           </section>
         </div>
         <div className="eq-pila"><Panel icono={ICONO.equipo} titulo="Quiénes están" nota={`${t.miembros.filter((id) => (vino[id] ?? 'presente') !== 'ausente').length} de ${t.miembros.length}`}>
-          {t.miembros.map((id) => { const s = vino[id] ?? 'presente'; return <div className="eq-it" key={id}><Foto id={id} /><span className="grow">{nombre(id)}</span><button type="button" className={`btn sm eq-asiste ${s}`} title="Tocá para cambiar" aria-label={`${nombre(id)}: ${NOMBRE_ASISTE[s]}. Cambiar`} onClick={() => setVino({ ...vino, [id]: SIGUE[s] })}><Icon name={ICONO_ASISTE[s]} size={14} />{NOMBRE_ASISTE[s]}</button></div>; })}
+          {t.miembros.map((id) => { const s = vino[id] ?? 'presente'; return <div className="eq-it" key={id}><Foto id={id} /><span className="grow">{nombre(id)}</span><SuParte t={t} id={id} /><button type="button" className={`btn sm eq-asiste ${s}`} title="Tocá para cambiar" aria-label={`${nombre(id)}: ${NOMBRE_ASISTE[s]}. Cambiar`} onClick={() => setVino({ ...vino, [id]: SIGUE[s] })}><Icon name={ICONO_ASISTE[s]} size={14} />{NOMBRE_ASISTE[s]}</button></div>; })}
           <div className="eq-it"><button type="button" className="btn primary eq-grande" disabled={va || !t.miembros.some((id) => (vino[id] ?? 'presente') !== 'ausente')} onClick={empezar}><Icon name={graba ? ICONO.grabar : ICONO.empezar} size={16} />{graba ? 'Grabar y empezar' : 'Empezar'}</button></div>
         </Panel>
         <PanelRoles t={t} titulo="Roles de hoy" falta={t.miembros.filter((id) => vino[id] === 'ausente')} /></div>

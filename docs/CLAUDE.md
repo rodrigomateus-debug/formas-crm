@@ -193,7 +193,9 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   terminar), `eos_repaso` (lo que propone Claude y, si se pide, lo que se habló), `eos_repaso_decidir`, `eos_grabacion_manejar` (pausar,
   repasar de nuevo, borrar), `eos_nota_poner` y, para superadmins, `eos_equipos`, `eos_equipo_guardar` y `eos_logo_guardar`. Lo ve y lo maneja solo quien
   participa del equipo, sea administrador o no; las notas de una reunión no salen hasta que cargaron todos, y el repaso lo ven
-  los que estuvieron. Empezar a grabar queda en la pantalla (usa el micrófono de esa compu).
+  los que estuvieron. Empezar a grabar queda en la pantalla (usa el micrófono de esa compu). Lo de cada uno: `eos_mio` (qué le falta para la
+  próxima reunión, sus to-dos, rocas, números y uno a uno), `eos_recordatorio` (pasar un to-do o un hito propio a sus Tareas, o sacarlo),
+  `eos_uno_horarios` (ratos libres de los dos) y `eos_uno_agendar` (manda la invitación, solo con el horario elegido por la persona).
 - **No conformidades** (`noConformidadesMcp.ts`, [NO-CONFORMIDADES.md](NO-CONFORMIDADES.md)): `no_conformidades` (la lista,
   con filtros), `no_conformidad` (completa, con productos, archivos e historial), `no_conformidad_articulos` (los productos
   del pedido para elegir los afectados), `no_conformidad_cargar`, `no_conformidad_editar`, `no_conformidad_tomar` («La tomo»), `no_conformidad_nota` (bitácora), `no_conformidad_parecidas`, `no_conformidades_alertas` (por producto), `no_conformidades_numeros` y `no_conformidades_avisos` (quién

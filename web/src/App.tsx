@@ -91,7 +91,7 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
   const navigate = useNavigate();
   useEffect(() => {
     const inicio = meta.me.role === 'admin' ? undefined : PANTALLA_INICIAL[perfilesDe(meta.me)[0]];   // el perfil principal
-    if (inicio && tieneOperaciones && loc.pathname === '/') navigate(inicio, { replace: true });
+    if (inicio && tieneOperaciones && loc.pathname === '/' && !loc.search.includes('eos=1')) navigate(inicio, { replace: true });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Las secciones de cada grupo del menú lateral, como vienen; las claves son las de src/worker/menu.ts.

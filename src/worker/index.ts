@@ -71,6 +71,8 @@ import { bajaDesdeMail, enlaceCatalogo, guardarPreferencias, idDeToken, paginaPr
 import { conectarPresencia } from './presencia';
 import { fijarNumerosEos } from './eosNumeros';
 import { correrRepasos } from './eosRepaso';
+import { avisarLoQueFalta } from './eosFalta';
+import { mandarResumenes } from './eosMail';
 
 export { Presencia } from './presencia';   // el Durable Object (wrangler.jsonc)
 
@@ -339,6 +341,9 @@ export default {
         if (turno === 2) await safe(() => fijarNumerosEos(env));
         // EOS: los repasos que ninguna pantalla terminó, y lo que se habló hace más de 90 días, que se borra (eosRepaso.ts).
         await safe(() => correrRepasos(env));
+        // EOS: lo que le falta a cada uno para la próxima reunión, a su campanita (eosFalta.ts), y el resumen de las que terminaron, por mail (eosMail.ts).
+        await safe(() => avisarLoQueFalta(env));
+        await safe(() => mandarResumenes(env, b));
         // No conformidades (ncPlazos.ts): lo que vence hoy o venció, a cada responsable, y lo atrasado escalado (una vez por día).
         await safe(() => recordatoriosNc(env));
         await safe(() => correrAvisos(env, b));

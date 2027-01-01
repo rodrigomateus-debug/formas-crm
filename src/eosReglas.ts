@@ -22,6 +22,12 @@ export const lunesDe = (dia: string) => sumarDias(dia, 1 - diaSemana(dia));
 // Las últimas semanas cerradas (lunes a domingo), la más nueva primero. El lunes a la mañana ya cuenta la que terminó anoche.
 export const semanasCerradas = (hoy: string, n = SEMANAS) => Array.from({ length: n }, (_, i) => sumarDias(lunesDe(hoy), -7 * (i + 1)));
 
+// Cuándo es la próxima reunión de un equipo que se junta los `dia`. `yaFue`: la de hoy ya terminó.
+export function proximaFecha(hoy: string, dia: number, yaFue: boolean) {
+  const falta = (dia - diaSemana(hoy) + 7) % 7;
+  return sumarDias(hoy, falta === 0 && yaFue ? 7 : falta);
+}
+
 export function enMeta(valor: number | null | undefined, meta: number | null | undefined, regla: string) {
   if (valor == null || meta == null) return null;
   return regla === 'max' ? valor <= meta : valor >= meta;
@@ -47,6 +53,19 @@ export function estadoRoca(r: RocaRegla, hoy: string, valor?: { valor: number; h
     if (sube ? valor.valor < tocaba : valor.valor > tocaba) return 'fuera';
   }
   return r.riesgo ? 'riesgo' : 'camino';
+}
+
+// ---------- La parte de cada uno ----------
+// Lo que a alguien le falta para la reunión: sus números de la semana que cerró, si no los carga el Hub, y sus to-dos e hitos que
+// vencen hasta ese día. El mismo criterio, en SQL, está en FALTA (src/worker/eosFalta.ts).
+interface DeAlguien { duenio_id: number | null }
+interface Vence { vence: string; hecho_at: string | null }
+export function loQueFalta<N extends DeAlguien & { fuente: string | null; valores: Array<number | null> }, T extends DeAlguien & Vence, R extends DeAlguien & { estado: string; hitos: Vence[] }>(
+  de: { numeros: N[]; todos: T[]; rocas: R[] }, quien: number, hasta: string) {
+  const falta = (x: Vence) => !x.hecho_at && x.vence <= hasta;
+  const numeros = de.numeros.filter((n) => n.duenio_id === quien && !n.fuente && n.valores[0] == null), todos = de.todos.filter((t) => t.duenio_id === quien && falta(t));
+  const hitos = de.rocas.filter((r) => r.duenio_id === quien && r.estado === 'abierta').flatMap((r) => r.hitos.filter(falta) as Array<R['hitos'][number]>);
+  return { numeros, todos, hitos, cuantos: numeros.length + todos.length + hitos.length };
 }
 
 // ---------- El reloj de la reunión ----------

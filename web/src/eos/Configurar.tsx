@@ -73,7 +73,7 @@ export function NumerosConfig({ t }: { t: Eos }) {
 type Armado = Omit<Equipo, 'version'> & { activo?: number; miembros: number[] };
 export function FormEquipo({ e, equipos, jefe, guardado, cancelar }: { e?: Armado; equipos: Array<{ id: number; nombre: string }>; jefe: boolean; guardado: () => void; cancelar?: () => void }) {
   const { pueden } = usePersonas(), toast = useToast(), [va, setVa] = useState(false);
-  const [f, setF] = useState({ nombre: e?.nombre ?? '', lider_id: e?.lider_id ?? null as number | null, miembros: e?.miembros ?? [], dia: e?.dia ?? 1, hora: e?.hora ?? '09:00', minutos: e?.minutos ?? MINUTOS, padre_id: e?.padre_id ?? null, meet_url: e?.meet_url ?? '' });
+  const [f, setF] = useState({ nombre: e?.nombre ?? '', lider_id: e?.lider_id ?? null as number | null, miembros: e?.miembros ?? [], dia: e?.dia ?? 1, hora: e?.hora ?? '09:00', minutos: e?.minutos ?? MINUTOS, padre_id: e?.padre_id ?? null, meet_url: e?.meet_url ?? '', pregunta: e?.pregunta ?? '' });
   const pon = (x: Partial<typeof f>) => setF((a) => ({ ...a, ...x })), todos = [...new Set([...f.miembros, ...(f.lider_id ? [f.lider_id] : [])])], suma = total(f.minutos);
   const mandar = async (d: object, dicho: string) => {
     setVa(true);
@@ -96,6 +96,7 @@ export function FormEquipo({ e, equipos, jefe, guardado, cancelar }: { e?: Armad
         <label className="field">Hora<input className="input" type="time" required value={f.hora} onChange={(x) => pon({ hora: x.target.value })} /></label>
         <label className="field">Link del Meet<input className="input" type="url" value={f.meet_url} onChange={(x) => pon({ meet_url: x.target.value })} placeholder="https://meet.google.com/…" /></label>
       </div>
+      <label className="field" title="Cada uno la contesta desde su Inicio, si quiere. La respuesta queda en Asuntos"><span className="eq-con"><Icon name={ICONO.pregunta} size={15} />Pregunta de la semana, opcional</span><input className="input" maxLength={160} value={f.pregunta} onChange={(x) => pon({ pregunta: x.target.value })} placeholder="¿Qué te está trabando?" /></label>
       <div className="field">Minutos de cada parte, {suma} en total<div className="eq-minutos">{PARTES.map((p, i) => <label key={p}><span className="eq-con"><Icon name={ICONO_PARTE[i]} size={15} />{p}</span><input className="input" type="number" min={1} max={180} required value={f.minutos[i] || ''} onChange={(x) => pon({ minutos: f.minutos.map((m, j) => (j === i ? Math.round(Number(x.target.value)) : m)) })} /></label>)}</div></div>
       <div className="row eq-fin">{jefe && e && <button type="button" className="btn danger" disabled={va} onClick={() => { if (e.activo === 0 || window.confirm(`¿Cerrar «${e.nombre}»? Deja de verse para todos. El historial queda y se puede volver a abrir.`)) void mandar({ activo: e.activo === 0 }, e.activo === 0 ? 'Equipo abierto otra vez.' : 'Equipo cerrado.'); }}>{e.activo === 0 ? 'Volver a abrir' : 'Cerrar el equipo'}</button>}<span className="grow" />
         {cancelar && <button type="button" className="btn" onClick={cancelar}>Cancelar</button>}<button className="btn primary" disabled={va || !f.nombre.trim() || (jefe && !f.lider_id)}>{e ? 'Guardar' : 'Crear equipo'}</button></div>

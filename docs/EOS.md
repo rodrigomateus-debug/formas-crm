@@ -3,7 +3,8 @@
 Pedido de Dirección del 31/12/2026: la reunión semanal de EOS (la «L10») adentro del Hub, en lugar de una planilla. Cada equipo tiene
 su tablero de números, sus rocas, sus asuntos y su reunión, y el Hub carga solo lo que ya sabe.
 
-Está en **beta**: ya andan la reunión con sus cuatro roles, y la grabación con el repaso de Claude. Lo que falta está al final.
+Está en **beta**: ya andan la reunión con sus cuatro roles, la grabación con el repaso de Claude, y lo de cada uno en su Inicio. Lo que
+falta está al final.
 
 ## Quién lo ve
 
@@ -49,7 +50,7 @@ responsable, para reasignarlos.
 - **Asuntos.** De la semana o del trimestre. Se votan y se tratan primero los más votados. Un número fuera de meta, una roca, un titular
   o el motivo de una nota pasan a asuntos con un botón, y no se anotan dos veces.
 - **To-dos.** Vencen a los 7 días si no se dice otra cosa.
-- **Uno a uno.** Lo que dos personas quedaron en hablar aparte. A las dos semanas sin resolverse, tarjeta amarilla.
+- **Uno a uno.** Lo que dos personas quedaron en hablar aparte. A las dos semanas sin resolverse, tarjeta amarilla. Se agenda desde ahí.
 - **Titulares, buenas noticias y reconocimientos.** A quien reconocen le llega un aviso en la campanita.
 - **Reuniones.** Los roles de la próxima, y las anteriores: a qué hora empezó, quiénes vinieron, quién tuvo cada rol, qué se resolvió y la
   nota.
@@ -148,6 +149,47 @@ Cada reunión tiene su link (`/nota/<clave>`) para compartir en el grupo. Se abr
 - Quien se fue antes o no vino no traba el resultado. Si alguien no puede cargarla, quien conduce corrige su asistencia.
 - El link solo no alcanza: hay que participar de ese equipo.
 
+## Lo de cada uno
+
+Pedido de Dirección del 31/12/2026: una pestaña **EOS en el Inicio**, con lo de cada persona y de todos sus equipos juntos. La ve solo quien
+participa de alguno. El Inicio abre como siempre; la pestaña va en la dirección (`/?eos=1`) y no queda recordada. En el celular está en el
+menú de la foto («EOS, lo tuyo»).
+
+- **Tu parte para la reunión**: el número de la semana que cerró, si no lo carga el Hub, y los to-dos e hitos propios que vencen hasta ese
+  día. Se resuelve ahí mismo. Los to-dos que vencen después están abajo, sin contar.
+- **Sus números, rocas y uno a uno**, cada uno con el link a su equipo, y cómo viene cada equipo en total. De los demás no se ve nada más.
+- **Anotar algo**: un asunto, un titular o un reconocimiento, sin esperar a la reunión.
+- **La pregunta de la semana**, si quien lidera puso una en «Configurar». Es opcional, y la respuesta queda en Asuntos. Vuelve a aparecer
+  después de cada reunión.
+
+**El numerito** de la pestaña cuenta lo vencido y lo que vence hoy y, desde el día hábil anterior a la reunión, todo lo que falta para ella.
+En «Antes de empezar» se ve quién llegó con su parte lista.
+
+### A mis recordatorios
+
+Nada de EOS pasa solo a las Tareas: cada uno elige con el reloj despertador qué to-dos e hitos **suyos** se lleva. Queda una tarea con su
+fecha y van juntos: tildar uno tilda el otro, y si en EOS cambia el título o el día, cambia en la tarea. Si pasa a otra persona o se cierra
+la roca, la tarea sale de la lista. La tarea no nombra la roca, porque las de la empresa las ve solo Dirección.
+
+### Agendar un uno a uno
+
+Lo usan solo las dos personas que tienen que hablar. Busca en los calendarios de Google de las dos hasta cuatro ratos libres en los próximos
+cinco días hábiles, de 9 a 18. **Nada se agenda solo**: al elegir uno, se crea en el calendario de quien lo eligió, con la otra persona
+invitada y el Meet. De la agenda del otro se ve nada más que cuándo pueden los dos. Si ya estaba agendado y no pasó, se mueve el mismo. Si los
+calendarios no se pueden leer, queda el link para hacerlo desde Google Calendar.
+
+### Avisos
+
+Siempre a cada persona lo suyo. **A quien lidera no le llega lo que le falta a otro.**
+
+| Qué | Cuándo | Por dónde |
+|---|---|---|
+| Lo que te falta para la reunión | El día hábil anterior y, si sigue sin cargar un número, ese día | La campanita, desde las 8, y un renglón en el resumen de la mañana que ya manda el Hub. No sale otro mail |
+| El resumen de la reunión | 15 minutos después de terminar | Un mail a cada uno, con sus to-dos primero, lo que se resolvió y su rol de la próxima |
+
+La nota va en el mail solo si ya cargaron todos; a quien le falta le llega el link. Lo que se habló y las propuestas de Claude no van por
+mail. Si los avisos por mail del Hub están apagados, tampoco sale ninguno de estos.
+
 ## Íconos
 
 Regla del 31/12/2026: cada parte de EOS tiene **un ícono, siempre el mismo**, en las pestañas, los títulos, la agenda de la reunión, el
@@ -179,18 +221,24 @@ Herramientas `eos*` (`src/worker/eosMcp.ts`, ver [CLAUDE.md](CLAUDE.md)), por la
 | `migrations/0254_eos_repaso.sql`, `src/worker/eosRepaso.ts` | La grabación, el paso a texto y el repaso de Claude |
 | `migrations/0255_eos_roles.sql`, `src/worker/eosRoles.ts` | Los cuatro roles: cómo se guardan y cuándo se sortean |
 | `src/worker/eosNumeros.ts` | Los números que se cargan solos |
+| `migrations/0256_eos_mio.sql`, `src/worker/eosMio.ts`, `web/src/eos/InicioEos.tsx` | Lo de cada uno en el Inicio |
+| `src/worker/eosTareas.ts` | «A mis recordatorios»: la tarea y lo de EOS, juntos |
+| `src/worker/eosFalta.ts` | Qué le falta a cada uno, el numerito y los avisos |
+| `src/worker/eosAgendar.ts` | Horarios libres de los dos y la reunión en Google Calendar |
+| `src/worker/eosMail.ts` | El resumen de la reunión por mail |
+| `src/worker/eosCambios.ts` | Guardar un cambio y dejar quién lo hizo |
 | `web/src/eos/` | Las pantallas (`iconos.tsx`, el ícono de cada parte; `grabar.ts`, el micrófono y lo que falta mandar; `Repaso.tsx`; `Roles.tsx`) |
 
 No tiene que ver con «EOS - KPIs», el bloque del Inicio (`src/worker/eos.ts`), que sigue igual.
 
 Cada cambio queda en `eos_cambios` con quién, cuándo, desde dónde y en qué reunión. De una nota queda que se cargó, no cuánto fue.
 
-Pruebas: `test/eos-reglas.test.mjs`, `test/eos-equipos.test.mjs`, `test/eos-repaso.test.mjs` (con ElevenLabs y Claude simulados) y
-`test/pantalla-eos.test.mjs`.
+Pruebas: `test/eos-reglas.test.mjs`, `test/eos-equipos.test.mjs`, `test/eos-repaso.test.mjs` (con ElevenLabs y Claude simulados),
+`test/eos-mio.test.mjs` (con Google simulado), `test/pantalla-eos.test.mjs` y `test/pantalla-eos-inicio.test.mjs`. Para probar los avisos a
+cualquier hora: `POST /hooks/eos/avisos?ahora=<fecha y hora>`, con una clave de administrador.
 
 ## Lo que falta
 
-1. EOS en el Inicio de cada uno, avisos y resumen por mail.
-2. Vincular negocios, pedidos, empresas, contactos y documentos.
-3. Responsables, Visión y procesos clave.
-4. El cierre del trimestre.
+1. Vincular negocios, pedidos, empresas, contactos y documentos.
+2. Responsables, con el Inicio según la función de cada uno, Visión y procesos clave.
+3. El cierre del trimestre.

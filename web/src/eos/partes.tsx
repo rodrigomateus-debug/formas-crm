@@ -1,13 +1,14 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { BotonIcono } from '../botones';
 import { UserAvatar, InputNumero, userOption } from '../components';
 import { SelectorFecha } from '../Fecha';
-import { Icon, useToast } from '../lib';
+import { Cargando, http, Icon, useAsync, useToast } from '../lib';
 import { escribirNumero, leerNumero } from '../numeros';
 import { Select } from '../Select';
 import { DIAS_AMARILLA, DIAS_TODO, enMeta, esperadoHoy, sumarDias, type EstadoRoca } from '../../../src/eosReglas';
 import { ICONO, Ico } from './iconos';
-import { diaMes, dm, usePersonas, verMeta, verValor, type Asunto, type Eos, type Numero, type Roca, type Titular } from './datos';
+import { cuando, diaMes, dm, usePersonas, verMeta, verValor, type Asunto, type Eos, type Hacer, type Numero, type Roca, type Titular, type Todo, type Uno as Tema } from './datos';
 
 // Las partes de EOS (docs/EOS.md): tablero, rocas, asuntos, to-dos, uno a uno y titulares. Son las mismas en la pantalla del
 // equipo y en la reunión (`reunion`), donde se ve lo justo para tratarlo en el momento.
@@ -16,6 +17,9 @@ import { diaMes, dm, usePersonas, verMeta, verValor, type Asunto, type Eos, type
 export function Panel({ titulo, icono, nota, ayuda, acciones, children }: { titulo: ReactNode; icono?: string; nota?: ReactNode; ayuda?: string; acciones?: ReactNode; children?: ReactNode }) {
   return <section className="panel eq-panel"><div className="panel-head"><h2 title={ayuda}>{icono && <Icon name={icono} size={18} />}<span>{titulo}</span>{nota && <span className="eq-nota">{nota}</span>}</h2>{acciones}</div>{children}</section>;
 }
+export const Seg = <K extends string>({ ops, value, onChange, label }: { ops: ReadonlyArray<readonly [K, string, string?]>; value: K; onChange: (k: K) => void; label: string }) => (
+  <div className="seg" role="group" aria-label={label}>{ops.map(([k, n, i]) => <button key={k} type="button" className={value === k ? 'on' : ''} aria-pressed={value === k} onClick={() => onChange(k)}>{i && <Icon name={i} size={15} />}{n}</button>)}</div>
+);
 export const Vacio = ({ children }: { children: ReactNode }) => <div className="eq-it muted">{children}</div>;
 export const Foto = ({ id }: { id: number | null | undefined }) => (id ? <UserAvatar id={id} size="sm" /> : <span className="eq-sin" title="Sin responsable">?</span>);
 export function ElegirPersona({ ids, value, onChange, label, vacio, className = 'input eq-persona' }: { ids: number[]; value: number | null; onChange: (id: number | null) => void; label: string; vacio?: string; className?: string }) {
@@ -127,22 +131,23 @@ export function DetalleNumero({ t, n, volver }: { t: Eos; n: Numero; volver: () 
 
 const VA: Record<EstadoRoca, [string, string]> = { camino: ['ok', 'En camino'], riesgo: ['warn', 'En riesgo'], fuera: ['bad', 'Fuera de camino'], hecha: ['ok', 'Hecha'], no_hecha: ['bad', 'No hecha'], baja: ['', 'Se bajó'] };
 const abierta = (r: Roca) => r.estado === 'abierta';
-const unidadDe = (t: Eos, r: Roca) => t.numeros.find((n) => n.id === r.numero_id)?.unidad ?? 'n';
-function LineaRoca({ t, r, abrir, elegida }: { t: Eos; r: Roca; abrir?: () => void; elegida?: boolean }) {
+const unidadDe = (t: Pick<Eos, 'numeros'>, r: Roca) => r.unidad ?? t.numeros.find((n) => n.id === r.numero_id)?.unidad ?? 'n';
+// `abrir` la muestra al lado; `a`, lleva a donde está. `accion`: lo que se puede hacer desde ahí.
+export function LineaRoca({ t, r, abrir, a, accion, elegida }: { t: Pick<Eos, 'hoy' | 'numeros'>; r: Roca; abrir?: () => void; a?: string; accion?: ReactNode; elegida?: boolean }) {
   const sigue = r.hitos.find((h) => !h.hecho_at), vencido = sigue && sigue.vence < t.hoy, u = unidadDe(t, r), toca = r.al ? esperadoHoy(r, r.al) : null;
   const largo = r.num_desde != null && r.num_meta != null ? (r.num_meta - r.num_desde) || 1 : null, pct = (v: number | null) => (largo == null || v == null ? 0 : Math.max(0, Math.min(100, ((v - r.num_desde!) / largo) * 100)));
   return (
     <div className={`eq-it eq-roca${elegida ? ' elegida' : ''}`}>
-      <Foto id={r.duenio_id} />
+      {!a && <Foto id={r.duenio_id} />}
       <div className="grow">
-        {abrir ? <button type="button" className="eq-lk" aria-pressed={elegida} onClick={abrir}>{r.titulo}</button> : <b>{r.titulo}</b>}
+        {a ? <Link className="eq-lk" to={a}>{r.titulo}</Link> : abrir ? <button type="button" className="eq-lk" aria-pressed={elegida} onClick={abrir}>{r.titulo}</button> : <b>{r.titulo}</b>}
         {r.numero_id ? <>
           <div className="small muted">{r.valor == null ? `Todavía sin dato. Meta: ${verValor(r.num_meta, u)}.` : `Va en ${verValor(r.valor, u)} y tocaba ${verValor(toca, u)}. Meta: ${verValor(r.num_meta, u)}.`}</div>
           <div className={`eq-barra${r.va === 'fuera' ? ' mal' : ''}`}><i style={{ width: `${pct(r.valor)}%` }} />{toca != null && <u style={{ left: `${pct(toca)}%` }} />}</div>
         </> : <div className="small muted">{r.hitos.length ? <>{r.hitos.filter((h) => h.hecho_at).length} de {r.hitos.length} hitos. {sigue ? <>{vencido ? <b className="eq-mal">Vencido</b> : 'Sigue'}: {sigue.titulo}, {diaMes(sigue.vence)}</> : 'Todo hecho'}</> : 'Sin hitos'}</div>}
         {r.riesgo && abierta(r) && <div className="small eq-aviso eq-con"><Ico name={ICONO.riesgo} dice="En riesgo" />{r.riesgo}</div>}
       </div>
-      <div className="eq-der"><span className={`tag ${VA[r.va][0]}`}>{VA[r.va][1]}</span>{abrir ? <span className="small muted eq-con"><Ico name="calendar" dice="Vence" />{diaMes(r.vence)}</span> : (r.va === 'fuera' || r.va === 'riesgo') && <AAsuntos t={t} origen="roca" id={r.id} titulo={r.titulo} />}</div>
+      <div className="eq-der"><span className={`tag ${VA[r.va][0]}`}>{VA[r.va][1]}</span>{abrir ? <span className="small muted eq-con"><Ico name="calendar" dice="Vence" />{diaMes(r.vence)}</span> : accion}</div>
     </div>
   );
 }
@@ -187,7 +192,7 @@ function FormRoca({ t, r, cerrar }: { t: Eos; r?: Roca; cerrar: (id?: number) =>
 }
 const finDeTrimestre = (dia: string) => { const a = Number(dia.slice(0, 4)), q = Math.floor((Number(dia.slice(5, 7)) - 1) / 3); const f = ['03-31', '06-30', '09-30', '12-31'][q]; return `${a}-${f}` < sumarDias(dia, 14) ? (q === 3 ? `${a + 1}-03-31` : `${a}-${['06-30', '09-30', '12-31'][q]}`) : `${a}-${f}`; };
 function DetalleRoca({ t, r, editar }: { t: Eos; r: Roca; editar: () => void }) {
-  const [motivo, setMotivo] = useState('');
+  const [motivo, setMotivo] = useState(''), { yo } = usePersonas();
   const cambiar = (d: unknown, dicho?: string) => t.hacer('PATCH', `/eos/rocas/${r.id}`, d, dicho);
   return (
     <Panel icono={ICONO.rocas} titulo={r.titulo} acciones={r.edita && <BotonIcono icono="edit" titulo="Editar la roca" chico onClick={editar} />}>
@@ -195,7 +200,7 @@ function DetalleRoca({ t, r, editar }: { t: Eos; r: Roca; editar: () => void }) 
       {r.numero_id ? <div className="eq-bl"><h3><Icon name={ICONO.tablero} size={15} />Se mide sola</h3>Con «{t.numeros.find((n) => n.id === r.numero_id)?.nombre ?? 'un número que ya no está'}», de {verValor(r.num_desde, unidadDe(t, r))} a {verValor(r.num_meta, unidadDe(t, r))} hasta el {diaMes(r.vence)}.</div>
         : <div className="eq-bl"><h3><Icon name={ICONO.hitos} size={15} />Hitos</h3>{!r.hitos.length && <span className="muted">Sin hitos, el estado sale solo de la fecha.</span>}{r.hitos.map((h) => (
           <div className="row eq-hito" key={h.id}><button type="button" className={`check-round${h.hecho_at ? ' on' : ''}`} disabled={!r.edita} aria-pressed={!!h.hecho_at} aria-label={`${h.titulo}: ${h.hecho_at ? 'hecho' : 'marcar hecho'}`} onClick={() => t.hacer('PATCH', `/eos/hitos/${h.id}`, { hecho: !h.hecho_at })}>{h.hecho_at && <Icon name="check" size={12} />}</button>
-            <span className={`grow${h.hecho_at ? ' eq-hecho' : ''}`}>{h.titulo}</span><span className={`small ${!h.hecho_at && h.vence < t.hoy ? 'eq-mal' : 'muted'}`}>{diaMes(h.vence)}</span></div>))}</div>}
+            <span className={`grow${h.hecho_at ? ' eq-hecho' : ''}`}>{h.titulo}</span><span className={`small ${!h.hecho_at && h.vence < t.hoy ? 'eq-mal' : 'muted'}`}>{diaMes(h.vence)}</span>{r.duenio_id === yo && abierta(r) && <Recordar hacer={t.hacer} cosa="hitos" x={h} />}</div>))}</div>}
       {abierta(r) && <div className="eq-bl">
         {r.riesgo && <p className="eq-aviso eq-con"><Ico name={ICONO.riesgo} dice="En riesgo" /><span>{r.riesgo}</span> {r.edita && <button type="button" className="btn ghost sm" onClick={() => cambiar({ riesgo: '' })}>Ya no</button>}</p>}
         {r.va === 'fuera' || r.va === 'riesgo' ? <AAsuntos t={t} origen="roca" id={r.id} titulo={r.titulo} />
@@ -206,12 +211,12 @@ function DetalleRoca({ t, r, editar }: { t: Eos; r: Roca; editar: () => void }) 
     </Panel>
   );
 }
-export function Rocas({ t, reunion }: { t: Eos; reunion?: boolean }) {
-  const [sel, setSel] = useState<number | null>(null), [form, setForm] = useState<'nueva' | 'editar' | null>(null);
+export function Rocas({ t, reunion, inicial = null }: { t: Eos; reunion?: boolean; inicial?: number | null }) {
+  const [sel, setSel] = useState<number | null>(inicial), [form, setForm] = useState<'nueva' | 'editar' | null>(null);
   const abiertas = [...t.rocas.filter(abierta), ...t.rocas.filter((r) => !abierta(r))], r = abiertas.find((x) => x.id === sel) ?? abiertas[0];
   if (reunion) {
     const deHoy = t.rocas.filter(abierta);
-    return <div className="panel eq-panel">{deHoy.map((x) => <LineaRoca key={x.id} t={t} r={x} />)}{!deHoy.length && <Vacio>Todavía no hay rocas de este trimestre.</Vacio>}</div>;
+    return <div className="panel eq-panel">{deHoy.map((x) => <LineaRoca key={x.id} t={t} r={x} accion={(x.va === 'fuera' || x.va === 'riesgo') && <AAsuntos t={t} origen="roca" id={x.id} titulo={x.titulo} />} />)}{!deHoy.length && <Vacio>Todavía no hay rocas de este trimestre.</Vacio>}</div>;
   }
   const lista = (rs: Roca[], vacio: string) => rs.map((x) => <LineaRoca key={x.id} t={t} r={x} elegida={!form && x.id === r?.id} abrir={() => { setForm(null); setSel(x.id); }} />).concat(rs.length ? [] : [<Vacio key="v">{vacio}</Vacio>]);
   const agregar = <button type="button" className="btn" onClick={() => setForm('nueva')}><Icon name="plus" size={16} />Agregar roca</button>;
@@ -239,38 +244,84 @@ export function Todos({ t, solo }: { t: Eos; solo?: 'nuevos' }) {
     </Panel>
   );
 }
-export function LineaTodo({ t, id }: { t: Eos; id: number }) {
-  const x = t.todos.find((y) => y.id === id);
-  if (!x) return null;
-  const vencido = !x.hecho_at && x.vence < t.hoy;
+// «A mis recordatorios»: lo propio pasa a las Tareas del Hub de cada uno, y de ahí en más van juntos. Otra vez, lo saca.
+export function Recordar({ hacer, cosa, x, conTexto }: { hacer: Hacer; cosa: 'todos' | 'hitos'; x: { id: number; titulo: string; tarea_id: number | null; hecho_at: string | null }; conTexto?: boolean }) {
+  if (x.hecho_at) return null;
+  const esta = !!x.tarea_id, dice = esta ? 'En tus recordatorios. Tocá para sacarlo' : 'A mis recordatorios: pasa a tus Tareas del Hub';
+  return (
+    <button type="button" className={`btn ghost sm eq-recordar${conTexto ? '' : ' icon'}${esta ? ' on' : ''}`} aria-pressed={esta} title={dice} aria-label={`${x.titulo}: ${dice}`}
+      onClick={() => hacer('POST', `/eos/${cosa}/${x.id}/recordar`, { recordar: !esta }, esta ? 'Salió de tus recordatorios.' : `Quedó en tus Tareas, ${'vence' in x ? `vence el ${diaMes(x.vence as string)}` : 'con su fecha'}.`)}>
+      <Icon name={ICONO.recordar} size={15} />{conTexto && <span>{esta ? 'En tus tareas' : 'Recordarme'}</span>}
+    </button>
+  );
+}
+export const Tilde = ({ hecho, titulo, puede = true, onClick }: { hecho: boolean; titulo: string; puede?: boolean; onClick: () => void }) => (
+  <button type="button" className={`check-round${hecho ? ' on' : ''}`} disabled={!puede} aria-pressed={hecho} aria-label={`${titulo}: ${hecho ? 'hecho' : 'marcar hecho'}`} onClick={onClick}>{hecho && <Icon name="check" size={12} />}</button>
+);
+// Un to-do: igual en el equipo, en la reunión y en el Inicio. `children`: lo que se suma al final.
+export function RenglonTodo({ x, hoy, hacer, children }: { x: Todo; hoy: string; hacer: Hacer; children?: ReactNode }) {
+  const vencido = !x.hecho_at && x.vence < hoy;
   return (
     <div className="eq-it">
-      <button type="button" className={`check-round${x.hecho_at ? ' on' : ''}`} aria-pressed={!!x.hecho_at} aria-label={`${x.titulo}: ${x.hecho_at ? 'hecho' : 'marcar hecho'}`} onClick={() => t.hacer('PATCH', `/eos/todos/${x.id}`, { hecho: !x.hecho_at })}>{x.hecho_at && <Icon name="check" size={12} />}</button>
+      <Tilde hecho={!!x.hecho_at} titulo={x.titulo} onClick={() => hacer('PATCH', `/eos/todos/${x.id}`, { hecho: !x.hecho_at })} />
       <span className={`grow${x.hecho_at ? ' eq-hecho' : ''}`}>{x.titulo}</span>
-      <SelectorFecha className={`btn ghost sm${vencido ? ' danger' : ''}`} label={`Cuándo vence «${x.titulo}»${vencido ? ', vencido' : ''}`} title={vencido ? 'Vencido' : 'Vence'} valor={x.vence} onElegir={(vence) => vence && void t.hacer('PATCH', `/eos/todos/${x.id}`, { vence })}>{vencido && <Icon name="alert" size={14} />}{diaMes(x.vence)}</SelectorFecha>
-      <Foto id={x.duenio_id} /><Borrar t={t} ruta="todos" id={x.id} de={null} que="este to-do" />
+      <SelectorFecha className={`btn ghost sm${vencido ? ' danger' : ''}`} label={`Cuándo vence «${x.titulo}»${vencido ? ', vencido' : ''}`} title={vencido ? 'Vencido' : 'Vence'} valor={x.vence} onElegir={(vence) => vence && void hacer('PATCH', `/eos/todos/${x.id}`, { vence })}>{vencido && <Icon name="alert" size={14} />}{diaMes(x.vence)}</SelectorFecha>
+      {children}
+    </div>
+  );
+}
+export function LineaTodo({ t, id }: { t: Eos; id: number }) {
+  const x = t.todos.find((y) => y.id === id), { yo } = usePersonas();
+  if (!x) return null;
+  return <RenglonTodo x={x} hoy={t.hoy} hacer={t.hacer}>{x.duenio_id === yo && <Recordar hacer={t.hacer} cosa="todos" x={x} />}<Foto id={x.duenio_id} /><Borrar t={t} ruta="todos" id={x.id} de={null} que="este to-do" /></RenglonTodo>;
+}
+
+// Un tema de a dos. Lo agenda cualquiera de los dos; los demás ven cuándo es.
+export function RenglonUno({ x, ahora, hacer, equipo }: { x: Tema; ahora: string; hacer: Hacer; equipo?: string }) {
+  const { yo, nombre } = usePersonas(), [abierto, setAbierto] = useState(false);
+  const dias = Math.floor((Date.parse(ahora) - Date.parse(x.created_at)) / 86_400_000), amarilla = dias >= DIAS_AMARILLA, mio = x.a_id === yo || x.b_id === yo;
+  const va = x.agendado_at && Date.parse(x.agendado_at) > Date.parse(ahora) ? x.agendado_at : null, hace = dias >= 7 ? (amarilla ? `${Math.floor(dias / 7)} semanas sin resolverse` : 'Una semana') : '';
+  return (
+    <>
+      <div className="eq-it">
+        {amarilla && <span className="eq-tarjeta" role="img" aria-label="Tarjeta amarilla" title="Tarjeta amarilla: dos semanas o más sin resolverse" />}
+        <div className="grow">{x.titulo}{(hace || equipo) && <div className={`small ${amarilla ? 'eq-aviso' : 'muted'}`}>{[hace, equipo].filter(Boolean).join(', ')}</div>}</div>
+        <span className="row" title={`${nombre(x.a_id)} y ${nombre(x.b_id)}`}><Foto id={x.a_id} /><Foto id={x.b_id} /></span>
+        {va && (x.agendado_url && mio ? <a className="tag ok sin-punto" href={x.agendado_url} target="_blank" rel="noreferrer" title="Ver en Google Calendar"><Icon name={ICONO.agendar} size={13} />{cuando(va)}</a> : <span className="tag ok sin-punto"><Icon name={ICONO.agendar} size={13} />{cuando(va)}</span>)}
+        {mio && <button type="button" className={`btn sm${va ? ' ghost' : ''}`} aria-expanded={abierto} onClick={() => setAbierto(!abierto)}>{!va && <Icon name={ICONO.agendar} size={14} />}{va ? 'Cambiar' : 'Agendar'}</button>}
+        <BotonIcono icono="check" titulo="Ya lo hablaron" chico onClick={() => hacer('PATCH', `/eos/uno/${x.id}`, { resuelto: true }, 'Uno a uno resuelto.')} />
+      </div>
+      {abierto && mio && <Horarios x={x} hacer={hacer} listo={() => setAbierto(false)} />}
+    </>
+  );
+}
+// Ratos libres de los dos. Recién al tocar uno se crea la reunión y le llega la invitación a la otra persona.
+function Horarios({ x, hacer, listo }: { x: Tema; hacer: Hacer; listo: () => void }) {
+  const { yo, de, pila } = usePersonas(), otro = x.a_id === yo ? x.b_id : x.a_id, [minutos, setMinutos] = useState('30'), [va, setVa] = useState(false);
+  const { data, error, loading, reload } = useAsync(() => http<{ horarios: string[]; error?: string }>('GET', `/eos/uno/${x.id}/horarios?minutos=${minutos}`), [x.id, minutos]);
+  const aMano = `https://calendar.google.com/calendar/render?${new URLSearchParams([['action', 'TEMPLATE'], ['text', `Uno a uno: ${x.titulo}`], ...(de(otro)?.email ? [['add', de(otro)!.email]] : [])])}`;
+  const elegir = async (inicio: string) => {
+    setVa(true);
+    const r = await hacer('POST', `/eos/uno/${x.id}/agendar`, { inicio, minutos: Number(minutos) }, `Agendado. A ${pila(otro)} le llega la invitación.`);
+    setVa(false);
+    if (r) listo(); else reload();
+  };
+  const dice = error ?? data?.error;
+  return (
+    <div className="eq-it eq-envuelve eq-horarios">
+      <span className="small muted eq-todo">Libres para los dos. Al elegir uno, a {pila(otro)} le llega la invitación.</span>
+      <Seg ops={[['15', '15 min'], ['30', '30'], ['45', '45'], ['60', '60']]} value={minutos} onChange={setMinutos} label="Cuánto dura" />
+      {loading ? <Cargando chico texto="Buscando horarios…" /> : dice ? <span className="grow small eq-aviso">{dice}</span> : data?.horarios.map((h) => <button key={h} type="button" className="btn sm" disabled={va} onClick={() => void elegir(h)}>{cuando(h)}</button>)}
+      <a className="btn ghost sm" href={aMano} target="_blank" rel="noreferrer"><Icon name="external" size={14} />Otro horario</a>
     </div>
   );
 }
 export function Uno({ t }: { t: Eos }) {
-  const { yo, de, nombre } = usePersonas();
+  const { yo } = usePersonas();
   const [a, setA] = useState<number | null>(yo);
-  // Google Calendar con la invitación escrita: la manda quien la agenda, el Hub no agenda nada solo.
-  const agendar = (x: Eos['uno'][number]) => `https://calendar.google.com/calendar/render?${new URLSearchParams([['action', 'TEMPLATE'], ['text', `Uno a uno: ${x.titulo}`], ...[x.a_id, x.b_id].filter((id) => id !== yo).map((id) => ['add', de(id)?.email ?? '']).filter(([, m]) => m)] as string[][])}`;
   return (
     <Panel icono={ICONO.uno} titulo="Uno a uno" ayuda="Temas que se resuelven de a dos, fuera de la reunión">
-      {t.uno.map((x) => {
-        const dias = Math.floor((Date.parse(t.ahora) - Date.parse(x.created_at)) / 86_400_000), amarilla = dias >= DIAS_AMARILLA;
-        return (
-          <div className="eq-it" key={x.id}>
-            {amarilla && <span className="eq-tarjeta" role="img" aria-label="Tarjeta amarilla" />}
-            <div className="grow">{x.titulo}{dias >= 7 && <div className={`small ${amarilla ? 'eq-aviso' : 'muted'}`}>{amarilla ? `${Math.floor(dias / 7)} semanas sin resolverse` : 'Una semana'}</div>}</div>
-            <span className="row" title={`${nombre(x.a_id)} y ${nombre(x.b_id)}`}><Foto id={x.a_id} /><Foto id={x.b_id} /></span>
-            <a className="btn sm" href={agendar(x)} target="_blank" rel="noreferrer"><Icon name="calendar" size={14} />Agendar</a>
-            <button type="button" className="btn sm" onClick={() => t.hacer('PATCH', `/eos/uno/${x.id}`, { resuelto: true }, 'Uno a uno resuelto.')}><Icon name="check" size={14} />Resuelto</button>
-          </div>
-        );
-      })}
+      {t.uno.map((x) => <RenglonUno key={x.id} x={x} ahora={t.ahora} hacer={t.hacer} />)}
       {!t.uno.length && <Vacio>No hay temas pendientes de a dos.</Vacio>}
       <Agregar que="Tema para verlo de a dos" antes={<><ElegirPersona ids={t.miembros} value={a} onChange={setA} label="Una persona" /><span className="muted">con</span></>} personas={t.miembros.filter((id) => id !== a)} onAgregar={(titulo, b_id) => t.hacer('POST', `/eos/equipos/${t.equipo.id}/uno`, { titulo, a_id: a, b_id })} />
     </Panel>
@@ -279,7 +330,7 @@ export function Uno({ t }: { t: Eos }) {
 
 // ---------- Asuntos ----------
 
-const DE_DONDE: Record<string, [string, string]> = { numero: [ICONO.tablero, 'Del tablero'], roca: [ICONO.rocas, 'De una roca'], titular: [ICONO.titulares, 'De un titular'], uno: [ICONO.uno, 'De un uno a uno'], nota: [ICONO.nota, 'De la nota'] };
+const DE_DONDE: Record<string, [string, string]> = { numero: [ICONO.tablero, 'Del tablero'], roca: [ICONO.rocas, 'De una roca'], titular: [ICONO.titulares, 'De un titular'], uno: [ICONO.uno, 'De un uno a uno'], nota: [ICONO.nota, 'De la nota'], pregunta: [ICONO.pregunta, 'De la pregunta de la semana'] };
 export function Asuntos({ t, reunion }: { t: Eos; reunion?: boolean }) {
   const [plazo, setPlazo] = useState<Asunto['plazo']>('semana');
   const suyos = t.asuntos.filter((a) => a.plazo === plazo), tratando = reunion ? t.reunion?.asunto_id : null, maneja = reunion && t.conduce;

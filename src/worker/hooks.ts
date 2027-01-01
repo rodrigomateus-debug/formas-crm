@@ -22,6 +22,8 @@ import { FP_DEMO, finnegansState } from './finnegans';
 import { anotarErrorPdf, completarId, NO_ESTA } from './facturaPdf';
 import { gmailConfig, syncAll } from './gmail';
 import { avisosConfig, correrAvisos } from './avisos';
+import { avisarLoQueFalta } from './eosFalta';
+import { mandarResumenes } from './eosMail';
 import { servirFotoFirmada } from './avisosEntrega';
 import { guardarComprasCliente, recalcularTodos } from './tipoCliente';
 import { aplicarCompras, empresasParaCruce, guardarHistorico, historico } from './clientes';
@@ -748,8 +750,15 @@ hooks.put('/avisos', async (c) => {
 });
 hooks.post('/avisos/enviar', async (c) => {
   await adminToken(c.env, c.req.raw);
-  return c.json(await correrAvisos(c.env, undefined, { forceResumen: c.req.query('resumen') === '1' }));
+  return c.json(await correrAvisos(c.env, undefined, { forceResumen: c.req.query('resumen') === '1', now: momento(c.req.query('ahora')) }));
 });
+// EOS (docs/EOS.md): lo que corre cada 10 minutos, en el momento. `ahora`, para probar cómo sale otro día.
+hooks.post('/eos/avisos', async (c) => {
+  await adminToken(c.env, c.req.raw);
+  const ahora = momento(c.req.query('ahora'))?.getTime();
+  return c.json({ campanita: await avisarLoQueFalta(c.env, ahora), mails: await mandarResumenes(c.env, undefined, ahora) });
+});
+const momento = (v: string | undefined) => { const d = v ? new Date(v) : undefined; if (d && Number.isNaN(d.getTime())) throw new HttpError(400, 'ahora: una fecha y hora ISO 8601.'); return d; };
 
 hooks.put('/facturas/:id/pdf', async (c) => {
   await adminToken(c.env, c.req.raw);

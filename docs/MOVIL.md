@@ -102,7 +102,7 @@ Barra abajo: **Hoy · Clientes · ＋ · Ventas · Chat**. Arriba, el avatar (me
   al abrirla, el nombre arriba lleva a la ficha y el ojito la deja «no leída» para retomarla. En el celular, la ayuda del
   cuadro de escribir no nombra el Ctrl+V.
 - En las hojas, los campos de lista corta (canal de contacto, motivo de pérdida…) se eligen con botones.
-- Menú del avatar: Tareas, Recorridos, Contactos, Pedidos, Notas de productos, tema, versión completa y cerrar sesión.
+- Menú del avatar: Tareas, EOS (lo propio, para quien participa de alguna reunión), Recorridos, Contactos, Pedidos, Notas de productos, tema, versión completa y cerrar sesión.
 
 ## Fases
 

@@ -57,7 +57,7 @@ function Pestana({ t, tab, n, abrir, recargar }: { t: Eos; tab: Tab; n: number |
   return (
     <>
       {tab === 'tablero' && (num ? <DetalleNumero t={t} n={num} volver={() => abrir(null)} /> : <Tablero t={t} abrir={abrir} />)}
-      {tab === 'rocas' && <Rocas t={t} />}
+      {tab === 'rocas' && <Rocas t={t} inicial={n} />}
       {tab === 'asuntos' && <div className="eq-dos"><Asuntos t={t} /><Uno t={t} /></div>}
       {tab === 'todos' && <Todos t={t} />}
       {tab === 'titulares' && <div className="eq-dos"><Titulares t={t} /><div className="eq-pila"><Noticias t={t} /><Reconocimientos t={t} /></div></div>}

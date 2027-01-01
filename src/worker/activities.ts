@@ -7,6 +7,7 @@ import { refreshActivityDates } from './records';
 import { guardarColaboradores, resumenTareas, sacarPrincipalDeColaboradores } from './tareas';
 import { likeContiene } from './like';
 import { campanaCoincide, campanasEnActividad } from './campanasActividad';
+import { tareaEnEos } from './eosTareas';
 
 export type ActivityType = 'note' | 'email' | 'call' | 'meeting' | 'task' | 'whatsapp';
 export const ACTIVITY_TYPES: ActivityType[] = ['note', 'email', 'call', 'meeting', 'task', 'whatsapp'];
@@ -213,6 +214,8 @@ export async function updateActivity(db: D1Database, ctx: Ctx, id: number, input
     await sacarPrincipalDeColaboradores(db, id, fields.owner_id as number | null);
   }
   if (cur.type === 'task' && input.colaboradores !== undefined) await guardarColaboradores(db, ctx, id, input.colaboradores);
+  // Un to-do o un hito de EOS que está en sus recordatorios: se tilda también allá.
+  if (cur.type === 'task' && (status === 'COMPLETED') !== (cur.status === 'COMPLETED')) await tareaEnEos(db, ctx, cur, status === 'COMPLETED').catch((e) => console.error('eos: tarea', (e as Error).message));
   return getActivity(db, id);
 }
 

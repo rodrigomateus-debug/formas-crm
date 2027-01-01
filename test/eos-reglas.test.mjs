@@ -1,7 +1,7 @@
 // Las reglas de EOS (src/eosReglas.ts): el reloj de la reunión, las semanas del tablero, las rocas y la nota. Sin servidor.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ASUNTOS, atrasoMin, CIERRE, diaSemana, enMeta, esperadoHoy, estadoRoca, finAlSeguir, finDeParte, instanteAr, lunesDe, MINUTOS, nivelNota, reloj, segundosQueQuedan, semanasCerradas, total, verNota, enLineas, ROLES, sortearRoles, rolesQueQuedan, darRol, otraPersona } from '../src/eosReglas.ts';
+import { ASUNTOS, atrasoMin, CIERRE, diaSemana, enMeta, esperadoHoy, estadoRoca, finAlSeguir, finDeParte, instanteAr, lunesDe, MINUTOS, nivelNota, reloj, segundosQueQuedan, semanasCerradas, total, verNota, enLineas, ROLES, sortearRoles, rolesQueQuedan, darRol, otraPersona, loQueFalta, proximaFecha } from '../src/eosReglas.ts';
 
 const t = (h) => instanteAr('2027-01-11', h), iso = (x) => new Date(x).toISOString();
 const r = { inicio: iso(t('12:00')), fin: iso(t('13:30')), minutos: MINUTOS, paso: 0, paso_desde: iso(t('12:00')), paso_fin: iso(t('12:05')) };
@@ -12,6 +12,24 @@ test('las semanas del tablero son lunes a domingo cerradas, también en el cambi
   assert.equal(lunesDe('2027-01-01'), '2026-12-28');
   assert.deepEqual(semanasCerradas('2027-01-11', 3), ['2027-01-04', '2026-12-28', '2026-12-21']);
   assert.deepEqual(semanasCerradas('2027-01-10', 2), ['2026-12-28', '2026-12-21'], 'el domingo la semana todavía no cerró');
+});
+
+test('la próxima reunión: hoy si todavía no se hizo, y si no, la semana que viene', () => {
+  assert.equal(proximaFecha('2027-01-11', 1, false), '2027-01-11');
+  assert.equal(proximaFecha('2027-01-11', 1, true), '2027-01-18');
+  assert.equal(proximaFecha('2027-01-12', 1, false), '2027-01-18');
+  assert.equal(proximaFecha('2026-12-31', 1, false), '2027-01-04', 'cruza el año');
+});
+
+test('lo que le falta a alguien: sus números sin cargar y lo suyo que vence hasta la reunión', () => {
+  const n = (id, duenio_id, valor, fuente = null) => ({ id, duenio_id, fuente, valores: [valor, 5] }), v = (id, duenio_id, vence, hecho_at = null) => ({ id, duenio_id, vence, hecho_at });
+  const de = {
+    numeros: [n(1, 7, null), n(2, 7, 0), n(3, 7, null, 'pedidos_nuevos'), n(4, 8, null)],
+    todos: [v(1, 7, '2027-01-11'), v(2, 7, '2027-01-12'), v(3, 7, '2027-01-05', 'ya'), v(4, 8, '2027-01-05')],
+    rocas: [{ duenio_id: 7, estado: 'abierta', hitos: [v(1, null, '2027-01-02'), v(2, null, '2027-02-01')] }, { duenio_id: 7, estado: 'hecha', hitos: [v(3, null, '2027-01-02')] }],
+  };
+  const f = loQueFalta(de, 7, '2027-01-11');
+  assert.deepEqual([f.numeros.map((x) => x.id), f.todos.map((x) => x.id), f.hitos.map((x) => x.id), f.cuantos], [[1], [1], [1], 3], 'un cero cargado no falta; lo que carga el Hub, tampoco');
 });
 
 test('en hora, cada parte dura lo suyo y Asuntos termina para que el cierre termine a la hora prevista', () => {

@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { http, useMeta, useToast, Icon, verComo, soloLogistica, type ObjectType } from '../lib';
+import { Cargando, http, useMeta, useToast, Icon, verComo, soloLogistica, type ObjectType } from '../lib';
 import { Avatar, CreateRecord } from '../components';
 import { TEMAS, useTema } from '../theme';
 import { useConectarClaude } from '../ConectarClaude';
@@ -23,7 +23,11 @@ import { HoyProduccion, ProduccionLista, FichaPdv } from './ProduccionMovil';
 import Chispin from '../Chispin';
 import LlamadaCharla from '../CharlaLlamada';
 import { ApodoModal } from '../Apodo';
+import { importarConRecarga } from '../recargaVersion';
 import './movil.css';
+
+// Lo de cada uno en EOS (docs/EOS.md), para quien participa de alguna reunión: la misma pantalla que la pestaña del Inicio.
+const InicioEos = lazy(importarConRecarga(() => import('../eos/InicioEos')));
 
 // Versión celular del Hub (pedido de Rodrigo del 18/11/2026): en el teléfono, los perfiles Ventas, Logística y Producción
 // no ven el CRM de escritorio achicado sino una app simple, con lo esencial de cada uno. Misma dirección, mismo login y la
@@ -90,7 +94,7 @@ export default function AppMovil({ perfil }: { perfil: PerfilMovil }) {
       )}
       <main className="m-main">
         <Routes>
-          <Route path="/" element={logistica ? <HoyLogistica /> : produccion ? <HoyProduccion /> : <Hoy />} />
+          <Route path="/" element={meta.eos?.participa && sp.get('eos') === '1' ? <Suspense fallback={<Cargando />}><InicioEos /></Suspense> : logistica ? <HoyLogistica /> : produccion ? <HoyProduccion /> : <Hoy />} />
           {operaciones && <Route path="/cronograma" element={<DiaMovil />} />}
           {produccion && <Route path="/produccion" element={<ProduccionLista />} />}
           {produccion && <Route path="/produccion/:task" element={<FichaPdv />} />}
@@ -313,6 +317,7 @@ function MenuMas({ perfil, claude, onApodo, onClose }: { perfil: PerfilMovil; cl
     <Hoja titulo={meta.me.name} onClose={onClose}>
       <div className="m-lista-menu">
         <button type="button" onClick={() => ir('/tasks')}><Icon name="task" size={18} />Tareas</button>
+        {meta.eos?.participa && <button type="button" onClick={() => ir('/?eos=1')}><Icon name="mano" size={18} />EOS, lo tuyo<Beta de="eos" /></button>}
         {perfil === 'produccion' ? <>
           <button type="button" onClick={() => ir('/cronograma')}><Icon name="calendar" size={18} />Cronograma del día</button>
           <button type="button" onClick={() => ir('/recorridos')}><Icon name="route" size={18} />Recorridos y encargos</button>

@@ -464,7 +464,7 @@ La barra lateral va en grupos, cada uno con una línea sutil arriba (`App.tsx`):
   Logística y, al final, Notas de productos. El perfil Ventas ve Cronograma (para mirar), Recorridos y Notas de productos.
 
 Al abrir el Hub, el perfil **Producción** arranca en **Producción** y el perfil **Logística** en el **Cronograma**
-(`PANTALLA_INICIAL`); los demás, en Inicio. Es solo al abrirlo: «Inicio» sigue llevando a Inicio.
+(`PANTALLA_INICIAL`); los demás, en Inicio. Es solo al abrirlo: «Inicio» sigue llevando a Inicio, y el link a su parte de EOS (`/?eos=1`) también.
 
 ### Cada uno ordena y oculta lo suyo (pedido de Rodrigo del 15/12/2026)
 
@@ -771,5 +771,7 @@ ve solo los suyos. No lo ven los administradores que no participan, ni por el me
   participe. **Cambiar los roles**: los de la próxima, el líder; los de la reunión en curso, quien conduce.
 - **La nota de la reunión**: quienes estuvieron. Nadie ve la de otro hasta que cargaron todos.
 - **Grabar la reunión**: quien la conduce; pausar, cualquiera que participe. **El repaso de Claude y lo que se habló** lo ven solo quienes estuvieron.
-- **Depósito y «Solo mira»** no participan. Los perfiles con versión de celular ponen la nota desde el teléfono y ven el resto en la versión completa.
+- **La pestaña EOS del Inicio**: quien participa, con lo suyo y nada más. Lo que le falta a cada uno le avisa a esa persona, no a quien lidera; en «Antes
+  de empezar» el equipo ve quién llegó con su parte lista. **A mis recordatorios**, cada uno lo suyo. **Agendar un uno a uno**, solo esas dos personas.
+- **Depósito y «Solo mira»** no participan. Los perfiles con versión de celular ven lo suyo y ponen la nota desde el teléfono, y el resto en la versión completa.
 - **«Ver como»**: hace falta que quien mira también participe de ese equipo.

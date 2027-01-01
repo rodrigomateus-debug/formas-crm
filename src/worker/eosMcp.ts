@@ -29,6 +29,31 @@ export const EOS_TOOLS: Tool[] = [
     run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', a.equipo ? `/eos/equipos/${a.equipo}` : '/eos'),
   },
   {
+    name: 'eos_mio',
+    description: 'EOS: lo tuyo en todos tus equipos, como la pestaña EOS del Inicio: cuándo es la próxima reunión y qué te falta («falta»: ids de números, to-dos e hitos), tus to-dos, números, rocas y uno a uno, tu rol, la pregunta de la semana (se contesta con eos_asunto_guardar, origen pregunta) y cómo viene cada equipo en total. '
+      + 'Con «tarea_id», ya está en tus recordatorios. Empezá por acá si te preguntan qué tienen que llevar o qué les falta.',
+    readOnly: true, inputSchema: obj({}),
+    run: (_a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', '/eos/mio'),
+  },
+  {
+    name: 'eos_recordatorio',
+    description: 'EOS: pasar un to-do o un hito tuyo a tus Tareas del Hub, o sacarlo (recordar: false). Solo lo que está a tu cargo, y solo si la persona lo pide: la tarea la ve también quien ve sus tareas. Quedan unidos: tildar uno tilda el otro.',
+    inputSchema: obj({ cosa: { type: 'string', enum: ['todo', 'hito'] }, id: N, recordar: B }, ['cosa', 'id']),
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'POST', `/eos/${a.cosa === 'hito' ? 'hitos' : 'todos'}/${a.id}/recordar`, { body: { recordar: a.recordar !== false } }),
+  },
+  {
+    name: 'eos_uno_horarios',
+    description: 'EOS: horarios libres de los dos para hablar un uno a uno, en los próximos 5 días hábiles. Solo para una de esas dos personas. minutos: 15, 30 (si no se dice), 45 o 60.',
+    readOnly: true, inputSchema: obj({ id: { type: 'number', description: 'Id del uno a uno.' }, minutos: N }, ['id']),
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', `/eos/uno/${a.id}/horarios${a.minutos ? `?minutos=${a.minutos}` : ''}`),
+  },
+  {
+    name: 'eos_uno_agendar',
+    description: 'EOS: agendar un uno a uno en Google Calendar, con Meet, e invitar a la otra persona por mail; si ya estaba agendado, lo mueve. Mostrale antes el horario a la persona y esperá su confirmación. inicio: uno de los de eos_uno_horarios.',
+    inputSchema: obj({ id: { type: 'number', description: 'Id del uno a uno.' }, inicio: { type: 'string', description: 'ISO 8601, con zona horaria.' }, minutos: N }, ['id', 'inicio']),
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'POST', `/eos/uno/${a.id}/agendar`, { body: menos(a, 'id') }),
+  },
+  {
     name: 'eos_equipos',
     description: 'EOS: cómo están armados todos los equipos (líder, gente, día, minutos de cada parte), para quien dirige la empresa. No trae lo que se carga adentro.',
     readOnly: true, inputSchema: obj({}),
@@ -40,7 +65,7 @@ export const EOS_TOOLS: Tool[] = [
       + 'Lo que tenía a cargo alguien que sale queda sin responsable. Confirmá con la persona antes de crear, sacar gente o cerrar.',
     inputSchema: obj({ id: N, nombre: T, lider_id: N, miembros: { type: 'array', items: N, description: 'Ids de todos los que participan (reemplaza la lista).' }, padre_id: { type: ['number', 'null'], description: 'De qué equipo depende.' },
       dia: { type: 'number', description: '1 lunes … 7 domingo.' }, hora: { type: 'string', description: 'HH:MM.' }, minutos: { type: 'array', items: N, description: 'Los minutos de las 7 partes: buenas noticias, tablero, rocas, titulares, to-dos y uno a uno, asuntos y cierre.' },
-      meet_url: { type: ['string', 'null'] }, activo: B }),
+      meet_url: { type: ['string', 'null'] }, pregunta: { type: ['string', 'null'], description: 'La pregunta de la semana, que cada uno contesta desde su Inicio si quiere. Vacía la saca.' }, activo: B }),
     run: (a, ctx, env, _b, exec) => (a.id ? llamarApi(env, ctx, exec, 'PATCH', `/eos/equipos/${a.id}`, { body: menos(a, 'id') }) : llamarApi(env, ctx, exec, 'POST', '/eos/equipos', { body: menos(a) })),
   },
   {
@@ -78,7 +103,7 @@ export const EOS_TOOLS: Tool[] = [
   {
     name: 'eos_asunto_guardar',
     description: 'EOS: anotar un asunto para la reunión (sin id, con equipo) o cambiarlo (con id): resuelto con su solución, plazo semana o trimestre, o borrarlo. origen y origen_id: de qué número, roca, titular o uno a uno sale (no se repite si ya está). voto: sumar o sacar tu voto.',
-    inputSchema: obj({ id: N, equipo: EQUIPO, titulo: T, detalle: T, plazo: { type: 'string', enum: ['semana', 'trimestre'] }, origen: { type: 'string', enum: ['numero', 'roca', 'titular', 'uno'] }, origen_id: N, solucion: T, resuelto: B, voto: B, borrar: B }),
+    inputSchema: obj({ id: N, equipo: EQUIPO, titulo: T, detalle: T, plazo: { type: 'string', enum: ['semana', 'trimestre'] }, origen: { type: 'string', enum: ['numero', 'roca', 'titular', 'uno', 'pregunta'], description: 'pregunta: es la respuesta a la pregunta de la semana (sin origen_id).' }, origen_id: N, solucion: T, resuelto: B, voto: B, borrar: B }),
     run: (a, ctx, env, b, exec) => (a.id && a.voto !== undefined ? llamarApi(env, ctx, exec, 'PUT', `/eos/asuntos/${a.id}/voto`, { body: { voto: a.voto } }) : guarda('asuntos')(menos(a, 'voto'), ctx, env, b, exec)),
   },
   {

@@ -3458,6 +3458,7 @@ thead .ds-acciones { z-index: 2; }
 .tag.ia { background: color-mix(in srgb, #3d5af1 12%, transparent); color: #3d5af1; font-weight: 600; }
 .inicio-pestanas { display: flex; gap: 8px; padding: 16px var(--gutter) 0; flex: none; }
 .inicio-pestanas + .content { padding-top: 12px; }
+.inicio-falta { min-width: 18px; padding: 0 5px; border-radius: var(--r-pill); background: var(--ui-negative); color: var(--ui-surface); font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; }
 
 /* Analíticas → Consultas por WhatsApp (Consultas.tsx): barras de un solo color, el número en texto al lado. */
 .cq-barras { display: flex; flex-direction: column; gap: 4px; }

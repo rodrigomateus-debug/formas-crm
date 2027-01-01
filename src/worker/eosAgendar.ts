@@ -2,6 +2,7 @@ import type { Ctx, Env, User } from './env';
 import { HttpError } from './env';
 import { CALENDAR_SCOPE, type GEvent } from './calendar';
 import { filaDe, guardar, type Cuerpo, type Uno } from './eosEquipos';
+import { enTexto } from './eosVinculos';
 import { serviceToken } from './google';
 import { esHabil, feriados } from './ncPlazos';
 import { diaAr, horaAr, instanteAr, sumarDias } from '../eosReglas';
@@ -95,7 +96,7 @@ export async function agendarUno(env: Env, ctx: Ctx, id: string, d: Cuerpo) {
     }
     if (!ev) {
       const r = await pedir<GEvent>(env, ctx.user.email, `${api(env)}?sendUpdates=all&conferenceDataVersion=1`, { method: 'POST', body: JSON.stringify({
-        summary: `Uno a uno: ${ctx.user.name} y ${otro.name}`, description: `Para hablar: ${fila.titulo}\n\nEOS, ${e.equipo.nombre}`, visibility: 'private', ...cuando, attendees: [{ email: otro.email }],
+        summary: `Uno a uno: ${ctx.user.name} y ${otro.name}`, description: [`Para hablar: ${fila.titulo}`, ...(await enTexto(env, 'uno', fila.id)), '', `EOS, ${e.equipo.nombre}`].join('\n'), visibility: 'private', ...cuando, attendees: [{ email: otro.email }],
         conferenceData: { createRequest: { requestId: crypto.randomUUID(), conferenceSolutionKey: { type: 'hangoutsMeet' } } } }) });
       if (r.status >= 400) throw new Error(r.data.error?.message ?? String(r.status));
       ev = r.data;

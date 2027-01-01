@@ -4,9 +4,10 @@ import { HttpError } from './env';
 import { createActivity, updateActivity } from './activities';
 import { agendarUno, horariosUno } from './eosAgendar';
 import { guardar } from './eosCambios';
-import { cuerpo, entrar, entrarConRoles, puedeParticipar, todoDe } from './eosEquipos';
+import { cuerpo, entrar, entrarConRoles, misEquipos, todoDe } from './eosEquipos';
 import { cuantoMeFalta, proximas, semanaLista } from './eosFalta';
 import { claveTarea, soltar, venceTarea, type Cosa } from './eosTareas';
+import { textoDeTarea } from './eosVinculos';
 import { enMeta, loQueFalta, ROLES } from '../eosReglas';
 
 // EOS, lo de cada uno (docs/EOS.md): la pestaña EOS del Inicio, «A mis recordatorios» y «Agendar» un uno a uno.
@@ -16,13 +17,6 @@ import { enMeta, loQueFalta, ROLES } from '../eosReglas';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 export const eosMioApi = new Hono<App>();
-
-async function misEquipos(env: Env, ctx: Ctx) {
-  if (!puedeParticipar(ctx.user)) return [];
-  return (await env.DB.prepare(`SELECT e.id FROM eos_equipos e JOIN eos_miembros m ON m.equipo_id = e.id AND m.user_id = ?1
-    WHERE e.activo = 1 AND EXISTS (SELECT 1 FROM eos_miembros o WHERE o.equipo_id = e.id AND o.user_id = ?2) ORDER BY e.padre_id IS NOT NULL, e.nombre`)
-    .bind(ctx.user.id, (ctx.realUser ?? ctx.user).id).all<{ id: number }>()).results.map((e) => e.id);
-}
 
 eosMioApi.get('/eos/mio', async (c) => {
   const ctx = c.get('ctx'), db = c.env.DB, yo = ctx.user.id, ahora = Date.now(), ids = await misEquipos(c.env, ctx);
@@ -72,12 +66,10 @@ async function recordar(env: Env, ctx: Ctx, cosa: Cosa, id: number, si: boolean)
   const cambio = { que: si ? 'recordar' : 'no recordar', cosa, cosa_id: id, detalle: f.titulo };
   if (!si) { if (f.tarea_id) await guardar(db, ctx, f.equipo_id, soltar(db, cosa, 'id = ?', id), cambio); return { ok: true, tarea_id: null }; }
   if (f.hecho_at) throw new HttpError(400, 'Ya está hecho.');
-  const due_at = venceTarea(f.vence), clave = claveTarea(cosa, id, ctx.user.id);
-  // De la roca no dice nada: las de la empresa las ve solo Dirección, y las tareas de cada uno las ve quien ve sus tareas.
-  let t = await createActivity(db, ctx, { type: 'task', task_type: 'todo', owner_id: ctx.user.id, subject: f.titulo, due_at, external_id: clave,
-    body: `${cosa === 'todo' ? 'To-do' : 'Hito'} de EOS, ${f.equipo}: ${(env.APP_URL ?? '').replace(/\/$/, '')}/eos?e=${f.equipo_id}&t=${cosa === 'todo' ? 'todos' : 'rocas'}` });
+  const due_at = venceTarea(f.vence), clave = claveTarea(cosa, id, ctx.user.id), body = await textoDeTarea(env, { cosa, ...f });
+  let t = await createActivity(db, ctx, { type: 'task', task_type: 'todo', owner_id: ctx.user.id, subject: f.titulo, due_at, external_id: clave, body });
   // Ya la había tenido: vuelve como está hoy en EOS.
-  if (t.archived || t.status === 'COMPLETED' || t.owner_id !== ctx.user.id) t = await updateActivity(db, ctx, t.id, { archived: false, status: 'NOT_STARTED', owner_id: ctx.user.id, subject: f.titulo, due_at });
+  if (t.archived || t.status === 'COMPLETED' || t.owner_id !== ctx.user.id) t = await updateActivity(db, ctx, t.id, { archived: false, status: 'NOT_STARTED', owner_id: ctx.user.id, subject: f.titulo, due_at, body });
   await guardar(db, ctx, f.equipo_id, [db.prepare(`UPDATE ${cosa === 'todo' ? 'eos_todos' : 'eos_hitos'} SET tarea_id = ? WHERE id = ?`).bind(t.id, id)], cambio);
   return { ok: true, tarea_id: t.id };
 }

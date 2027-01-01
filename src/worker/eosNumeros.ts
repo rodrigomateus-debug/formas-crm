@@ -31,24 +31,40 @@ interface Dia { dia: string; n: number; monto?: number; tiempo?: number; pactado
 const deUnidad = (u: string | null) => (u ? "AND UPPER(COALESCE(json_extract(r.props, '$.unidad_de_negocio'), '')) IN (SELECT value FROM json_each(?3))" : 'AND ?3 IS NULL');
 const listaUnidad = (u: string | null) => (u ? JSON.stringify(UNIDADES[u].pedido) : null);
 
+const TOPE = 2000;   // de las listas de una semana o de un mes
+const entre = (desde: string, hasta: string) => [new Date(instanteAr(desde, '00:00')).toISOString(), new Date(instanteAr(sumarDias(hasta, 1), '00:00')).toISOString()];
+// Qué cuenta cada uno: lo usan la cuenta por día y la lista de lo que hay detrás.
+const NEGOCIOS = (u: string | null) => `r.object_type = 'deal' AND r.archived = 0 AND r.created_at >= ?1 AND r.created_at < ?2 ${u ? 'AND r.pipeline_id IN (SELECT id FROM pipelines WHERE team_id = ?3)' : 'AND ?3 IS NULL'}`;
+const ENTREGADO_EL = "substr(json_extract(r.props, '$.entregado_el'), 1, 10)", PACTADA = "NULLIF(substr(json_extract(r.props, '$.fecha_de_entrega'), 1, 10), '')";
+const ENTREGAS = (u: string | null) => `r.object_type = 'order' AND r.archived = 0 AND ${sinBeneficiosSql()} AND ${ETAPA} = '${ENTREGADO}' AND ${ENTREGADO_EL} BETWEEN ?1 AND ?2 ${deUnidad(u)}`;
+const PEDIDOS = (u: string | null) => `r.object_type = 'order' AND r.archived = 0 AND ${sinBeneficiosSql()} AND ${ETAPA} != '${ANULADO}' AND ${FECHA} BETWEEN ?1 AND ?2 ${deUnidad(u)}`;
+
 // Lo que pasó cada día entre dos fechas: de una consulta salen todas las semanas.
 async function porDia(db: D1Database, fuente: string, unidad: string | null, desde: string, hasta: string): Promise<Dia[]> {
   if (fuente === 'negocios_nuevos') {
-    return (await db.prepare(`SELECT substr(datetime(r.created_at, '-3 hours'), 1, 10) AS dia, COUNT(*) AS n FROM records r
-      WHERE r.object_type = 'deal' AND r.archived = 0 AND r.created_at >= ?1 AND r.created_at < ?2
-        ${unidad ? 'AND r.pipeline_id IN (SELECT id FROM pipelines WHERE team_id = ?3)' : 'AND ?3 IS NULL'} GROUP BY dia`)
-      .bind(new Date(instanteAr(desde, '00:00')).toISOString(), new Date(instanteAr(sumarDias(hasta, 1), '00:00')).toISOString(), unidad ? UNIDADES[unidad].team : null).all<Dia>()).results;
+    return (await db.prepare(`SELECT substr(datetime(r.created_at, '-3 hours'), 1, 10) AS dia, COUNT(*) AS n FROM records r WHERE ${NEGOCIOS(unidad)} GROUP BY dia`)
+      .bind(...entre(desde, hasta), unidad ? UNIDADES[unidad].team : null).all<Dia>()).results;
   }
   if (fuente === 'pedidos_entregados' || fuente === 'entregas_a_tiempo') {
-    return (await db.prepare(`SELECT dia, COUNT(*) AS n, COUNT(pactada) AS pactados, SUM(CASE WHEN dia <= pactada THEN 1 ELSE 0 END) AS tiempo FROM (
-        SELECT substr(json_extract(r.props, '$.entregado_el'), 1, 10) AS dia, NULLIF(substr(json_extract(r.props, '$.fecha_de_entrega'), 1, 10), '') AS pactada FROM records r
-        WHERE r.object_type = 'order' AND r.archived = 0 AND ${sinBeneficiosSql()} AND ${ETAPA} = '${ENTREGADO}'
-          AND substr(json_extract(r.props, '$.entregado_el'), 1, 10) BETWEEN ?1 AND ?2 ${deUnidad(unidad)}) GROUP BY dia`)
-      .bind(desde, hasta, listaUnidad(unidad)).all<Dia>()).results;
+    return (await db.prepare(`SELECT dia, COUNT(*) AS n, COUNT(pactada) AS pactados, SUM(CASE WHEN dia <= pactada THEN 1 ELSE 0 END) AS tiempo
+      FROM (SELECT ${ENTREGADO_EL} AS dia, ${PACTADA} AS pactada FROM records r WHERE ${ENTREGAS(unidad)}) GROUP BY dia`).bind(desde, hasta, listaUnidad(unidad)).all<Dia>()).results;
   }
-  return (await db.prepare(`SELECT ${FECHA} AS dia, COUNT(*) AS n, COALESCE(SUM(r.amount), 0) AS monto FROM records r
-    WHERE r.object_type = 'order' AND r.archived = 0 AND ${sinBeneficiosSql()} AND ${ETAPA} != '${ANULADO}'
-      AND ${FECHA} BETWEEN ?1 AND ?2 ${deUnidad(unidad)} GROUP BY dia`).bind(desde, hasta, listaUnidad(unidad)).all<Dia>()).results;
+  return (await db.prepare(`SELECT ${FECHA} AS dia, COUNT(*) AS n, COALESCE(SUM(r.amount), 0) AS monto FROM records r WHERE ${PEDIDOS(unidad)} GROUP BY dia`)
+    .bind(desde, hasta, listaUnidad(unidad)).all<Dia>()).results;
+}
+
+// Los registros de una semana, uno por uno, con las mismas condiciones que la cuenta de arriba (eosDetras.ts).
+export interface Registro { id: number; objeto: 'order' | 'deal'; nombre: string; dia: string; monto: number | null; pactada: string | null; pdv: string | null; etapa: string | null; unidad: string | null; persona: number | null }
+export async function registrosDe(db: D1Database, fuente: string, unidad: string | null, semana: string): Promise<Registro[]> {
+  const hasta = sumarDias(semana, 6), desde = fuente === 'ventas_mes' ? `${hasta.slice(0, 7)}-01` : semana;
+  if (fuente === 'negocios_nuevos') {
+    return (await db.prepare(`SELECT r.id, 'deal' AS objeto, r.name AS nombre, substr(datetime(r.created_at, '-3 hours'), 1, 10) AS dia, r.amount AS monto, NULL AS pactada, NULL AS pdv, s.label AS etapa, NULL AS unidad, r.owner_id AS persona
+      FROM records r LEFT JOIN stages s ON s.id = r.stage_id WHERE ${NEGOCIOS(unidad)} ORDER BY r.created_at DESC LIMIT ${TOPE}`).bind(...entre(desde, hasta), unidad ? UNIDADES[unidad].team : null).all<Registro>()).results;
+  }
+  const entregas = fuente === 'pedidos_entregados' || fuente === 'entregas_a_tiempo', dia = entregas ? ENTREGADO_EL : FECHA;
+  return (await db.prepare(`SELECT r.id, 'order' AS objeto, r.name AS nombre, ${dia} AS dia, r.amount AS monto, ${PACTADA} AS pactada, json_extract(r.props, '$.pdv_finnegans') AS pdv, json_extract(r.props, '$.hs_pipeline_stage') AS etapa,
+      json_extract(r.props, '$.unidad_de_negocio') AS unidad, r.owner_id AS persona
+    FROM records r WHERE ${entregas ? ENTREGAS(unidad) : PEDIDOS(unidad)}${fuente === 'entregas_a_tiempo' ? ` AND ${PACTADA} IS NOT NULL` : ''} ORDER BY dia DESC LIMIT ${TOPE}`).bind(desde, hasta, listaUnidad(unidad)).all<Registro>()).results;
 }
 
 async function foto(db: D1Database, fuente: string, unidad: string | null) {

@@ -13,11 +13,13 @@ const N = { type: 'number' }, T = { type: 'string' }, B = { type: 'boolean' };
 const EQUIPO = { type: 'number', description: 'Id del equipo (sale de «eos» sin parámetros).' };
 const DUENIO = { type: 'number', description: 'Id de quien queda a cargo; tiene que participar del equipo.' };
 const REUNION = { type: 'number', description: 'Id de la reunión (sale de «eos» o de «eos_reuniones»).' };
+const VINCULOS = { type: 'array', description: 'Solo al anotarlo: lo que va vinculado, hasta 10. Cada uno {registro: id} (contacto, empresa, negocio o pedido, de search_records), {documento: id} (de documentos) o {url, nombre} (un link https). A algo ya anotado, eos_vincular.',
+  items: { type: 'object', properties: { registro: { type: 'number' }, documento: { type: 'number' }, url: { type: 'string' }, nombre: { type: 'string' } } } };
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: 'object', properties, required });
 const menos = (a: Record<string, any>, ...k: string[]) => Object.fromEntries(Object.entries(a).filter(([x, v]) => !k.includes(x) && v !== undefined));
 // Sin id, crea; con id, cambia; con borrar, lo saca de la lista.
 const guarda = (ruta: string): Tool['run'] => (a, ctx, env, _b, exec) => (a.id
-  ? a.borrar ? llamarApi(env, ctx, exec, 'DELETE', `/eos/${ruta}/${a.id}`) : llamarApi(env, ctx, exec, 'PATCH', `/eos/${ruta}/${a.id}`, { body: menos(a, 'id', 'equipo', 'borrar') })
+  ? a.borrar ? llamarApi(env, ctx, exec, 'DELETE', `/eos/${ruta}/${a.id}`) : llamarApi(env, ctx, exec, 'PATCH', `/eos/${ruta}/${a.id}`, { body: menos(a, 'id', 'equipo', 'borrar', 'vinculos') })
   : llamarApi(env, ctx, exec, 'POST', `/eos/equipos/${a.equipo}/${ruta}`, { body: menos(a, 'equipo', 'borrar') }));
 
 export const EOS_TOOLS: Tool[] = [
@@ -92,7 +94,7 @@ export const EOS_TOOLS: Tool[] = [
     description: 'EOS: crear una roca (sin id, con equipo) o cambiarla (con id): título, qué significa terminada, responsable, fechas, si es de la empresa (solo en el equipo de Dirección, y las ve solo quien está en él), hitos (la lista completa) o el número con el que se mide. '
       + 'estado: hecha, no_hecha, baja o abierta. riesgo: por qué está en riesgo (vacío lo saca). Si va en camino o no, sale solo.',
     inputSchema: obj({ id: N, equipo: EQUIPO, titulo: T, hecha_cuando: T, duenio_id: DUENIO, desde: T, vence: { type: 'string', description: 'AAAA-MM-DD.' }, empresa: B, numero_id: { type: ['number', 'null'] }, num_desde: N, num_meta: N,
-      hitos: { type: 'array', items: obj({ id: N, titulo: T, vence: T }, ['titulo', 'vence']) }, estado: { type: 'string', enum: ['abierta', 'hecha', 'no_hecha', 'baja'] }, riesgo: { type: ['string', 'null'] } }),
+      hitos: { type: 'array', items: obj({ id: N, titulo: T, vence: T }, ['titulo', 'vence']) }, estado: { type: 'string', enum: ['abierta', 'hecha', 'no_hecha', 'baja'] }, riesgo: { type: ['string', 'null'] }, vinculos: VINCULOS }),
     run: guarda('rocas'),
   },
   {
@@ -102,27 +104,54 @@ export const EOS_TOOLS: Tool[] = [
   },
   {
     name: 'eos_asunto_guardar',
-    description: 'EOS: anotar un asunto para la reunión (sin id, con equipo) o cambiarlo (con id): resuelto con su solución, plazo semana o trimestre, o borrarlo. origen y origen_id: de qué número, roca, titular o uno a uno sale (no se repite si ya está). voto: sumar o sacar tu voto.',
-    inputSchema: obj({ id: N, equipo: EQUIPO, titulo: T, detalle: T, plazo: { type: 'string', enum: ['semana', 'trimestre'] }, origen: { type: 'string', enum: ['numero', 'roca', 'titular', 'uno', 'pregunta'], description: 'pregunta: es la respuesta a la pregunta de la semana (sin origen_id).' }, origen_id: N, solucion: T, resuelto: B, voto: B, borrar: B }),
+    description: 'EOS: anotar un asunto para la reunión (sin id, con equipo) o cambiarlo (con id): resuelto con su solución, plazo semana o trimestre, o borrarlo. origen y origen_id: de qué número, roca, titular o uno a uno sale (no se repite si ya está). voto: sumar o sacar tu voto. Para llevar un negocio o un pedido a la reunión, va en vinculos.',
+    inputSchema: obj({ id: N, equipo: EQUIPO, titulo: T, detalle: T, plazo: { type: 'string', enum: ['semana', 'trimestre'] }, origen: { type: 'string', enum: ['numero', 'roca', 'titular', 'uno', 'pregunta'], description: 'pregunta: es la respuesta a la pregunta de la semana (sin origen_id).' }, origen_id: N, solucion: T, resuelto: B, voto: B, borrar: B, vinculos: VINCULOS}),
     run: (a, ctx, env, b, exec) => (a.id && a.voto !== undefined ? llamarApi(env, ctx, exec, 'PUT', `/eos/asuntos/${a.id}/voto`, { body: { voto: a.voto } }) : guarda('asuntos')(menos(a, 'voto'), ctx, env, b, exec)),
   },
   {
     name: 'eos_todo_guardar',
     description: 'EOS: anotar un to-do (sin id, con equipo; vence a los 7 días si no se dice otra cosa) o cambiarlo (con id): hecho, responsable, fecha, o borrarlo.',
-    inputSchema: obj({ id: N, equipo: EQUIPO, titulo: T, duenio_id: DUENIO, vence: T, asunto_id: { type: 'number', description: 'El asunto del que sale.' }, hecho: B, borrar: B }),
+    inputSchema: obj({ id: N, equipo: EQUIPO, titulo: T, duenio_id: DUENIO, vence: T, asunto_id: { type: 'number', description: 'El asunto del que sale; se lleva lo que tenía vinculado.' }, hecho: B, borrar: B, vinculos: VINCULOS }),
     run: guarda('todos'),
   },
   {
     name: 'eos_uno_a_uno_guardar',
     description: 'EOS: anotar algo para hablar aparte entre dos personas del equipo (sin id, con equipo) o darlo por hablado (con id y resuelto); con borrar, sacarlo si se anotó por error. A las dos semanas sin resolver, tarjeta amarilla.',
-    inputSchema: obj({ id: N, equipo: EQUIPO, titulo: T, a_id: DUENIO, b_id: DUENIO, resuelto: B, borrar: B }),
+    inputSchema: obj({ id: N, equipo: EQUIPO, titulo: T, a_id: DUENIO, b_id: DUENIO, resuelto: B, borrar: B, vinculos: VINCULOS }),
     run: guarda('uno'),
   },
   {
     name: 'eos_titular_guardar',
     description: 'EOS: dejar para la próxima reunión un titular, una buena noticia o un reconocimiento (con para_id: a esa persona le llega un aviso en el Hub). Con id y borrar, sacarlo.',
-    inputSchema: obj({ id: N, equipo: EQUIPO, tipo: { type: 'string', enum: ['titular', 'noticia', 'reconocimiento'] }, texto: T, para_id: N, borrar: B }),
+    inputSchema: obj({ id: N, equipo: EQUIPO, tipo: { type: 'string', enum: ['titular', 'noticia', 'reconocimiento'] }, texto: T, para_id: N, borrar: B, vinculos: VINCULOS }),
     run: (a, ctx, env, b, exec) => guarda('titulares')(a.id ? { ...a, borrar: true } : a, ctx, env, b, exec),
+  },
+  {
+    name: 'eos_vincular',
+    description: 'EOS: vincular algo a un asunto, to-do, uno a uno, titular o roca que ya está anotado: contactos, empresas, negocios, pedidos, documentos y links (vinculos), o un archivo o una foto (archivo, hasta 20 MB). Lo que tiene cada uno está en «vinculos», en eos. '
+      + 'De un registro que no está en el perfil de alguien, esa persona ve solo el nombre. El link no comparte el documento: quien no tiene acceso en Google no lo abre.',
+    inputSchema: obj({ cosa: { type: 'string', enum: ['asunto', 'todo', 'uno', 'titular', 'roca'] }, id: { type: 'number', description: 'Id de esa cosa.' }, vinculos: { ...VINCULOS, description: 'Cada uno {registro: id}, {documento: id} o {url, nombre}.' },
+      archivo: { type: 'object', description: 'base64, o url pública de donde bajarlo.', properties: { base64: T, url: T, nombre: { type: 'string', description: 'Con su extensión.' }, tipo: T }, required: ['nombre'] } }, ['cosa', 'id']),
+    run: async (a, ctx, env, _b, exec) => {
+      const de = { cosa: a.cosa, id: a.id }, subido = a.archivo ? await llamarApi(env, ctx, exec, 'POST', '/eos/vinculos/archivo', { body: { ...a.archivo, ...de } }) : null;
+      return a.vinculos?.length || !subido ? llamarApi(env, ctx, exec, 'POST', '/eos/vinculos', { body: { ...de, vinculos: a.vinculos } }) : subido;
+    },
+  },
+  {
+    name: 'eos_vinculo_cambiar', description: 'EOS: cambiarle el nombre a un link o a un archivo vinculado, o sacar un vínculo (borrar). El id está en «vinculos».',
+    inputSchema: obj({ id: N, nombre: T, borrar: B }, ['id']),
+    run: (a, ctx, env, _b, exec) => (a.borrar ? llamarApi(env, ctx, exec, 'DELETE', `/eos/vinculos/${a.id}`) : llamarApi(env, ctx, exec, 'PATCH', `/eos/vinculos/${a.id}`, { body: { nombre: a.nombre } })),
+  },
+  {
+    name: 'eos_de_una_ficha', description: 'EOS: qué hay abierto en tus equipos sobre un contacto, una empresa, un negocio o un pedido (asuntos, to-dos, uno a uno, titulares y rocas que lo tienen vinculado), y en qué equipos lo podés llevar a la reunión.',
+    readOnly: true, inputSchema: obj({ registro: N }, ['registro']),
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', `/eos/ficha/${a.registro}`),
+  },
+  {
+    name: 'eos_numero_detalle',
+    description: 'EOS: qué hay detrás de un número del tablero que carga el Hub: los pedidos, negocios o no conformidades de una semana (sin semana, la última cerrada). En entregas a tiempo, primero los que llegaron tarde. «ocultos»: cuántos no están en tu perfil. El número quedó fijo el lunes y la lista es de ahora: si no coinciden, decilo.',
+    readOnly: true, inputSchema: obj({ id: { type: 'number', description: 'Id del número.' }, semana: { type: 'string', description: 'Un día de esa semana, AAAA-MM-DD.' } }, ['id']),
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', `/eos/numeros/${a.id}/detalle${a.semana ? `?semana=${encodeURIComponent(a.semana)}` : ''}`),
   },
   {
     name: 'eos_roles',

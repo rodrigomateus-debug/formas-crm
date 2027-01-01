@@ -79,6 +79,19 @@ test('bultos: si no se pudo guardar, lo escrito queda y sale con el próximo cam
   await b.ctx.close();
 });
 
+test('bultos: si se corta la conexión en el último guardado, se vuelve a mandar solo', { skip: navegador ? false : motivo }, async () => {
+  const b = await abrir(8, 5000, 100);
+  let cortes = 0;
+  await b.p.route('**/api/deposito/bultos', (r) => (cortes++ ? r.fallback() : r.abort('connectionreset')));
+  await b.entran.fill('250');
+  await b.p.getByText(/No se guardaron los bultos/).first().waitFor();
+  assert.equal(await b.entran.inputValue(), '250');
+  await b.quieto();   // sin tocar nada más
+  assert.equal(cortes, 2);
+  assert.deepEqual(await b.guardado(), [[20, 250]]);
+  await b.ctx.close();
+});
+
 test('bultos: volver a la tarjeta con el guardado en camino muestra lo último', { skip: navegador ? false : motivo }, async () => {
   const b = await abrir(3);
   await b.p.setViewportSize({ width: 390, height: 844 });

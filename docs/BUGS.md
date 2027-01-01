@@ -461,6 +461,8 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
   que llegaba la siguiente. Además, dos guardados podían viajar juntos y llegar al revés.
 - **Cómo se arregló.** Se guarda de a uno y en orden, y una respuesta pedida antes de terminar de guardar no toca lo escrito
   (`web/src/deposito/guardarBultos.ts`). Si no se pudo guardar, lo escrito queda en la pantalla y se vuelve a mandar con el próximo cambio.
+- **Después (01/01/2027).** Si la conexión se cortaba justo en el último guardado, quedaba «Sin guardar…» hasta que alguien tocara otra cosa. Ahora un
+  corte se reintenta solo unos cuatro minutos; lo que el servidor rechaza, no. Un guardado solo tiene que poder terminar sin que la persona vuelva a escribir.
 - **Qué cuidar.** Un campo con guardado solo no se llena con cualquier respuesta: hay que saber cuándo se pidió. Probarlo con conexión lenta; en local,
   con todo rápido, no se ve. Y dos campos no se escriben uno al otro: uno manda y el otro se muestra como resultado.
 - **De paso.** Al recordar cuántos entran, una tarjeta con todos los productos genéricos mandaba un `batch` vacío y D1 contestaba «No SQL

@@ -199,7 +199,8 @@ test('Personas: quién hace qué, qué falta cubrir y quién no está en ningún
   assert.equal(await p.locator('table.eq-gente tbody tr').count(), 1, 'busca también por función y sin tildes');
   await p.getByLabel('Buscar personas').fill('');
   await fila('Eva Luna').click();
-  await p.getByRole('button', { name: `Ventas online ${RUN}` }).click();
+  // El del panel: arriba hay otro con el mismo nombre, que cambia de reunión.
+  await p.getByTitle('Sumar al equipo').filter({ hasText: `Ventas online ${RUN}` }).click();
   await p.getByText(/ahora participa de/).waitFor();
   await p.getByText('no está en ningún equipo').waitFor({ state: 'detached' });
   assert.ok((await llamar('GET', `/eos/equipos/${ventas}`, undefined, beto)).miembros.includes(eva.id));

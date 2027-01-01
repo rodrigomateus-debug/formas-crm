@@ -39,7 +39,7 @@ const OTRA_COSA = new Set([
   'hs_id', 'external_id', 'client_id', 'task_id', 'drive_id', 'datos_drive_id', 'foto_drive_id', 'place_id', 'transaccion_id', 'conversation_id',
   'oc_id', 'studio_id', 'stp_id', 'mov_id', 'message_id', 'gmail_id', 'inbound_id', 'chat_id',
   // EOS (docs/EOS.md): personas, equipos, reuniones y lo que se carga adentro
-  'equipo_id', 'padre_id', 'lider_id', 'anota_id', 'tiempo_id', 'duenio_id', 'de_id', 'para_id', 'a_id', 'b_id', 'numero_id', 'roca_id', 'asunto_id', 'reunion_id', 'cosa_id',
+  'equipo_id', 'padre_id', 'lider_id', 'anota_id', 'tiempo_id', 'duenio_id', 'de_id', 'para_id', 'a_id', 'b_id', 'numero_id', 'roca_id', 'asunto_id', 'reunion_id', 'cosa_id', 'meta_id', 'proceso_id',
   // marca del cliente (marcas_cliente), que tiene su propia unión al combinar
   'marca_id',
 ]);

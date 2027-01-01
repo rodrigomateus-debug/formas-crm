@@ -136,6 +136,7 @@ import { eosReunionApi } from './eosReunion';
 import { eosRepasoApi } from './eosRepaso';
 import { eosMioApi } from './eosMio';
 import { eosVinculosApi } from './eosVinculosApi';
+import { eosFijoApi } from './eosFijo';
 import { guardarNp, npDelPedido, puedeCargarNp } from './npproveedor';
 import { cargarOc, filaOc, numerarOc, ocsDelPedido, quitarOc, servirOc } from './ocCliente';
 import { otrosHubs } from './otrosHubs';
@@ -305,6 +306,7 @@ api.route('/', eosEquiposApi);   // EOS: equipos, tablero, rocas, asuntos y to-d
 api.route('/', eosReunionApi);   // EOS: la reunión y su nota (eosReunion.ts)
 api.route('/', eosRepasoApi);   // EOS: la grabación de la reunión y el repaso de Claude (eosRepaso.ts)
 api.route('/', eosVinculosApi);   // EOS: lo que se vincula y qué hay detrás de un número (eosVinculosApi.ts)
+api.route('/', eosFijoApi);   // EOS: Responsables, la Visión y The Formas Way (eosFijo.ts)
 api.route('/', eosMioApi);   // EOS: lo de cada uno, sus recordatorios y agendar un uno a uno (eosMio.ts)
 api.route('/', bandejaApi);   // Prioridades: la bandeja de cada uno (bandeja.ts)
 

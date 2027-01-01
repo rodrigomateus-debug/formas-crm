@@ -85,12 +85,12 @@ export const texto = (v: unknown, nombre: string, max = 300) => {
   if (t.length > max) throw new HttpError(400, `${nombre[0].toUpperCase()}${nombre.slice(1)}: hasta ${max} letras.`);
   return t;
 };
-const opcional = (v: unknown, nombre: string, max = 2000) => (v == null || (typeof v === 'string' && !v.trim()) ? null : texto(v, nombre, max));
+export const opcional = (v: unknown, nombre: string, max = 2000) => (v == null || (typeof v === 'string' && !v.trim()) ? null : texto(v, nombre, max));
 export const fecha = (v: unknown, nombre: string) => {
   if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(Date.parse(`${v}T12:00:00Z`)) || new Date(`${v}T12:00:00Z`).toISOString().slice(0, 10) !== v) throw new HttpError(400, `${nombre}: una fecha AAAA-MM-DD.`);
   return v;
 };
-const numero = (v: unknown, nombre: string) => {
+export const numero = (v: unknown, nombre: string) => {
   if (v == null || v === '') return null;
   const n = Number(v);
   if (!Number.isFinite(n)) throw new HttpError(400, `${nombre}: un número.`);
@@ -232,7 +232,8 @@ eosEquiposApi.patch('/eos/equipos/:id', async (c) => {
       db.prepare('DELETE FROM eos_miembros WHERE equipo_id = ? AND user_id IN (SELECT value FROM json_each(?))').bind(id, s),
       db.prepare('UPDATE eos_numeros SET duenio_id = NULL WHERE equipo_id = ? AND archivado_at IS NULL AND duenio_id IN (SELECT value FROM json_each(?))').bind(id, s),
       db.prepare("UPDATE eos_rocas SET duenio_id = NULL WHERE equipo_id = ? AND estado = 'abierta' AND duenio_id IN (SELECT value FROM json_each(?))").bind(id, s),
-      db.prepare('UPDATE eos_todos SET duenio_id = NULL WHERE equipo_id = ? AND archivado_at IS NULL AND hecho_at IS NULL AND duenio_id IN (SELECT value FROM json_each(?))').bind(id, s));
+      db.prepare('UPDATE eos_todos SET duenio_id = NULL WHERE equipo_id = ? AND archivado_at IS NULL AND hecho_at IS NULL AND duenio_id IN (SELECT value FROM json_each(?))').bind(id, s),
+      db.prepare('UPDATE eos_procesos SET duenio_id = NULL WHERE equipo_id = ? AND archivado_at IS NULL AND duenio_id IN (SELECT value FROM json_each(?))').bind(id, s));
   }
   if (entran.length) st.push(db.prepare('INSERT OR IGNORE INTO eos_miembros (equipo_id, user_id, created_at) SELECT ?, value, ? FROM json_each(?)').bind(id, at, JSON.stringify(entran)));
   return c.json(await cambiarFila(c.env, ctx, 'eos_equipos', id, id, set, { que: 'cambiar', cosa: 'equipo', detalle: Object.keys(d).join(', ') }, st));
@@ -282,12 +283,12 @@ export async function todoDe(env: Env, ctx: Ctx, e: Entrada, ahora = Date.now())
     db.prepare('SELECT v.numero_id, v.semana, v.valor FROM eos_valores v JOIN eos_numeros n ON n.id = v.numero_id WHERE n.equipo_id = ? AND n.archivado_at IS NULL AND v.semana >= ? AND v.valor IS NOT NULL').bind(id, semanas[SEMANAS - 1]),
     db.prepare("SELECT * FROM eos_rocas WHERE equipo_id = ? AND (estado = 'abierta' OR cerrada_at >= ?) ORDER BY empresa DESC, vence, id").bind(id, cerradas),
     db.prepare(`SELECT h.id, h.roca_id, h.titulo, h.vence, h.hecho_at, ${TAREA_VIVA('h')} AS tarea_id FROM eos_hitos h JOIN eos_rocas r ON r.id = h.roca_id WHERE r.equipo_id = ? AND (r.estado = 'abierta' OR r.cerrada_at >= ?) ORDER BY h.vence, h.id`).bind(id, cerradas),
-    db.prepare(`SELECT id, titulo, detalle, plazo, de_id, origen, origen_id, votos_sala, solucion, resuelto_at, reunion_id, created_at FROM eos_asuntos
+    db.prepare(`SELECT id, titulo, detalle, plazo, de_id, origen, origen_id, proceso_id, votos_sala, solucion, resuelto_at, reunion_id, created_at FROM eos_asuntos
       WHERE equipo_id = ? AND archivado_at IS NULL AND (resuelto_at IS NULL OR resuelto_at >= ?) ORDER BY created_at, id`).bind(id, semana),
     db.prepare('SELECT v.asunto_id, v.user_id FROM eos_votos v JOIN eos_asuntos a ON a.id = v.asunto_id WHERE a.equipo_id = ? AND a.archivado_at IS NULL AND a.resuelto_at IS NULL').bind(id),
     db.prepare(`SELECT t.id, t.titulo, t.duenio_id, t.vence, t.hecho_at, t.asunto_id, t.reunion_id, t.created_at, ${TAREA_VIVA('t')} AS tarea_id FROM eos_todos t WHERE t.equipo_id = ? AND t.archivado_at IS NULL ORDER BY t.vence, t.id`).bind(id),
     db.prepare('SELECT id, titulo, a_id, b_id, created_at, agendado_at, agendado_url FROM eos_uno WHERE equipo_id = ? AND resuelto_at IS NULL AND archivado_at IS NULL ORDER BY created_at, id').bind(id),
-    db.prepare(`SELECT t.id, t.tipo, t.texto, t.de_id, t.para_id, t.created_at, o.nombre AS de_equipo FROM eos_titulares t LEFT JOIN eos_equipos o ON o.id = t.de_equipo
+    db.prepare(`SELECT t.id, t.tipo, t.texto, t.de_id, t.para_id, t.valor, t.created_at, o.nombre AS de_equipo FROM eos_titulares t LEFT JOIN eos_equipos o ON o.id = t.de_equipo
       WHERE t.equipo_id = ? AND t.archivado_at IS NULL ORDER BY t.created_at, t.id`).bind(id),
     db.prepare('SELECT * FROM eos_reuniones WHERE equipo_id = ? ORDER BY terminada_at IS NOT NULL, inicio DESC LIMIT 1').bind(id),
     db.prepare('SELECT id, nombre, padre_id FROM eos_equipos WHERE activo = 1'),
@@ -390,6 +391,11 @@ eosEquiposApi.put('/eos/numeros/:id/valor', async (c) => {
 
 // ---------- Rocas ----------
 
+const suya = async (env: Env, e: Entrada, tabla: 'eos_metas' | 'eos_procesos', v: unknown, no: string) => {
+  const n = numero(v, 'Id') || null;
+  if (n && !(await env.DB.prepare(`SELECT 1 FROM ${tabla} WHERE id = ? AND equipo_id = ?`).bind(n, e.equipo.id).first())) throw new HttpError(400, no);
+  return n;
+};
 async function datosRoca(env: Env, e: Entrada, d: Cuerpo) {
   const set: Cuerpo = {};
   if (hay(d, 'titulo')) set.titulo = texto(d.titulo, 'el título', 160);
@@ -408,6 +414,8 @@ async function datosRoca(env: Env, e: Entrada, d: Cuerpo) {
     set.numero_id = n; set.num_desde = n ? numero(d.num_desde, 'De cuánto parte') : null; set.num_meta = n ? numero(d.num_meta, 'A cuánto tiene que llegar') : null;
     if (n && (set.num_desde == null || set.num_meta == null)) throw new HttpError(400, 'Decí de cuánto parte el número y a cuánto tiene que llegar.');
   }
+  // A qué meta del año responde (la Visión, eosFijo.ts).
+  if (hay(d, 'meta_id')) set.meta_id = await suya(env, e, 'eos_metas', d.meta_id, 'Esa meta no es de la Visión del equipo.');
   return set;
 }
 const hitosDe = (v: unknown) => (Array.isArray(v) ? v : []).slice(0, 20).map((h: Cuerpo) => ({ id: h.id ? Number(h.id) : null, titulo: texto(h.titulo, 'el hito', 160), vence: fecha(h.vence, 'Fecha del hito') }));
@@ -474,8 +482,9 @@ eosEquiposApi.post('/eos/equipos/:id/asuntos', async (c) => {
   }
   // Lo que tenía vinculado el titular, el uno a uno o la roca va con el asunto.
   const vinculos = [...poner(db, ctx, e.equipo.id, 'asunto', null, await nuevosDe(c, d)), ...(origen === 'titular' || origen === 'uno' || origen === 'roca' ? [copiar(db, ctx, [origen, oid!], 'asunto')] : [])];
-  const { id } = await guardar(db, ctx, e.equipo.id, [db.prepare('INSERT INTO eos_asuntos (equipo_id, titulo, detalle, plazo, de_id, origen, origen_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(e.equipo.id, titulo, detalle, d.plazo === 'trimestre' ? 'trimestre' : 'semana', ctx.user.id, origen, oid, now())], { que: 'crear', cosa: 'asunto', detalle: titulo }, vinculos);
+  const proceso = await suya(c.env, e, 'eos_procesos', d.proceso_id, 'Ese proceso no es de este equipo.');
+  const { id } = await guardar(db, ctx, e.equipo.id, [db.prepare('INSERT INTO eos_asuntos (equipo_id, titulo, detalle, plazo, de_id, origen, origen_id, proceso_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(e.equipo.id, titulo, detalle, d.plazo === 'trimestre' ? 'trimestre' : 'semana', ctx.user.id, origen, oid, proceso, now())], { que: 'crear', cosa: 'asunto', detalle: titulo }, vinculos);
   return c.json({ ok: true, id });
 });
 // El que toca tratar: de los pendientes de la semana, el más votado; con los mismos votos, el más viejo. ?1 es el equipo.
@@ -491,6 +500,8 @@ eosEquiposApi.patch('/eos/asuntos/:id', async (c) => {
   if (hay(d, 'detalle')) set.detalle = opcional(d.detalle, 'el detalle');
   if (hay(d, 'plazo')) { set.plazo = d.plazo === 'trimestre' ? 'trimestre' : 'semana'; if (set.plazo === 'trimestre') antes.push(sigueOtro(c.env.DB, e.equipo.id, fila.id)); }
   if (hay(d, 'solucion')) set.solucion = opcional(d.solucion, 'la solución');
+  // Qué proceso de The Formas Way falló.
+  if (hay(d, 'proceso_id')) set.proceso_id = await suya(c.env, e, 'eos_procesos', d.proceso_id, 'Ese proceso no es de este equipo.');
   if (hay(d, 'votos_sala')) { const n = numero(d.votos_sala, 'Votos') ?? 0; if (!Number.isInteger(n) || n < 0 || n > 50) throw new HttpError(400, 'Votos: de 0 a 50.'); set.votos_sala = n; }
   if (hay(d, 'resuelto')) {
     const abierta = await c.env.DB.prepare('SELECT id FROM eos_reuniones WHERE equipo_id = ? AND terminada_at IS NULL').bind(fila.equipo_id).first<number>('id');
@@ -548,7 +559,7 @@ eosEquiposApi.post('/eos/equipos/:id/titulares', async (c) => {
   const ctx = c.get('ctx'), d = await cuerpo(c), db = c.env.DB, e = await entrar(c.env, ctx, Number(c.req.param('id'))), tipo = String(d.tipo ?? 'titular');
   if (!['titular', 'noticia', 'reconocimiento'].includes(tipo)) throw new HttpError(400, 'Tipo: titular, noticia o reconocimiento.');
   const t = texto(d.texto, tipo === 'noticia' ? 'la buena noticia' : tipo === 'reconocimiento' ? 'por qué' : 'el titular', 400), st: D1PreparedStatement[] = [];
-  let para: number | null = null;
+  let para: number | null = null, valor: string | null = null;
   const vinculos = poner(db, ctx, e.equipo.id, 'titular', null, await nuevosDe(c, d));
   if (tipo === 'reconocimiento') {
     // Puede ser alguien de otro equipo o que no participa de EOS: solo le llega el reconocimiento.
@@ -556,9 +567,15 @@ eosEquiposApi.post('/eos/equipos/:id/titulares', async (c) => {
     if (!p) throw new HttpError(400, 'Elegí a quién reconocés.');
     if (p === ctx.user.id) throw new HttpError(400, 'El reconocimiento es para otra persona.');
     para = p;
+    // Por cuál de los valores de la Visión.
+    if (d.valor) {
+      const vs = (await db.prepare('SELECT valores FROM eos_vision WHERE equipo_id = ?').bind(e.equipo.id).first<string | null>('valores') ?? '').split('\n');
+      if (!vs.includes(String(d.valor).trim())) throw new HttpError(400, 'Ese valor no está en la Visión del equipo.');
+      valor = String(d.valor).trim();
+    }
     st.push(db.prepare("INSERT INTO avisos (user_id, kind, by_user, detalle, created_at, sent_at, error) VALUES (?, 'eos_reconocimiento', ?, ?, ?, ?, 'solo en el Hub')").bind(p, ctx.user.id, t, now(), now()));
   }
-  const { id } = await guardar(db, ctx, e.equipo.id, [...st, db.prepare('INSERT INTO eos_titulares (equipo_id, tipo, texto, de_id, para_id, created_at) VALUES (?, ?, ?, ?, ?, ?)').bind(e.equipo.id, tipo, t, ctx.user.id, para, now())], { que: 'crear', cosa: tipo, detalle: t }, vinculos);
+  const { id } = await guardar(db, ctx, e.equipo.id, [...st, db.prepare('INSERT INTO eos_titulares (equipo_id, tipo, texto, de_id, para_id, valor, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(e.equipo.id, tipo, t, ctx.user.id, para, valor, now())], { que: 'crear', cosa: tipo, detalle: t }, vinculos);
   return c.json({ ok: true, id });
 });
 

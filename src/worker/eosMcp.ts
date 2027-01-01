@@ -26,9 +26,9 @@ export const EOS_TOOLS: Tool[] = [
   {
     name: 'eos',
     description: 'EOS: sin parámetros, los equipos en los que participás. Con equipo, todo lo suyo: tablero (los valores van de la semana más nueva a la más vieja, en el orden de «semanas»), '
-      + 'rocas con su estado («va»: camino, riesgo, fuera, hecha…), asuntos por votos, to-dos, uno a uno, titulares y la reunión en curso o la última. Solo lo ve quien participa.',
+      + 'rocas con su estado («va»: camino, riesgo, fuera, hecha…), asuntos por votos, to-dos, uno a uno, titulares y la reunión en curso o la última. Lo que cambia poco (Responsables, la Visión, The Formas Way) está en eos_fijo. Solo lo ve quien participa.',
     readOnly: true, inputSchema: obj({ equipo: EQUIPO }),
-    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', a.equipo ? `/eos/equipos/${a.equipo}` : '/eos'),
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', a.equipo ? `/eos/equipos/${a.equipo}?fijo=0` : '/eos'),
   },
   {
     name: 'eos_mio',
@@ -93,7 +93,7 @@ export const EOS_TOOLS: Tool[] = [
     name: 'eos_roca_guardar',
     description: 'EOS: crear una roca (sin id, con equipo) o cambiarla (con id): título, qué significa terminada, responsable, fechas, si es de la empresa (solo en el equipo de Dirección, y las ve solo quien está en él), hitos (la lista completa) o el número con el que se mide. '
       + 'estado: hecha, no_hecha, baja o abierta. riesgo: por qué está en riesgo (vacío lo saca). Si va en camino o no, sale solo.',
-    inputSchema: obj({ id: N, equipo: EQUIPO, titulo: T, hecha_cuando: T, duenio_id: DUENIO, desde: T, vence: { type: 'string', description: 'AAAA-MM-DD.' }, empresa: B, numero_id: { type: ['number', 'null'] }, num_desde: N, num_meta: N,
+    inputSchema: obj({ id: N, equipo: EQUIPO, titulo: T, hecha_cuando: T, duenio_id: DUENIO, desde: T, vence: { type: 'string', description: 'AAAA-MM-DD.' }, empresa: B, numero_id: { type: ['number', 'null'] }, num_desde: N, num_meta: N, meta_id: { type: ['number', 'null'], description: 'A qué meta del año de la Visión responde (eos_fijo).' },
       hitos: { type: 'array', items: obj({ id: N, titulo: T, vence: T }, ['titulo', 'vence']) }, estado: { type: 'string', enum: ['abierta', 'hecha', 'no_hecha', 'baja'] }, riesgo: { type: ['string', 'null'] }, vinculos: VINCULOS }),
     run: guarda('rocas'),
   },
@@ -105,7 +105,7 @@ export const EOS_TOOLS: Tool[] = [
   {
     name: 'eos_asunto_guardar',
     description: 'EOS: anotar un asunto para la reunión (sin id, con equipo) o cambiarlo (con id): resuelto con su solución, plazo semana o trimestre, o borrarlo. origen y origen_id: de qué número, roca, titular o uno a uno sale (no se repite si ya está). voto: sumar o sacar tu voto. Para llevar un negocio o un pedido a la reunión, va en vinculos.',
-    inputSchema: obj({ id: N, equipo: EQUIPO, titulo: T, detalle: T, plazo: { type: 'string', enum: ['semana', 'trimestre'] }, origen: { type: 'string', enum: ['numero', 'roca', 'titular', 'uno', 'pregunta'], description: 'pregunta: es la respuesta a la pregunta de la semana (sin origen_id).' }, origen_id: N, solucion: T, resuelto: B, voto: B, borrar: B, vinculos: VINCULOS}),
+    inputSchema: obj({ id: N, equipo: EQUIPO, titulo: T, detalle: T, plazo: { type: 'string', enum: ['semana', 'trimestre'] }, origen: { type: 'string', enum: ['numero', 'roca', 'titular', 'uno', 'pregunta'], description: 'pregunta: es la respuesta a la pregunta de la semana (sin origen_id).' }, origen_id: N, proceso_id: { type: ['number', 'null'], description: 'Qué proceso de The Formas Way falló (eos_fijo).' }, solucion: T, resuelto: B, voto: B, borrar: B, vinculos: VINCULOS}),
     run: (a, ctx, env, b, exec) => (a.id && a.voto !== undefined ? llamarApi(env, ctx, exec, 'PUT', `/eos/asuntos/${a.id}/voto`, { body: { voto: a.voto } }) : guarda('asuntos')(menos(a, 'voto'), ctx, env, b, exec)),
   },
   {
@@ -123,8 +123,50 @@ export const EOS_TOOLS: Tool[] = [
   {
     name: 'eos_titular_guardar',
     description: 'EOS: dejar para la próxima reunión un titular, una buena noticia o un reconocimiento (con para_id: a esa persona le llega un aviso en el Hub). Con id y borrar, sacarlo.',
-    inputSchema: obj({ id: N, equipo: EQUIPO, tipo: { type: 'string', enum: ['titular', 'noticia', 'reconocimiento'] }, texto: T, para_id: N, borrar: B, vinculos: VINCULOS }),
+    inputSchema: obj({ id: N, equipo: EQUIPO, tipo: { type: 'string', enum: ['titular', 'noticia', 'reconocimiento'] }, texto: T, para_id: N, valor: { type: 'string', description: 'En un reconocimiento: por cuál de los valores de la Visión, escrito igual (eos_fijo).' }, borrar: B, vinculos: VINCULOS }),
     run: (a, ctx, env, b, exec) => guarda('titulares')(a.id ? { ...a, borrar: true } : a, ctx, env, b, exec),
+  },
+  {
+    name: 'eos_fijo',
+    description: 'EOS: lo que cambia poco de un equipo. Responsables: «funciones» (de quién es cada una, de cuál depende en padre_id y por qué responde; sin user_id ni persona, está sin cubrir; se_fue: la tenía alguien que ya no usa el Hub) y «flechas» (quién trabaja con quién y qué se pasan). '
+      + 'La Visión: valores, foco, meta a 10 años, marketing, foto a 3 años, y «metas», el plan de cada año. The Formas Way: «procesos» con sus pasos, su responsable y los asuntos de este trimestre que lo marcaron («fallas»). «pantallas»: las del Hub que puede llevar un paso. Solo lo ve quien participa.',
+    readOnly: true, inputSchema: obj({ equipo: EQUIPO }, ['equipo']),
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', `/eos/equipos/${a.equipo}/fijo`),
+  },
+  {
+    name: 'eos_responsables_guardar',
+    description: 'EOS: cambiar Responsables de un equipo, todo junto: entra entero o no entra nada. funciones: cada una con id la cambia (solo lo que mandes) y sin id la crea; primero la función y después quién la cubre, de a una persona (user_id, o persona si no usa el Hub; los dos vacíos, sin cubrir). '
+      + 'archivada la saca, y lo que dependía de ella pasa a la de arriba. flechas: con quién trabaja, y qué le pasa o le pide. Lo hace cualquiera que participe. Mostrale antes el cambio a la persona. No es para evaluar a nadie.',
+    inputSchema: obj({ equipo: EQUIPO,
+      funciones: { type: 'array', items: obj({ id: N, nombre: T, user_id: { type: ['number', 'null'] }, persona: { type: ['string', 'null'] }, padre_id: { type: ['number', 'null'], description: 'Id de la función de la que depende; vacío, de ninguna.' }, hace: { type: 'array', items: T, description: 'Por qué responde, hasta 10 renglones.' },
+        area: { type: ['string', 'null'], description: 'direccion, ventas, produccion, administracion o marketing: qué números ve primero en su Inicio quien la cubre. Vacía, según su perfil.' }, archivada: B }) },
+      flechas: { type: 'array', items: obj({ de_id: N, a_id: N, texto: { type: ['string', 'null'] } }, ['de_id', 'a_id']) }, sacar_flechas: { type: 'array', items: N, description: 'Ids de flechas.' } }, ['equipo']),
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'PUT', `/eos/equipos/${a.equipo}/responsables`, { body: menos(a, 'equipo') }),
+  },
+  {
+    name: 'eos_vision_guardar',
+    description: 'EOS: escribir la Visión de un equipo; cambia solo lo que mandes. El plan del año va con eos_meta_guardar. Lo hace cualquiera que participe. Podés dejar un borrador, pero la deciden ellos: mostrásela antes de guardarla.',
+    inputSchema: obj({ equipo: EQUIPO, valores: { type: 'array', items: T, description: 'Hasta 8.' }, foco: T, meta_10: { type: 'string', description: 'La meta a 10 años.' }, marketing: { type: 'string', description: 'La estrategia de marketing.' }, foto_3: { type: 'array', items: T, description: 'La foto a 3 años, hasta 15 renglones.' } }, ['equipo']),
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'PUT', `/eos/equipos/${a.equipo}/vision`, { body: menos(a, 'equipo') }),
+  },
+  {
+    name: 'eos_meta_guardar',
+    description: 'EOS: sumar una meta al plan del año de la Visión (sin id, con equipo; sin anio, este), cambiarla (con id) o borrarla. Hasta 10 por año. Una roca dice a cuál responde con meta_id.',
+    inputSchema: obj({ id: N, equipo: EQUIPO, titulo: T, anio: N, borrar: B }),
+    run: guarda('metas'),
+  },
+  {
+    name: 'eos_proceso_guardar',
+    description: 'EOS: sumar un proceso clave a The Formas Way (sin id, con equipo), cambiarlo (con id) o sacarlo (id y borrar). Hasta 12. pasos: la lista completa, solo los que no se pueden saltear; ruta: la pantalla del Hub donde se hace (de «pantallas», en eos_fijo). numero_id: el número del tablero en el que se ve si se sigue. '
+      + 'Lo cambia su responsable o quien lidera. Si lo escribís vos, dejalo con borrador: true para que lo revisen.',
+    inputSchema: obj({ id: N, equipo: EQUIPO, nombre: T, duenio_id: DUENIO, numero_id: { type: ['number', 'null'] }, pasos: { type: 'array', items: obj({ texto: T, ruta: { type: ['string', 'null'] } }, ['texto']) }, detalle_url: { type: ['string', 'null'], description: 'Link https a donde está escrito en detalle.' }, borrador: B, orden: N, borrar: B }),
+    run: guarda('procesos'),
+  },
+  {
+    name: 'eos_inicio_numeros',
+    description: 'EOS: elegir qué números del tablero de un equipo ves vos en tu Inicio. Sin numeros, vuelve a los que te tocan: los que tenés a cargo y los de tu función.',
+    inputSchema: obj({ equipo: EQUIPO, numeros: { type: ['array', 'null'], items: N } }, ['equipo']),
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'PUT', `/eos/equipos/${a.equipo}/inicio`, { body: { numeros: a.numeros ?? null } }),
   },
   {
     name: 'eos_vincular',

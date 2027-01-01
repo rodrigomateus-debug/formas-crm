@@ -19,6 +19,12 @@ export const instanteAr = (dia: string, hora: string) => Date.parse(`${dia}T${ho
 export const diaSemana = (dia: string) => ((new Date(`${dia}T12:00:00Z`).getUTCDay() + 6) % 7) + 1;
 export const lunesDe = (dia: string) => sumarDias(dia, 1 - diaSemana(dia));
 
+// El trimestre de un día: «2027-02-10» es el primero de 2027.
+export function trimestreDe(dia: string) {
+  const anio = Number(dia.slice(0, 4)), n = Math.floor((Number(dia.slice(5, 7)) - 1) / 3) + 1, m = (x: number) => String(x).padStart(2, '0');
+  return { anio, n, desde: `${anio}-${m(n * 3 - 2)}-01`, hasta: `${anio}-${['03-31', '06-30', '09-30', '12-31'][n - 1]}` };
+}
+
 // Las últimas semanas cerradas (lunes a domingo), la más nueva primero. El lunes a la mañana ya cuenta la que terminó anoche.
 export const semanasCerradas = (hoy: string, n = SEMANAS) => Array.from({ length: n }, (_, i) => sumarDias(lunesDe(hoy), -7 * (i + 1)));
 
@@ -181,4 +187,26 @@ export function otraPersona(puestos: Reparto, rol: Rol, gente: number[], ultima:
     return { r, cuesta: 10 * gente.filter((x) => cuantos(r, x) > tope).length + ROLES.filter((x) => r[x] != null && r[x] === ultima[x]).length + azar() / 2 };
   });
   return van.length ? van.reduce((a, b) => (b.cuesta < a.cuesta ? b : a)).r : null;
+}
+
+// ---------- El Inicio de cada uno ----------
+
+// Las áreas de una función (Responsables) y, de lo que carga solo el Hub, qué números mira primero cada una.
+export const AREAS = [['direccion', 'Dirección'], ['ventas', 'Ventas'], ['produccion', 'Producción y logística'], ['administracion', 'Administración'], ['marketing', 'Marketing']] as const;
+export type Area = (typeof AREAS)[number][0];
+export const EN_INICIO = 5;
+const PRIMERO: Record<Area, string[]> = {
+  direccion: ['ventas_mes', 'venta_probable', 'entregas_a_tiempo', 'nc_abiertas', 'ventas_semana'],
+  ventas: ['ventas_mes', 'ventas_semana', 'pedidos_nuevos', 'negocios_nuevos', 'venta_probable'],
+  produccion: ['entregas_a_tiempo', 'pedidos_entregados', 'nc_abiertas', 'pedidos_nuevos'],
+  administracion: ['ventas_mes', 'ventas_semana'],
+  marketing: ['negocios_nuevos', 'pedidos_nuevos'],
+};
+// Los números que ve alguien en su Inicio. Si los eligió, esos. Si no, los que tiene a cargo y, hasta llegar a cinco, los de sus áreas.
+// Los que tiene a cargo no se cortan: son los que tiene que mirar.
+export function numerosDeInicio<N extends { id: number; duenio_id: number | null; fuente: string | null }>(ns: N[], yo: number, areas: Area[], elegidos: number[] | null): N[] {
+  if (elegidos) return ns.filter((n) => elegidos.includes(n.id));
+  const mios = ns.filter((n) => n.duenio_id === yo), orden = [...new Set(areas.flatMap((a) => PRIMERO[a]))];
+  const otros = ns.filter((n) => n.duenio_id !== yo && n.fuente != null && orden.includes(n.fuente)).sort((a, b) => orden.indexOf(a.fuente!) - orden.indexOf(b.fuente!));
+  return [...mios, ...otros.slice(0, Math.max(0, EN_INICIO - mios.length))];
 }

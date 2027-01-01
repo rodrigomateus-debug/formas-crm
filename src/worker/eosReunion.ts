@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import type { Ctx, Env } from './env';
 import { HttpError, now } from './env';
 import { cuerpo, entrar, entrarConRoles, guardar, hay, NO_ESTA, PRIMER_ASUNTO, texto, todoDe, type Cuerpo, type Entrada } from './eosEquipos';
+import { fijoDe } from './eosFijo';
 import { cerrarGrabacion, olvidar, puedeGrabar, verGrabaciones } from './eosRepaso';
 import { aMano, comoReparto, manejaPorRol, ponerRoles, repartirEnSala, repartosDeAntes, sortearOtra, sortearProxima, type FilaRol } from './eosRoles';
 import { clave, vinculosDe } from './eosVinculos';
@@ -57,9 +58,9 @@ const conduceEsta = async (db: D1Database, e: Entrada, r: Reunion, ctx: Ctx) => 
   || manejaPorRol((await db.prepare('SELECT rol, user_id FROM eos_roles WHERE reunion_id = ?').bind(r.id).all<FilaRol>()).results, ctx.user.id);
 
 eosReunionApi.get('/eos/equipos/:id', async (c) => {
-  const ctx = c.get('ctx'), e = await entrarConRoles(c.env, ctx, Number(c.req.param('id'))), todo = await todoDe(c.env, ctx, e), r = todo.ultima_reunion as unknown as Reunion | null;
+  const ctx = c.get('ctx'), e = await entrarConRoles(c.env, ctx, Number(c.req.param('id'))), [todo, fijo] = await Promise.all([todoDe(c.env, ctx, e), c.req.query('fijo') === '0' ? undefined : fijoDe(c.env, ctx, e)]), r = todo.ultima_reunion as unknown as Reunion | null;
   const suya = r && { ...(await verReunion(c.env.DB, r, await conduceEsta(c.env.DB, e, r, ctx))), grabacion: (await verGrabaciones(c.env.DB, ctx, [r.id])).get(r.id) ?? null };
-  return c.json({ ...todo, puede_grabar: puedeGrabar(c.env), ultima_reunion: undefined, reunion: suya && !suya.terminada_at ? suya : null, anterior: suya && suya.terminada_at ? suya : null });
+  return c.json({ ...todo, fijo, puede_grabar: puedeGrabar(c.env), ultima_reunion: undefined, reunion: suya && !suya.terminada_at ? suya : null, anterior: suya && suya.terminada_at ? suya : null });
 });
 
 // Las últimas reuniones: atraso, quiénes vinieron, cómo terminó y la nota.

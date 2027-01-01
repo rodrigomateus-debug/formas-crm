@@ -3,8 +3,8 @@
 Pedido de Dirección del 31/12/2026: la reunión semanal de EOS (la «L10») adentro del Hub, en lugar de una planilla. Cada equipo tiene
 su tablero de números, sus rocas, sus asuntos y su reunión, y el Hub carga solo lo que ya sabe.
 
-Está en **beta**: ya andan la reunión con sus cuatro roles, la grabación con el repaso de Claude, y lo de cada uno en su Inicio. Lo que
-falta está al final.
+Está en **beta**: ya andan la reunión con sus cuatro roles, la grabación con el repaso de Claude, lo de cada uno en su Inicio y los vínculos
+con el resto del Hub. Lo que falta está al final.
 
 ## Quién lo ve
 
@@ -149,6 +149,35 @@ Cada reunión tiene su link (`/nota/<clave>`) para compartir en el grupo. Se abr
 - Quien se fue antes o no vino no traba el resultado. Si alguien no puede cargarla, quien conduce corrige su asistencia.
 - El link solo no alcanza: hay que participar de ese equipo.
 
+## Vínculos
+
+Pedido de Dirección del 31/12/2026: traer a EOS los negocios, pedidos, empresas, contactos y documentos de los que se habla. Van en asuntos,
+to-dos, uno a uno, titulares, buenas noticias, reconocimientos y rocas, hasta 10 en cada uno.
+
+| Qué | Cómo | Qué se ve |
+|---|---|---|
+| Una ficha del Hub | «/» y unas letras mientras se escribe, o pegando su link | Sus datos de ahora: etapa y monto del negocio, PDV del pedido, teléfono del contacto |
+| Un documento de la sección Documentos | También con «/» | Su nombre, y abre el documento |
+| Un link (`https://`) | Pegándolo | El tipo de página (Planilla de Google, Página de Claude). El título no se puede leer sin la cuenta de cada uno, así que el nombre se cambia a mano |
+| Un archivo o una foto, hasta 20 MB | Con el clip, pegando o arrastrando | En la reunión, la foto en grande |
+
+A algo ya anotado se le suma o se le saca con el ícono del eslabón.
+
+- **El vínculo viaja.** Un titular, un uno a uno o una roca que pasa a asunto se lo lleva, y el asunto se lo da a sus to-dos. También va escrito en la tarea de
+  «A mis recordatorios», en la invitación de un uno a uno y en el mail con el resumen.
+- **Cada uno ve lo que su perfil le deja.** De una ficha que no puede ver aparece solo el nombre, igual que en Tareas. Un link no comparte el documento: si alguien
+  no tiene acceso en Google, no lo abre. En una pantalla compartida, todos ven lo que ve quien proyecta.
+- **Los archivos** los ve solo quien participa del equipo. Van al depósito privado (`eos/` en R2) y se borran cuando se saca el último vínculo que los usa.
+- **En la ficha no queda rastro para quien no participa.** Por eso en la tarea del recordatorio lo vinculado va escrito y no como vínculo de la tarea: si no, el to-do
+  aparecería en el pedido o el negocio a la vista de todos.
+
+**«Llevar a la reunión»**, arriba en la ficha de un negocio, un pedido, una empresa o un contacto, lo anota como asunto de uno de sus equipos. Debajo se ve qué hay
+abierto en EOS sobre esa ficha. El botón y la lista aparecen solo a quien participa de algún equipo, y solo con lo de los suyos.
+
+**Qué hay detrás de un número.** Al tocar un número que carga el Hub se ven los pedidos, los negocios o las no conformidades de esa semana, con los que llegaron
+tarde primero. Lo que no está en el perfil de quien mira se cuenta sin decir qué es. El número quedó fijo el lunes y la lista se arma en el momento, así que puede
+no dar justo: la pantalla lo aclara. La venta probable no tiene lista, porque sale de todos los negocios abiertos.
+
 ## Lo de cada uno
 
 Pedido de Dirección del 31/12/2026: una pestaña **EOS en el Inicio**, con lo de cada persona y de todos sus equipos juntos. La ve solo quien
@@ -226,19 +255,21 @@ Herramientas `eos*` (`src/worker/eosMcp.ts`, ver [CLAUDE.md](CLAUDE.md)), por la
 | `src/worker/eosFalta.ts` | Qué le falta a cada uno, el numerito y los avisos |
 | `src/worker/eosAgendar.ts` | Horarios libres de los dos y la reunión en Google Calendar |
 | `src/worker/eosMail.ts` | El resumen de la reunión por mail |
+| `migrations/0257_eos_vinculos.sql`, `src/worker/eosVinculos.ts`, `src/worker/eosVinculosApi.ts`, `src/eosLinks.ts` | Los vínculos: quién ve qué, buscar, archivos, y qué links valen |
+| `src/worker/eosDetras.ts` | Qué hay detrás de un número |
 | `src/worker/eosCambios.ts` | Guardar un cambio y dejar quién lo hizo |
-| `web/src/eos/` | Las pantallas (`iconos.tsx`, el ícono de cada parte; `grabar.ts`, el micrófono y lo que falta mandar; `Repaso.tsx`; `Roles.tsx`) |
+| `web/src/eos/` | Las pantallas (`iconos.tsx`, el ícono de cada parte; `grabar.ts`, el micrófono y lo que falta mandar; `Repaso.tsx`; `Roles.tsx`; `vinculos.tsx`; `Ficha.tsx`, «Llevar a la reunión»; `Detras.tsx`, un número por dentro) |
 
 No tiene que ver con «EOS - KPIs», el bloque del Inicio (`src/worker/eos.ts`), que sigue igual.
 
 Cada cambio queda en `eos_cambios` con quién, cuándo, desde dónde y en qué reunión. De una nota queda que se cargó, no cuánto fue.
 
 Pruebas: `test/eos-reglas.test.mjs`, `test/eos-equipos.test.mjs`, `test/eos-repaso.test.mjs` (con ElevenLabs y Claude simulados),
-`test/eos-mio.test.mjs` (con Google simulado), `test/pantalla-eos.test.mjs` y `test/pantalla-eos-inicio.test.mjs`. Para probar los avisos a
+`test/eos-mio.test.mjs` (con Google simulado), `test/eos-links.test.mjs`, `test/eos-vinculos.test.mjs`, `test/pantalla-eos.test.mjs`,
+`test/pantalla-eos-inicio.test.mjs` y `test/pantalla-eos-vinculos.test.mjs`. Para probar los avisos a
 cualquier hora: `POST /hooks/eos/avisos?ahora=<fecha y hora>`, con una clave de administrador.
 
 ## Lo que falta
 
-1. Vincular negocios, pedidos, empresas, contactos y documentos.
-2. Responsables, con el Inicio según la función de cada uno, Visión y procesos clave.
-3. El cierre del trimestre.
+1. Responsables, con el Inicio según la función de cada uno, Visión y procesos clave.
+2. El cierre del trimestre.

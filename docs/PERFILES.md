@@ -773,5 +773,8 @@ ve solo los suyos. No lo ven los administradores que no participan, ni por el me
 - **Grabar la reunión**: quien la conduce; pausar, cualquiera que participe. **El repaso de Claude y lo que se habló** lo ven solo quienes estuvieron.
 - **La pestaña EOS del Inicio**: quien participa, con lo suyo y nada más. Lo que le falta a cada uno le avisa a esa persona, no a quien lidera; en «Antes
   de empezar» el equipo ve quién llegó con su parte lista. **A mis recordatorios**, cada uno lo suyo. **Agendar un uno a uno**, solo esas dos personas.
+- **Vínculos**: los suma y los saca cualquiera que participe (los de una roca, su responsable o el líder), y solo de fichas y documentos que su perfil le deja ver. De
+  una ficha fuera de su perfil se ve nada más que el nombre. Los archivos, solo quien participa. **«Llevar a la reunión»** y lo que hay en EOS sobre una ficha aparecen
+  en ella solo a quien participa, y solo con lo de sus equipos.
 - **Depósito y «Solo mira»** no participan. Los perfiles con versión de celular ven lo suyo y ponen la nota desde el teléfono, y el resto en la versión completa.
 - **«Ver como»**: hace falta que quien mira también participe de ese equipo.

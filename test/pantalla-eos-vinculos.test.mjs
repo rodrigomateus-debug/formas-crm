@@ -16,6 +16,8 @@ if (!navegador && process.env.CI) throw new Error(`Las pruebas de pantalla tiene
 const opciones = navegador ? {} : { skip: motivo };
 
 const RUN = Date.now().toString(36), hoy = diaAr(Date.now());
+// Con el sufijo de esta corrida: la base puede tener los de otra.
+const TERMOS = new RegExp(`300 termos ${RUN}`), KITS = new RegExp(`kits de fin de año ${RUN}`);
 async function llamar(method, path, body, u) {
   const res = await fetch(`${CRM}/api${path}`, { method, headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...(u ? { 'x-dev-user': u.email } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
   const t = await res.text();
@@ -65,14 +67,14 @@ test('con «/» se busca mientras se escribe, y un link y una foto quedan al lad
   await campo.click();
   await campo.pressSequentially('Se atrasa /acacias');
   const lista = p.getByRole('listbox', { name: 'Qué vincular' });
-  await lista.getByRole('option', { name: /300 termos/ }).waitFor();
-  assert.match(await lista.getByRole('option', { name: /300 termos/ }).textContent(), /PDV 90417/);
+  await lista.getByRole('option', { name: TERMOS }).waitFor();
+  assert.match(await lista.getByRole('option', { name: TERMOS }).textContent(), /PDV 90417/);
   await foto(p, '01-buscar-con-barra');
   // Escape cierra sin perder lo escrito, y seguir escribiendo vuelve a buscar.
   await campo.press('Escape'); await lista.waitFor({ state: 'hidden' });
   assert.equal(await campo.inputValue(), 'Se atrasa /acacias');
-  await campo.pressSequentially(', 300');
-  await lista.getByRole('option', { name: /300 termos/ }).waitFor();
+  await campo.pressSequentially(`, 300 termos ${RUN}`);
+  await lista.getByRole('option', { name: TERMOS }).waitFor();
   await campo.press('Enter');
   assert.equal(await campo.inputValue(), `Se atrasa Bodega Las Acacias, 300 termos ${RUN}`);
   await pegar(campo, 'https://docs.google.com/spreadsheets/d/abc123/edit');
@@ -93,6 +95,9 @@ test('con «/» se busca mientras se escribe, y un link y una foto quedan al lad
   await lista.getByText('No hay nada con «zzzz»').waitFor();
   await campo.press('Enter');
   await p.locator('.eq-it', { hasText: 'Revisar /zzzz' }).waitFor();
+  p.once('dialog', (d) => d.accept());
+  await p.locator('.eq-it', { hasText: 'Revisar /zzzz' }).getByRole('button', { name: /^Borrar/ }).click();
+  await p.locator('.eq-it', { hasText: 'Revisar /zzzz' }).waitFor({ state: 'detached' });
   await entra(p, 'asuntos');
   await ctx.close();
 });
@@ -105,7 +110,7 @@ test('en algo ya anotado se suma y se saca, y en un uno a uno también', opcione
   await fila.getByRole('button', { name: 'Vincular' }).click();
   const campo = p.getByRole('combobox', { name: /^Buscá un pedido/ });
   await campo.fill('kits de fin');
-  await p.getByRole('option', { name: /kits de fin de año/ }).click();
+  await p.getByRole('option', { name: KITS }).click();
   await p.locator('.eq-editar .eq-v', { hasText: 'kits de fin' }).waitFor();
   await foto(p, '03-vincular-algo-anotado');
   await p.getByRole('button', { name: 'Listo' }).click();
@@ -147,7 +152,7 @@ test('tocar un número muestra los pedidos que hay detrás, primero los que lleg
   await p.goto(`${CRM}/eos?e=${eq}`);
   await p.getByRole('button', { name: 'Entregas a tiempo' }).click();
   const tabla = p.locator('.eq-detras tbody tr');
-  await tabla.filter({ hasText: 'Clínica del Parque' }).waitFor();
+  await tabla.filter({ hasText: `Clínica del Parque, mochilas ${RUN}` }).waitFor();
   assert.match(await tabla.first().textContent(), /Clínica del Parque|Estudio Norte/);
   assert.equal(await tabla.filter({ has: p.getByRole('img', { name: 'Llegó tarde' }) }).filter({ hasText: RUN }).count(), 2);
   await entra(p, 'detrás de un número');
@@ -181,7 +186,7 @@ test('en el celular y en el Inicio', opciones, async () => {
   await p.goto(`${CRM}/eos?e=${eq}&t=todos`);
   await p.locator('.eq-it', { hasText: 'Avisarle la fecha nueva' }).locator('.eq-v').first().waitFor();
   await p.getByRole('combobox', { name: /^Agregar un to-do/ }).fill('Llamar por /acacias');
-  await p.getByRole('option', { name: /300 termos/ }).waitFor();
+  await p.getByRole('option', { name: TERMOS }).waitFor();
   await entra(p, 'celular');
   await foto(p, '08-celular');
   await ctx.close();
@@ -191,7 +196,7 @@ test('en el celular y en el Inicio', opciones, async () => {
   await i.locator('.eq-it', { hasText: 'Avisarle la fecha nueva' }).locator('.eq-v').first().waitFor();
   const campo = i.getByRole('combobox', { name: 'Qué hay que resolver' });
   await campo.fill('Cerrar /kits de fin');
-  await i.getByRole('option', { name: /kits de fin de año/ }).click();
+  await i.getByRole('option', { name: KITS }).click();
   await i.locator('.eq-agregar .eq-v', { hasText: 'kits de fin' }).waitFor();
   await foto(i, '09-inicio');
   await ci.close();

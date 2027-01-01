@@ -32,7 +32,7 @@ export async function subir(ps: Pendiente[], cosa: CosaEos, id: number, hacer: H
 // ---------- Escribir con «/», pegar y arrastrar ----------
 
 // `solo`: el campo es nada más para vincular, y entonces busca sin la barra. `onElegir` recibe lo elegido, lo pegado o el archivo.
-export function CampoVinculos({ texto, onTexto, onElegir, que, solo, foco, max = 200 }: { texto: string; onTexto: (t: string) => void; onElegir: (p: Pendiente) => void; que: string; solo?: boolean; foco?: boolean; max?: number }) {
+export function CampoVinculos({ texto, onTexto, onElegir, que, dice = que, solo, foco, max = 200 }: { texto: string; onTexto: (t: string) => void; onElegir: (p: Pendiente) => void; que: string; dice?: string; solo?: boolean; foco?: boolean; max?: number }) {
   const input = useRef<HTMLInputElement>(null), pop = useRef<HTMLDivElement>(null);
   const [cursor, setCursor] = useState(0), [cerrado, setCerrado] = useState(false), [i, setI] = useState(0), [hay, setHay] = useState<{ q: string; lista: Encontrado[] } | null>(null);
   const b = solo ? { q: texto.trim(), desde: 0 } : buscando(texto, cursor), q = b?.q ?? '', abierto = !!b && !cerrado && (solo ? q.length >= 2 : true);
@@ -69,7 +69,7 @@ export function CampoVinculos({ texto, onTexto, onElegir, que, solo, foco, max =
   const mover = () => setCursor(input.current?.selectionStart ?? 0), idLista = useRef(`eq-b${Math.random().toString(36).slice(2, 8)}`).current;
   return (
     <>
-      <input ref={input} className="input grow" value={texto} placeholder={que} aria-label={que} maxLength={max} autoFocus={foco} autoComplete="off" role="combobox" aria-expanded={abierto} aria-controls={idLista} aria-activedescendant={abierto && lista[i] ? `${idLista}-${i}` : undefined}
+      <input ref={input} className="input grow" value={texto} placeholder={que} title={dice === que ? undefined : dice} aria-label={dice} maxLength={max} autoFocus={foco} autoComplete="off" role="combobox" aria-expanded={abierto} aria-controls={idLista} aria-activedescendant={abierto && lista[i] ? `${idLista}-${i}` : undefined}
         onChange={(e) => { onTexto(e.target.value); setCursor(e.target.selectionStart ?? e.target.value.length); setCerrado(false); }} onKeyUp={mover} onClick={mover} onKeyDown={tecla} onPaste={pegar} onBlur={() => setCerrado(true)} onFocus={() => setCerrado(false)} />
       {abierto && createPortal(
         <div ref={pop} id={idLista} role="listbox" aria-label="Qué vincular" className="popover eq-buscar" style={style} onMouseDown={(e) => e.preventDefault()}>
@@ -150,7 +150,7 @@ export function Editar({ cosa, id, vs, hacer, cerrar }: { cosa: CosaEos; id: num
   const { encima, props } = useSoltarArchivos(archivos);
   return (
     <div className={`eq-it eq-envuelve eq-editar${encima ? ' encima' : ''}`} {...props} aria-busy={va}>
-      <CampoVinculos solo foco que="Buscá un pedido, negocio, empresa, contacto o documento, o pegá un link" texto={texto} onTexto={setTexto} onElegir={(p) => { setTexto(''); sumar(p); }} />
+      <CampoVinculos solo foco que="Buscá o pegá un link" dice="Buscá un pedido, negocio, empresa, contacto o documento, o pegá un link" texto={texto} onTexto={setTexto} onElegir={(p) => { setTexto(''); sumar(p); }} />
       <BotonArchivo onArchivos={archivos} />{cerrar && <button type="button" className="btn sm" onClick={cerrar}>Listo</button>}
       {!!vs.length && <div className="eq-vs eq-todo">{vs.map((v) => <Chip key={v.id} v={v}>{v.tipo === 'link' && <Renombrar v={v} hacer={hacer} />}<button type="button" title="Sacar" aria-label={`Sacar ${v.nombre}`} disabled={va} onClick={() => void correr(() => hacer('DELETE', `/eos/vinculos/${v.id}`))}><Icon name="x" size={12} /></button></Chip>)}</div>}
     </div>
